@@ -47,5 +47,5 @@ test('owner-only POST resolution is separate from POST research admission',async
   }
   assert.deepEqual((await post(stockResolverPath,{query:'茅台'})).body,{ok:true,matches:[{symbol:'600519.SH',name:'贵州茅台'}]})
   assert.equal((await post(stockResolverPath,{query:'茅台',symbol:'600519.SH'})).status,422)
-  assert.equal((await post(researchPath,{requestId:'valid-request-001',symbol:'600519.SH',asOf:'2025-12-01',question:'茅台怎么样'})).body.code,'RECEIPT_STORE_UNCONFIGURED')
+  assert.equal((await post(researchPath,{requestId:'valid-request-001',symbol:'600519.SH',asOf:'2025-12-01',question:'茅台怎么样'})).body.code,'RESEARCH_CONVERSATION_REQUIRED')
 })

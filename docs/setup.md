@@ -22,7 +22,7 @@ dsh plugin --profile web add "file:$bundle" --offline
 dsh --profile web --no-open --host 127.0.0.1 --port 0
 ```
 
-The build produces `bundle/lib/client.js`, the native Team preset patch, and the compiled Host domain logic. The host provides React. Open the owner login URL printed by DSH using a fresh browser session. Keep the transient URL private. If DSH shows its first-use model setting, use **关闭** or **稍后配置**, without signing in to a model account or adding a key for the mount test. This does not bypass Web authentication. Select **TradingAgents** and submit only a synthetic test request; an unconfigured Host rejects it without creating a Session. Stop the isolated Host after testing.
+The build produces `bundle/lib/client.js`, the conversation and native Team presets, and the compiled Host domain logic. The host provides React. Open the owner login URL printed by DSH using a fresh browser session. Keep the transient URL private. If DSH shows its first-use model setting, use **关闭** or **稍后配置**, without signing in to a model account or adding a key for the mount test. This does not bypass Web authentication. Select **TradingAgents** and submit only a synthetic test request; an unconfigured Host rejects it without creating a Session. Stop the isolated Host after testing.
 
 ## Verification boundary
 
@@ -30,9 +30,11 @@ The build produces `bundle/lib/client.js`, the native Team preset patch, and the
 - Installed DSH Web 0.3.0-rc.2 was used in disposable, loopback-only profiles. The real sidebar and authenticated endpoint were exercised; a configured isolated run reached the native Risk Judge with a deterministic local test adapter. This does not test an external model, live market data or investment quality.
 - Desktop installation was not exercised. The legacy website, scheduler, and API were not changed. No model credential, evidence file, fixture provider, or local receipt record is distributed in the tarball.
 
-## Authenticated research runs
+## One conversation, separate research runs
 
-The packaged Host exposes `GET/POST /api/tradingagents/research` to the DSH-authenticated **owner** only. The panel uses same-origin requests; no login token, provider credential, account identifier, or arbitrary Session ID is supplied by the panel. The Host rejects a start if an operator has not supplied an authorized, locally versioned evidence packet or permitted the model already selected in DSH. It does not create a root, queue model work, or substitute a fixture when either is missing.
+The owner panel sends text to `POST /api/tradingagents/conversation` with a request ID and reads the thread through `GET`. A persistent native DSH session interprets each turn. Its tools can read published research, reply, or queue a new study. It neither runs a research Team inside the chat turn nor uses a stock-name parser to decide intent. Ask a question about published work while a Team is still running. A clear request for another study joins the queue without interrupting the current one.
+
+The owner-only conversation database lives in `receiptDirectory/conversation.sqlite`. Preserve it together with the native DSH profile and research receipts if you move the setup. Exact duplicates reuse their receipt. The queue pins authorized evidence when it accepts a study and admits at most one active study for this conversation. It progresses while the Host runs. On restart, the Host matches native receipts before advancing; an uncertain start never triggers an automatic rerun. Existing studies remain visible. `GET /api/tradingagents/research?runId=…` reads the report; the previous direct research POST no longer starts work.
 
 On an isolated or intended deployment profile, configure this existing row via an operator-owned patch (all paths are absolute). Keep the receipt directory private and outside the agents’ workspace. The allowlist pins the **existing DSH-selected route**; it does not select an alternate model, add a second settings surface, or change DSH credentials. The profile patch contains the name of the existing credential reference, never its value.
 
@@ -47,9 +49,9 @@ On an isolated or intended deployment profile, configure this existing row via a
     credentialRef: EXISTING_DSH_CREDENTIAL_REFERENCE
 ```
 
-The packet matches the requested `symbol` and `asOf`: `{"symbol":"600000.SH","asOf":"2026-01-05","version":"operator-pack-0001","items":[{"id":"public-ref-1","summary":"Authorized source summary."}]}`. Existing credential presence is checked through DSH, not by contacting a model vendor. The Host supplies the evidence to DSH only after an explicit authenticated start. Keep the same request ID when checking uncertain admission; a new ID requests a different run.
+The packet matches the requested `symbol` and `asOf`: `{"symbol":"600000.SH","asOf":"2026-01-05","version":"operator-pack-0001","items":[{"id":"public-ref-1","summary":"Authorized source summary."}]}`. Existing credential presence is checked through DSH, not by contacting a model vendor. The Host supplies the evidence to a Team only after an explicit new-study request is accepted. Keep the same message ID when checking uncertain delivery; a new message is not a retry of the old one.
 
-### Resolve a stock from the research question
+### Company names and evidence cutoffs
 
 The owner-only `POST /api/tradingagents/research/resolve` takes `{"query":"…"}` in the request body and uses authorized catalog symbols and the configured evidence
 packet. For matching company names and aliases, the Host can also set an absolute
@@ -57,9 +59,7 @@ packet. For matching company names and aliases, the Host can also set an absolut
 `[{"symbol":"600000.SH","name":"浦发银行","aliases":["浦发"]}]`.
 Alternatively the trusted operator evidence file may include optional top-level
 `name` and `aliases`. These are used only for lookup and are not model evidence.
-Browser evidence import remains strict. A single match can prefill the symbol and
-the latest available evidence cutoff; multiple matches require selection and no
-match does not start research. The resolver neither calls a model nor creates a run.
+Browser evidence import remains strict. The conversation Agent receives these matches as lookup hints, not commands. It can use the current conversation and ask a clarifying question; the Host still validates the symbol, cutoff and authorized evidence before opening a study. The resolver itself neither calls a model nor creates a run.
 
 ### Data and read receipts
 
@@ -77,7 +77,7 @@ The optional chart is included in the same operator packet, for example:
 }
 ```
 
-Use `unadjusted`, `qfq`, or `hfq`. Bars have strictly increasing dates no later than `asOf` or the current Shanghai date and valid OHLCV values. Missing or invalid chart data appears as unavailable, never as synthetic or fetched prices. Owner-authenticated `GET ?symbol=…&asOf=…` reads the operator packet without creating a Session, using a model or launching a run. The run captures its own admitted chart for later reference. The chart is not injected into model prompts. Data and redistribution permissions remain the operator's responsibility.
+Use `unadjusted`, `qfq`, or `hfq`. Bars have strictly increasing dates no later than `asOf` or the current Shanghai date and valid OHLCV values. Missing or invalid chart data appears as unavailable, never as synthetic or fetched prices. Owner-authenticated `GET ?symbol=…&asOf=…` reads the applicable chart without creating a Session, using a model or launching a run. The run captures its own admitted chart for later reference. The chart is not injected into model prompts. Data and redistribution permissions remain the operator's responsibility.
 
 The submitted question is stored in the private run receipt and bound to the native root and evidence fingerprint. Every native child, including revisits, receives it as an opaque user research subject, not a grant of permission. The same frozen evidence can be used for distinct questions without merging their identities or products. Its owner-only detail projection is not part of the receipt list, timeline or task board. Old runs have no reconstructed question; previously queued rows without one require reconciliation.
 

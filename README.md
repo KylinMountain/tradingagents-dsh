@@ -12,6 +12,8 @@ Ask an A-share research question, follow the native agent team, and inspect the 
 
 **Start with evidence.** Import an authorized JSON snapshot or sync a configured local source, then check what it covers.
 
+**Keep asking.** Discuss a published result while a new study is running. Request another study to queue it in the same conversation; its progress and report appear under that request.
+
 **Follow the team.** Track analysis, bull/bear debate, Trader proposal, and risk review, and open completed stages to see what each agent published.
 
 **Read the result.** Review the research synthesis, independent risk decision, and supporting evidence summaries in the same conversation.

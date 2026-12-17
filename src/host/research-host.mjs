@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, open, unlink, readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import { dailyRule, dueToday, nextDue, scheduledAction, validBaoSymbol, validTime } from './daily-sync.mjs'
+import { mountConversationRoute } from './conversation.mjs'
+import { dailyRule, dayOf, dueToday, nextDue, scheduledAction, validBaoSymbol, validTime } from './daily-sync.mjs'
 
 export const researchPath = '/api/tradingagents/research'
 export const stockResolverPath = researchPath+'/resolve'
@@ -225,14 +226,20 @@ export function createDataStore(config,baoStock,market,{clock=Date.now,startedAt
   const defaultSchedule={enabled:false,status:'disabled',time:'19:30',timezone:'Asia/Shanghai',days:'trading-days'}
   const canMarket=()=>configured&&!!market?.configured()
   const canBao=()=>configured&&sourceConfigured&&!!baoStock?.configured()
-  async function sourceReady(selection){
-    if(!canMarket())return false
-    try{await market.list(selection??undefined,{strict:true});return true}catch{return false}
+  // A directory may be readable but still awaiting its first snapshot. Never
+  // use the research catalog or an unrelated single-symbol receipt as its date.
+  async function marketState(selection,through=dayOf(clock())){
+    if(!canMarket())return {readable:false,latest:null}
+    try{
+      const files=await market.list(selection??undefined,{strict:true})
+      const latest=files.reduce((day,{asOf})=>validDate(asOf)&&asOf<=through&&(!day||asOf>day)?asOf:day,null)
+      return {readable:true,latest}
+    }catch{return {readable:false,latest:null}}
   }
   async function view(db){
     const rule=dailyRule(db.schedule)
     const selection=typeof db.marketSelection==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(db.marketSelection)?db.marketSelection:null
-    const readable=await sourceReady(selection)
+    const {readable,latest:latestFileDate}=await marketState(selection)
     const last=db.scheduleLastRun
     const lastRun=last?.status==='claimed'&&activeDay!==last.day?{...last,status:'interrupted'}:last??null
     const schedule=rule?{...rule,status:!rule.enabled?'disabled':readable?'ready':'unavailable',
@@ -246,7 +253,7 @@ export function createDataStore(config,baoStock,market,{clock=Date.now,startedAt
       ...(metadata.symbol?{symbol:metadata.symbol}:{}),coverage:{status:'unverified',symbols:metadata.symbolCount},
       sha256:metadata.version.replace(/^market-/,''),importedAt:metadata.syncedAt}:null
     return {ok:true,configured,sourceConfigured,baoStockConfigured:canBao(),
-      marketSourceConfigured:readable,dataDirectory:{configured:canMarket(),selection,choices:options},
+      marketSourceConfigured:readable,dataDirectory:{configured:canMarket(),selection,choices:options,latestFileDate},
       marketSnapshot,latest:snapshots[0]??null,snapshots,lastAttempt:db.lastAttempt,
       lastSuccess:snapshots[0]?.importedAt??null,lastFailure:db.lastFailure??null,schedule}
   }
@@ -276,21 +283,35 @@ export function createDataStore(config,baoStock,market,{clock=Date.now,startedAt
           return {ok:false,code:'INVALID_INPUT'}
         const rule=dailyRule(value)
         if(!rule)return {ok:false,code:'INVALID_INPUT'}
-        if(rule.enabled&&!await sourceReady(db.marketSelection))return {ok:false,code:'SCHEDULE_UNAVAILABLE'}
+        if(rule.enabled&&!(await marketState(db.marketSelection)).readable)return {ok:false,code:'SCHEDULE_UNAVAILABLE'}
         db.schedule={...rule,savedAt:clock()}
       }
       await write(db);return view(db)
     }
     if(value?.action==='sync_market'){
-      const {asOf,scope='all',symbol}=value
-      if(Object.keys(value).some(k=>!['action','asOf','scope','symbol'].includes(k))||
+      const {scope='all',symbol}=value
+      let {asOf}=value
+      if(asOf==='latest'){
+        // Pin the confirmation to the selected directory. A second tab changing
+        // that selection must not make this click read a different source.
+        if(Object.keys(value).sort().join()!=='action,asOf,scope,selection'||scope!=='all')
+          return {ok:false,code:'MARKET_INVALID_INPUT'}
+        if(value.selection!==(db.marketSelection??null))return {ok:false,code:'MARKET_SELECTION_CHANGED'}
+        if(!canMarket())return fail('MARKET_NOT_CONFIGURED')
+        const source=await marketState(db.marketSelection)
+        if(signal.aborted)return {ok:false,code:'MARKET_CANCELLED'}
+        if(!source.readable)return fail('MARKET_SOURCE_UNAVAILABLE')
+        if(!source.latest)return fail('MARKET_NO_DATA')
+        asOf=source.latest
+      }else if(Object.keys(value).some(k=>!['action','asOf','scope','symbol'].includes(k))||
         !validDate(asOf)||asOf>shanghaiToday()||!['all','single'].includes(scope)||
         (scope==='single'?!validBaoSymbol(symbol):symbol!==undefined))return {ok:false,code:'MARKET_INVALID_INPUT'}
       if(!canMarket())return fail('MARKET_NOT_CONFIGURED')
       const result=await market.sync({asOf,scope,selection:db.marketSelection??undefined,symbol},signal)
       if(signal.aborted||result.code==='MARKET_CANCELLED')return {ok:false,code:'MARKET_CANCELLED'}
       if(!result.ok)return fail(result.code)
-      db.lastAttempt={at:new Date(clock()).toISOString(),status:result.same?'unchanged':'saved'}
+      db.lastAttempt={at:new Date(clock()).toISOString(),status:result.same?'unchanged':'saved',
+        marketAsOf:asOf,marketScope:scope,marketSymbols:result.metadata?.symbolCount}
       await write(db);return view(db)
     }
     let raw,source
@@ -397,10 +418,11 @@ export function createDataStore(config,baoStock,market,{clock=Date.now,startedAt
         await write(state)
         let result,status
         try{
-          const dates=await market.list(state.marketSelection??undefined,{strict:true})
-          const latest=dates.filter(item=>item.asOf<=day).map(item=>item.asOf).sort().at(-1)
-          // A missing daily file is not proof of an exchange holiday.
-          if(latest){
+          const {readable,latest}=await marketState(state.marketSelection,day)
+          // An unavailable directory is an error. An empty one is not proof
+          // of a market holiday and must not erase the last good chart.
+          if(!readable){result={ok:false,code:'MARKET_SOURCE_UNAVAILABLE'};status='failed'}
+          else if(latest){
             result=await change(scheduledAction(rule,latest),signal)
             status=result.ok?(result.lastAttempt?.status==='unchanged'?'no_new_data':'completed'):'failed'
           }else status='no_new_data'
@@ -459,6 +481,18 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
   const dir=config.receiptDirectory
   const store=typeof dir==='string' && isAbsolute(dir) ? makeStore(dir) : undefined
   const ready=()=>store?.init()
+  // Chart data is for display only. It must match both the security and
+  // cutoff, cannot make research eligible, and never enters agent evidence.
+  async function displayChart(input,evidence){
+    if(evidence?.chart)return evidence.chart
+    try{return normalizeChart(await data.chart?.({symbol:input.symbol,asOf:input.asOf}),input.symbol,input.asOf)}
+    catch{return null}
+  }
+  async function captureEvidence(input){
+    const evidence=await data.packet(input)??await evidenceFor(config,input)
+    if(!evidence)return undefined
+    return {...evidence,chart:await displayChart(input,evidence)}
+  }
   const active=new Set()
   const starting=new Map()
   const replay=(row,input)=>{
@@ -468,7 +502,17 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
   }
   return {
     async resolve(question){return resolveStockQuestion(question,await stockIndex(config,data))},
-    async start(raw) {
+    async pin(raw) {
+      const input=validateRequest(raw)
+      if(!input||input.asOf>shanghaiToday())return sourceUnavailable('INVALID_INPUT')
+      const pinnedEvidence=await captureEvidence(input)
+      if(!pinnedEvidence)return sourceUnavailable('EVIDENCE_UNAVAILABLE')
+      // Pin normalized evidence and its display-only chart at queue admission.
+      // The frozen packet is internal, never in an Agent tool result or HTTP reply.
+      if(Buffer.byteLength(JSON.stringify(pinnedEvidence))>128_000)return sourceUnavailable('INVALID_PACKET')
+      return {ok:true,evidenceVersion:hash(pinnedEvidence),pinnedEvidence}
+    },
+    async start(raw,{expectedEvidenceVersion,pinnedEvidence}={}) {
       const input=validateRequest(raw)
       if(!input)return sourceUnavailable('INVALID_INPUT')
       if(!store)return sourceUnavailable('RECEIPT_STORE_UNCONFIGURED')
@@ -477,7 +521,12 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       const existing=await store.read(runId)
       if(existing)return replay(existing,input)
       if(input.asOf>shanghaiToday())return sourceUnavailable('INVALID_INPUT')
-      const evidence=await data.packet(input)??await evidenceFor(config,input)
+      if(expectedEvidenceVersion!==undefined||pinnedEvidence!==undefined){
+        if(typeof expectedEvidenceVersion!=='string'||!/^[a-f0-9]{64}$/.test(expectedEvidenceVersion)
+          ||pinnedEvidence?.symbol!==input.symbol||pinnedEvidence.asOf!==input.asOf
+          ||hash(pinnedEvidence)!==expectedEvidenceVersion)return sourceUnavailable('EVIDENCE_CHANGED')
+      }
+      const evidence=pinnedEvidence??await captureEvidence(input)
       if(!evidence)return sourceUnavailable('EVIDENCE_UNAVAILABLE')
       if(!await authorizeModel(ctx,config))return sourceUnavailable('AUTHORIZED_MODEL_UNAVAILABLE')
       const run=domain?await domain.openRun(owner,{runId,symbol:input.symbol,asOf:input.asOf,selected:config.selectedAnalysts},{
@@ -671,7 +720,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
     async chart(symbol,asOf){
       if(!symbolPattern.test(symbol??'')||!validDate(asOf)||asOf>shanghaiToday())return undefined
       const input={symbol,asOf}
-      return (await data.packet(input)??await evidenceFor(config,input))?.chart??null
+      return displayChart(input,await data.packet(input)??await evidenceFor(config,input))
     },
     async recover(requestId) {
       if(!store||typeof requestId!=='string'||!requestIdPattern.test(requestId))return undefined
@@ -683,6 +732,15 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       if(!store)return []
       await ready()
       return (await store.all()).filter(Boolean).map(receipt)
+    },
+    async historyForConversation(){
+      if(!store)return []
+      await ready()
+      return (await store.all()).filter(Boolean).map(row=>({
+        requestId:row.requestId,runId:row.runId,status:row.status,symbol:row.symbol,asOf:row.asOf,
+        ...(subjectBound(row)&&{researchQuestion:row.researchQuestion}),
+        createdAt:row.timeline?.[0]?.at??row.asOf+'T00:00:00.000Z',
+      })).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.runId.localeCompare(b.runId))
     },
   }
 }
@@ -710,6 +768,7 @@ export function mountResearchRoute(ctx,config,domain,baoStock,market) {
   const timer=setInterval(()=>{void data.tick(timerCancellation.signal).catch(()=>{})},5000)
   timer.unref?.()
   const service=createResearchService(ctx,config,{domain,data})
+  const disposeConversation=mountConversationRoute(ctx,config,service,{authorizeModel:permittedNativeModel,body,respond})
   const disposeData=ctx.webServer.register({kind:'exact',path:dataPath,auth:'required',async handler(req,res,peer){
     if(peer?.principal?.kind!=='owner')return respond(res,403,{ok:false,code:'OWNER_REQUIRED'})
     try{
@@ -763,10 +822,9 @@ export function mountResearchRoute(ctx,config,domain,baoStock,market) {
     // accept an identity, credential, scope or route from the JSON body.
     if(peer?.principal?.kind!=='owner')return respond(res,403,{ok:false,code:'OWNER_REQUIRED',retrySafe:false})
     try{
-      if(req.method==='POST'){
-        const result=await service.start(await body(req))
-        return respond(res,result.ok?202:result.retrySafe?422:409,result)
-      }
+      // Starts are admitted only by the owner conversation Agent. Cached or
+      // legacy clients must not bypass its durable single-flight queue.
+      if(req.method==='POST')return respond(res,405,sourceUnavailable('RESEARCH_CONVERSATION_REQUIRED'))
       if(req.method==='GET'){
         const params=new URL(req.url,'http://localhost').searchParams
         const requestId=params.get('requestId')
@@ -790,5 +848,5 @@ export function mountResearchRoute(ctx,config,domain,baoStock,market) {
       return respond(res,503,{ok:false,code:'HOST_STATE_UNAVAILABLE',retrySafe:false})
     }
   }})
-  return ()=>{clearInterval(timer);timerCancellation.abort();disposeData?.();disposeResolver?.();disposeRoute?.();disposeTool?.()}
+  return ()=>{clearInterval(timer);timerCancellation.abort();disposeConversation?.();disposeData?.();disposeResolver?.();disposeRoute?.();disposeTool?.()}
 }

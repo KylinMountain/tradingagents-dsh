@@ -19,6 +19,8 @@
     "providers/baostock_daily.py",
     "providers/provider_contract.py",
     "src/host/research-host.mjs",
+    "src/host/conversation.mjs",
+    "src/host/conversation-store.mjs",
     "src/host/research-scope.mjs",
     "bundle/cordis.patch.yml",
     "bundle/lib/client.js",

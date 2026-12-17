@@ -69,6 +69,29 @@ test('one request reserves one native root, admits the prompt, preserves native 
   assert.ok(view.tasks.every(task=>!('description' in task)&&!('owner' in task)))
   assert.equal(order.length,7)
 })
+test('acceptance pins immutable evidence; a later import cannot rewrite queued research',async t=>{
+  const {service,config,order}=await fixture(t,{chart})
+  const pin=await service.pin(request)
+  assert.equal(pin.ok,true)
+  assert.deepEqual(pin.pinnedEvidence.chart,chart)
+  assert.deepEqual(order,[])
+  await writeFile(config.evidenceFile,JSON.stringify({...pin.pinnedEvidence,version:'other-packet-1',
+    items:[{id:'source1',summary:'Later version'}]}))
+  const invalid=await service.start(request,{expectedEvidenceVersion:pin.evidenceVersion,
+    pinnedEvidence:{...pin.pinnedEvidence,version:'other-packet-1'}})
+  assert.equal(invalid.code,'EVIDENCE_CHANGED')
+  assert.deepEqual(order,[])
+  const result=await service.start(request,{expectedEvidenceVersion:pin.evidenceVersion,pinnedEvidence:pin.pinnedEvidence})
+  assert.equal(result.ok,true)
+  const prompt=order.find(([kind])=>kind==='prompt')[1].content[0].text
+  assert.match(prompt,/Synthetic fixture; not real market data/)
+  assert.doesNotMatch(prompt,/Later version|"bars"/)
+  const [old]=await service.historyForConversation()
+  assert.equal(old.runId,result.receipt.runId)
+  assert.equal(old.researchQuestion,request.question)
+  assert.equal('rootSessionId' in old,false)
+})
+
 test('legacy queued rows with no subject require reconciliation and no replay',async t=>{
   const {service,order,config}=await fixture(t)
   const {receipt}=await service.start(request)

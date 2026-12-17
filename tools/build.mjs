@@ -27,6 +27,12 @@ for (const preset of teamPatch[0].insert) {
     config: coordinator ? {role:'coordinator',delegationTools:[]} : {role:'seat'},
   })
 }
+teamPatch[0].insert.push({
+  id:'ta-conversation',name:'@deepseek-ai/dsh-agent-preset',
+  config:{id:'ta-conversation',plugins:[
+    {id:'ta-research-scope',name:manifest.name+'/research-scope',config:{role:'conversation'}},
+  ]},
+})
 writeFileSync(join(cwd, 'bundle/lib/cordis.patch.yml'), JSON.stringify([
   { insert: [{id:'tradingagents-terminal', name:manifest.name}] },
   ...teamPatch,
