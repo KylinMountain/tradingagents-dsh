@@ -3,7 +3,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { createResearchService, mountResearchRoute } from './research-host.mjs'
+import { createResearchService, mountResearchRoute } from '../../src/host/research-host.mjs'
 
 const chart={symbol:'600000.SH',asOf:'2026-01-05',source:'SYNTH only',adjustment:'unadjusted',
   bars:[{date:'2026-01-05',open:12,close:13,high:14,low:11,volume:1300}]}
@@ -122,7 +122,7 @@ test('native HTTP route demands an admitted owner peer before parsing input',asy
 })
 
 test('limitations are optional, immutable, and bounded role output',async()=>{
-  const domain=await import('../trading-team/run-products.mts')
+  const domain=await import('../../src/research/run-products.mts')
   const run=await domain.openRun('test-owner',{runId:'run-limits',symbol:request.symbol,asOf:request.asOf},{
     read:async()=>({version:'fixture',items:[{id:'source1',summary:'Known evidence'}]}),
   })
@@ -139,7 +139,7 @@ test('limitations are optional, immutable, and bounded role output',async()=>{
 })
 
 test('root stops until a same-root, claim-bound native role delivers each typed product',async t=>{
-  const domain=await import('../trading-team/run-products.mts')
+  const domain=await import('../../src/research/run-products.mts')
   const {ctx,config}=await fixture(t)
   const tasks=ctx.agentTeams.listTasks()
   const live=new Map()

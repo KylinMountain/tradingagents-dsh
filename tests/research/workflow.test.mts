@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { workflowHint } from './workflow.mts'
+import { workflowHint } from '../../src/research/workflow.mts'
 
 const scope = { runId: 'replay', evidenceVersion: 'fixture-v1', revision: 1, evidenceIds: ['s1'] }
 const ref = { runId: scope.runId, evidenceVersion: scope.evidenceVersion, revision: scope.revision }

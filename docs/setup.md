@@ -11,7 +11,7 @@ npm ci --ignore-scripts
 npm run build
 npm run pack:check
 bundle_dir="$(mktemp -d)"
-npm --cache "$bundle_dir/npm-cache" pack --workspace @tradingagents/dsh-terminal --offline --ignore-scripts --pack-destination "$bundle_dir"
+npm --cache "$bundle_dir/npm-cache" pack --offline --ignore-scripts --pack-destination "$bundle_dir"
 bundle="$bundle_dir/tradingagents-dsh-terminal-0.1.0.tgz"
 
 # Keep the same fresh home for add and launch. Do not point this at a real profile.
@@ -22,7 +22,7 @@ dsh plugin --profile web add "file:$bundle" --offline
 dsh --profile web --no-open --host 127.0.0.1 --port 0
 ```
 
-The build produces `lib/client.js`, the native Team preset patch, and the compiled Host domain logic. The host provides React. Open the owner login URL printed by DSH using a fresh browser session. Keep the transient URL private. If DSH shows its first-use model setting, use **关闭** or **稍后配置**, without signing in to a model account or adding a key for the mount test. This does not bypass Web authentication. Select **TradingAgents** and submit only a synthetic test request; an unconfigured Host rejects it without creating a Session. Stop the isolated Host after testing.
+The build produces `bundle/lib/client.js`, the native Team preset patch, and the compiled Host domain logic. The host provides React. Open the owner login URL printed by DSH using a fresh browser session. Keep the transient URL private. If DSH shows its first-use model setting, use **关闭** or **稍后配置**, without signing in to a model account or adding a key for the mount test. This does not bypass Web authentication. Select **TradingAgents** and submit only a synthetic test request; an unconfigured Host rejects it without creating a Session. Stop the isolated Host after testing.
 
 ## Verification boundary
 

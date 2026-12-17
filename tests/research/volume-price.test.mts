@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { volumePriceRoles } from './volume-price.mts'
+import { volumePriceRoles } from '../../src/research/volume-price.mts'
 
 test('VPA has a distinct report and reads frozen K-line and derived evidence, not live tools', () => {
   const [role] = volumePriceRoles

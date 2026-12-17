@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { SMART_MONEY_ROLE, selectSmartMoneyEvidence } from './smart-money.mts'
-import type { SmartMoneyEvidence } from './smart-money.mts'
+import { SMART_MONEY_ROLE, selectSmartMoneyEvidence } from '../../src/research/smart-money.mts'
+import type { SmartMoneyEvidence } from '../../src/research/smart-money.mts'
 
 const asOf = '2026-12-01'
 const volume = { id: 'v', kind: 'raw_volume', observedOn: asOf, availableOn: asOf, text: 'fixture' } as const

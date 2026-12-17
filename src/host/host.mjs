@@ -1,4 +1,4 @@
-import * as domain from './lib/run-products.mjs'
+import * as domain from '../../bundle/lib/run-products.mjs'
 import { mountResearchRoute } from './research-host.mjs'
 
 export const name = 'tradingagents-terminal-host'

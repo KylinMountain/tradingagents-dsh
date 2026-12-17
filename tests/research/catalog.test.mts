@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { composeTradingTeam, renderRoleAssignment } from './compose.mts'
-import { tradingRoles, defaultAnalystIds } from './catalog.mts'
+import { composeTradingTeam, renderRoleAssignment } from '../../src/research/compose.mts'
+import { tradingRoles, defaultAnalystIds } from '../../src/research/catalog.mts'
 
 test('seven API-default analysts and eight downstream seats', () => {
   assert.equal(defaultAnalystIds.length,7)

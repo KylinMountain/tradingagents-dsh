@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { assertCurrentProposalRef, TRADER_ROLE, validateResearchProposal } from './trader.mts'
-import type { ProposalRef } from './trader.mts'
+import { assertCurrentProposalRef, TRADER_ROLE, validateResearchProposal } from '../../src/research/trader.mts'
+import type { ProposalRef } from '../../src/research/trader.mts'
 
 const ref = { runId: 'qa-synth', evidenceVersion: 'snap-1', revision: 1 } as const
 const scope = { ...ref, evidenceIds: ['e1', 'e2'] }

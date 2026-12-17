@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { nextRiskRole, riskJudgeId, riskOutcome, riskRoles, riskSeatIds, settleRiskJudgment } from './risk.mts';
+import { nextRiskRole, riskJudgeId, riskOutcome, riskRoles, riskSeatIds, settleRiskJudgment } from '../../src/research/risk.mts';
 
 test('all risk seats and judge are distinct and have no data tools', () => {
   assert.deepEqual(riskRoles.map(role => role.id), [...riskSeatIds, riskJudgeId]);

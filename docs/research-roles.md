@@ -10,4 +10,4 @@ The coordinator supplies each fresh child a standalone task from `renderRoleAssi
 
 ## Verification
 
-Run `node --test integrations/dsh/trading-team/*.test.mts` at the repository root for deterministic catalog and role behavior tests. For testing the installed package on a fresh DSH Web profile, see the [terminal setup and verification guide](../trading-terminal/README.md).
+Run `node --test tests/research/*.test.mts` at the repository root for deterministic catalog and role behavior tests. For testing the installed package on a fresh DSH Web profile, see the [terminal setup and verification guide](setup.md).

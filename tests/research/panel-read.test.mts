@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { fixturePins, presentRun } from './panel-read.mts'
+import { fixturePins, presentRun } from '../../src/research/panel-read.mts'
 
 const pin = { runId: 'ds-run', rootSessionId: 'ds-root', selectionEpoch: 8 }
 const frame = {

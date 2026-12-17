@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { missingConfigResearchRounds, nextResearchRole, researchRoles } from './research.mts'
+import { missingConfigResearchRounds, nextResearchRole, researchRoles } from '../../src/research/research.mts'
 
 test('regular defaults: two Bull/Bear pairs, one manager, then done', () => {
   assert.equal(nextResearchRole({ count: 0, currentSpeaker: '' }), 'bull_researcher')

@@ -1,12 +1,51 @@
 {
-  "name": "tradingagents-dsh-workspace",
-  "private": true,
-  "engines": { "node": "24.x" },
-  "workspaces": ["integrations/dsh/trading-terminal"],
-  "devDependencies": { "esbuild": "0.25.12" },
+  "name": "@tradingagents/dsh-terminal",
+  "version": "0.1.0",
+  "license": "SEE LICENSE IN LICENSE",
+  "description": "China A-shares research terminal for DeepSeek Harness Web",
+  "type": "module",
+  "exports": {
+    ".": "./src/host/host.mjs",
+    "./client": "./bundle/lib/client.js",
+    "./package.json": "./package.json",
+    "./research-scope": "./src/host/research-scope.mjs"
+  },
+  "files": [
+    "src/host/host.mjs",
+    "src/host/research-host.mjs",
+    "src/host/research-scope.mjs",
+    "bundle/cordis.patch.yml",
+    "bundle/lib/client.js",
+    "bundle/lib/cordis.patch.yml",
+    "bundle/lib/run-products.mjs",
+    "PROVENANCE.md",
+    "docs/licenses/LUCIDE-LICENSE.txt",
+    "docs/setup.md",
+    "docs/research-roles.md"
+  ],
+  "engines": {
+    "dsh": ">=0.3.0-rc.2 <0.4.0",
+    "node": "24.x"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./bundle/lib/cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  },
   "scripts": {
-    "build": "npm run build --workspace @tradingagents/dsh-terminal",
-    "test": "node --test integrations/dsh/trading-team/*.test.mts integrations/dsh/trading-terminal/*.test.mts integrations/dsh/trading-terminal/*.test.mjs",
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/research/*.test.mts tests/ui/*.test.mts tests/host/*.test.mjs",
     "pack:check": "node scripts/check-pack.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
   }
 }

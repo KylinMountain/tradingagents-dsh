@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {coverageRows,createDataClient,DataRefusal,parseDataView} from './data-api.ts'
+import {coverageRows,createDataClient,DataRefusal,parseDataView} from '../../src/ui/data-api.ts'
 const state={ok:true,configured:true,sourceConfigured:true,
   latest:{symbol:'600000.SH',asOf:'2026-01-05',version:'TEST-DATA',importedAt:'2026-01-05T00:00:00Z',source:'import',coverage:{news:'missing'},hasChart:false,path:'/discarded',secret:'discarded'},
   snapshots:[],lastAttempt:{at:'2026-01-05T00:00:00Z',status:'unchanged'},schedule:{enabled:false,status:'disabled',time:'18:00',timezone:'Asia/Shanghai',days:'trading-days'}}
