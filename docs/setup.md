@@ -95,7 +95,7 @@ never exposed to models.
 
 Choose the date window in Data Management, then confirm the BaoStock fetch.
 Only Shanghai and Shenzhen symbols are supported for this action, with at
-most 120 calendar days between start and cutoff. This sends just the selected
+most 120 calendar days between start and cutoff. The cutoff must be earlier than today in Shanghai. This sends just the selected
 symbol and date window to BaoStock without user credentials. Fetch is managed
 through the default local DSH subprocess service. A missing provider, empty
 response, timeout or cancellation before catalog commit leaves the previous

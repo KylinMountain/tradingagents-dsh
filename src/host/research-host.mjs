@@ -204,8 +204,8 @@ function createDataStore(config,baoStock){
     if(value?.action==='fetch_baostock'){
       const {symbol,start,asOf}=value
       if(Object.keys(value).sort().join()!=='action,asOf,start,symbol'||
-        typeof symbol!=='string'||!/^\d{6}\.(SH|SZ)$/.test(symbol)||!validDate(start)||!validDate(asOf)||
-        start>asOf||asOf>shanghaiToday()||Date.parse(asOf)-Date.parse(start)>120*86_400_000)
+        typeof symbol!=='string'||!/^(?:(?:600|601|603|605|688)\d{3}\.SH|(?:000|001|002|003|300|301)\d{3}\.SZ)$/.test(symbol)||!validDate(start)||!validDate(asOf)||
+        start>asOf||asOf>=shanghaiToday()||Date.parse(asOf)-Date.parse(start)>120*86_400_000)
         return {ok:false,code:'INVALID_INPUT'}
       if(!sourceConfigured||!baoStock?.configured())return fail('BAOSTOCK_NOT_CONFIGURED')
       if(signal.aborted)return {ok:false,code:'BAOSTOCK_CANCELLED'}
@@ -213,7 +213,7 @@ function createDataStore(config,baoStock){
       if(!evidence)return fail('EVIDENCE_UNAVAILABLE')
       let bars
       try{bars=await baoStock.fetch({symbol,start,asOf},signal)}
-      catch{return signal.aborted?{ok:false,code:'BAOSTOCK_CANCELLED'}:fail('BAOSTOCK_UNAVAILABLE')}
+      catch(error){return signal.aborted?{ok:false,code:'BAOSTOCK_CANCELLED'}:fail(error?.code==='BAOSTOCK_SDK_UNAVAILABLE'?'BAOSTOCK_SDK_UNAVAILABLE':'BAOSTOCK_UNAVAILABLE')}
       if(signal.aborted)return {ok:false,code:'BAOSTOCK_CANCELLED'}
       if(bars===null)return fail('BAOSTOCK_NO_BARS')
       raw={...evidence,chart:{symbol,asOf,source:'BaoStock',adjustment:'unadjusted',bars}}

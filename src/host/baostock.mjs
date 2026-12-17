@@ -39,7 +39,10 @@ export function baoStockPort(getSubprocess, python) {
         if(!stdout||stdout.lossy||Buffer.byteLength(stdout.text)>maxOutput)throw Error('Invalid BaoStock reply')
         const data=JSON.parse(stdout.text)
         if(data?.version!==1)throw Error('Invalid BaoStock reply')
-        if(data.error==='NO_BARS'&&Object.keys(data).sort().join()==='error,version')return null
+        if(Object.keys(data).sort().join()==='error,version'){
+          if(data.error==='NO_BARS')return null
+          if(data.error==='SDK_UNAVAILABLE')throw Object.assign(Error('BaoStock SDK not installed'),{code:'BAOSTOCK_SDK_UNAVAILABLE'})
+        }
         if(Object.keys(data).sort().join()!=='bars,end,start,symbol,version'||data.symbol!==symbol||
           data.start!==start||data.end!==asOf||!Array.isArray(data.bars)||
           data.bars.some(bar=>!bar||typeof bar.date!=='string'||bar.date<start))
