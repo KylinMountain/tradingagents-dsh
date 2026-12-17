@@ -20,7 +20,7 @@ export function DataManager(){
   const lock=useRef(false),file=useRef<HTMLInputElement>(null),current=useRef(0),title=useRef<HTMLHeadingElement>(null)
   const mounted=useRef(false), accessDenied=useRef(false), readAbort=useRef<AbortController|null>(null)
   function clearDenied(e:DataRefusal){
-    accessDenied.current=true;current.current++;readAbort.current?.abort();setView(null);setTime(null);setNotice('');setLoading(false);setError(e.message)
+    accessDenied.current=true;current.current++;readAbort.current?.abort();providerAbort.current?.abort();setPreview(null);setView(null);setTime(null);setNotice('');setLoading(false);setError(e.message)
   }
   async function refresh(){
     if(!mounted.current)return
@@ -48,7 +48,7 @@ export function DataManager(){
       if(!mounted.current||request!==current.current)return
       sent=true
       const provider=input.action==='fetch_baostock'?new AbortController():null
-      if(provider){providerAbort.current=provider;setProviderBusy(true);setPreview(null)}
+      if(provider){providerAbort.current=provider;setProviderBusy(true)}
       const result=await client.act(input,provider?.signal)
       if(!mounted.current||request!==current.current)return
       setView(result);setLoading(false);setError('')
@@ -60,9 +60,18 @@ export function DataManager(){
         if(input.action==='fetch_baostock'&&result.lastAttempt?.status!=='historical_duplicate'){
           try{
             const response=await fetch('/api/tradingagents/research?'+new URLSearchParams({symbol:input.symbol,asOf:input.asOf}),
-              {credentials:'same-origin',cache:'no-store',signal:provider?.signal})
+              {credentials:'same-origin',cache:'no-store',signal:provider?AbortSignal.any([provider.signal,AbortSignal.timeout(12_000)]):AbortSignal.timeout(12_000)})
+            if(!mounted.current||current.current!==request)return
+            if(response.status===401||response.status===403){
+              clearDenied(new DataRefusal(response.status===401?'UNAUTHORIZED':'FORBIDDEN'));return
+            }
             const raw=await response.json()
-            if(mounted.current&&current.current===request&&response.ok&&raw?.ok===true){
+            if(!mounted.current||current.current!==request)return
+            if(raw?.ok===false&&typeof raw.code==='string'){
+              const refusal=new DataRefusal(raw.code)
+              if(refusal.denied){clearDenied(refusal);return}
+            }
+            if(response.ok&&raw?.ok===true){
               const chart=parseChart(raw.chart,input.symbol,input.asOf)
               if(chart?.source==='BaoStock')setPreview(chart)
             }
@@ -128,6 +137,7 @@ export function DataManager(){
             {providerBusy&&<button type="button" onClick={()=>providerAbort.current?.abort()}>取消请求</button>}
           </form>
           {preview&&<div data-baostock-chart>
+            <p className="data-meta">上次从宿主确认的 BaoStock 行情</p>
             <Chart value={preview}/>
             <p className="data-meta">{preview.symbol} · {preview.bars.length} 根日线 · {preview.bars[0]?.date} 至 {preview.bars.at(-1)?.date} · 最后收盘 {preview.bars.at(-1)?.close}</p>
           </div>}
