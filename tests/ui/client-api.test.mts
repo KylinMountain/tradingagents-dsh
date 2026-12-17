@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createTerminalHost, TerminalRequestError, historyDisplayState, isResearchSendKey, researchRunIsSettled, researchPhaseIsRunning, researchSubmissionLabel } from '../../src/ui/client-api.ts'
+import { createTerminalHost, TerminalRequestError, historyDisplayState, isResearchSendKey, researchRunIsSettled, researchPhaseIsRunning, researchSubmissionLabel, initialResearchRunId } from '../../src/ui/client-api.ts'
 
 const req={requestId:'req-one',symbol:'LOCAL',asOf:'2026-01-05',question:'Test question'}
 const first={runId:'run-one',rootSessionId:'root-one',requestId:'req-one',status:'accepted'}
@@ -161,4 +161,10 @@ test('active revised phase uses the exact native stage-task receipt',async()=>{
   assert.deepEqual((await api.read(first.runId))?.nativePhase,nativePhase)
   const mismatched=createTerminalHost(async()=>read({ok:true,view:{...first,stage:'risk',status:'running',tasks,nativePhase:{...nativePhase,revision:2}}}))
   assert.equal((await mismatched.read(first.runId))?.nativePhase,undefined)
+})
+
+test('reload prefers the persisted active run to a different old selected run',()=>{
+  assert.equal(initialResearchRunId('run-in-flight','older-selected'),'run-in-flight')
+  assert.equal(initialResearchRunId(null,'older-selected'),'older-selected')
+  assert.equal(initialResearchRunId(null,null),null)
 })

@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState, useId } from 'react'
 import { DataManager } from './DataManager'
 import { terminalCss } from './terminal-css'
 import { RoleIcon, roleLabels } from './role-icons'
-import { historyDisplayState, isResearchSendKey, researchRunIsSettled, researchPhaseIsRunning, researchSubmissionLabel } from './client-api'
+import { historyDisplayState, isResearchSendKey, researchRunIsSettled, researchPhaseIsRunning, researchSubmissionLabel, initialResearchRunId } from './client-api'
 
 const stages = [
   { id: 'analyst', name: '资料分析' },
@@ -51,7 +51,9 @@ export type TerminalHost = {
 }
 
 const pendingIdKey = 'tradingagents.dsh.terminal.selected-run.v2'
-const readSelected = () => { try { return window.sessionStorage.getItem(pendingIdKey) } catch { return null } }
+const readStored = (key:string) => { try { return window.sessionStorage.getItem(key) } catch { return null } }
+const readSelected = () => readStored(pendingIdKey)
+const readActive = () => readStored(pendingIdKey+'.active')
 const saveSelected = (runId: string | null) => {
   try { if (runId) window.sessionStorage.setItem(pendingIdKey,runId); else window.sessionStorage.removeItem(pendingIdKey) } catch { /* optional local navigation state */ }
 }
@@ -91,10 +93,10 @@ export function TradingTerminal({host}: {host?: TerminalHost}) {
     return ()=>{window.clearTimeout(timer);abort.abort()}
   },[host,question,lookupEpoch])
   const [runs,setRuns]=useState<readonly TerminalRunSummary[]>([])
-  const [runId,setRunId]=useState<string|null>(()=>readSelected()??(()=>{try{return window.sessionStorage.getItem(pendingIdKey+'.active')}catch{return null}})())
+  const [runId,setRunId]=useState<string|null>(()=>initialResearchRunId(readActive(),readSelected()))
   const [run,setRun]=useState<TerminalRun|null>(null)
   const [receipt,setReceipt]=useState<TerminalReceipt|null>(null)
-  const [pendingRunId,setPendingRunId]=useState<string|null>(()=>{try{return window.sessionStorage.getItem(pendingIdKey+'.active')}catch{return null}})
+  const [pendingRunId,setPendingRunId]=useState<string|null>(readActive)
   const [legacyRunId,setLegacyRunId]=useState(()=>pendingRunId?null:readSelected())
   const composerInput=useRef<HTMLTextAreaElement>(null)
   const transcript=useRef<HTMLDivElement>(null)
@@ -400,7 +402,6 @@ export function TradingTerminal({host}: {host?: TerminalHost}) {
               event.preventDefault()
               if(!event.repeat&&host&&subject&&asOf&&!busy&&!waiting&&!uncertain)event.currentTarget.form?.requestSubmit()
             }} required maxLength={500}/></label><button type="submit" aria-label="发起研究" title="发起研究" disabled={!host||busy||waiting||!!uncertain||!subject||!asOf||!question.trim()}>↑</button></div>
-            {waiting&&pendingRunId!==runId&&<p className="muted" role="status">上一轮提交尚未确认结束。 <button type="button" onClick={()=>setRunId(pendingRunId)}>查看该运行</button></p>}
             <p className="muted">{host?'Enter 发送 · Shift+Enter 换行 · 只做研究，不执行交易':'宿主投研服务未连接'}</p>
           </form>
           <p className="footer">TradingAgents · 证据可追溯</p>

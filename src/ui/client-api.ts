@@ -195,3 +195,9 @@ export function researchSubmissionLabel(state:'submitting'|'failed'|'unknown'):s
 export function researchPhaseIsRunning(run:string|undefined, task:string|undefined, current:boolean, fresh:boolean):boolean {
   return fresh&&current&&(run==='running'||run==='in_progress')&&(task==='running'||task==='in_progress')
 }
+
+
+/** A known in-flight run resumes inline ahead of the old selected view. */
+export function initialResearchRunId(active:string|null,selected:string|null):string|null {
+  return active?.trim()?active:selected?.trim()?selected:null
+}
