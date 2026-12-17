@@ -92,6 +92,26 @@ test('acceptance pins immutable evidence; a later import cannot rewrite queued r
   assert.equal('rootSessionId' in old,false)
 })
 
+test('declared source dates cannot look ahead of a historical research cutoff',async t=>{
+  const {service,config,order}=await fixture(t)
+  const packet=JSON.parse(await readFile(config.evidenceFile,'utf8'))
+  const set=publishedOn=>writeFile(config.evidenceFile,JSON.stringify({...packet,
+    items:[{...packet.items[0],publishedOn}]}))
+  await set('2026-01-06')
+  assert.equal((await service.pin(request)).code,'EVIDENCE_UNAVAILABLE')
+  assert.equal((await service.start(request)).code,'EVIDENCE_UNAVAILABLE')
+  await set('2026-01-99')
+  assert.equal((await service.pin(request)).code,'EVIDENCE_UNAVAILABLE')
+  assert.deepEqual(order,[])
+  await set(request.asOf)
+  const pin=await service.pin(request)
+  assert.equal(pin.ok,true)
+  assert.equal(pin.pinnedEvidence.items[0].publishedOn,request.asOf)
+  assert.equal((await service.start(request,{expectedEvidenceVersion:pin.evidenceVersion,pinnedEvidence:pin.pinnedEvidence})).ok,true)
+  const prompt=order.find(([kind])=>kind==='prompt')[1].content[0].text
+  assert.doesNotMatch(prompt,/publishedOn/)
+})
+
 test('legacy queued rows with no subject require reconciliation and no replay',async t=>{
   const {service,order,config}=await fixture(t)
   const {receipt}=await service.start(request)

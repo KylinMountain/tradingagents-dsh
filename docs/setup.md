@@ -34,6 +34,10 @@ The build produces `bundle/lib/client.js`, the conversation and native Team pres
 
 The owner panel sends text to `POST /api/tradingagents/conversation` with a request ID and reads the thread through `GET`. A persistent native DSH session interprets each turn. Its tools can read published research, reply, or queue a new study. It neither runs a research Team inside the chat turn nor uses a stock-name parser to decide intent. Ask a question about published work while a Team is still running. A clear request for another study joins the queue without interrupting the current one.
 
+A new study uses the Shanghai calendar date when the message is accepted unless the user specifies another date. The Host supplies that default; the model does not pick a date from the evidence catalog. Research still requires an authorized packet for the requested stock and date. When it is absent, the conversation says so instead of quietly running an older packet as today's research. Questions about an existing report use that report's own date. For point-in-time studies, the source must have been public by the cutoff. An optional ISO `publishedOn` on an evidence item is checked against the packet date; legacy items without it rely on the authorized provider's declared cutoff, not inferred dates from the summary.
+
+Market prices are separate from research evidence. The chart labels its own last available bar, never the study date as a substitute. If today's market has not closed, or there is no accepted bar for that date, the panel can show earlier accepted local coverage for the same stock or no chart. Local file coverage does not prove an exchange trading calendar or that the feed is up to date.
+
 The owner-only conversation database lives in `receiptDirectory/conversation.sqlite`. Preserve it together with the native DSH profile and research receipts if you move the setup. Exact duplicates reuse their receipt. The queue pins authorized evidence when it accepts a study and admits at most one active study for this conversation. It progresses while the Host runs. On restart, the Host matches native receipts before advancing; an uncertain start never triggers an automatic rerun. Existing studies remain visible. `GET /api/tradingagents/research?runId=…` reads the report; the previous direct research POST no longer starts work.
 
 On an isolated or intended deployment profile, configure this existing row via an operator-owned patch (all paths are absolute). Keep the receipt directory private and outside the agents’ workspace. The allowlist pins the **existing DSH-selected route**; it does not select an alternate model, add a second settings surface, or change DSH credentials. The profile patch contains the name of the existing credential reference, never its value.
@@ -91,7 +95,7 @@ Deterministic model adapters are not distributed in this repository or its tarba
 
 Under **同步设置 → 投研资料**, the authenticated DSH owner can import an explicitly selected JSON packet (maximum 48,000 bytes), or read the operator-configured `evidenceFile`. For coverage, optionally add a flat `coverage` map such as `{"news":"available","fundamentals":"missing"}`. Absent coverage is undeclared, not measured. Import and sync never start a run. No brokerage or data-vendor credentials are accepted.
 
-The operator may set an absolute `dataDirectory`; otherwise the private catalog is saved inside `receiptDirectory/data`. Use a single DSH Host process per catalog and put both directories outside the agent workspace. The catalog is written atomically and bounded at 128 snapshots. Invalid packets preserve good entries. Duplicate content does not add a snapshot even if its label is changed. A historical duplicate does not change the active snapshot. An operator-configured legacy file can carry extra envelope and item metadata; only the documented fields are projected. Browser imports reject extra fields. New admission and saved packets cannot use a cutoff later than today in Shanghai. Chart previews and new runs use the matching evidence packet’s chart first, then an already synced directory chart for the exact symbol and cutoff. A chart alone never qualifies a run for research. Existing runs retain their own admitted evidence and chart.
+The operator may set an absolute `dataDirectory`; otherwise the private catalog is saved inside `receiptDirectory/data`. Use a single DSH Host process per catalog and put both directories outside the agent workspace. The catalog is written atomically and bounded at 128 snapshots. Invalid packets preserve good entries. Duplicate content does not add a snapshot even if its label is changed. A historical duplicate does not change the active snapshot. An operator-configured legacy file can carry extra envelope and item metadata; only the documented fields are projected. Browser imports reject extra fields. New admission and saved packets cannot use a cutoff later than today in Shanghai. Chart previews and new runs can display a chart for the same symbol dated on or before the research date. A chart alone never qualifies a run for research. Historical runs retain the chart originally captured at admission, even when newer prices become available.
 
 The optional daily schedule is initially off and uses the Shanghai timezone.
 Old schedule drafts never enable it. Scheduled synchronization works only
@@ -146,8 +150,21 @@ An authorized source supplies each file. The normalized shape is
 `{asOf, items:[{symbol, chart:{symbol, asOf, source, adjustment:"unadjusted", bars:[...]}}]}`.
 Use the existing OHLCV fields. For a large universe, include one daily bar per
 symbol rather than hundreds of historical bars: the file cap is 32 MB and
-8,000 supported Shanghai/Shenzhen symbols. Matching exact symbol/cutoff reads
-only stored snapshots. Their last-candle date can differ from the cutoff.
+8,000 supported Shanghai/Shenzhen symbols. The data-management chart reader
+requires the exact symbol and snapshot date. In research, a matching embedded
+chart is used only if eligible; otherwise the preview and new admission look
+for a recent already accepted snapshot in the selected directory. The chart’s
+cutoff and last daily bar may both predate the research date.
+
+Today's cutoff is ineligible before the regular closing auction ends at 15:00
+Beijing time ([Shanghai](https://www.sse.com.cn/lawandrules/sselawsrules2025/stocks/exchange/c/c_20260424_10816482.shtml),
+[Shenzhen](https://docs.static.szse.cn/www/lawrules/rule/trade/current/W020260424690713155663.pdf#page=7),
+[Beijing](https://www.bse.cn/jygl_list/200028217.html)). A saved snapshot's receipt must also be at or after its last
+bar's regular close; waiting past 15:00 does not turn a previously saved
+intraday bar into a closing bar. A direct operator file has no such receipt
+and cannot supply a same-day closing bar. The plugin neither computes an
+exchange trading calendar nor claims the selected file is the newest
+exchange publication. It does not query live prices.
 
 Press **同步行情** for the latest dated file through today in Shanghai.
 The host rechecks the selected directory at click time and validates the

@@ -12,7 +12,7 @@ const A='ta-'+'a'.repeat(32),B='ta-'+'b'.repeat(32),C='ta-'+'c'.repeat(32)
 const old={symbol:'600519.SH',asOf:'2026-01-02'}
 const target={symbol:'000858.SZ',asOf:'2026-01-02'}
 const follow={requestId:'followup-0001',text:'A 上一份为什么没有现金流？不要重跑。'}
-const future={requestId:'research-0001',text:'再研究五粮液'}
+const future={requestId:'research-0001',text:'按 2026-01-02 再研究五粮液'}
 const nowPublished={kind:'published',text:'某项证据不足',limitations:['缺现金流'],evidenceIds:['e1']}
 const done={status:'completed',report:{kind:'published',synthesis:nowPublished,risk:nowPublished}}
 async function until(predicate) {

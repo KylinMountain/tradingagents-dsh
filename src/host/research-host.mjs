@@ -110,7 +110,8 @@ const maxPacket=48_000
 function operatorPacket(value){
   if(!value||typeof value!=='object'||Array.isArray(value))return value
   return {symbol:value.symbol,asOf:value.asOf,version:value.version,
-    items:Array.isArray(value.items)?value.items.map(item=>({id:item?.id,summary:item?.summary})):value.items,
+    items:Array.isArray(value.items)?value.items.map(item=>({id:item?.id,summary:item?.summary,
+      ...(item&&Object.hasOwn(item,'publishedOn')&&{publishedOn:item.publishedOn})})):value.items,
     ...(value.coverage===undefined?{}:{coverage:value.coverage}),
     ...(value.chart===undefined?{}:{chart:value.chart})}
 }
@@ -126,8 +127,9 @@ function packetFor(evidence,{strictChart=false}={}){
   for(const item of evidence.items){
     if(typeof item?.id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(item.id)||ids.has(item.id)||
       typeof item.summary!=='string'||!item.summary.trim()||item.summary.length>1200||
-      Object.keys(item).sort().join()!=='id,summary')return undefined
-    ids.add(item.id);items.push({id:item.id,summary:item.summary})
+      !['id,summary','id,publishedOn,summary'].includes(Object.keys(item).sort().join())||
+      Object.hasOwn(item,'publishedOn')&&(!validDate(item.publishedOn)||item.publishedOn>asOf))return undefined
+    ids.add(item.id);items.push({id:item.id,summary:item.summary,...(item.publishedOn&&{publishedOn:item.publishedOn})})
   }
   if(strictChart&&evidence.chart!=null){
     const c=evidence.chart
@@ -450,9 +452,12 @@ async function permittedNativeModel(ctx,config) {
   if(!ctx.llm.listProviders().some(provider=>provider.id===selected.provider)) return false
   return (await ctx.get('credentials')?.describe(config.credentialRef))?.configured===true
 }
+// Publication dates are an admission guard and part of the private pin; the
+// domain's existing evidence projection to Agents remains id + summary.
+const researchItems=evidence=>evidence.items.map(({id,summary})=>({id,summary}))
 function encodeRequest(row,evidence) {
   return JSON.stringify({runId:row.runId,rootSessionId:row.rootSessionId,
-    evidenceVersion:row.evidenceVersion,symbol:row.symbol,asOf:row.asOf,question:row.researchQuestion,evidence:{version:evidence.version,items:evidence.items}})
+    evidenceVersion:row.evidenceVersion,symbol:row.symbol,asOf:row.asOf,question:row.researchQuestion,evidence:{version:evidence.version,items:researchItems(evidence)}})
 }
 function makeStore(dir) {
   const path=id=>join(dir,id+'.json')
@@ -548,7 +553,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       if(!evidence)return sourceUnavailable('EVIDENCE_UNAVAILABLE')
       if(!await authorizeModel(ctx,config))return sourceUnavailable('AUTHORIZED_MODEL_UNAVAILABLE')
       const run=domain?await domain.openRun(owner,{runId,symbol:input.symbol,asOf:input.asOf,selected:config.selectedAnalysts},{
-        read:async()=>({version:evidence.version,items:evidence.items}),
+        read:async()=>({version:evidence.version,items:researchItems(evidence)}),
       }):undefined
       const row={...input, question:undefined,researchQuestion:input.question, inputFingerprint:hash(input),runId,
         rootSessionId:randomUUID(),evidenceVersion:run?.evidenceVersion??hash({symbol:evidence.symbol,asOf:evidence.asOf,version:evidence.version,items:evidence.items}),status:'starting',run,stageTasks:{},roleTasks:{},timeline:[],chart:evidence.chart,snapshotSha256:evidence.snapshotSha256}
