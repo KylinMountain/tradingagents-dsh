@@ -41,9 +41,9 @@
     }
   },
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "node tools/build.mjs",
     "test": "node --test tests/research/*.test.mts tests/ui/*.test.mts tests/host/*.test.mjs",
-    "pack:check": "node scripts/check-pack.mjs"
+    "pack:check": "node tests/pack.test.mjs"
   },
   "devDependencies": {
     "esbuild": "0.25.12"
