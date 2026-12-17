@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {mkdtemp,writeFile,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {createResearchService,resolveStockQuestion} from '../../src/host/research-host.mjs'
+import {createResearchService,resolveStockQuestion,mountResearchRoute,researchPath,stockResolverPath} from '../../src/host/research-host.mjs'
 
 const rows=[{symbol:'600519.SH',name:'贵州茅台',aliases:['茅台'],asOf:'2025-12-01'},{symbol:'000001.SZ',name:'平安银行'}]
 test('known name, alias, and canonical or numeric code resolve deterministically',()=>{
@@ -25,4 +25,27 @@ test('resolver uses independent owned sources, never requests a model, and never
   assert.deepEqual(await service.resolve('茅台'),[{symbol:'600519.SH',name:'贵州茅台',asOf:'2025-12-02'}])
   assert.deepEqual(await service.resolve('平安银行'),[{symbol:'000001.SZ',name:'平安银行'}])
   assert.deepEqual(await service.resolve('未知'),[])
+})
+
+test('owner-only POST resolution is separate from POST research admission',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'ta-stock-http-'));t.after(()=>rm(dir,{recursive:true,force:true}))
+  const stockIndexFile=join(dir,'stocks.json')
+  await writeFile(stockIndexFile,JSON.stringify(rows))
+  const routes=new Map()
+  const dispose=mountResearchRoute({
+    webServer:{register(r){routes.set(r.path,r);return ()=>routes.delete(r.path)}},
+    agentDefaultModel:{currentSelection:()=>assert.fail('no model preflight')},
+  },{stockIndexFile})
+  t.after(dispose)
+  async function post(path,json){
+    const route=routes.get(path)
+    assert.equal(route.auth,'required')
+    const req={method:'POST',headers:{'content-type':'application/json'},async *[Symbol.asyncIterator](){yield JSON.stringify(json)}}
+    const res={writeHead(status){this.status=status},end(s){this.body=JSON.parse(s)}}
+    await route.handler(req,res,{principal:{kind:'owner'}})
+    return res
+  }
+  assert.deepEqual((await post(stockResolverPath,{query:'茅台'})).body,{ok:true,matches:[{symbol:'600519.SH',name:'贵州茅台'}]})
+  assert.equal((await post(stockResolverPath,{query:'茅台',symbol:'600519.SH'})).status,422)
+  assert.equal((await post(researchPath,{requestId:'valid-request-001',symbol:'600519.SH',asOf:'2025-12-01',question:'茅台怎么样'})).body.code,'RECEIPT_STORE_UNCONFIGURED')
 })

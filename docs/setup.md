@@ -51,7 +51,7 @@ The packet matches the requested `symbol` and `asOf`: `{"symbol":"600000.SH","as
 
 ### Resolve a stock from the research question
 
-The owner-only resolver uses authorized catalog symbols and the configured evidence
+The owner-only `POST /api/tradingagents/research/resolve` takes `{"query":"…"}` in the request body and uses authorized catalog symbols and the configured evidence
 packet. For matching company names and aliases, the Host can also set an absolute
 `stockIndexFile` in the TradingAgents row (private, operator-maintained JSON):
 `[{"symbol":"600000.SH","name":"浦发银行","aliases":["浦发"]}]`.

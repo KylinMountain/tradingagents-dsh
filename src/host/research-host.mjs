@@ -4,6 +4,7 @@ import { isAbsolute, join } from 'node:path'
 import { dailyRule, dueToday, nextDue, scheduledAction, validBaoSymbol, validTime } from './daily-sync.mjs'
 
 export const researchPath = '/api/tradingagents/research'
+export const stockResolverPath = researchPath+'/resolve'
 const requestIdPattern = /^[a-zA-Z0-9_-]{12,128}$/
 const runPattern = /^ta-[0-9a-f]{32}$/
 const coordinator = 'ta-coordinator'
@@ -746,6 +747,17 @@ export function mountResearchRoute(ctx,config,domain,baoStock,market) {
       return service.step(args.runId,exec.agent,exec.signal)
     },
   })
+  const disposeResolver=ctx.webServer.register({kind:'exact',path:stockResolverPath,auth:'required',async handler(req,res,peer){
+    if(peer?.principal?.kind!=='owner')return respond(res,403,{ok:false,code:'OWNER_REQUIRED',retrySafe:false})
+    if(req.method!=='POST')return respond(res,405,{ok:false,code:'METHOD_NOT_ALLOWED',retrySafe:false})
+    try{
+      const raw=await body(req)
+      const matches=raw&&Object.keys(raw).join()==='query'?await service.resolve(raw.query):undefined
+      return respond(res,matches?200:422,matches?{ok:true,matches}:sourceUnavailable('INVALID_INPUT'))
+    }catch{
+      return respond(res,503,{ok:false,code:'HOST_STATE_UNAVAILABLE',retrySafe:false})
+    }
+  }})
   const disposeRoute=ctx.webServer.register({kind:'exact',path:researchPath,auth:'required',async handler(req,res,peer){
     // DSH Connection verified the credential, Host and Origin; do not
     // accept an identity, credential, scope or route from the JSON body.
@@ -757,10 +769,6 @@ export function mountResearchRoute(ctx,config,domain,baoStock,market) {
       }
       if(req.method==='GET'){
         const params=new URL(req.url,'http://localhost').searchParams
-        if(params.has('query')){
-          const matches=params.size===1?await service.resolve(params.get('query')):undefined
-          return respond(res,matches?200:422,matches?{ok:true,matches}:sourceUnavailable('INVALID_INPUT'))
-        }
         const requestId=params.get('requestId')
         if(requestId!==null){
           const result=await service.recover(requestId)
@@ -782,5 +790,5 @@ export function mountResearchRoute(ctx,config,domain,baoStock,market) {
       return respond(res,503,{ok:false,code:'HOST_STATE_UNAVAILABLE',retrySafe:false})
     }
   }})
-  return ()=>{clearInterval(timer);timerCancellation.abort();disposeData?.();disposeRoute?.();disposeTool?.()}
+  return ()=>{clearInterval(timer);timerCancellation.abort();disposeData?.();disposeResolver?.();disposeRoute?.();disposeTool?.()}
 }
