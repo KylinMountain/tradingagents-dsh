@@ -79,7 +79,10 @@ The authenticated DSH owner can import an explicitly selected JSON packet (maxim
 
 The operator may set an absolute `dataDirectory`; otherwise the private catalog is saved inside `receiptDirectory/data`. Use a single DSH Host process per catalog and put both directories outside the agent workspace. The catalog is written atomically and bounded at 128 snapshots. Invalid packets preserve good entries. Duplicate content does not add a snapshot even if its label is changed. A historical duplicate does not change the active snapshot. An operator-configured legacy file can carry extra envelope and item metadata; only the documented fields are projected. Browser imports reject extra fields. New admission and saved packets cannot use a cutoff later than today in Shanghai. Later chart previews and starts use the most recent retained snapshot matching the exact symbol and cutoff date; existing runs retain their own admitted evidence and chart.
 
-Trading-day time preferences can be saved for Asia/Shanghai only. An old non-Shanghai or malformed preference displays the disabled Shanghai default without modifying the stored catalog. Synchronization scheduling is not runnable in this package: it has neither a verified trading calendar nor an independent synchronization executor. There is no cron or next-run estimate. The optional BaoStock action below runs only on demand.
+The optional daily schedule is initially off and uses the Shanghai timezone.
+Old schedule drafts never enable it. Scheduled synchronization works only
+with the authorized local market directory described below; BaoStock remains
+manual. No cron, external provider query, model, or research is triggered.
 
 For an operator who already has a locally authorized daily CSV, configure `legacyChartCsvFile` to its absolute path and put the explicit chart `symbol`, `asOf`, `source` and `adjustment` in `evidenceFile` (omit `chart.bars` in this mode). Manual sync reads only these two fixed files. The CSV uses the old project's `Date,Open,High,Low,Close,Volume` fields; this standalone reader handles plain numeric CSV, not arbitrary legacy output. It sorts by date, rejects duplicate/invalid/out-of-window rows in the normal validator, and does not treat chart bars as research evidence. The browser cannot supply a CSV path. No legacy server, Python environment, network provider or cache is required.
 
@@ -113,3 +116,55 @@ through the default local DSH subprocess service. This is managed execution, not
 response, timeout or cancellation before catalog commit leaves the previous
 snapshot intact. Imported prices are unadjusted. No background refresh,
 automatic research run or trade is started. Cancellation cannot undo an already committed snapshot. A missing or mismatched SDK is reported as unavailable without fetching.
+
+### Authorized market directory and daily synchronization
+
+Set the absolute `dataDirectoryRoot` on the operator-owned
+`tradingagents-terminal` row. This authorizes one directory tree on the Host,
+not a browser-selected path. Data Management chooses the root or one existing
+direct subdirectory; only safe directory names appear in the selector.
+Market snapshots are stored separately in the private receipt directory
+(`market-snapshots`), never in the input directory. Neither the directory
+nor the snapshots become analyst evidence automatically.
+
+The selected directory may contain daily files named `market-YYYY-MM-DD.json`.
+An authorized source supplies each file. The normalized shape is
+`{asOf, items:[{symbol, chart:{symbol, asOf, source, adjustment:"unadjusted", bars:[...]}}]}`.
+Use the existing OHLCV fields. For a large universe, include one daily bar per
+symbol rather than hundreds of historical bars: the file cap is 32 MB and
+8,000 supported Shanghai/Shenzhen symbols. Matching exact symbol/cutoff reads
+only stored snapshots. Their last-candle date can differ from the cutoff.
+
+Manual and scheduled directory sync can select one symbol or everything in
+the source file. “All” does not mean complete market coverage; the coverage
+count is measured, and completeness is unverified. No per-symbol network
+fan-out runs. The timer picks the most recent existing authorized filename
+through today in Shanghai, including an operator-supplied same-day file.
+Empty/deduplicated selections are not fabricated prices or exchange holidays.
+Earlier closed-date limits for BaoStock remain unchanged.
+
+An enabled timer only runs while the same DSH Web Host stays open. It makes at
+most one automatic attempt per Shanghai calendar day, claims the day
+durably before writing, and never catches up missed times. A crash after
+claim is shown as interrupted and may be retried manually; disabling after
+an attempt has already started does not undo an applied snapshot. A busy
+manual synchronization blocks the scheduled attempt rather than launching
+overlapping work. The UI shows the next eligible time and last known
+result, not a guarantee of a successful ingestion.
+
+Use one active DSH Web Host per private plugin state directory. The catalog
+and daily claim are designed for one writer and do not provide cross-process
+locking. The input root must be explicitly configured; the default private
+location described above is for output only.
+
+Synthetic shape example for `market-2026-01-09.json` (not market data):
+
+```json
+{
+  "asOf": "2026-01-09",
+  "items": [
+    {"symbol":"600000.SH","chart":{"symbol":"600000.SH","asOf":"2026-01-09","source":"authorized-example","adjustment":"unadjusted","bars":[{"date":"2026-01-09","open":10,"high":12,"low":9,"close":11,"volume":100}]}},
+    {"symbol":"000001.SZ","chart":{"symbol":"000001.SZ","asOf":"2026-01-09","source":"authorized-example","adjustment":"unadjusted","bars":[{"date":"2026-01-09","open":20,"high":21,"low":18,"close":19,"volume":120}]}}
+  ]
+}
+```

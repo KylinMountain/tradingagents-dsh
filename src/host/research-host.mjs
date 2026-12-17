@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, open, unlink, readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
+import { dailyRule, dueToday, nextDue, scheduledAction, validBaoSymbol, validTime } from './daily-sync.mjs'
 
 export const researchPath = '/api/tradingagents/research'
 const requestIdPattern = /^[a-zA-Z0-9_-]{12,128}$/
@@ -155,14 +156,15 @@ async function evidenceFor(config,input,{keepCoverage=false}={}){
   const packet=packetFor(projected)
   return packet?.symbol===input.symbol&&packet.asOf===input.asOf?packet:undefined
 }
-function createDataStore(config,baoStock){
+export function createDataStore(config,baoStock,market,{clock=Date.now,startedAt=clock()}={}){
   const base=config.dataDirectory??(typeof config.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)
     ?join(config.receiptDirectory,'data'):undefined)
   const configured=typeof base==='string'&&isAbsolute(base)
   const sourceConfigured=typeof config.evidenceFile==='string'&&isAbsolute(config.evidenceFile)
   const path=configured?join(base,'catalog.json'):undefined
   const blank=()=>({entries:[],lastAttempt:null,schedule:null})
-  let tail=Promise.resolve(),fetchPending=false
+  let tail=Promise.resolve(),fetchPending=false,pending=0,activeDay=null,skippedDay=null,fastState,bootstrap
+  const scheduleState=({schedule,scheduleLastRun})=>({schedule,scheduleLastRun})
   async function read(){
     if(!path)return blank()
     try{return await readJson(path,8_000_000)}catch(error){if(error?.code==='ENOENT')return blank();throw error}
@@ -173,17 +175,36 @@ function createDataStore(config,baoStock){
     await writeFile(tmp,JSON.stringify(db),{flag:'wx',mode:0o600,flush:true})
     if(signal?.aborted){await unlink(tmp);return false}
     await rename(tmp,path)
+    fastState=scheduleState(db)
     return true
   }
   const defaultSchedule={enabled:false,status:'disabled',time:'19:30',timezone:'Asia/Shanghai',days:'trading-days'}
-  const validTime=value=>typeof value==='string'&&/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(value)
-  function view(db){
-    const schedule=db.schedule?.timezone==='Asia/Shanghai'&&db.schedule.days==='trading-days'&&validTime(db.schedule.time)
-      ?{...defaultSchedule,status:'unavailable',time:db.schedule.time}:defaultSchedule
+  const canMarket=()=>configured&&!!market?.configured()
+  const canBao=()=>configured&&sourceConfigured&&!!baoStock?.configured()
+  async function sourceReady(selection){
+    if(!canMarket())return false
+    try{await market.list(selection??undefined,{strict:true});return true}catch{return false}
+  }
+  async function view(db){
+    const rule=dailyRule(db.schedule)
+    const selection=typeof db.marketSelection==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(db.marketSelection)?db.marketSelection:null
+    const readable=await sourceReady(selection)
+    const last=db.scheduleLastRun
+    const lastRun=last?.status==='claimed'&&activeDay!==last.day?{...last,status:'interrupted'}:last??null
+    const schedule=rule?{...rule,status:!rule.enabled?'disabled':readable?'ready':'unavailable',
+      nextRun:rule.enabled&&readable?nextDue(rule,clock(),lastRun?.day):null,lastRun}
+      :db.schedule?.timezone==='Asia/Shanghai'&&db.schedule.days==='trading-days'&&validTime(db.schedule.time)
+        ?{...defaultSchedule,status:'unavailable',time:db.schedule.time}:defaultSchedule
     const snapshots=db.entries.map(({metadata})=>metadata).reverse()
-    return {ok:true,configured,sourceConfigured,baoStockConfigured:configured&&sourceConfigured&&!!baoStock?.configured(),latest:snapshots[0]??null,snapshots,lastAttempt:db.lastAttempt,
-      lastSuccess:snapshots[0]?.importedAt??null,lastFailure:db.lastFailure??null,
-      schedule}
+    const options=canMarket()?await market.choices().catch(()=>[]):[]
+    const metadata=canMarket()?(await market.view(selection??undefined).catch(()=>null))?.latest:null
+    const marketSnapshot=metadata?{asOf:metadata.asOf,scope:metadata.scope,
+      ...(metadata.symbol?{symbol:metadata.symbol}:{}),coverage:{status:'unverified',symbols:metadata.symbolCount},
+      sha256:metadata.version.replace(/^market-/,''),importedAt:metadata.syncedAt}:null
+    return {ok:true,configured,sourceConfigured,baoStockConfigured:canBao(),
+      marketSourceConfigured:readable,dataDirectory:{configured:canMarket(),selection,choices:options},
+      marketSnapshot,latest:snapshots[0]??null,snapshots,lastAttempt:db.lastAttempt,
+      lastSuccess:snapshots[0]?.importedAt??null,lastFailure:db.lastFailure??null,schedule}
   }
   async function change(value,signal){
     if(!configured)return {ok:false,code:'DATA_NOT_CONFIGURED'}
@@ -192,19 +213,47 @@ function createDataStore(config,baoStock){
     async function fail(code){
       db.lastAttempt={at,status:'failed',code};db.lastFailure=db.lastAttempt;await write(db);return {ok:false,code}
     }
+    if(value?.action==='set_directory'){
+      if(Object.keys(value).sort().join()!=='action,selection'||!canMarket())
+        return {ok:false,code:'MARKET_NOT_CONFIGURED'}
+      if(value.selection!==null&&!(await market.choices()).includes(value.selection))
+        return {ok:false,code:'MARKET_INVALID_INPUT'}
+      db.marketSelection=value.selection
+      await write(db);return view(db)
+    }
     if(value?.action==='schedule'){
-      if(value.enabled!==false)return {ok:false,code:'SCHEDULE_UNAVAILABLE'}
-      if(Object.keys(value).sort().join()!=='action,days,enabled,time,timezone'||
-         !validTime(value.time)||value.days!=='trading-days'||value.timezone!=='Asia/Shanghai')
-        return {ok:false,code:'INVALID_INPUT'}
-      db.schedule={time:value.time,timezone:value.timezone,days:value.days}
+      if(value.days==='trading-days'||value.days===undefined&&value.enabled===true){
+        if(value.enabled!==false)return {ok:false,code:'SCHEDULE_UNAVAILABLE'}
+        if(Object.keys(value).sort().join()!=='action,days,enabled,time,timezone'||
+           !validTime(value.time)||value.timezone!=='Asia/Shanghai')return {ok:false,code:'INVALID_INPUT'}
+        db.schedule={time:value.time,timezone:value.timezone,days:value.days}
+      }else{
+        if(Object.keys(value).some(k=>!['action','enabled','days','timezone','time','scope','source','symbol','lookbackDays'].includes(k)))
+          return {ok:false,code:'INVALID_INPUT'}
+        const rule=dailyRule(value)
+        if(!rule)return {ok:false,code:'INVALID_INPUT'}
+        if(rule.enabled&&!await sourceReady(db.marketSelection))return {ok:false,code:'SCHEDULE_UNAVAILABLE'}
+        db.schedule={...rule,savedAt:clock()}
+      }
+      await write(db);return view(db)
+    }
+    if(value?.action==='sync_market'){
+      const {asOf,scope='all',symbol}=value
+      if(Object.keys(value).some(k=>!['action','asOf','scope','symbol'].includes(k))||
+        !validDate(asOf)||asOf>shanghaiToday()||!['all','single'].includes(scope)||
+        (scope==='single'?!validBaoSymbol(symbol):symbol!==undefined))return {ok:false,code:'MARKET_INVALID_INPUT'}
+      if(!canMarket())return fail('MARKET_NOT_CONFIGURED')
+      const result=await market.sync({asOf,scope,selection:db.marketSelection??undefined,symbol},signal)
+      if(signal.aborted||result.code==='MARKET_CANCELLED')return {ok:false,code:'MARKET_CANCELLED'}
+      if(!result.ok)return fail(result.code)
+      db.lastAttempt={at:new Date(clock()).toISOString(),status:result.same?'unchanged':'saved'}
       await write(db);return view(db)
     }
     let raw,source
     if(value?.action==='fetch_baostock'){
       const {symbol,start,asOf}=value
       if(Object.keys(value).sort().join()!=='action,asOf,start,symbol'||
-        typeof symbol!=='string'||!/^(?:(?:600|601|603|605|688)\d{3}\.SH|(?:000|001|002|003|300|301)\d{3}\.SZ)$/.test(symbol)||!validDate(start)||!validDate(asOf)||
+        !validBaoSymbol(symbol)||!validDate(start)||!validDate(asOf)||
         start>asOf||asOf>=shanghaiToday()||Date.parse(asOf)-Date.parse(start)>120*86_400_000)
         return {ok:false,code:'INVALID_INPUT'}
       if(!sourceConfigured||!baoStock?.configured())return fail('BAOSTOCK_NOT_CONFIGURED')
@@ -259,11 +308,63 @@ function createDataStore(config,baoStock){
       const entry=(await read()).entries.findLast(({packet})=>packet.symbol===input.symbol&&packet.asOf===input.asOf)
       return entry?{...entry.packet,snapshotSha256:entry.metadata.sha256}:undefined
     },
+    async chart(input){
+      if(!canMarket())return null
+      const state=await read()
+      return await market.chart(input,state.marketSelection??undefined)
+    },
     change(value,signal=new AbortController().signal){
-      const isFetch=value?.action==='fetch_baostock'
+      const isFetch=value?.action==='fetch_baostock'||value?.action==='sync_market'
       if(fetchPending)return Promise.resolve({ok:false,code:'BAOSTOCK_BUSY'})
       if(isFetch)fetchPending=true
-      const task=tail.then(()=>change(value,signal)).finally(()=>{if(isFetch)fetchPending=false})
+      pending++
+      const task=tail.then(()=>change(value,signal)).finally(()=>{pending--;if(isFetch)fetchPending=false})
+      tail=task.catch(()=>{})
+      return task
+    },
+    async tick(signal){
+      if(!configured||signal.aborted||activeDay)return
+      const now=clock()
+      const db=fastState??await (bootstrap??=read().then(state=>fastState??=scheduleState(state)).finally(()=>{bootstrap=undefined}))
+      const rule=dailyRule(db.schedule)
+      if(!rule?.enabled||!canMarket()||!Number.isFinite(db.schedule.savedAt))return
+      const day=dueToday(rule,{now,startedAt,savedAt:db.schedule.savedAt,lastDay:db.scheduleLastRun?.day})
+      if(!day||skippedDay===day||signal.aborted||activeDay)return
+      if(pending){
+        skippedDay=day
+        const skipped=tail.then(async()=>{
+          if(signal.aborted)return
+          const state=await read()
+          if(state.schedule?.savedAt!==db.schedule.savedAt||state.scheduleLastRun?.day===day)return
+          state.scheduleLastRun={day,at:new Date(clock()).toISOString(),status:'skipped_busy'}
+          await write(state)
+        })
+        tail=skipped.catch(()=>{})
+        return skipped
+      }
+      // Reserve the serialization lane before any further I/O.
+      activeDay=day;pending++;fetchPending=true
+      const task=tail.then(async()=>{
+        const state=await read()
+        if(signal.aborted||state.schedule?.savedAt!==db.schedule.savedAt||state.scheduleLastRun?.day===day)return
+        state.scheduleLastRun={day,at:new Date(clock()).toISOString(),status:'claimed'}
+        await write(state)
+        let result,status
+        try{
+          const dates=await market.list(state.marketSelection??undefined,{strict:true})
+          const latest=dates.filter(item=>item.asOf<=day).map(item=>item.asOf).sort().at(-1)
+          // A missing daily file is not proof of an exchange holiday.
+          if(latest){
+            result=await change(scheduledAction(rule,latest),signal)
+            status=result.ok?(result.lastAttempt?.status==='unchanged'?'no_new_data':'completed'):'failed'
+          }else status='no_new_data'
+        }catch{result={ok:false,code:'MARKET_SOURCE_UNAVAILABLE'};status='failed'}
+        if(signal.aborted)return // Claimed is interpreted as interrupted after restart.
+        const completed=await read()
+        completed.scheduleLastRun={day,at:new Date(clock()).toISOString(),status,
+          ...(result&&!result.ok?{code:result.code}:{})}
+        await write(completed)
+      }).finally(()=>{activeDay=null;pending--;fetchPending=false})
       tail=task.catch(()=>{})
       return task
     },
@@ -556,13 +657,26 @@ async function body(req,max=8192) {
   try{return JSON.parse(Buffer.concat(chunks).toString('utf8'))} catch {return undefined}
 }
 
-export function mountResearchRoute(ctx,config,domain,baoStock) {
-  const data=createDataStore(config??{},baoStock)
+export function mountResearchRoute(ctx,config,domain,baoStock,market) {
+  const data=createDataStore(config??{},baoStock,market)
+  const timerCancellation=new AbortController()
+  const timer=setInterval(()=>{void data.tick(timerCancellation.signal).catch(()=>{})},5000)
+  timer.unref?.()
   const service=createResearchService(ctx,config,{domain,data})
   const disposeData=ctx.webServer.register({kind:'exact',path:dataPath,auth:'required',async handler(req,res,peer){
     if(peer?.principal?.kind!=='owner')return respond(res,403,{ok:false,code:'OWNER_REQUIRED'})
     try{
-      if(req.method==='GET')return respond(res,200,await data.view())
+      if(req.method==='GET'){
+        const params=new URL(req.url??dataPath,'http://localhost').searchParams
+        if(params.size){
+          const symbol=params.get('symbol'),asOf=params.get('asOf')
+          if(params.size!==2||!validBaoSymbol(symbol)||!validDate(asOf)||asOf>shanghaiToday())
+            return respond(res,422,{ok:false,code:'MARKET_INVALID_INPUT'})
+          const chart=await data.chart({symbol,asOf})
+          return respond(res,200,{ok:true,chart})
+        }
+        return respond(res,200,await data.view())
+      }
       if(req.method==='POST'){
         const cancellation=new AbortController()
         const onClose=()=>{if(!res.writableEnded)cancellation.abort()}
@@ -618,5 +732,5 @@ export function mountResearchRoute(ctx,config,domain,baoStock) {
       return respond(res,503,{ok:false,code:'HOST_STATE_UNAVAILABLE',retrySafe:false})
     }
   }})
-  return ()=>{disposeData?.();disposeRoute?.();disposeTool?.()}
+  return ()=>{clearInterval(timer);timerCancellation.abort();disposeData?.();disposeRoute?.();disposeTool?.()}
 }

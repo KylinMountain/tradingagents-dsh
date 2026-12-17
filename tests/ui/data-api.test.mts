@@ -22,7 +22,7 @@ test('sends only packet bytes as parsed JSON and refuses unsupported scheduling'
   })
   await client.read()
   await client.act({action:'import',packet:{version:'TEST-DATA'}})
-  const schedule={action:'schedule',time:'18:00',timezone:'Asia/Shanghai',days:'trading-days',enabled:false} as const
+  const schedule={action:'schedule',time:'18:00',timezone:'Asia/Shanghai',days:'daily',scope:'market',enabled:false} as const
   await assert.rejects(client.act(schedule),/没有采集服务/)
   assert.deepEqual(requests,[undefined,{action:'import',packet:{version:'TEST-DATA'}},schedule])
 })
@@ -76,4 +76,36 @@ test('fetches BaoStock only with scoped symbol and dates, decoding verified snap
   assert.equal(result.baoStockConfigured,true)
   assert.equal(result.latest?.source,'baostock')
   assert.equal(result.latest?.hasChart,true)
+})
+
+test('single and all-directory requests preserve exactly the chosen scope',async()=>{
+  const requests:unknown[]=[]
+  const client=createDataClient(async(_url,options)=>{
+    requests.push(JSON.parse(String(options?.body)))
+    return json({...state,marketSourceConfigured:true, dataDirectory:{configured:true,selection:'nightly',choices:['nightly']},
+      marketSnapshot:{asOf:'2026-01-05',scope:'all',importedAt:'2026-01-05T00:00:00Z',coverage:{status:'unverified',symbols:12}},
+      schedule:{enabled:true,scope:'market',days:'daily',timezone:'Asia/Shanghai',time:'19:30',status:'ready',nextRun:'2026-01-06T11:30:00Z',lastRun:null}})
+  })
+  const district={action:'sync_market',scope:'all',asOf:'2026-01-05'} as const
+  const single={...district,scope:'single',symbol:'600000.SH'} as const
+  const result=await client.act(district)
+  await client.act(single)
+  assert.deepEqual(requests,[district,single])
+  assert.equal(result.marketSnapshot?.symbols,12)
+  assert.equal(result.schedule?.scope,'market')
+  assert.equal(result.dataDirectory.selection,'nightly')
+})
+
+test('directory chart GET reads exact persisted identity and last actual bar date',async()=>{
+  const request=[]
+  const client=createDataClient(async(url,options)=>{
+    request.push([url,options?.method])
+    return json({ok:true,chart:{symbol:'600000.SH',asOf:'2026-01-08',source:'Approved local',adjustment:'unadjusted',
+      bars:[{date:'2026-01-05',open:2,high:3,low:1,close:2,volume:10}]}})
+  })
+  const chart=await client.chart('600000.SH','2026-01-08')
+  assert.equal(chart?.lastBarDate,'2026-01-05')
+  assert.deepEqual(request,[['/api/tradingagents/data?symbol=600000.SH&asOf=2026-01-08',undefined]])
+  await assert.rejects(client.chart('000001.SZ','2026-01-08'),/无法核实/)
+  await assert.rejects(createDataClient(async()=>new Response('Forbidden',{status:403})).chart('600000.SH','2026-01-08'),(error:unknown)=>error instanceof DataRefusal&&error.denied)
 })
