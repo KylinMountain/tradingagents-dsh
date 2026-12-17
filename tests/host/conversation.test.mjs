@@ -4,8 +4,10 @@ import { mkdtemp, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as wait } from 'node:timers/promises'
+import { EventEmitter } from 'node:events'
 import { conversationPath, mountConversationRoute } from '../../src/host/conversation.mjs'
 import { conversationStore } from '../../src/host/conversation-store.mjs'
+import { replyStreamPath } from '../../src/host/reply-stream.mjs'
 
 const model=()=>({provider:'local-fixture',model:'fixture'})
 const A='ta-'+'a'.repeat(32),B='ta-'+'b'.repeat(32),C='ta-'+'c'.repeat(32)
@@ -43,25 +45,39 @@ async function fixture(t) {
       return {ok:true,receipt}
     },
   }
-  let listener,currentAgent,route,dispose
+  let currentAgent,dispose,turn=0,step=0,header,masked=false
+  const listeners=new Map(),routes=new Map()
+  function event(type,data,notify=true){
+    const row={type,data}
+    events.push(row)
+    if(notify)listeners.get('session/event')?.(currentAgent.session,row)
+  }
+  function request(){
+    event('step/start',{turn,step:++step})
+    header=masked?{}:{tools:[{name:'ta_respond'}]}
+    event('request/header',{header})
+  }
   const ctx={
-    webServer:{register(row){route=row}},
+    webServer:{register(row){routes.set(row.path,row)}},
     tools:{register(tool){tools.set(tool.name,tool)}},
-    on(name,cb){assert.equal(name,'session/event');listener=cb},
+    on(name,cb){listeners.set(name,cb);return ()=>listeners.delete(name)},
     get(name){assert.equal(name,'agentPresets');return {presetForSession:session=>session.preset}},
     agentDefaultModel:{currentSelection:model},
     agents:{get:id=>currentAgent?.id===id?currentAgent:undefined},
     sessionController:{
       async create({sessionId:id,agentPreset}){
         creates.push(id)
-        currentAgent={id,model:{current:model},session:{id,preset:agentPreset,snapshotEvents:()=>[...events]}}
+        currentAgent={id,model:{current:model},session:{id,preset:agentPreset,snapshotEvents:()=>[...events],requestHeader:()=>header},
+          ctx:{tools:{restrict(rule){assert.deepEqual(rule,{allow:[]});masked=true;return ()=>{masked=false}}}}}
         return {sessionId:id,agentPreset}
       },
       async resolveAgent(){throw Error('Must reuse the live native foreground')},
       async prompt(req){
         prompts.push(req)
-        events.push({type:'turn/start'},{type:'user/message',data:{source:{kind:'user',rpcId:req.requestId}}},
-          {type:'user/message',data:{source:{kind:'runtime-context'}}})
+        event('turn/start',{turn:++turn})
+        event('user/message',{source:{kind:'user',rpcId:req.requestId}})
+        event('user/message',{source:{kind:'runtime-context'}})
+        request()
         return {accepted:true}
       },
     },
@@ -71,22 +87,42 @@ async function fixture(t) {
     dispose=mountConversationRoute(ctx,{receiptDirectory:dir},service,{
       interval:8,authorizeModel:async()=>true,body:async req=>req.value,respond:(_,status,data)=>({status,...data}),
     })
-    assert.equal(route.path,conversationPath)
-    assert.equal(route.auth,'required')
+    assert.equal(routes.get(conversationPath).auth,'required')
+    assert.equal(routes.get(replyStreamPath).auth,'required')
   }
   mount()
   t.after(async()=>{dispose();await rm(dir,{recursive:true,force:true})})
-  const send=(value,kind='owner')=>route.handler({method:value?'POST':'GET',value},{},{principal:{kind}})
+  const send=(value,kind='owner')=>routes.get(conversationPath).handler({method:value?'POST':'GET',value},{},{principal:{kind}})
   const turns=async()=>(await send()).turns
   const exec=(name,args,override={})=>tools.get(name).execute(args,{agent:currentAgent,concludeTurn(){},...override})
-  function finish(reason='completed',parts=[]){
-    if(parts.length)events.push({type:'assistant/message',data:{message:{content:parts}}})
-    const event={type:'turn/end',data:{reason:{kind:reason}}}
-    events.push(event)
-    listener(currentAgent.session,event)
+  function committed(parts,extra={},notify=true) {
+    event('assistant/message',{turn,step,message:{content:parts},...extra},notify)
+  }
+  function finish(reason='completed',parts=[],notify=true){
+    if(parts.length)committed(parts,{},notify)
+    event('turn/end',{turn,reason:{kind:reason}},notify)
+  }
+  async function arm(prelude=[]){
+    const call={type:'tool-call',name:'ta_respond',id:'public-reply',arguments:'{}'}
+    committed([...prelude,call])
+    await exec('ta_respond',{},{callId:call.id})
+    assert.equal(masked,true)
+    request()
+  }
+  function frame(value,agent=currentAgent){
+    listeners.get('agent/assistant-stream')({agent,frame:value})
+  }
+  function subscribe(kind='owner',signal){
+    const values=[],res=new EventEmitter()
+    res.writeHead=(status,headers)=>{res.status=status;assert.match(headers['Content-Type'],/^text\/event-stream/)}
+    res.write=raw=>{values.push(JSON.parse(raw.slice(6)));return true}
+    res.end=()=>res.emit('close')
+    const result=routes.get(replyStreamPath).handler({method:'GET'},res,{principal:{kind},signal})
+    return {values,res,result}
   }
   return {dir,ctx,rows,starts,prompts,creates,events,service,send,turns,exec,finish,mount,
-    get agent(){return currentAgent}}
+    arm,frame,subscribe,committed,event,request,
+    get agent(){return currentAgent},get position(){return {turn,step}},get masked(){return masked}}
 }
 
 test('owner stream: A remains readable during B; one new study waits, survives restart and is published once',async t=>{
@@ -106,8 +142,8 @@ test('owner stream: A remains readable during B; one new study waits, survives r
   assert.notEqual(published.report.synthesis.evidenceIds,published.products[0].evidenceIds)
   assert.equal(published.report.synthesis.text,nowPublished.text)
   assert.doesNotMatch(JSON.stringify(published),/hidden-|secret-session/)
-  await f.exec('ta_respond',{text:'原有资料缺现金流'})
-  f.finish()
+  await f.arm()
+  f.finish('completed',[{type:'text',text:'原有资料缺现金流'}])
   assert.equal((await f.turns()).at(-1).reply,'原有资料缺现金流')
   assert.equal(f.rows.get(B).status,'running')
   assert.equal(f.starts.length,0)
@@ -153,6 +189,8 @@ test('reject untrusted owner, foreign and stale calls; only direct native public
   await assert.rejects(f.exec('ta_enqueue_research',{...target,sessionId:'arbitrary'}))
   await assert.rejects(f.exec('ta_read_research',{runId:C}))
   assert.equal((await f.exec('ta_enqueue_research',old)).queued,false)
+  await f.arm([{type:'text',text:'do not publish private draft'}])
+  await assert.rejects(f.exec('ta_enqueue_research',target))
   f.finish('completed',[{type:'thinking',text:'private'},{type:'text',text:'无需重跑。'}])
   await assert.rejects(f.exec('ta_enqueue_research',target))
   assert.equal((await f.turns()).at(-1).reply,'无需重跑。')
@@ -208,6 +246,7 @@ test('a lost foreground turn/end is reconciled from passive history; missing his
   const f=await fixture(t)
   await f.send(follow)
   await until(()=>f.prompts.length===1)
+  await f.arm()
   const original=f.ctx.agents.get
   f.ctx.agents.get=()=>undefined
   f.ctx.sessionController.events=async({address})=>{
@@ -217,8 +256,7 @@ test('a lost foreground turn/end is reconciled from passive history; missing his
   f.mount()
   await until(async()=>(await f.turns()).at(-1).status==='reconciliation_needed')
   assert.equal((await f.send(follow)).turn.status,'reconciliation_needed')
-  f.events.push({type:'assistant/message',data:{message:{content:[{type:'text',text:'已恢复的回复'}]}}},
-    {type:'turn/end',data:{reason:{kind:'completed'}}})
+  f.finish('completed',[{type:'text',text:'已恢复的回复'}],false)
   f.mount()
   await until(async()=>(await f.turns()).at(-1).status==='answered')
   assert.equal((await f.turns()).at(-1).reply,'已恢复的回复')
@@ -245,4 +283,80 @@ test('recover an unbound native id after an early create error, but never replac
   await until(async()=>(await f.turns()).at(-1).status==='failed')
   assert.equal(f.creates.length,1)
   assert.equal(f.prompts.length,1)
+})
+
+test('only owner public text streams; reconnect, replacement, and durable takeover keep one reply',async t=>{
+  const f=await fixture(t)
+  const first=f.subscribe()
+  assert.equal(first.res.status,200)
+  assert.deepEqual(first.values,[{}])
+  assert.equal(f.subscribe('guest').result.status,403)
+  await f.send(follow)
+  await until(()=>f.prompts.length===1)
+  const chunk=(attemptId,revision,index,kind,text,agent)=>f.frame({type:'chunk',attemptId,revision,index,
+    chunk:{type:kind,text,argumentsDelta:text}},agent)
+  f.frame({type:'start',...f.position,attemptId:'private',revision:1})
+  chunk('private',2,0,'text-delta','PRE_PUBLIC_SENTINEL')
+  chunk('private',3,1,'tool-call-delta','TOOL_ARGUMENT_SENTINEL')
+  assert.deepEqual(first.values,[{}])
+  await assert.rejects(f.exec('ta_respond',{text:'not allowed'}))
+  await f.arm([{type:'text',text:'PRE_PUBLIC_SENTINEL'}])
+  f.frame({type:'start',...f.position,attemptId:'approved',revision:4})
+  chunk('approved',5,0,'reasoning-delta','REASONING_SENTINEL')
+  chunk('approved',6,1,'text-delta','第一段')
+  assert.deepEqual(first.values.at(-1),{requestId:follow.requestId,text:'第一段'})
+  chunk('approved',7,2,'text-delta','和第二段')
+  assert.equal((await f.turns()).at(-1).status,'thinking')
+  assert.equal((await f.turns()).at(-1).reply,undefined)
+  const second=f.subscribe()
+  assert.deepEqual(second.values,[{requestId:follow.requestId,text:'第一段和第二段'}])
+  await until(()=>first.values.at(-1).text==='第一段和第二段')
+  // A private/session-forged frame and duplicate revision cannot modify the preview.
+  chunk('approved',8,3,'text-delta','FOREIGN_SENTINEL',{...f.agent})
+  chunk('approved',7,3,'text-delta','STALE_SENTINEL')
+  f.frame({type:'end',attemptId:'approved',revision:8,index:3,outcome:{kind:'committed',eventType:'assistant/attempt'}})
+  assert.deepEqual(first.values.at(-1),{})
+  f.frame({type:'start',...f.position,attemptId:'replacement',revision:9})
+  f.frame({type:'start',...f.position,attemptId:'approved',revision:4})
+  chunk('replacement',10,0,'text-delta','替换')
+  assert.deepEqual(first.values.at(-1),{requestId:follow.requestId,text:'替换'})
+  first.res.emit('close')
+  chunk('replacement',11,1,'text-delta','正文')
+  f.committed([{type:'reasoning',text:'FINAL_REASONING_SENTINEL'},{type:'text',text:'替换正文'}])
+  f.frame({type:'end',attemptId:'replacement',revision:12,index:2,outcome:{kind:'committed',eventType:'assistant/message'}})
+  f.finish()
+  assert.equal(f.masked,false)
+  assert.deepEqual(second.values.at(-1),{requestId:follow.requestId,settled:true})
+  assert.deepEqual(first.values.at(-1),{requestId:follow.requestId,text:'替换'})
+  assert.doesNotMatch(JSON.stringify([first.values,second.values]),/SENTINEL|replacement|approved/)
+  const replies=(await f.turns()).filter(row=>row.requestId===follow.requestId)
+  assert.equal(replies.length,1)
+  assert.equal(replies[0].reply,'替换正文')
+  assert.deepEqual(f.subscribe().values,[{}])
+})
+
+test('missing public permit, mixed tools, or interrupted public attempt never become durable replies',async t=>{
+  const f=await fixture(t)
+  const sub=f.subscribe()
+  await f.send(follow)
+  await until(()=>f.prompts.length===1)
+  f.finish('completed',[{type:'text',text:'UNAPPROVED_SENTINEL'}])
+  const one=(await f.turns()).at(-1)
+  assert.equal(one.status,'failed')
+  assert.equal(one.reply,undefined)
+  for(const [part,ending] of [['tool-call','completed'],['text','aborted']]){
+    await f.send({...follow,requestId:'extra-case-'+part})
+    await until(()=>f.prompts.length===(part==='tool-call'?2:3))
+    await f.arm()
+    f.frame({type:'start',...f.position,attemptId:'attempt',revision:1})
+    f.frame({type:'chunk',attemptId:'attempt',revision:2,index:0,chunk:{type:'text-delta',text:'在生成的正文'}})
+    assert.equal(sub.values.at(-1).text,'在生成的正文')
+    if(part==='tool-call')f.frame({type:'chunk',attemptId:'attempt',revision:3,index:1,
+      chunk:{type:'tool-call-delta',argumentsDelta:'TOOL_ARGUMENT_SENTINEL'}})
+    f.finish(ending,[{type:part,text:'UNFINISHED_SENTINEL'}])
+    assert.deepEqual(sub.values.at(-1),{})
+    assert.equal(f.masked,false)
+    assert.equal((await f.turns()).at(-1).reply,undefined)
+  }
+  assert.doesNotMatch(JSON.stringify(sub.values),/SENTINEL/)
 })

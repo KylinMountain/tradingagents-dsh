@@ -30,7 +30,8 @@ export function conversationStore(dir) {
         'seq INTEGER PRIMARY KEY, requestId TEXT NOT NULL UNIQUE, rpcId TEXT NOT NULL UNIQUE,'+
         'jobId TEXT NOT NULL UNIQUE, text TEXT NOT NULL, createdAt TEXT NOT NULL, status TEXT NOT NULL,'+
         'reply TEXT, code TEXT, symbol TEXT, asOf TEXT, evidenceVersion TEXT, pinnedEvidence TEXT, runId TEXT UNIQUE) STRICT;'+
-        'CREATE UNIQUE INDEX IF NOT EXISTS one_running_study ON turns((1)) WHERE '+active+';')
+        'CREATE UNIQUE INDEX IF NOT EXISTS one_running_study ON turns((1)) WHERE '+active+';'+
+        'CREATE TABLE IF NOT EXISTS replyGrant (rpcId TEXT PRIMARY KEY, turn INTEGER NOT NULL, step INTEGER NOT NULL) STRICT;')
       db=connection
       return db
     }catch(error){connection.close();throw error}
@@ -73,8 +74,16 @@ export function conversationStore(dir) {
       return open().prepare('UPDATE turns SET status=?,reply=?,code=? WHERE rpcId=? AND '+openPrompt)
         .run(status,reply,code,rpcId).changes===1
     },
+    grantReply(rpcId,turn,step){
+      return open().prepare('INSERT INTO replyGrant SELECT rpcId,?,? FROM turns WHERE rpcId=? AND '+openPrompt+
+        ' ON CONFLICT(rpcId) DO NOTHING').run(turn,step,rpcId).changes===1
+    },
+    replyGrant(rpcId){
+      return open()?.prepare('SELECT turn,step FROM replyGrant WHERE rpcId=?').get(rpcId)
+    },
     enqueue(rpcId,{symbol,asOf},{evidenceVersion,pinnedEvidence}) {
-      return open().prepare("UPDATE turns SET status='queued',code=NULL,symbol=?,asOf=?,evidenceVersion=?,pinnedEvidence=? WHERE rpcId=? AND "+openPrompt)
+      return open().prepare("UPDATE turns SET status='queued',code=NULL,symbol=?,asOf=?,evidenceVersion=?,pinnedEvidence=? WHERE rpcId=? AND "+openPrompt+
+        ' AND NOT EXISTS (SELECT 1 FROM replyGrant WHERE replyGrant.rpcId=turns.rpcId)')
         .run(symbol,asOf,evidenceVersion,JSON.stringify(pinnedEvidence),rpcId).changes===1
     },
     active(){
