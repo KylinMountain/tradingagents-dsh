@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, open, readFile, readdir, rename, writeFile } from 'node:fs/promises'
+import { mkdir, open, unlink, readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 
 export const researchPath = '/api/tradingagents/research'
@@ -144,34 +144,36 @@ function packetFor(evidence,{strictChart=false}={}){
   }
   return {symbol,asOf,version:evidence.version,items,chart,coverage}
 }
-async function evidenceFor(config,input){
+async function evidenceFor(config,input,{keepCoverage=false}={}){
   if(typeof config.evidenceFile!=='string'||!isAbsolute(config.evidenceFile))return undefined
   let raw
   try{raw=await readJson(config.evidenceFile,maxPacket)}catch{return undefined}
   // A bad optional chart must not invalidate the separately authorized evidence.
   const projected=operatorPacket(raw)
   // Ignore unknown ancillary operator metadata on the historical read-only path.
-  if(projected&&typeof projected==='object')delete projected.coverage
+  if(!keepCoverage&&projected&&typeof projected==='object')delete projected.coverage
   const packet=packetFor(projected)
   return packet?.symbol===input.symbol&&packet.asOf===input.asOf?packet:undefined
 }
-function createDataStore(config){
+function createDataStore(config,baoStock){
   const base=config.dataDirectory??(typeof config.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)
     ?join(config.receiptDirectory,'data'):undefined)
   const configured=typeof base==='string'&&isAbsolute(base)
   const sourceConfigured=typeof config.evidenceFile==='string'&&isAbsolute(config.evidenceFile)
   const path=configured?join(base,'catalog.json'):undefined
   const blank=()=>({entries:[],lastAttempt:null,schedule:null})
-  let tail=Promise.resolve()
+  let tail=Promise.resolve(),fetchPending=false
   async function read(){
     if(!path)return blank()
     try{return await readJson(path,8_000_000)}catch(error){if(error?.code==='ENOENT')return blank();throw error}
   }
-  async function write(db){
+  async function write(db,signal){
     await mkdir(base,{recursive:true,mode:0o700})
     const tmp=path+'.'+randomUUID()+'.tmp'
     await writeFile(tmp,JSON.stringify(db),{flag:'wx',mode:0o600,flush:true})
+    if(signal?.aborted){await unlink(tmp);return false}
     await rename(tmp,path)
+    return true
   }
   const defaultSchedule={enabled:false,status:'disabled',time:'19:30',timezone:'Asia/Shanghai',days:'trading-days'}
   const validTime=value=>typeof value==='string'&&/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(value)
@@ -179,11 +181,11 @@ function createDataStore(config){
     const schedule=db.schedule?.timezone==='Asia/Shanghai'&&db.schedule.days==='trading-days'&&validTime(db.schedule.time)
       ?{...defaultSchedule,status:'unavailable',time:db.schedule.time}:defaultSchedule
     const snapshots=db.entries.map(({metadata})=>metadata).reverse()
-    return {ok:true,configured,sourceConfigured,latest:snapshots[0]??null,snapshots,lastAttempt:db.lastAttempt,
+    return {ok:true,configured,sourceConfigured,baoStockConfigured:configured&&sourceConfigured&&!!baoStock?.configured(),latest:snapshots[0]??null,snapshots,lastAttempt:db.lastAttempt,
       lastSuccess:snapshots[0]?.importedAt??null,lastFailure:db.lastFailure??null,
       schedule}
   }
-  async function change(value){
+  async function change(value,signal){
     if(!configured)return {ok:false,code:'DATA_NOT_CONFIGURED'}
     const db=await read()
     const at=new Date().toISOString()
@@ -199,7 +201,24 @@ function createDataStore(config){
       await write(db);return view(db)
     }
     let raw,source
-    if(value?.action==='sync'&&Object.keys(value).length===1){
+    if(value?.action==='fetch_baostock'){
+      const {symbol,start,asOf}=value
+      if(Object.keys(value).sort().join()!=='action,asOf,start,symbol'||
+        typeof symbol!=='string'||!/^\d{6}\.(SH|SZ)$/.test(symbol)||!validDate(start)||!validDate(asOf)||
+        start>asOf||asOf>shanghaiToday()||Date.parse(asOf)-Date.parse(start)>120*86_400_000)
+        return {ok:false,code:'INVALID_INPUT'}
+      if(!sourceConfigured||!baoStock?.configured())return fail('BAOSTOCK_NOT_CONFIGURED')
+      if(signal.aborted)return {ok:false,code:'BAOSTOCK_CANCELLED'}
+      const evidence=await evidenceFor(config,{symbol,asOf},{keepCoverage:true})
+      if(!evidence)return fail('EVIDENCE_UNAVAILABLE')
+      let bars
+      try{bars=await baoStock.fetch({symbol,start,asOf},signal)}
+      catch{return signal.aborted?{ok:false,code:'BAOSTOCK_CANCELLED'}:fail('BAOSTOCK_UNAVAILABLE')}
+      if(signal.aborted)return {ok:false,code:'BAOSTOCK_CANCELLED'}
+      if(bars===null)return fail('BAOSTOCK_NO_BARS')
+      raw={...evidence,chart:{symbol,asOf,source:'BaoStock',adjustment:'unadjusted',bars}}
+      source='baostock'
+    }else if(value?.action==='sync'&&Object.keys(value).length===1){
       if(!sourceConfigured)return fail('SOURCE_NOT_CONFIGURED')
       try{raw=await readJson(config.evidenceFile,maxPacket)}catch{return fail('SOURCE_UNAVAILABLE')}
       if(config.legacyChartCsvFile!==undefined){
@@ -217,7 +236,7 @@ function createDataStore(config){
     }else if(value?.action==='import'&&Object.keys(value).sort().join()==='action,packet'){
       raw=value.packet;source='import'
     }else return {ok:false,code:'INVALID_INPUT'}
-    const packet=packetFor(source==='operator'?operatorPacket(raw):raw,{strictChart:source==='import'})
+    const packet=packetFor(source==='operator'?operatorPacket(raw):raw,{strictChart:source==='import'||source==='baostock'})
     if(!packet||(raw.chart!=null&&!packet.chart))return fail('INVALID_PACKET')
     const {symbol,asOf,version,items,chart,coverage}=packet
     const sha256=hash({symbol,asOf,items,chart,coverage})
@@ -225,12 +244,14 @@ function createDataStore(config){
       const active=db.entries.findLast(entry=>entry.metadata.symbol===symbol&&entry.metadata.asOf===asOf)
       db.lastAttempt={at,status:active.metadata.sha256===sha256?'unchanged':'historical_duplicate',
         matchedSha256:sha256,activeSha256:active.metadata.sha256}
-      await write(db);return view(db)
+      if(!await write(db,source==='baostock'?signal:undefined))return {ok:false,code:'BAOSTOCK_CANCELLED'}
+      return view(db)
     }
     if(db.entries.length>=128)return fail('DATA_CAPACITY')
     db.entries.push({packet,metadata:{symbol,asOf,version,sha256,importedAt:at,source,coverage,hasChart:!!chart}})
     db.lastAttempt={at,status:'saved'}
-    await write(db);return view(db)
+    if(!await write(db,source==='baostock'?signal:undefined))return {ok:false,code:'BAOSTOCK_CANCELLED'}
+    return view(db)
   }
   return {
     async view(){return view(await read())},
@@ -238,8 +259,11 @@ function createDataStore(config){
       const entry=(await read()).entries.findLast(({packet})=>packet.symbol===input.symbol&&packet.asOf===input.asOf)
       return entry?{...entry.packet,snapshotSha256:entry.metadata.sha256}:undefined
     },
-    change(value){
-      const task=tail.then(()=>change(value))
+    change(value,signal=new AbortController().signal){
+      const isFetch=value?.action==='fetch_baostock'
+      if(fetchPending)return Promise.resolve({ok:false,code:'BAOSTOCK_BUSY'})
+      if(isFetch)fetchPending=true
+      const task=tail.then(()=>change(value,signal)).finally(()=>{if(isFetch)fetchPending=false})
       tail=task.catch(()=>{})
       return task
     },
@@ -532,16 +556,22 @@ async function body(req,max=8192) {
   try{return JSON.parse(Buffer.concat(chunks).toString('utf8'))} catch {return undefined}
 }
 
-export function mountResearchRoute(ctx,config,domain) {
-  const data=createDataStore(config??{})
+export function mountResearchRoute(ctx,config,domain,baoStock) {
+  const data=createDataStore(config??{},baoStock)
   const service=createResearchService(ctx,config,{domain,data})
   const disposeData=ctx.webServer.register({kind:'exact',path:dataPath,auth:'required',async handler(req,res,peer){
     if(peer?.principal?.kind!=='owner')return respond(res,403,{ok:false,code:'OWNER_REQUIRED'})
     try{
       if(req.method==='GET')return respond(res,200,await data.view())
       if(req.method==='POST'){
-        const result=await data.change(await body(req,maxPacket+256))
-        return respond(res,result.ok?200:422,result)
+        const cancellation=new AbortController()
+        const onClose=()=>{if(!res.writableEnded)cancellation.abort()}
+        res.once?.('close',onClose)
+        try{
+          const result=await data.change(await body(req,maxPacket+256),cancellation.signal)
+          if(!cancellation.signal.aborted)return respond(res,result.ok?200:422,result)
+          return
+        }finally{res.off?.('close',onClose)}
       }
       return respond(res,405,{ok:false,code:'METHOD_NOT_ALLOWED'})
     }catch{return respond(res,503,{ok:false,code:'DATA_UNAVAILABLE'})}

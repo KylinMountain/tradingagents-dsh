@@ -359,3 +359,44 @@ test('manual sync independently accepts only the configured local daily export',
   }
   assert.deepEqual(order,[])
 })
+
+test('explicit BaoStock fetch preserves admitted evidence, deduplicates and retains the chart on failure',async t=>{
+  const {ctx,config,order}=await fixture(t)
+  let calls=0,supply=chart.bars
+  const adapter={configured:()=>true,async fetch(input,signal){
+    assert.equal(signal.aborted,false);calls++
+    assert.deepEqual(input,{symbol:request.symbol,start:'2026-01-01',asOf:request.asOf})
+    if(supply instanceof Error)throw supply
+    return supply
+  }}
+  let route
+  ctx.webServer={register(r){if(r.path.endsWith('/data'))route=r}}
+  mountResearchRoute(ctx,config,undefined,adapter)
+  async function send(payload){
+    const req={method:payload?'POST':'GET',headers:{'content-type':'application/json'},
+      async *[Symbol.asyncIterator](){yield JSON.stringify(payload)}}
+    const res={writeHead(){},end(str){this.body=JSON.parse(str)}}
+    await route.handler(req,res,{principal:{kind:'owner'}})
+    return res.body
+  }
+  const action={action:'fetch_baostock',symbol:request.symbol,start:'2026-01-01',asOf:request.asOf}
+  assert.equal((await send()).baoStockConfigured,true)
+  assert.equal((await send({...action,symbol:'000001.SZ'})).code,'EVIDENCE_UNAVAILABLE')
+  assert.equal(calls,0)
+  const first=await send(action)
+  assert.equal(first.latest.source,'baostock')
+  assert.equal(first.snapshots.length,1)
+  assert.deepEqual(await servicePreview(ctx,config),{...chart,source:'BaoStock'})
+  assert.equal((await send(action)).lastAttempt.status,'unchanged')
+  supply=null
+  assert.equal((await send(action)).code,'BAOSTOCK_NO_BARS')
+  supply=new Error('provider diagnostic is never returned')
+  assert.deepEqual(await send(action),{ok:false,code:'BAOSTOCK_UNAVAILABLE'})
+  assert.equal((await send()).latest.sha256,first.latest.sha256)
+  const admitted=await createResearchService(ctx,config).start(request)
+  assert.equal(admitted.ok,true)
+  const prompt=JSON.stringify(order.find(x=>x[0]==='prompt'))
+  assert.ok(prompt.includes('Synthetic fixture'))
+  assert.ok(!prompt.includes('"open"'))
+  assert.ok(!prompt.includes('BaoStock'))
+})

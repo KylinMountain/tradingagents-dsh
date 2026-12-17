@@ -79,6 +79,25 @@ The authenticated DSH owner can import an explicitly selected JSON packet (maxim
 
 The operator may set an absolute `dataDirectory`; otherwise the private catalog is saved inside `receiptDirectory/data`. Use a single DSH Host process per catalog and put both directories outside the agent workspace. The catalog is written atomically and bounded at 128 snapshots. Invalid packets preserve good entries. Duplicate content does not add a snapshot even if its label is changed. A historical duplicate does not change the active snapshot. An operator-configured legacy file can carry extra envelope and item metadata; only the documented fields are projected. Browser imports reject extra fields. New admission and saved packets cannot use a cutoff later than today in Shanghai. Later chart previews and starts use the most recent retained snapshot matching the exact symbol and cutoff date; existing runs retain their own admitted evidence and chart.
 
-Trading-day time preferences can be saved for Asia/Shanghai only. An old non-Shanghai or malformed preference displays the disabled Shanghai default without modifying the stored catalog. Synchronization scheduling is not runnable in this package: it has neither a verified trading calendar nor an independent synchronization executor. There is no cron, next-run estimate, or network provider connector.
+Trading-day time preferences can be saved for Asia/Shanghai only. An old non-Shanghai or malformed preference displays the disabled Shanghai default without modifying the stored catalog. Synchronization scheduling is not runnable in this package: it has neither a verified trading calendar nor an independent synchronization executor. There is no cron or next-run estimate. The optional BaoStock action below runs only on demand.
 
 For an operator who already has a locally authorized daily CSV, configure `legacyChartCsvFile` to its absolute path and put the explicit chart `symbol`, `asOf`, `source` and `adjustment` in `evidenceFile` (omit `chart.bars` in this mode). Manual sync reads only these two fixed files. The CSV uses the old project's `Date,Open,High,Low,Close,Volume` fields; this standalone reader handles plain numeric CSV, not arbitrary legacy output. It sorts by date, rejects duplicate/invalid/out-of-window rows in the normal validator, and does not treat chart bars as research evidence. The browser cannot supply a CSV path. No legacy server, Python environment, network provider or cache is required.
+
+### Optional one-click BaoStock import
+
+In the local Web Host profile, an operator may set `baoStockPython` on the
+existing `tradingagents-terminal` row to the absolute executable path of a
+dedicated Python environment with BaoStock already installed. The plugin does
+not install Python or its libraries. Retain the separate `evidenceFile`:
+its operator-authorized symbol and cutoff date must exactly match the request.
+BaoStock supplies chart bars only, not analyst evidence, and the runner is
+never exposed to models.
+
+Choose the date window in Data Management, then confirm the BaoStock fetch.
+Only Shanghai and Shenzhen symbols are supported for this action, with at
+most 120 calendar days between start and cutoff. This sends just the selected
+symbol and date window to BaoStock without user credentials. Fetch is managed
+through the default local DSH subprocess service. A missing provider, empty
+response, timeout or cancellation before catalog commit leaves the previous
+snapshot intact. Imported prices are unadjusted. No background refresh,
+automatic research run or trade is started.

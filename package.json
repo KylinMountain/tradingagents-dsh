@@ -12,6 +12,10 @@
   },
   "files": [
     "src/host/host.mjs",
+    "src/host/baostock.mjs",
+    "providers/baostock_runner.py",
+    "providers/baostock_daily.py",
+    "providers/provider_contract.py",
     "src/host/research-host.mjs",
     "src/host/research-scope.mjs",
     "bundle/cordis.patch.yml",
