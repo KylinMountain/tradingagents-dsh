@@ -1,4 +1,5 @@
 import {parseTranscript, parseTurn} from './conversation.ts'
+import {readReplyStream} from './reply-stream.ts'
 import type { TerminalHost, TerminalSubject, TerminalReceipt, TerminalRun, TerminalProduct, TerminalChart, ChartBar } from './terminal-model'
 
 const conversationEndpoint = '/api/tradingagents/conversation'
@@ -128,6 +129,7 @@ export function createTerminalHost(
     return raw
   }
   return {
+    replies:(emit,signal)=>readReplyStream(request,emit,signal),
     async conversation(signal?:AbortSignal){
       const raw=await call(conversationEndpoint,{signal})
       if(raw.ok!==true||!Array.isArray(raw.turns))throw new TerminalRequestError(stringValue(raw.code)??'UNAVAILABLE',false)

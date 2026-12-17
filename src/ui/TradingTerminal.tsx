@@ -4,24 +4,27 @@ import {terminalCss} from './terminal-css'
 import {isResearchSendKey} from './client-api'
 import {turnLabel, type Turn} from './conversation'
 import {followAfterScroll,scrollPosition} from './conversation-scroll'
+import {liveReplyFor,type ReplyPreview} from './reply-stream'
 import {useConversation} from './useConversation'
 import {DetailRail, ResearchCard, type Detail, type OpenDetail} from './Research'
 import type {TerminalHost} from './terminal-model'
 
 export type * from './terminal-model'
 
-function TurnView({host,turn,rail,open,fresh,onRetry}:{
-  host:TerminalHost;turn:Turn;rail:Detail|null;open:OpenDetail;fresh:boolean;onRetry:()=>void
+function TurnView({host,turn,rail,open,fresh,onRetry,preview}:{
+  host:TerminalHost;turn:Turn;rail:Detail|null;open:OpenDetail;fresh:boolean;onRetry:()=>void;preview:ReplyPreview|null
 }){
   const status=turn.status
   const hasRun=!!turn.runId
-  const label=turnLabel(turn)
+  const partial=liveReplyFor(turn,preview)
+  const response=turn.reply??partial
+  const label=partial?'':turnLabel(turn)
   return <section className="thread-turn" data-request-id={turn.requestId} data-conversation-run-id={turn.runId}>
     <div className="question-bubble"><small>你</small><p className="report">{turn.text}</p></div>
     <section className="overview" data-run-id={turn.runId}>
       <div className="assistant"><b className="mark" aria-hidden="true">↗</b><div className="assistant-body">
         <div className="byline"><strong>TradingAgents</strong></div>
-        {turn.reply&&<p className="report response">{turn.reply}</p>}
+        {response&&<p className="report response" data-live-reply={partial!==undefined||undefined}>{response}</p>}
         {label&&(!hasRun||status==='reconciliation_needed'||status==='failed')&&<p className="status-copy"
           role="status" data-submission-state={status} data-thinking={fresh&&status==='thinking'}>
           {label}{status==='refused'&&<button type="button" className="inline-control" onClick={onRetry}>重试发送</button>}
@@ -34,7 +37,7 @@ function TurnView({host,turn,rail,open,fresh,onRetry}:{
 }
 
 export function TradingTerminal({host}: {host?:TerminalHost}) {
-  const {rows,ready,error,send,refresh,forbidden}=useConversation(host)
+  const {rows,ready,error,send,refresh,forbidden,preview}=useConversation(host)
   const [question,setQuestion]=useState('')
   const [showData,setShowData]=useState(false)
   const [rail,setRail]=useState<Detail|null>(null)
@@ -184,7 +187,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
               setFirstVisible(rows[Math.max(0,first-20)].requestId)
             }}>显示更早的消息</button>}
             {host&&displayed.map(turn=><TurnView key={turn.requestId} host={host} turn={turn} rail={rail} open={open}
-              fresh={!error} onRetry={()=>send(turn.text,turn.requestId)}/>)}
+              fresh={!error} preview={preview?.requestId===turn.requestId?preview:null} onRetry={()=>send(turn.text,turn.requestId)}/>)}
             {!displayed.length&&<div className="overview welcome">
               <b className="mark" aria-hidden="true">↗</b>
               <h1>想研究哪只股票？</h1>

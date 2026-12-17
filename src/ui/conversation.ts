@@ -1,3 +1,5 @@
+import type {ReplyStreamEnd, ReplyUpdate} from './reply-stream.ts'
+
 /** The DSH conversation, not the browser, decides whether a message starts research. */
 const statuses = [
   'thinking', 'answered', 'queued', 'starting', 'running', 'completed', 'failed', 'reconciliation_needed',
@@ -27,6 +29,7 @@ export type Turn = ConversationTurn|LocalTurn
 export interface ConversationPort {
   conversation(signal?:AbortSignal):Promise<readonly ConversationTurn[]>
   send(message:Message):Promise<ConversationTurn>
+  replies?(emit:(event:ReplyUpdate)=>void,signal:AbortSignal):Promise<ReplyStreamEnd>
 }
 export function localTurn(turn:Turn):turn is LocalTurn {
   return turn.status==='sending'||turn.status==='unknown'||turn.status==='refused'

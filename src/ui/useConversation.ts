@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react'
 import {acknowledge, hydrate, localTurn, type ConversationPort, type Turn} from './conversation'
 import {TerminalRequestError} from './client-api'
+import type {ReplyPreview, ReplyStreamEnd, ReplyUpdate} from './reply-stream'
 
 const denied=(error:unknown)=>error instanceof TerminalRequestError&&
   ['UNAUTHORIZED','OWNER_REQUIRED','FORBIDDEN'].includes(error.code)
@@ -24,10 +25,22 @@ export function useConversation(host:ConversationPort|undefined){
   const [error,setError]=useState('')
   const [forbidden,setForbidden]=useState(false)
   const [epoch,setEpoch]=useState(0)
+  const [preview,setPreview]=useState<ReplyPreview|null>(null)
+  const latestPreview=useRef<ReplyPreview|null>(null)
+  const revoked=useRef(false)
   const writes=useRef(0)
   const inFlight=useRef(new Set<string>())
   const mounted=useRef(true)
+  function showPreview(next:ReplyPreview|null){
+    const current=latestPreview.current
+    if(next?.requestId===current?.requestId&&next?.text===current?.text)return
+    latestPreview.current=next
+    setPreview(next)
+  }
   function revoke(){
+    writes.current++ // Discard any authorized GET already in flight.
+    revoked.current=true
+    showPreview(null)
     setRows([]);setReady(false);setForbidden(true);setError('当前会话没有访问权限。')
   }
   const refresh=()=>setEpoch(e=>e+1)
@@ -45,6 +58,9 @@ export function useConversation(host:ConversationPort|undefined){
         if(turns.some(t=>['thinking','running','starting','queued'].includes(t.status)))delay=1500
         if(generation===writes.current){
           setRows(previous=>hydrate(previous,turns))
+          const current=latestPreview.current
+          if(current&&turns.some(t=>t.requestId===current.requestId&&t.status!=='thinking'))showPreview(null)
+          revoked.current=false
           setReady(true);setForbidden(false)
           setError('')
         }
@@ -60,8 +76,43 @@ export function useConversation(host:ConversationPort|undefined){
     return ()=>{controller.abort();window.clearTimeout(timer)}
   },[host,epoch])
 
+  useEffect(()=>{
+    if(!host?.replies||forbidden)return
+    const controller=new AbortController(),{signal}=controller
+    let retry:number|undefined,delay=350,committed:string|undefined
+    showPreview(null)
+    function receive(update:ReplyUpdate){
+      if(signal.aborted||revoked.current)return
+      if(update.kind==='preview'){
+        if(update.reply.requestId!==committed)showPreview(update.reply)
+      }else if(update.kind==='settled'){
+        if(committed!==update.requestId){
+          committed=update.requestId
+          // Keep the last prefix visible until it is replaced by the saved answer.
+          refresh()
+        }
+      }else if(latestPreview.current){
+        showPreview(null);refresh()
+      }
+    }
+    async function open(){
+      let end:ReplyStreamEnd='closed'
+      const started=Date.now()
+      try{end=await host!.replies!(receive,signal)}catch{/* Durable polling still works while disconnected. */}
+      if(signal.aborted||revoked.current)return
+      if(end==='denied'){revoke();return}
+      if(end==='unavailable'){showPreview(null);return}
+      refresh()
+      if(Date.now()-started>5000)delay=350
+      retry=window.setTimeout(open,delay)
+      delay=Math.min(5000,delay*2)
+    }
+    void open()
+    return ()=>{controller.abort();window.clearTimeout(retry)}
+  },[host,forbidden])
+
   function send(text:string,retryId?:string){
-    if(!host||forbidden||!text.trim())return false
+    if(!host||forbidden||revoked.current||!text.trim())return false
     // Explicit retries preserve their key. An uncertain submission never creates another job.
     const previous=rows.findLast(row=>localTurn(row)&&row.text===text&&(!retryId||row.requestId===retryId))
     if(previous?.status==='unknown'||previous?.status==='sending'){refresh();return false}
@@ -72,7 +123,7 @@ export function useConversation(host:ConversationPort|undefined){
     const pending={requestId,text,status:'sending' as const}
     setRows(old=>previous?acknowledge(old,requestId,pending):[...old,pending])
     void host.send({requestId,text}).then(value=>{
-      if(mounted.current)setRows(old=>acknowledge(old,requestId,value))
+      if(mounted.current&&!revoked.current)setRows(old=>acknowledge(old,requestId,value))
     }).catch(err=>{
       if(!mounted.current)return
       if(denied(err)){revoke();return}
@@ -85,5 +136,5 @@ export function useConversation(host:ConversationPort|undefined){
     })
     return true
   }
-  return {rows,ready,error,send,refresh,forbidden}
+  return {rows,ready,error,send,refresh,forbidden,preview}
 }
