@@ -1,8 +1,15 @@
 """BaoStock public SDK adapter (manual; no SDK import at startup)."""
 from contextlib import redirect_stdout
-from io import StringIO
 
 from provider_contract import ProviderError, exchange_for, validate_window
+
+class DiscardTranscript:
+    def write(self, value):
+        return len(value)
+
+    def flush(self):
+        pass
+
 
 FIELDS = "date,code,open,high,low,close,volume,tradestatus"
 
@@ -17,7 +24,7 @@ def fetch(symbol: str, start: str, end: str, *, sdk=None) -> list[dict]:
             raise ProviderError("BaoStock SDK unavailable; install it in the optional environment") from None
 
     # BaoStock prints connection status to stdout; do not surface raw SDK output.
-    with redirect_stdout(StringIO()):
+    with redirect_stdout(DiscardTranscript()):
         try:
             if sdk.login().error_code != "0":
                 raise ProviderError("BaoStock login failed")
