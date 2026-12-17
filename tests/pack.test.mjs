@@ -1,24 +1,16 @@
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
-import {mkdtempSync,readFileSync,rmSync} from 'node:fs'
-import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {readFileSync,rmSync} from 'node:fs'
+import {dirname} from 'node:path'
 
-const scratch=mkdtempSync(join(tmpdir(),'ta-pack-check-'))
+const archive=execFileSync(process.execPath,['tools/pack.mjs'],{encoding:'utf8'}).trim()
 try {
-  const npm=process.platform==='win32'?'npm.cmd':'npm'
-  const [pack]=JSON.parse(execFileSync(npm,[
-    'pack','--ignore-scripts','--offline','--json',
-    '--cache',join(scratch,'npm-cache'),'--pack-destination',scratch,
-  ],{encoding:'utf8'}))
-  const archive=join(scratch,pack.filename)
   const expected=[
     'LICENSE','PROVENANCE.md','README.md','package.json','docs/licenses/LUCIDE-LICENSE.txt',
     'docs/setup.md','docs/research-roles.md','src/host/host.mjs','src/host/research-host.mjs',
     'src/host/research-scope.mjs','bundle/cordis.patch.yml',
     'bundle/lib/client.js','bundle/lib/cordis.patch.yml','bundle/lib/run-products.mjs',
   ].sort()
-  assert.deepEqual(pack.files.map(({path})=>path).sort(),expected,'Unexpected npm package inventory')
   const actual=execFileSync('tar',['-tzf',archive],{encoding:'utf8'}).trim().split('\n').sort()
   assert.deepEqual(actual,expected.map(path=>'package/'+path),'Archive differs from package inventory')
   const manifest=JSON.parse(readFileSync('package.json','utf8'))
@@ -37,12 +29,16 @@ try {
   for(const entry of [...Object.values(manifest.exports),manifest.dsh.bundle.patch]){
     assert.ok(expected.includes(entry.replace(/^\.\//,'')),'Manifest target not packaged: '+entry)
   }
-  for(const {path,size} of pack.files)assert.ok(size>0,'Empty package member: '+path)
+  for(const path of expected)assert.ok(execFileSync('tar',['-xOf',archive,'package/'+path]).length>0,'Empty package member: '+path)
+  const packagedReadme=execFileSync('tar',['-xOf',archive,'package/README.md'],{encoding:'utf8'})
+  assert.equal(packagedReadme,readFileSync('docs/package-readme.md','utf8'))
+  assert.match(packagedReadme,/https:\/\/github\.com\/KylinMountain\/tradingagents-dsh\/blob\/[a-f0-9]{40}\/docs\/images\/dsh-web-demo\.gif/)
+  assert.doesNotMatch(packagedReadme,/!\[/)
   for(const path of ['LICENSE','docs/licenses/LUCIDE-LICENSE.txt','PROVENANCE.md']){
     const bytes=execFileSync('tar',['-xOf',archive,'package/'+path])
     assert.deepEqual(bytes,readFileSync(path),'Packaged legal/provenance bytes differ: '+path)
   }
   console.log('Verified package inventory: '+expected.join(', '))
 } finally {
-  rmSync(scratch,{recursive:true,force:true})
+  rmSync(dirname(archive),{recursive:true,force:true})
 }

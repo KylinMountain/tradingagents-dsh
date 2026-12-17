@@ -43,6 +43,7 @@
   "scripts": {
     "build": "node tools/build.mjs",
     "test": "node --test tests/research/*.test.mts tests/ui/*.test.mts tests/host/*.test.mjs",
+    "pack:local": "node tools/pack.mjs",
     "pack:check": "node tests/pack.test.mjs"
   },
   "devDependencies": {

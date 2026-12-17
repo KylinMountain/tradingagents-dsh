@@ -18,15 +18,15 @@ Ask an A-share research question, follow the native agent team, and inspect the 
 
 ## Build and try it
 
-No release is published. Build the plugin with Node 24, then add the tarball to a fresh DSH Web profile:
+No release is published. Build the plugin with Node 24.22.3 or a later Node 24 patch release, then add the tarball to a fresh DSH Web profile:
 
 ```sh
 npm ci --ignore-scripts
 npm run build
-npm pack --offline --ignore-scripts
+bundle="$(npm run --silent pack:local)"
 ```
 
-Follow the [local setup guide](docs/setup.md#build-and-try-locally) to load the tarball and open **TradingAgents** in the DSH sidebar. You can verify the panel without model credentials. Running research requires authorized local evidence and the model route already configured in DSH.
+Use the [fresh-profile setup](docs/setup.md#build-and-try-locally) for a first test. To [update an existing profile](docs/setup.md#update-an-existing-web-profile), use a new absolute tarball path each time; do not overwrite or reuse the path from a previous install. You can verify the panel without model credentials. Running research requires authorized local evidence and the model route already configured in DSH.
 
 Tested with **DSH Web 0.3.0-rc.2**. Desktop installation, live market data, and external model output were not verified in the packaged test. The plugin does not connect directly to market-data vendors, run scheduled collection, or place orders.
 

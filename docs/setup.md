@@ -4,15 +4,13 @@ A native DSH Web client module. DSH owns the page, navigation, profile and clien
 
 ## Build and try locally
 
-From the repository root. Requirements: Node 24 and an existing local DeepSeek Harness CLI (Web profile). The root npm lockfile supplies esbuild 0.25.12. Use a disposable checkout and a fresh DSH profile directory. No model account, real market data or existing DSH profile is needed to verify the sidebar and the unconfigured refusal path. An actual research run requires the authorized evidence and current DSH model route described below.
+From the repository root. Build requirements: Node 24.22.3 or a later Node 24 patch release, and an existing local DeepSeek Harness CLI (Web profile). The root npm lockfile supplies esbuild 0.25.12. The plugin declares the host’s supported Node range; native behavior was verified on the bundled Node 24 host, not Node 26. Use a disposable checkout and a fresh DSH profile directory. No model account, real market data or existing DSH profile is needed to verify the sidebar and the unconfigured refusal path. An actual research run requires the authorized evidence and current DSH model route described below.
 
 ```sh
 npm ci --ignore-scripts
 npm run build
 npm run pack:check
-bundle_dir="$(mktemp -d)"
-npm --cache "$bundle_dir/npm-cache" pack --offline --ignore-scripts --pack-destination "$bundle_dir"
-bundle="$bundle_dir/tradingagents-dsh-terminal-0.1.0.tgz"
+bundle="$(npm run --silent pack:local)"
 
 # Keep the same fresh home for add and launch. Do not point this at a real profile.
 test_home="$(mktemp -d)"
@@ -23,6 +21,22 @@ dsh --profile web --no-open --host 127.0.0.1 --port 0
 ```
 
 The build produces `bundle/lib/client.js`, the native Team preset patch, and the compiled Host domain logic. The host provides React. Open the owner login URL printed by DSH using a fresh browser session. Keep the transient URL private. If DSH shows its first-use model setting, use **关闭** or **稍后配置**, without signing in to a model account or adding a key for the mount test. This does not bypass Web authentication. Select **TradingAgents** and submit only a synthetic test request; an unconfigured Host rejects it without creating a Session. Stop the isolated Host after testing.
+
+## Update an existing Web profile
+
+Use the **same DSH profile and home** that already contain your plugin, settings, and data. Do not run the fresh-home exports above for an upgrade.
+
+1. Build from the repository root and pack to a **new absolute path**. DSH Web 0.3.0-rc.2 can report `Already up to date` if you overwrite the previous tarball at the same path and keep the package version unchanged.
+2. Stop the running Web Host normally. With your usual profile environment, add the new file and restart the same Host. There is no uninstall or profile reset step.
+
+```sh
+npm ci --ignore-scripts
+npm run build
+bundle="$(npm run --silent pack:local)"
+# Stop the existing Web Host, then use its usual HOME, DSH_HOME and launcher:
+dsh plugin --profile web add "file:$bundle" --offline
+# Restart the existing Web Host as usual and reopen TradingAgents.
+```
 
 ## Verification boundary
 
