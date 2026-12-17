@@ -93,6 +93,18 @@ its operator-authorized symbol and cutoff date must exactly match the request.
 BaoStock supplies chart bars only, not analyst evidence, and the runner is
 never exposed to models.
 
+One-time local setup, if you opt in:
+
+```sh
+python3 -m venv "$HOME/.local/share/tradingagents-dsh/baostock-venv"
+"$HOME/.local/share/tradingagents-dsh/baostock-venv/bin/python" -m pip install 'baostock==0.9.4'
+```
+
+Set `baoStockPython` once to that interpreter's expanded absolute path in
+your DSH Web profile, then restart the host. Do not enter a program path in
+the browser. Python is optional; JSON import and manual sync still work
+without it. No CLI export is needed for subsequent BaoStock clicks.
+
 Choose the date window in Data Management, then confirm the BaoStock fetch.
 Only Shanghai and Shenzhen symbols are supported for this action, with at
 most 120 calendar days between start and cutoff. The cutoff must be earlier than today in Shanghai. This sends just the selected
