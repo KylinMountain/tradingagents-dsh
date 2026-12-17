@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createTerminalHost, TerminalRequestError, historyDisplayState, isResearchSendKey, researchRunIsSettled } from '../../src/ui/client-api.ts'
+import { createTerminalHost, TerminalRequestError, historyDisplayState, isResearchSendKey, researchRunIsSettled, researchPhaseIsRunning, researchSubmissionLabel } from '../../src/ui/client-api.ts'
 
 const req={requestId:'req-one',symbol:'LOCAL',asOf:'2026-01-05',question:'Test question'}
 const first={runId:'run-one',rootSessionId:'root-one',requestId:'req-one',status:'accepted'}
@@ -139,4 +139,26 @@ test('ordinary Enter sends, Shift+Enter and both IME indicators preserve native 
 test('unreadable or reconciling details never count as a settled accepted run',()=>{
   for(const status of [undefined,'unavailable','reconciliation_needed','queued','running'])assert.equal(researchRunIsSettled(status),false)
   for(const status of ['completed','failed','cancelled','timed_out','interrupted'])assert.equal(researchRunIsSettled(status),true)
+})
+
+
+test('local submission and lost receipt cannot be presented as native progress',()=>{
+  assert.equal(researchSubmissionLabel('submitting'),'正在提交，尚未收到回执…')
+  assert.equal(researchSubmissionLabel('unknown'),'提交结果尚未确认')
+  assert.equal(researchSubmissionLabel('failed'),'未能提交研究')
+  for(const [run,task,current,fresh] of [
+    ['queued','in_progress',true,true],['running','waiting',true,true],
+    ['running','in_progress',true,false],['running','in_progress',false,true],
+  ] as const)assert.equal(researchPhaseIsRunning(run,task,current,fresh),false)
+  assert.equal(researchPhaseIsRunning('running','in_progress',true,true),true)
+})
+
+test('active revised phase uses the exact native stage-task receipt',async()=>{
+  const tasks=[{id:'stage-risk-old',title:'Risk review',status:'completed',revision:4},
+    {id:'stage-risk-today',title:'Risk review r2',status:'in_progress',revision:7}]
+  const nativePhase={stage:'risk',taskId:'stage-risk-today',status:'in_progress',revision:7}
+  const api=createTerminalHost(async()=>read({ok:true,view:{...first,stage:'risk',status:'running',tasks,nativePhase}}))
+  assert.deepEqual((await api.read(first.runId))?.nativePhase,nativePhase)
+  const mismatched=createTerminalHost(async()=>read({ok:true,view:{...first,stage:'risk',status:'running',tasks,nativePhase:{...nativePhase,revision:2}}}))
+  assert.equal((await mismatched.read(first.runId))?.nativePhase,undefined)
 })

@@ -93,8 +93,12 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
     return t&&nonempty(t.id)&&typeof t.title==='string'&&typeof t.status==='string'&&typeof t.revision==='number'?
       [{id:t.id,title:t.title,status:t.status,revision:t.revision}]:[]
   }):[]
+  const rawPhase=object(v.nativePhase)
+  const phaseTask=rawPhase&&tasks.find(task=>task.id===rawPhase.taskId&&task.status===rawPhase.status&&task.revision===rawPhase.revision)
+  const nativePhase=phaseTask&&typeof rawPhase?.stage==='string'&&rawPhase.stage===v.stage?
+    {stage:rawPhase.stage,taskId:phaseTask.id,status:phaseTask.status,revision:phaseTask.revision}:undefined
   return {runId,rootSessionId:stringValue(v.rootSessionId),symbol:stringValue(v.symbol),asOf:stringValue(v.asOf),status:v.status,outcome:stringValue(v.outcome),stage:stringValue(v.stage)??'unknown',
-    evidenceVersion:stringValue(v.evidenceVersion),pendingRoles:strings(v.pendingRoles),evidence,products,tasks,
+    evidenceVersion:stringValue(v.evidenceVersion),pendingRoles:strings(v.pendingRoles),evidence,products,tasks,nativePhase,
     report, analysts, timeline, researchQuestion:stringValue(v.researchQuestion),chart:parseChart(v.chart,v.symbol,v.asOf),
   }
 }
@@ -180,4 +184,14 @@ export function historyDisplayState(
   if (fresh && detail?.runId === summary.runId && detail.rootSessionId
     && detail.rootSessionId === summary.rootSessionId) return {status:detail.outcome??detail.status,isReceipt:false}
   return {status:summary.status,isReceipt:true}
+}
+
+
+export function researchSubmissionLabel(state:'submitting'|'failed'|'unknown'):string {
+  return state==='submitting'?'正在提交，尚未收到回执…':state==='failed'?'未能提交研究':'提交结果尚未确认'
+}
+
+/** Motion only follows fresh, matching native task state, never a local receipt or stale read. */
+export function researchPhaseIsRunning(run:string|undefined, task:string|undefined, current:boolean, fresh:boolean):boolean {
+  return fresh&&current&&(run==='running'||run==='in_progress')&&(task==='running'||task==='in_progress')
 }

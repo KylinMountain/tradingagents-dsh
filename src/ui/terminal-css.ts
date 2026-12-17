@@ -22,6 +22,9 @@ export const terminalCss = `
   .conversation,.composer-inner{width:min(100% - 72px,810px);margin-inline:auto}
   .conversation{padding:32px 0 26px}
   .question-bubble{background:var(--bubble);border-radius:18px 18px 4px 18px;margin:0 0 28px auto;max-width:min(82%,630px);padding:10px 20px;font-size:16px}
+  .archived-turn{padding-bottom:24px;margin-bottom:26px;border-bottom:1px solid var(--line)}
+  .archived-phases{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+  .archived-phases button{font-size:12px}
   .assistant{display:flex;gap:12px}.assistant-body{flex:1;min-width:0}.byline{display:flex;gap:15px;align-items:baseline;flex-wrap:wrap;margin:3px 0 12px}
   .byline strong{font-weight:560}.overview h1{font-size:30px;line-height:1.25;margin-bottom:7px}
   .status-copy{font-size:16px;margin-bottom:10px}.status-copy+button{margin-left:8px}
@@ -37,6 +40,8 @@ export const terminalCss = `
   .phases{display:grid}
   .phases button{width:100%;display:grid;grid-template-columns:30px minmax(0,1.15fr) minmax(0,1fr) minmax(0,1.1fr) 14px;gap:7px;align-items:center;text-align:left;min-height:47px;border:1px solid transparent;border-bottom-color:var(--line);border-radius:0;padding:8px 10px;background:transparent;transition:background .18s,border-color .18s}
   .phases button[aria-pressed=true]{background:var(--picked);border-color:var(--accent);border-radius:8px}
+  .phases button[data-native-running=true]{border-color:var(--accent);border-radius:8px;background:var(--picked);animation:ta-active-stage 1.6s ease-in-out infinite}
+  .phases button[data-native-running=true] .phase-status i{background:transparent;border:2px solid var(--accent);border-left-color:transparent;opacity:1;animation:ta-stage-spinner 1.1s linear infinite}
   .phases strong,.role-list strong{font-weight:540}.index,.phase-status,.phase-meta{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
   .phase-status{display:flex;align-items:center;gap:6px}.phase-status i{width:8px;height:8px;flex:0 0 8px;background:var(--muted);opacity:.65;border-radius:50%}
   .phase-status i.done{width:9px;flex-basis:9px;height:5px;background:transparent;border-left:2px solid var(--accent);border-bottom:2px solid var(--accent);border-radius:0;transform:translateY(-1px) rotate(-45deg);opacity:1}.phase-status i.live{background:transparent;border:2px solid var(--accent);border-left-color:transparent;opacity:1}
@@ -91,6 +96,8 @@ export const terminalCss = `
   .ta-terminal .composer-inner{padding-block:7px}
   .ta-terminal .role-list button{min-height:52px}
 }
+@keyframes ta-active-stage{0%,100%{box-shadow:inset 3px 0 var(--accent)}50%{box-shadow:inset 1px 0 var(--accent)}}
+@keyframes ta-stage-spinner{to{transform:rotate(1turn)}}
 @keyframes ta-rail{from{opacity:0;transform:translateX(10px)}to{opacity:1;transform:none}}
 @keyframes ta-sheet{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @keyframes ta-detail{from{opacity:.2;transform:translateY(4px)}to{opacity:1;transform:none}}
