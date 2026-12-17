@@ -10,9 +10,8 @@ import type {TerminalHost} from './terminal-model'
 
 export type * from './terminal-model'
 
-function TurnView({host,turn,rail,open,openData,epoch,fresh,onRetry}:{
-  host:TerminalHost;turn:Turn;rail:Detail|null;open:OpenDetail;openData:(trigger:HTMLButtonElement)=>void
-  epoch:number;fresh:boolean;onRetry:()=>void
+function TurnView({host,turn,rail,open,fresh,onRetry}:{
+  host:TerminalHost;turn:Turn;rail:Detail|null;open:OpenDetail;fresh:boolean;onRetry:()=>void
 }){
   const status=turn.status
   const hasRun=!!turn.runId
@@ -28,7 +27,7 @@ function TurnView({host,turn,rail,open,openData,epoch,fresh,onRetry}:{
           {label}{status==='refused'&&<button type="button" className="inline-control" onClick={onRetry}>重试发送</button>}
         </p>}
         {turn.runId&&<ResearchCard host={host} runId={turn.runId} status={status} rail={rail}
-          open={open} openData={openData} dataEpoch={epoch} fresh={fresh}/>}
+          open={open} fresh={fresh}/>}
       </div></div>
     </section>
   </section>
@@ -38,7 +37,6 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
   const {rows,ready,error,send,refresh,forbidden}=useConversation(host)
   const [question,setQuestion]=useState('')
   const [showData,setShowData]=useState(false)
-  const [dataEpoch,setDataEpoch]=useState(0)
   const [rail,setRail]=useState<Detail|null>(null)
   const [narrow,setNarrow]=useState(false)
   const [theme,setTheme]=useState<string|undefined>()
@@ -89,7 +87,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     dataOpener.current=trigger;setShowData(true)
   }
   function closeData(){
-    setShowData(false);setDataEpoch(x=>x+1)
+    setShowData(false)
     window.requestAnimationFrame(()=>{const entry=dataOpener.current;(entry?.isConnected?entry:dataHeader.current)?.focus()})
   }
   useEffect(()=>{if(showData)dataReturn.current?.focus()},[showData])
@@ -186,7 +184,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
               setFirstVisible(rows[Math.max(0,first-20)].requestId)
             }}>显示更早的消息</button>}
             {host&&displayed.map(turn=><TurnView key={turn.requestId} host={host} turn={turn} rail={rail} open={open}
-              openData={openData} epoch={dataEpoch} fresh={!error} onRetry={()=>send(turn.text,turn.requestId)}/>)}
+              fresh={!error} onRetry={()=>send(turn.text,turn.requestId)}/>)}
             {!displayed.length&&<div className="overview welcome">
               <b className="mark" aria-hidden="true">↗</b>
               <h1>想研究哪只股票？</h1>

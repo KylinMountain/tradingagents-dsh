@@ -212,7 +212,7 @@ export function DataManager(){
             <button disabled={!available}>查看 K 线</button>
           </form>
           {chartNotice&&<p className="data-meta" role="status">{chartNotice}</p>}
-          {savedChart&&<div data-directory-chart><p className="data-meta">{savedChart.symbol} · 最后交易日 {savedChart.lastBarDate}</p><Chart value={savedChart}/></div>}
+          {savedChart&&<div data-directory-chart><Chart value={savedChart}/></div>}
         </details>}
       </section>
       {(scheduleReady||schedule?.enabled||schedule?.lastRun)&&<section className="data-group">

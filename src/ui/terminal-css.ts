@@ -30,7 +30,7 @@ export const terminalCss = `
   .welcome .mark{width:48px;height:48px;font-size:32px;border-radius:15px;margin-bottom:20px}
   .welcome .muted{font-size:15px}.earlier{display:block;margin:0 auto 24px}
   .research-title,.queue-note{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-  .research-title strong{font-size:16px;font-weight:550}.research-title .badge{margin:0}
+  .research-title strong{font-size:16px;font-weight:550}.research-title .badge{margin:0}.research-date{white-space:nowrap}
   .queue-note{padding:0 5px 8px;font-size:12px;color:var(--accent)}.queue-note span{margin-left:auto}.research-complete{color:var(--accent);padding-bottom:6px;font-size:13px}
   .response{font-size:16px;line-height:1.75;margin-bottom:12px}.inline-control{font-size:13px;margin-left:6px}
   .status-copy[data-thinking=true]::before{content:"";width:11px;height:11px;display:inline-block;margin-right:8px;border:2px solid var(--accent);border-left-color:transparent;border-radius:50%;animation:ta-stage-spinner 1.1s linear infinite}
@@ -40,7 +40,6 @@ export const terminalCss = `
   .byline strong{font-weight:560}.overview h1{font-size:30px;line-height:1.25;margin-bottom:7px}
   .status-copy{font-size:16px;margin-bottom:10px}.status-copy+button{margin-left:8px}
   .chart,.chart-notice,.phases,.receipts,.finished{margin-top:14px}
-  .chart-notice button{color:var(--accent);background:transparent;border:0;padding:0 4px}
   .chart-notice{color:var(--muted);font-size:12px;padding:7px 0;border-block:1px solid var(--line)}
   .chart{border-radius:13px;border:1px solid var(--line);background:var(--surface);padding:10px 14px}
   .chart summary{cursor:pointer;display:flex;flex-wrap:wrap;align-items:start;justify-content:space-between;gap:5px}

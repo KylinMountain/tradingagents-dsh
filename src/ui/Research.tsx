@@ -1,9 +1,8 @@
 import React, {useEffect,useRef,useState} from 'react'
 import {Chart} from './Chart'
 import {RoleIcon,roleLabels} from './role-icons'
-import {createDataClient} from './data-api'
 import {historyDisplayState,researchPhaseIsRunning,researchRunIsSettled} from './client-api'
-import type {TerminalHost, TerminalRun, TerminalProduct, TerminalChart, TerminalRunSummary} from './terminal-model'
+import type {TerminalHost, TerminalRun, TerminalProduct, TerminalRunSummary} from './terminal-model'
 import {useResearch} from './useResearch'
 
 const stages = [
@@ -29,7 +28,6 @@ export type Detail = {kind:'history'} | {
   kind:'run'; runId:string; stage?:string; role?:string; evidenceId?:string; fromHistory?:boolean
 }
 export type OpenDetail=(next:Detail,trigger:HTMLButtonElement)=>void
-type OpenData=(trigger:HTMLButtonElement)=>void
 
 function Publication({item,run,open}:{item:TerminalProduct;run:TerminalRun;open:OpenDetail}){
   const title=item.role==='research_manager'?'研究总监 · 阶段综合':item.role==='risk_judge'?'独立风控 · 最终裁决':
@@ -57,34 +55,19 @@ function Report({run,open}:{run:TerminalRun;open:OpenDetail}){
   </section>
 }
 
-// Directory charts are a display-only supplement. Never replace the evidence sealed into the run.
-function MarketPreview({run,openData,epoch}:{run:TerminalRun;openData:OpenData;epoch:number}){
-  const {symbol,asOf,chart}=run
-  const provided=chart&&chart.symbol===symbol&&chart.asOf===asOf?chart:null
-  const [state,setState]=useState<{chart?:TerminalChart;unconfigured?:boolean}>({})
-  useEffect(()=>{
-    if(!symbol||!asOf||provided)return
-    setState({})
-    const abort=new AbortController(), api=createDataClient()
-    const signal=abort.signal
-    void (async()=>{
-      const series=await api.chart(symbol,asOf,signal)
-      if(signal.aborted)return
-      if(series){setState({chart:series});return}
-      const view=await api.read(signal)
-      if(!signal.aborted)setState({unconfigured:!view.dataDirectory.configured})
-    })().catch(()=>{if(!signal.aborted)setState({})})
-    return ()=>abort.abort()
-  },[symbol,asOf,!!provided,epoch])
-  const display=provided??state.chart
-  if(display&&display.symbol===symbol&&display.asOf===asOf)return <Chart value={display}/>
-  if(!symbol||!asOf)return null
-  return <p className="chart-notice">暂无这一天的 K 线，研究资料仍可查阅。{state.unconfigured&&
-    <button type="button" onClick={e=>openData(e.currentTarget)}>接入行情</button>}</p>
+function ResearchDate({value}:{value?:string}){
+  return value?<small className="research-date">研究截至 <time dateTime={value}>{value}</time></small>:null
 }
 
-export function ResearchCard({host,runId,status,rail,open,openData,dataEpoch,fresh}:{
-  host:TerminalHost;runId:string;status:string;rail:Detail|null;open:OpenDetail;openData:OpenData;dataEpoch:number;fresh:boolean
+function MarketPreview({run}:{run:TerminalRun}){
+  // Use only the server-accepted chart frozen into this study. A later data
+  // sync can make data available to the next study, never change this record.
+  if(run.chart)return <Chart value={run.chart}/>
+  return run.symbol&&run.asOf?<p className="chart-notice">本轮研究未附日线行情。</p>:null
+}
+
+export function ResearchCard({host,runId,status,rail,open,fresh}:{
+  host:TerminalHost;runId:string;status:string;rail:Detail|null;open:OpenDetail;fresh:boolean
 }){
   const {run,error,reload}=useResearch(host,runId,status)
   if(!run)return <p className="muted" role="status">{error?
@@ -97,13 +80,13 @@ export function ResearchCard({host,runId,status,rail,open,openData,dataEpoch,fre
   const running=fresh&&!error&&(run.status==='running'||run.status==='in_progress')&&status!=='reconciliation_needed'&&!researchRunIsSettled(status)
   return <>
     <div className="research-title" data-root-session-id={run.rootSessionId}>
-      <strong>{run.symbol} {run.asOf&&<small>· 截至 {run.asOf}</small>}</strong>
+      <strong>{run.symbol}</strong><ResearchDate value={run.asOf}/>
       <span className="badge" role="status" data-status={run.status}>
         {running?(runningPhrases[run.stage]??'正在研究'):statusLabel(run.outcome??run.status)}
       </span>
     </div>
     {error&&<p role="status" className="muted">{error}</p>}
-    <MarketPreview run={run} epoch={dataEpoch} openData={openData}/>
+    <MarketPreview run={run}/>
     <nav className="phases" aria-label="研究阶段">
       {stages.map((stage,i)=>{
         const native=run.nativePhase?.stage===stage.id?run.nativePhase:run.tasks?.find(t=>t.title===nativeTitles[stage.id])
@@ -144,7 +127,7 @@ function History({host,select}:{host:TerminalHost;select:(id:string)=>void}){
       items.map(item=><button type="button" className="history-row" key={item.runId} data-run-id={item.runId}
         onClick={()=>select(item.runId)}><strong>{item.symbol??'研究'}</strong>
         <span>上次记录 · {statusLabel(historyDisplayState(item,null,false).status)}</span>
-        <small>{item.asOf}</small></button>)}
+        <ResearchDate value={item.asOf}/></button>)}
   </>
 }
 
@@ -156,7 +139,7 @@ function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Det
   if(evidenceId)return <p className="report">{run.evidence?.find(item=>item.id===evidenceId)?.summary??'暂时无法读取此证据。'}</p>
   const open:OpenDetail=next=>{if(next.kind==='run')select({...panel,evidenceId:next.evidenceId})}
   if(!stage)return <>
-    <p className="badge">{statusLabel(run.outcome??run.status)}</p>
+    <div className="research-title"><p className="badge">{statusLabel(run.outcome??run.status)}</p><ResearchDate value={run.asOf}/></div>
     {run.researchQuestion&&<p className="report">{run.researchQuestion}</p>}
     <nav className="archived-phases" aria-label="研究阶段">{stages.map(s=>
       <button type="button" key={s.id} onClick={()=>select({...panel,stage:s.id})}>{s.name}</button>)}</nav>

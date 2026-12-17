@@ -31,22 +31,33 @@ const nonempty=(value:unknown):value is string=>typeof value==='string'&&value.l
 const object=(value:unknown):Record<string,unknown>|null=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:null
 const stringValue=(value:unknown)=>typeof value==='string'?value:undefined
 const strings=(value:unknown):string[]=>Array.isArray(value)?value.filter((item):item is string=>typeof item==='string'):[]
+const isoDay=(value:unknown):value is string=>{
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false
+  const date=new Date(value+'T00:00:00Z')
+  return Number.isFinite(date.valueOf())&&date.toISOString().slice(0,10)===value
+}
 const revisionValue=(value:unknown)=>typeof value==='number'&&Number.isSafeInteger(value)&&value>0?value:undefined
 export function parseChart(raw:unknown,symbol:unknown,asOf:unknown):TerminalChart|null{
   const chart=object(raw)
-  if(!chart||!nonempty(symbol)||!nonempty(asOf)||chart.symbol!==symbol||chart.asOf!==asOf||
+  if(!chart||!nonempty(symbol)||!isoDay(asOf)||chart.symbol!==symbol||chart.asOf!==asOf||
     !nonempty(chart.source)||!nonempty(chart.adjustment)||!['unadjusted','qfq','hfq'].includes(chart.adjustment)||
     !Array.isArray(chart.bars)||!chart.bars.length||chart.bars.length>300)return null
   const bars:ChartBar[]=[]
   for(const item of chart.bars){
     const b=object(item)
-    if(!b||typeof b.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(b.date)||b.date>asOf||b.date<=(bars.at(-1)?.date??''))return null
+    if(!b||!isoDay(b.date)||b.date>asOf||b.date<=(bars.at(-1)?.date??''))return null
     const {date,open,high,low,close,volume}=b
     if(typeof open!=='number'||typeof high!=='number'||typeof low!=='number'||typeof close!=='number'||typeof volume!=='number'||
       ![open,high,low,close,volume].every(Number.isFinite)||low<=0||low>Math.min(open,close)||high<Math.max(open,close)||volume<0)return null
     bars.push({date,open,high,low,close,volume})
   }
   return {symbol,asOf,source:chart.source,adjustment:chart.adjustment,bars}
+}
+// Research date is the requested cutoff; the accepted OHLC snapshot may
+// precede it. Leave the general chart parser exact for data-management reads.
+function readRunChart(raw:unknown,symbol:unknown,asOf:unknown):TerminalChart|null{
+  const snapshotDate=object(raw)?.asOf
+  return isoDay(asOf)&&isoDay(snapshotDate)&&snapshotDate<=asOf?parseChart(raw,symbol,snapshotDate):null
 }
 function parseRun(raw: unknown, runId:string):TerminalRun{
   const v=object(raw)
@@ -99,9 +110,9 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
   const phaseTask=rawPhase&&tasks.find(task=>task.id===rawPhase.taskId&&task.status===rawPhase.status&&task.revision===rawPhase.revision)
   const nativePhase=phaseTask&&typeof rawPhase?.stage==='string'&&rawPhase.stage===v.stage?
     {stage:rawPhase.stage,taskId:phaseTask.id,status:phaseTask.status,revision:phaseTask.revision}:undefined
-  return {runId,rootSessionId:stringValue(v.rootSessionId),symbol:stringValue(v.symbol),asOf:stringValue(v.asOf),status:v.status,outcome:stringValue(v.outcome),stage:stringValue(v.stage)??'unknown',
+  return {runId,rootSessionId:stringValue(v.rootSessionId),symbol:stringValue(v.symbol),asOf:isoDay(v.asOf)?v.asOf:undefined,status:v.status,outcome:stringValue(v.outcome),stage:stringValue(v.stage)??'unknown',
     evidenceVersion:stringValue(v.evidenceVersion),pendingRoles:strings(v.pendingRoles),evidence,products,tasks,nativePhase,
-    report, analysts, timeline, researchQuestion:stringValue(v.researchQuestion),chart:parseChart(v.chart,v.symbol,v.asOf),
+    report, analysts, timeline, researchQuestion:stringValue(v.researchQuestion),chart:readRunChart(v.chart,v.symbol,v.asOf),
   }
 }
 

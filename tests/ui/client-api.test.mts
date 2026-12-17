@@ -82,6 +82,23 @@ test('reads only run-scoped authorized market series, selected seats and native 
   assert.equal((await get({...view,chart:{...view.chart,bars:[{...view.chart.bars[0],date:'2026-01-06'}]}}))?.chart,null)
 })
 
+test('binds a prior trading snapshot to the requested research cutoff without moving that cutoff',async()=>{
+  const chart={symbol:'000001.SZ',asOf:'2026-12-16',source:'LOCAL_MARKET',adjustment:'unadjusted',
+    bars:[{date:'2026-12-15',open:2,high:3,low:1,close:2,volume:7}]}
+  const view={...first,symbol:chart.symbol,asOf:'2026-12-17',status:'running',chart}
+  const get=async(raw:unknown)=>createTerminalHost(async()=>read({ok:true,view:raw})).read(first.runId)
+  const run=await get(view)
+  assert.equal(run?.asOf,'2026-12-17')
+  assert.equal(run?.chart?.asOf,'2026-12-16')
+  assert.equal(run?.chart?.bars.at(-1)?.date,'2026-12-15')
+  for(const invalid of [
+    {...chart,symbol:'600519.SH'}, {...chart,asOf:'2026-12-18'}, {...chart,asOf:'2026-02-31'},
+    {...chart,bars:[{...chart.bars[0],date:'2026-12-17'}]}, {...chart,bars:[]},
+    {...chart,bars:[{...chart.bars[0],date:'2026-11-31'}]},
+  ])assert.equal((await get({...view,chart:invalid}))?.chart,null)
+  assert.equal((await get({...view,chart:null}))?.chart,null)
+})
+
 test('final reply requires settled status, canonical published products and matching evidence',async()=>{
   const synthesis={kind:'published',stage:'research',role:'research_manager',title:'Research',text:'Verified synthesis',revision:1,evidenceIds:['E1']}
   const risk={...synthesis,stage:'risk',role:'risk_judge',title:'Risk',text:'Verified judgment'}

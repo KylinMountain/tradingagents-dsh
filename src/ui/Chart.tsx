@@ -1,15 +1,20 @@
 import React from 'react'
-import type { TerminalChart } from './TradingTerminal'
+import type { TerminalChart } from './terminal-model'
 const adjustmentLabel:Record<string,string>={unadjusted:'不复权',qfq:'前复权',hfq:'后复权'}
 
 /** Actual authorized OHLC. Color convention is A-share red up/green down. */
 export function Chart({value}:{value:TerminalChart}) {
   const bars=value.bars.slice(-28)
+  const lastTrade=bars.at(-1)?.date
+  if(!lastTrade)return null
   const low=Math.min(...bars.map(b=>b.low)), high=Math.max(...bars.map(b=>b.high))
   const volume=Math.max(1,...bars.map(b=>b.volume))
   const y=(p:number)=>12+105*(high===low?.5:(high-p)/(high-low))
-  return <details className="chart" open>
-    <summary><span><small>行情预览 / 01</small><strong>{value.symbol} · K 线</strong></span><span className="muted">截至 {value.asOf} · {value.source} · {adjustmentLabel[value.adjustment]??value.adjustment}</span></summary>
+  return <details className="chart" data-market-cutoff={lastTrade} open>
+    <summary>
+      <span><small>本地行情</small><strong>{value.symbol} · K 线</strong></span>
+      <span className="muted">行情截至 <time dateTime={lastTrade}>{lastTrade}</time> · {value.source} · {adjustmentLabel[value.adjustment]??value.adjustment}</span>
+    </summary>
     <svg role="img" aria-label={value.symbol+' 经授权的历史开高低收和成交量，红涨绿跌'} viewBox="0 0 620 164" preserveAspectRatio="none">
       {[12,47,82,117].map(line=><path key={line} d={`M0 ${line}H620`} className="price-grid"/>)}
       {bars.map((b,i)=>{
