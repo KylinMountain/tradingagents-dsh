@@ -1,3 +1,4 @@
+import {Chart} from './Chart'
 import React,{useEffect,useRef,useState} from 'react'
 import {coverageRows,createDataClient,DataRefusal,MAX_PACKET_BYTES,type DataAction,type DataView} from './data-api'
 import {parseChart} from './client-api'
@@ -126,7 +127,10 @@ export function DataManager(){
             <button disabled={!available||!view?.baoStockConfigured}>获取日线</button>
             {providerBusy&&<button type="button" onClick={()=>providerAbort.current?.abort()}>取消请求</button>}
           </form>
-          {preview&&<p className="data-meta" data-baostock-chart>{preview.symbol} · {preview.bars.length} 根日线 · {preview.bars[0]?.date} 至 {preview.bars.at(-1)?.date} · 最后收盘 {preview.bars.at(-1)?.close}</p>}
+          {preview&&<div data-baostock-chart>
+            <Chart value={preview}/>
+            <p className="data-meta">{preview.symbol} · {preview.bars.length} 根日线 · {preview.bars[0]?.date} 至 {preview.bars.at(-1)?.date} · 最后收盘 {preview.bars.at(-1)?.close}</p>
+          </div>}
           <p>定时采集 · <span className="badge">未启用</span></p>
           <p className="data-meta">尚无采集服务和交易日历，不能启用。保存草稿不会排期或发起投研。</p>
           {view&&!schedule&&<p className="data-meta">排程草稿状态待核实，不影响导入或同步。</p>}
