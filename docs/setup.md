@@ -100,4 +100,4 @@ symbol and date window to BaoStock without user credentials. Fetch is managed
 through the default local DSH subprocess service. This is managed execution, not a filesystem sandbox; only configure an interpreter and environment you trust. A missing provider, empty
 response, timeout or cancellation before catalog commit leaves the previous
 snapshot intact. Imported prices are unadjusted. No background refresh,
-automatic research run or trade is started.
+automatic research run or trade is started. Cancellation cannot undo an already committed snapshot. A missing or mismatched SDK is reported as unavailable without fetching.
