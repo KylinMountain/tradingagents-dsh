@@ -182,7 +182,7 @@ export function DataManager(){
         {lastUnchanged&&!error&&!notice&&<p>最近一次同步未更新数据。</p>}
         {!!(busy||notice)&&<p role="status">{busy?'等待宿主处理…':notice}</p>}
       </div>
-      <button type="button" className="data-accent" onClick={syncNow} disabled={loading||busy||!!error}>立即同步</button>
+      <button type="button" className="data-accent" onClick={syncNow} disabled={loading||busy||!!error}>{quickSync?'立即同步':'设置同步'}</button>
     </section>
     <details className="data-settings" ref={settings}>
     <summary ref={settingsSummary}>同步设置</summary>
