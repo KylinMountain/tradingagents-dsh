@@ -48,7 +48,7 @@ export const terminalCss = `
   .composer{background:var(--paper)}.composer-inner{padding:10px 0 12px;border-top:1px solid var(--line)}
   .composer form{border:1px solid var(--line);border-radius:16px;padding:8px 10px;background:var(--surface)}
   .fields{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:5px}.fields label{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:12px}
-  .fields input{max-width:132px;border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:3px 5px}
+  .fields input,.fields select{max-width:100%;color:var(--ink);border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:3px 5px}
   .send-line{display:flex;align-items:center;gap:7px}.question-input{flex:1;min-width:0;display:flex}
   .send-line textarea{width:100%;min-height:34px;max-height:95px;padding:6px 4px;resize:vertical;border:0;background:transparent}.send-line textarea:disabled{resize:none}
   .send-line button{background:var(--picked);color:var(--accent);border:0;font-size:20px;line-height:1;width:36px;height:36px;padding:4px}

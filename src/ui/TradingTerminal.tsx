@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState, useId } from 'react'
 import { DataManager } from './DataManager'
 import { terminalCss } from './terminal-css'
 import { RoleIcon, roleLabels } from './role-icons'
-import { historyDisplayState } from './client-api'
+import { historyDisplayState, isResearchSendKey } from './client-api'
 
 const stages = [
   { id: 'analyst', name: '资料分析' },
@@ -40,7 +40,9 @@ export type TerminalRun = TerminalRunSummary & Readonly<{
   chart?:TerminalChart|null; researchQuestion?:string; analysts?:readonly TerminalAnalyst[]; timeline?:readonly TerminalEvent[];
   report?: {kind:'published';outcome:string;synthesis:TerminalProduct;risk:TerminalProduct}|null;
 }>
+export type TerminalSubject = Readonly<{symbol:string;name:string;asOf?:string}>
 export type TerminalHost = {
+  resolve(question:string, signal:AbortSignal): Promise<readonly TerminalSubject[]>;
   submit(input: {symbol:string; asOf:string; question:string; requestId:string}): Promise<TerminalReceipt>;
   list(): Promise<readonly TerminalRunSummary[]>;
   recover(requestId:string): Promise<TerminalReceipt|null>;
@@ -62,9 +64,31 @@ function excerpt(text:string){
 const stateDot = (status:string) => status==='completed'?'done':status==='running'||status==='in_progress'?'live':'idle'
 
 export function TradingTerminal({host}: {host?: TerminalHost}) {
-  const [symbol,setSymbol]=useState('')
   const [question,setQuestion]=useState('')
-  const [asOf,setAsOf]=useState('')
+  const [answer,setAnswer]=useState<{query:string;host:TerminalHost;matches:readonly TerminalSubject[];failed?:boolean}|null>(null)
+  const [choice,setChoice]=useState('')
+  const [dateOverride,setDateOverride]=useState('')
+  const [lookupEpoch,setLookupEpoch]=useState(0)
+  const composing=useRef(false)
+  const currentAnswer=answer?.query===question&&answer.host===host?answer:null
+  const candidates=currentAnswer?.matches??[]
+  const subject=candidates.length===1?candidates[0]:candidates.find(item=>item.symbol===choice)
+  const asOf=dateOverride||subject?.asOf||''
+  function editQuestion(value:string){
+    setQuestion(value);setAnswer(null);setChoice('');setDateOverride('');setSubmitError('')
+  }
+  useEffect(()=>{
+    if(!host||!question.trim())return
+    const abort=new AbortController()
+    const timer=window.setTimeout(()=>{
+      void host.resolve(question,abort.signal).then(matches=>{
+        if(!abort.signal.aborted)setAnswer({query:question,host,matches})
+      }).catch(()=>{
+        if(!abort.signal.aborted)setAnswer({query:question,host,matches:[],failed:true})
+      })
+    },220)
+    return ()=>{window.clearTimeout(timer);abort.abort()}
+  },[host,question,lookupEpoch])
   const [runs,setRuns]=useState<readonly TerminalRunSummary[]>([])
   const [runId,setRunId]=useState<string|null>(readSelected)
   const [run,setRun]=useState<TerminalRun|null>(null)
@@ -190,14 +214,14 @@ export function TradingTerminal({host}: {host?: TerminalHost}) {
   }
   async function submit(event:React.FormEvent){
     event.preventDefault()
-    if(!host||lock.current||waiting||uncertain||!symbol.trim()||!asOf||!question.trim())return
+    if(!host||lock.current||waiting||uncertain||!subject||!asOf||!question.trim())return
     lock.current=true;setBusy(true);setSubmitError('')
     const requestId=crypto.randomUUID(), text=question
     try{window.sessionStorage.setItem(pendingIdKey+'.uncertain',requestId)}catch{/* optional local state */}
     try{
-      const value=await host.submit({symbol:symbol.trim().toUpperCase(),asOf,question:text,requestId})
+      const value=await host.submit({symbol:subject.symbol,asOf,question:text,requestId})
       if(!value.runId?.trim())throw Error('未收到有效运行编号')
-      activate(value);setAcceptedQuestion({runId:value.runId,text});setQuestion('')
+      activate(value);setAcceptedQuestion({runId:value.runId,text});editQuestion('')
     }catch(err){
       const retrySafe=!!(err&&typeof err==='object'&&'retrySafe' in err&&err.retrySafe===true)
       setSubmitError(errorText(err));if(retrySafe)clearUncertain();else setUncertain(requestId)
@@ -263,9 +287,19 @@ export function TradingTerminal({host}: {host?: TerminalHost}) {
         <div className="composer"><div className="composer-inner">
           {(uncertain||submitError)&&<div role="alert" className="feedback"><strong><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"><circle cx="8" cy="8" r="6.5"/><path d="M8 4.7v3.5m0 2.8h.01"/></svg>{uncertain?'提交结果尚未确认':'未能提交研究'}</strong><p>{submitError}{uncertain?' 不会自动重提。':''}</p>{submitError&&<button type="button" onClick={e=>openData(e.currentTarget)}>检查数据来源</button>}{uncertain&&<button onClick={()=>void recover()} disabled={busy||!host}>回查这次提交</button>}</div>}
           <form onSubmit={submit}>
-            {!waiting&&<div className="fields"><label>标的<input value={symbol} onChange={e=>setSymbol(e.target.value)} required maxLength={24} placeholder="000001.SZ"/></label><label>数据截至<input value={asOf} onChange={e=>setAsOf(e.target.value)} type="date" required/></label></div>}
-            <div className="send-line"><label className="question-input"><span className="sr-only">研究问题</span><textarea placeholder={waiting?'等待本轮研究回执…':'输入研究问题…'} value={waiting?'':question} disabled={waiting} onChange={e=>setQuestion(e.target.value)} required maxLength={500}/></label><button type="submit" aria-label="发起研究" title="发起研究" disabled={!host||busy||waiting||!!uncertain}>↑</button></div>
-            <p className="muted">{busy?'正在向宿主提交…':host?'只做研究，不执行交易':'宿主投研服务未连接'}</p>
+            {!waiting&&question.trim()&&<div className="fields" aria-label="标的识别">
+              <span className="muted" role="status">{!host?'宿主投研服务未连接':!currentAnswer?'正在识别标的…':currentAnswer.failed?'暂时无法识别标的。':subject?`${subject.name} · ${subject.symbol}`:candidates.length?'找到多个标的，请确认。':'未找到标的，请试试完整股票名称或在问题里写明代码。'}</span>
+              {currentAnswer?.failed&&<button type="button" onClick={()=>{setAnswer(null);setLookupEpoch(n=>n+1)}}>重新识别</button>}
+              {candidates.length>1&&<label>确认标的<select value={choice} onChange={e=>{setChoice(e.target.value);setDateOverride('')}}><option value="">请选择</option>{candidates.map(item=><option key={item.symbol} value={item.symbol}>{item.name} · {item.symbol}</option>)}</select></label>}
+              {subject&&!subject.asOf&&<span className="muted">未找到已授权的数据日期，请确认截止日期。</span>}
+              {subject&&<label>数据截至<input value={asOf} onChange={e=>setDateOverride(e.target.value)} type="date" required/></label>}
+            </div>}
+            <div className="send-line"><label className="question-input"><span className="sr-only">研究问题</span><textarea placeholder={waiting?'等待本轮研究回执…':'例如：分析茅台'} value={waiting?'':question} disabled={waiting||busy} onChange={e=>editQuestion(e.target.value)} onCompositionStart={()=>{composing.current=true}} onCompositionEnd={()=>{composing.current=false}} onKeyDown={event=>{
+              if(!isResearchSendKey(event.key,event.shiftKey,composing.current||event.nativeEvent.isComposing,event.nativeEvent.keyCode))return
+              event.preventDefault()
+              if(!event.repeat&&host&&subject&&asOf&&!busy&&!waiting&&!uncertain)event.currentTarget.form?.requestSubmit()
+            }} required maxLength={500}/></label><button type="submit" aria-label="发起研究" title="发起研究" disabled={!host||busy||waiting||!!uncertain||!subject||!asOf||!question.trim()}>↑</button></div>
+            <p className="muted">{busy?'正在向宿主提交…':host?'Enter 发送 · Shift+Enter 换行 · 只做研究，不执行交易':'宿主投研服务未连接'}</p>
           </form>
           <p className="footer">TradingAgents · 证据可追溯</p>
         </div></div>

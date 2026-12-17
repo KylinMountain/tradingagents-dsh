@@ -1,4 +1,4 @@
-import type { TerminalHost, TerminalReceipt, TerminalRun, TerminalProduct, TerminalChart, ChartBar } from './TradingTerminal'
+import type { TerminalHost, TerminalSubject, TerminalReceipt, TerminalRun, TerminalProduct, TerminalChart, ChartBar } from './TradingTerminal'
 
 const endpoint = '/api/tradingagents/research'
 const messages: Record<string,string> = {
@@ -104,12 +104,24 @@ export function createTerminalHost(
   request: typeof fetch=(url,options)=>fetch(url,options),
 ):TerminalHost {
   async function call(url:string, options:RequestInit = {}) {
-    const result=await request(url,{...options,credentials:'same-origin',signal:AbortSignal.timeout(12_000),cache:'no-store'})
+    const result=await request(url,{...options,credentials:'same-origin',signal:options.signal?AbortSignal.any([options.signal,AbortSignal.timeout(12_000)]):AbortSignal.timeout(12_000),cache:'no-store'})
     const raw=object(await result.json().catch(()=>null))
     if(!raw)throw new TerminalRequestError('INVALID_RECEIPT',false)
     return raw
   }
   return {
+    async resolve(question,signal):Promise<readonly TerminalSubject[]>{
+      const v=await call(endpoint+'/resolve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:question}),signal})
+      if(v.ok!==true||!Array.isArray(v.matches)||v.matches.length>20)throw new TerminalRequestError(stringValue(v.code)??'UNAVAILABLE',true)
+      const result:TerminalSubject[]=[]
+      for(const raw of v.matches){
+        const row=object(raw)
+        if(!row||typeof row.symbol!=='string'||!/^\d{6}\.(SH|SZ|BJ)$/.test(row.symbol)||!nonempty(row.name)||!row.name.trim()||result.some(item=>item.symbol===row.symbol))throw new TerminalRequestError('INVALID_RECEIPT',true)
+        const asOf=typeof row.asOf==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(row.asOf)?row.asOf:undefined
+        result.push({symbol:row.symbol,name:row.name,asOf})
+      }
+      return result
+    },
     async submit(input:Submission):Promise<TerminalReceipt> {
       const {requestId}=input
       const v=await call(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...input,requestId})})
@@ -148,6 +160,11 @@ export function createTerminalHost(
   }
 }
 
+
+/** Let textarea and IME handle everything except unmodified Enter. */
+export function isResearchSendKey(key:string, shift:boolean, composing:boolean, keyCode:number):boolean {
+  return key==='Enter'&&!shift&&!composing&&keyCode!==229
+}
 
 /** The list is a receipt feed, not a live task state. */
 export function historyDisplayState(

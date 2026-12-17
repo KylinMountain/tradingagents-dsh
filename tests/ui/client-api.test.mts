@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createTerminalHost, TerminalRequestError, historyDisplayState } from '../../src/ui/client-api.ts'
+import { createTerminalHost, TerminalRequestError, historyDisplayState, isResearchSendKey } from '../../src/ui/client-api.ts'
 
 const req={requestId:'req-one',symbol:'LOCAL',asOf:'2026-01-05',question:'Test question'}
 const first={runId:'run-one',rootSessionId:'root-one',requestId:'req-one',status:'accepted'}
@@ -103,4 +103,34 @@ test('renders only explicitly supplied, bounded publication limitations',async()
   const run=await api.read('run-one')
   assert.deepEqual(run?.products?.map(p=>p.limitations),[['Source identity unconfirmed'],undefined,undefined,undefined])
   assert.equal(run?.products?.[0]?.taskId,'seat1')
+})
+
+test('resolves natural language as an owner read and preserves authoritative choices',async()=>{
+  const responses=[
+    {ok:true,matches:[{symbol:'600519.SH',name:'贵州茅台',asOf:'2026-12-16'}]},
+    {ok:true,matches:[{symbol:'600000.SH',name:'浦发银行'},{symbol:'000001.SZ',name:'平安银行'}]},
+    {ok:true,matches:[]},
+  ]
+  const queries=['分析茅台','分析银行','分析不存在的股票']
+  let index=0
+  const api=createTerminalHost(async(url,init)=>{
+    assert.equal(init?.method,'POST')
+    assert.equal(init?.credentials,'same-origin')
+    assert.equal(url,'/api/tradingagents/research/resolve')
+    assert.deepEqual(JSON.parse(String(init?.body)),{query:queries[index]})
+    return read(responses[index++])
+  })
+  const signal=new AbortController().signal
+  assert.deepEqual(await api.resolve(queries[0],signal),responses[0].matches)
+  assert.deepEqual((await api.resolve(queries[1],signal)).map(row=>row.symbol),['600000.SH','000001.SZ'])
+  assert.deepEqual(await api.resolve(queries[2],signal),[])
+})
+
+
+test('ordinary Enter sends, Shift+Enter and both IME indicators preserve native handling',()=>{
+  assert.equal(isResearchSendKey('Enter',false,false,13),true)
+  assert.equal(isResearchSendKey('Enter',true,false,13),false)
+  assert.equal(isResearchSendKey('Enter',false,true,13),false)
+  assert.equal(isResearchSendKey('Enter',false,false,229),false)
+  assert.equal(isResearchSendKey('a',false,false,65),false)
 })
