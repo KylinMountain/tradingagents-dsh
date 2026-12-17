@@ -87,18 +87,20 @@ Deterministic model adapters are not distributed in this repository or its tarba
 
 ### Data management
 
-The authenticated DSH owner can import an explicitly selected JSON packet (maximum 48,000 bytes), or sync the single operator-configured `evidenceFile`. For coverage, optionally add a flat `coverage` map such as `{"news":"available","fundamentals":"missing"}`. Absent coverage is undeclared, not measured. Import and sync never start a run. No brokerage or data-vendor credentials are accepted.
+**同步行情** imports prices only. Without a connected source, **接入行情** opens setup instead; **检查目录** checks an empty directory without claiming a sync. Neither button fetches an individual ticker.
 
-The operator may set an absolute `dataDirectory`; otherwise the private catalog is saved inside `receiptDirectory/data`. Use a single DSH Host process per catalog and put both directories outside the agent workspace. The catalog is written atomically and bounded at 128 snapshots. Invalid packets preserve good entries. Duplicate content does not add a snapshot even if its label is changed. A historical duplicate does not change the active snapshot. An operator-configured legacy file can carry extra envelope and item metadata; only the documented fields are projected. Browser imports reject extra fields. New admission and saved packets cannot use a cutoff later than today in Shanghai. Later chart previews and starts use the most recent retained snapshot matching the exact symbol and cutoff date; existing runs retain their own admitted evidence and chart.
+Under **同步设置 → 投研资料**, the authenticated DSH owner can import an explicitly selected JSON packet (maximum 48,000 bytes), or read the operator-configured `evidenceFile`. For coverage, optionally add a flat `coverage` map such as `{"news":"available","fundamentals":"missing"}`. Absent coverage is undeclared, not measured. Import and sync never start a run. No brokerage or data-vendor credentials are accepted.
+
+The operator may set an absolute `dataDirectory`; otherwise the private catalog is saved inside `receiptDirectory/data`. Use a single DSH Host process per catalog and put both directories outside the agent workspace. The catalog is written atomically and bounded at 128 snapshots. Invalid packets preserve good entries. Duplicate content does not add a snapshot even if its label is changed. A historical duplicate does not change the active snapshot. An operator-configured legacy file can carry extra envelope and item metadata; only the documented fields are projected. Browser imports reject extra fields. New admission and saved packets cannot use a cutoff later than today in Shanghai. Chart previews and new runs use the matching evidence packet’s chart first, then an already synced directory chart for the exact symbol and cutoff. A chart alone never qualifies a run for research. Existing runs retain their own admitted evidence and chart.
 
 The optional daily schedule is initially off and uses the Shanghai timezone.
 Old schedule drafts never enable it. Scheduled synchronization works only
-with the authorized local market directory described below; BaoStock remains
-manual. No cron, external provider query, model, or research is triggered.
+with the authorized local market directory described below. It does not
+start cron, query an external provider or launch research.
 
-For an operator who already has a locally authorized daily CSV, configure `legacyChartCsvFile` to its absolute path and put the explicit chart `symbol`, `asOf`, `source` and `adjustment` in `evidenceFile` (omit `chart.bars` in this mode). Manual sync reads only these two fixed files. The CSV uses the old project's `Date,Open,High,Low,Close,Volume` fields; this standalone reader handles plain numeric CSV, not arbitrary legacy output. It sorts by date, rejects duplicate/invalid/out-of-window rows in the normal validator, and does not treat chart bars as research evidence. The browser cannot supply a CSV path. No legacy server, Python environment, network provider or cache is required.
+For an operator who already has a locally authorized daily CSV, configure `legacyChartCsvFile` to its absolute path and put the explicit chart `symbol`, `asOf`, `source` and `adjustment` in `evidenceFile` (omit `chart.bars` in this mode). Reading configured research materials uses only these two fixed files. The CSV uses the old project's `Date,Open,High,Low,Close,Volume` fields; this standalone reader handles plain numeric CSV, not arbitrary legacy output. It sorts by date, rejects duplicate/invalid/out-of-window rows in the normal validator, and does not treat chart bars as research evidence. The browser cannot supply a CSV path. No legacy server, Python environment, network provider or cache is required.
 
-### Optional one-click BaoStock import
+### Optional BaoStock API compatibility
 
 In the local Web Host profile, an operator may set `baoStockPython` on the
 existing `tradingagents-terminal` row to the absolute executable path of a
@@ -118,9 +120,9 @@ python3 -m venv "$HOME/.local/share/tradingagents-dsh/baostock-venv"
 Set `baoStockPython` once to that interpreter's expanded absolute path in
 your DSH Web profile, then restart the host. Do not enter a program path in
 the browser. Python is optional; JSON import and manual sync still work
-without it. No CLI export is needed for subsequent BaoStock clicks.
-
-Choose the date window in Data Management, then confirm the BaoStock fetch.
+without it. The optional legacy owner API action `fetch_baostock` remains
+available to existing clients. It is not exposed by the data panel or invoked
+by directory sync.
 Only Shanghai and Shenzhen symbols are supported for this action, with at
 most 120 calendar days between start and cutoff. The cutoff must be earlier than today in Shanghai. This sends just the selected
 symbol and date window to BaoStock without user credentials. Fetch is managed
@@ -136,7 +138,7 @@ Set the absolute `dataDirectoryRoot` on the operator-owned
 not a browser-selected path. Data Management chooses the root or one existing
 direct subdirectory; only safe directory names appear in the selector.
 Market snapshots are stored separately in the private receipt directory
-(`market-snapshots`), never in the input directory. Neither the directory
+(`data/market-snapshots` by default), never in the input directory. Neither the directory
 nor the snapshots become analyst evidence automatically.
 
 The selected directory may contain daily files named `market-YYYY-MM-DD.json`.
@@ -147,13 +149,19 @@ symbol rather than hundreds of historical bars: the file cap is 32 MB and
 8,000 supported Shanghai/Shenzhen symbols. Matching exact symbol/cutoff reads
 only stored snapshots. Their last-candle date can differ from the cutoff.
 
-Manual and scheduled directory sync can select one symbol or everything in
-the source file. “All” does not mean complete market coverage; the coverage
-count is measured, and completeness is unverified. No per-symbol network
-fan-out runs. The timer picks the most recent existing authorized filename
-through today in Shanghai, including an operator-supplied same-day file.
-Empty/deduplicated selections are not fabricated prices or exchange holidays.
-Earlier closed-date limits for BaoStock remain unchanged.
+Press **同步行情** for the latest dated file through today in Shanghai.
+The host rechecks the selected directory at click time and validates the
+whole file before accepting it. It reports how many symbols were in that
+file, not full A-share coverage. Invalid data leaves the previous snapshot
+in place; unchanged content does not advance its acceptance time. An empty
+directory is not evidence of an exchange holiday. No per-symbol network
+fan-out runs. To inspect a saved chart without syncing again, use
+**同步设置 → 查看已同步的 K 线**.
+
+New daily schedules use the same whole-file rule. A previously saved
+single-symbol timer keeps its exact scope. To change it, check **每日同步目录内全部股票**
+and confirm **改为每日同步目录全部**. To stop it instead, select **关闭原计划**.
+A manual bulk sync does not change the timer.
 
 An enabled timer only runs while the same DSH Web Host stays open. It makes at
 most one automatic attempt per Shanghai calendar day, claims the day

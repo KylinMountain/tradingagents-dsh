@@ -28,7 +28,7 @@ npm pack --offline --ignore-scripts
 
 Follow the [local setup guide](docs/setup.md#build-and-try-locally) to load the tarball and open **TradingAgents** in the DSH sidebar. You can verify the panel without model credentials. Running research requires authorized local evidence and the model route already configured in DSH.
 
-Tested with **DSH Web 0.3.0-rc.2**. Desktop installation, live market data, and external model output were not verified in the packaged test. The optional BaoStock action fetches chart data on demand; the plugin does not run scheduled collection or place orders.
+Tested with **DSH Web 0.3.0-rc.2**. Desktop installation, live market data, and external model output were not verified in the packaged test. Use **同步行情** to load every symbol in the newest [authorized local file](docs/setup.md#authorized-market-directory-and-daily-synchronization), manually or on an opt-in daily schedule. This is not a live market feed. The plugin does not place orders.
 
 ## Source and license
 

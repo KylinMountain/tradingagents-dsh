@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {coverageRows,createDataClient,dataOverview,DataRefusal,parseDataView} from '../../src/ui/data-api.ts'
+import {coverageRows,createDataClient,dataOverview,DataRefusal,directorySchedule,marketControl,parseDataView} from '../../src/ui/data-api.ts'
 const state={ok:true,configured:true,sourceConfigured:true,
   latest:{symbol:'600000.SH',asOf:'2026-01-05',version:'TEST-DATA',importedAt:'2026-01-05T00:00:00Z',source:'import',coverage:{news:'missing'},hasChart:false,path:'/discarded',secret:'discarded'},
   snapshots:[],lastAttempt:{at:'2026-01-05T00:00:00Z',status:'unchanged'},schedule:{enabled:false,status:'disabled',time:'18:00',timezone:'Asia/Shanghai',days:'trading-days'}}
@@ -23,7 +23,7 @@ test('sends only packet bytes as parsed JSON and refuses unsupported scheduling'
   await client.read()
   await client.act({action:'import',packet:{version:'TEST-DATA'}})
   const schedule={action:'schedule',time:'18:00',timezone:'Asia/Shanghai',days:'daily',scope:'market',enabled:false} as const
-  await assert.rejects(client.act(schedule),/没有采集服务/)
+  await assert.rejects(client.act(schedule),/无法启用定时同步/)
   assert.deepEqual(requests,[undefined,{action:'import',packet:{version:'TEST-DATA'}},schedule])
 })
 
@@ -153,4 +153,43 @@ test('chronological attempts use instants across offsets and never advance accep
   assert.equal(noChange.attempt?.kind,'manual')
   assert.equal(noChange.attempt?.status,'unchanged')
   assert.deepEqual(noChange.datasets,failure.datasets)
+})
+
+test('only a connected directory with dated data enables one-click market sync',async()=>{
+  const available={...state,marketSourceConfigured:true,baoStockConfigured:true,
+    dataDirectory:{configured:true,selection:'nightly',choices:['nightly'],latestFileDate:'2026-01-09'}}
+  // Evidence and a provider flag alone are not a market directory.
+  assert.deepEqual(marketControl(parseDataView({...state,baoStockConfigured:true})),{label:'接入行情',action:null})
+  assert.equal(marketControl(parseDataView({...available,marketSourceConfigured:false})).action,null)
+  assert.deepEqual(marketControl(parseDataView({...available,dataDirectory:{...available.dataDirectory,latestFileDate:null}})),
+    {label:'检查目录',action:null})
+  const {label,action}=marketControl(parseDataView(available))
+  assert.equal(label,'同步行情')
+  assert.deepEqual(action,{action:'sync_market',scope:'all',asOf:'latest',selection:'nightly'})
+  const calls:unknown[]=[]
+  const client=createDataClient(async(_url,options)=>{
+    calls.push(JSON.parse(String(options?.body)))
+    return json({...available,lastAttempt:{at:'2026-01-10T10:30:00Z',status:'saved',
+      marketAsOf:'2026-01-09',marketSymbols:555,marketScope:'all'}})
+  })
+  const result=await client.act(action!)
+  assert.deepEqual(calls,[action])
+  assert.equal(result.lastAttempt?.marketSymbols,555)
+  assert.equal(result.lastAttempt?.marketScope,'all')
+  assert.equal(result.lastAttempt?.marketAsOf,'2026-01-09')
+})
+
+test('an existing schedule needs explicit replacement to expand its scope',()=>{
+  const saved={enabled:true,scope:'symbol',symbol:'600000.SH',source:'directory',
+    days:'daily',timezone:'Asia/Shanghai',time:'16:30',status:'ready',nextRun:null,lastRun:null}
+  const view=parseDataView({...state,schedule:saved})
+  const stop=directorySchedule(view.schedule,false,'18:45')
+  assert.deepEqual(stop,{action:'schedule',scope:'symbol',source:'directory',symbol:'600000.SH',
+    enabled:false,days:'daily',timezone:'Asia/Shanghai',time:'16:30'})
+  const replace=directorySchedule(view.schedule,true,'18:45')
+  assert.deepEqual(replace,{action:'schedule',scope:'market',source:'directory',
+    enabled:true,days:'daily',timezone:'Asia/Shanghai',time:'18:45'})
+  assert.equal(view.schedule?.scope,'symbol')
+  assert.equal(view.schedule?.enabled,true)
+  assert.equal(directorySchedule(null,true,'19:00').scope,'market')
 })

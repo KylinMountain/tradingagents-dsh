@@ -92,3 +92,68 @@ test('market bars remain exact and readable across a new store; no per-stock res
   const single=await cold.change({action:'sync_market',asOf:date,scope:'single',symbol:'600000.SH'})
   assert.equal(single.marketSnapshot.coverage.symbols,1)
 })
+
+test('one-click bulk sync checks the selected directory and date, never grants evidence or widens a timer',async t=>{
+  const {mkdir}=await import('node:fs/promises')
+  const {marketDirectoryPort}=await import('../../src/host/market-directory.mjs')
+  const receiptDirectory=await mkdtemp(join(tmpdir(),'ta-market-bulk-'))
+  t.after(()=>rm(receiptDirectory,{recursive:true,force:true}))
+  const source=join(receiptDirectory,'sources'),folder=join(source,'connected')
+  await mkdir(folder,{recursive:true})
+  const config={receiptDirectory}
+  const market=marketDirectoryPort({marketSourceDirectory:source,receiptDirectory})
+  const store=createDataStore(config,undefined,market,{clock:()=>epoch('2026-01-12T11:30:00Z')})
+  const click={action:'sync_market',scope:'all',asOf:'latest',selection:'connected'}
+  assert.equal((await store.change(click)).code,'MARKET_SELECTION_CHANGED')
+  assert.equal((await store.change({action:'set_directory',selection:'connected'})).dataDirectory.latestFileDate,null)
+  assert.equal((await store.change(click)).code,'MARKET_NO_DATA')
+  const legacy={...schedule,scope:'symbol',symbol:'600000.SH'}
+  await store.change(legacy)
+  const file=(day,stocks)=>writeFile(join(folder,'market-'+day+'.json'),JSON.stringify({
+    asOf:day,items:stocks.map(symbol=>({symbol,chart:{symbol,asOf:day,source:'Fixture',adjustment:'unadjusted',
+      bars:[{date:day,open:10,high:12,low:9,close:11,volume:100}]}})),
+  }))
+  await file('2026-01-08',['000001.SZ'])
+  await file(date,['000001.SZ','600000.SH'])
+  await file('2026-01-15',['600000.SH'])
+  assert.equal((await store.view()).dataDirectory.latestFileDate,date)
+  for(const invalid of [{...click,symbol:'600000.SH'},{...click,scope:'single'},{...click,selection:'../x'},
+    {action:'sync_market',asOf:'latest',scope:'all'}]){
+    assert.equal((await store.change(invalid)).ok,false)
+  }
+  const updated=await store.change(click)
+  assert.equal(updated.marketSnapshot.scope,'all')
+  assert.equal(updated.marketSnapshot.asOf,date)
+  assert.equal(updated.lastAttempt.marketSymbols,2)
+  assert.equal(updated.lastAttempt.marketScope,'all')
+  assert.equal(updated.snapshots.length,0)
+  assert.equal(updated.schedule.scope,'symbol')
+  assert.equal(updated.schedule.symbol,'600000.SH')
+  assert.equal(updated.schedule.enabled,true)
+  const unchanged=await store.change(click)
+  assert.equal(unchanged.lastAttempt.status,'unchanged')
+  assert.deepEqual(unchanged.marketSnapshot,updated.marketSnapshot)
+  await writeFile(join(folder,'market-2026-01-12.json'),'not a valid packet')
+  assert.equal((await store.change(click)).code,'MARKET_INVALID_PACKET')
+  assert.deepEqual((await store.view()).marketSnapshot,updated.marketSnapshot)
+  assert.equal((await store.view()).lastAttempt.status,'failed')
+  await store.change({action:'set_directory',selection:null})
+  assert.equal((await store.change(click)).code,'MARKET_SELECTION_CHANGED')
+  assert.equal((await store.view()).marketSnapshot,null)
+  assert.equal((await store.change({...click,selection:null})).code,'MARKET_NO_DATA')
+})
+
+test('evidence-only installation refuses a bulk sync, without fetching individual symbols',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'ta-market-no-source-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  let fetched=0
+  const data=createDataStore({receiptDirectory:dir,evidenceFile:join(dir,'evidence.json')},
+    {configured:()=>true,fetch:async()=>{fetched++}})
+  const before=await data.view()
+  assert.equal(before.marketSourceConfigured,false)
+  assert.equal(before.dataDirectory.latestFileDate,null)
+  const result=await data.change({action:'sync_market',asOf:'latest',scope:'all',selection:null})
+  assert.equal(result.code,'MARKET_NOT_CONFIGURED')
+  assert.equal(fetched,0)
+  assert.equal((await data.view()).latest,null)
+})

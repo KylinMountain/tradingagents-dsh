@@ -407,3 +407,26 @@ test('explicit BaoStock fetch preserves admitted evidence, deduplicates and reta
   assert.ok(!prompt.includes('"open"'))
   assert.ok(!prompt.includes('BaoStock'))
 })
+
+test('admission uses exact directory charts for display, not as model evidence or an eligibility grant',async t=>{
+  const {ctx,config,order}=await fixture(t)
+  let current={...chart,source:'Only for the chart display'}
+  const data={async packet(){},async chart(){return current}}
+  const service=createResearchService(ctx,config,{data})
+  assert.deepEqual(await service.chart(request.symbol,request.asOf),current)
+  assert.equal(await service.chart('600001.SH',request.asOf),null)
+  assert.equal(await service.chart(request.symbol,'2026-01-06'),null)
+  assert.equal((await service.start({...request,symbol:'600001.SH'})).code,'EVIDENCE_UNAVAILABLE')
+  assert.deepEqual(order,[])
+  const accepted=await service.start(request)
+  assert.equal(accepted.ok,true)
+  const detail=await service.read(accepted.receipt.runId)
+  assert.deepEqual(detail.chart,current)
+  const prompt=order.find(([op])=>op==='prompt')[1].content[0].text
+  assert.equal(prompt.includes(current.source),false)
+  current={...chart,source:'Later replacement'}
+  assert.deepEqual((await service.read(accepted.receipt.runId)).chart,detail.chart)
+  assert.deepEqual(await service.chart(request.symbol,request.asOf),current)
+  const showEmbedded=createResearchService(ctx,config,{data:{...data,async packet(){return {chart}}}})
+  assert.deepEqual(await showEmbedded.chart(request.symbol,request.asOf),chart)
+})
