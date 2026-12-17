@@ -166,6 +166,11 @@ export function isResearchSendKey(key:string, shift:boolean, composing:boolean, 
   return key==='Enter'&&!shift&&!composing&&keyCode!==229
 }
 
+/** Never infer that an accepted run ended from a failed read or a history summary. */
+export function researchRunIsSettled(status:string|undefined):boolean {
+  return status!==undefined&&['completed','failed','cancelled','timed_out','interrupted'].includes(status)
+}
+
 /** The list is a receipt feed, not a live task state. */
 export function historyDisplayState(
   summary: Readonly<{runId:string;rootSessionId?:string;status:string}>,

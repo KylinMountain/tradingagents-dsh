@@ -13,6 +13,7 @@ const scheduleResult:Record<string,string>={saved:'已同步',unchanged:'内容�
 const errorText=(e:unknown)=>e instanceof Error?e.message:'暂未收到宿主确认。'
 export function DataManager(){
   const [client]=useState(createDataClient)
+  const settings=useRef<HTMLDetailsElement>(null), settingsSummary=useRef<HTMLElement>(null)
   const [view,setView]=useState<DataView|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState('')
   const [busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[time,setTime]=useState<string|null>(null)
   const [symbol,setSymbol]=useState(''),[start,setStart]=useState(''),[cutoff,setCutoff]=useState('')
@@ -151,17 +152,41 @@ export function DataManager(){
   const requestedEnabled=enableDraft??schedule?.enabled??false
   const scopeName=(value:SyncScope)=>value==='market'?'全部股票':'单只股票'
   const scheduleReady=!!view?.marketSourceConfigured&&!!view?.dataDirectory.configured
+  const quickSync=!!view?.configured&&!!view.sourceConfigured&&!view.baoStockConfigured&&!view.marketSourceConfigured
+  const lastUpdated=[latest?.importedAt,view?.marketSnapshot?.importedAt].filter((v):v is string=>!!v).sort().at(-1)
+  const lastScheduled=schedule?.lastRun
+  const scheduleIsLatest=!!lastScheduled&&(!attempt||lastScheduled.at>attempt.at)
+  const latestFailure=scheduleIsLatest
+    ? (lastScheduled.status==='failed'?scheduledFailure??'定时同步未完成':null)
+    : (attempt?.status==='failed'?(attempt.code?new DataRefusal(attempt.code).message:'同步未完成'):null)
+  const lastUnchanged=scheduleIsLatest
+    ? ['unchanged','no_new_data'].includes(lastScheduled.status)
+    : ['unchanged','historical_duplicate'].includes(attempt?.status??'')
+  function syncNow(){
+    if(loading||busy||error)return
+    if(quickSync&&available){void run(()=>({action:'sync'}));return}
+    if(settings.current){settings.current.open=true;settingsSummary.current?.focus()}
+  }
   const coverage=coverageRows(latest)
   const missing=coverage.filter(([,status])=>status==='missing').map(([key])=>coverageLabel(key))
   const ready=coverage.filter(([,status])=>status==='available').length
   return <main className="data-manager" data-data-manager aria-busy={loading}>
     <style>{dataCss}</style>
-    <p className="eyebrow">设置 / 数据与同步</p>
     <h1 tabIndex={-1} ref={title}>数据管理</h1>
-    <p className="data-intro">先看覆盖与缺项。每轮投研锁定启动时验收的证据快照。</p>
     {error&&<p role="alert" className="data-error">{error}{view?' 以下为上次确认的状态。':''} <button onClick={()=>void refresh()} disabled={loading||busy}>重新读取</button></p>}
     {!error&&loading&&!view&&<p role="status">正在读取宿主的数据目录…</p>}
-    <section className="data-summary" aria-label="最近验收快照" data-latest-version={latest?.version}>
+    <section className="data-summary" aria-label="上次更新">
+      <div><small>{error&&lastUpdated?'上次确认的更新':'上次更新'}</small><p><strong>{lastUpdated?timeText(lastUpdated):view?'暂无已验收数据':'待确认'}</strong></p>
+        <p>{quickSync?'从已配置的本地证据文件读取，不联网。':view?'先在同步设置选择来源和范围。':''}</p>
+        {latestFailure&&!error&&<p role="status">最近同步失败：{latestFailure}。此前数据保留。</p>}
+        {lastUnchanged&&!error&&!notice&&<p>最近一次同步未更新数据。</p>}
+        {!!(busy||notice)&&<p role="status">{busy?'等待宿主处理…':notice}</p>}
+      </div>
+      <button type="button" className="data-accent" onClick={syncNow} disabled={loading||busy||!!error}>立即同步</button>
+    </section>
+    <details className="data-settings" ref={settings}>
+    <summary ref={settingsSummary}>同步设置</summary>
+    <section className="data-summary" aria-label="最近验收快照"  data-latest-version={latest?.version}>
       <div><div className="data-summary-title"><span className="badge">{latest?(missing.length?'有缺项':ready?'快照已校验':'已通过格式校验 · 覆盖未声明'):view?(view.configured?'尚无已校验快照':'未配置'):'待宿主确认'}</span>
       <strong>{latest?`本地快照 · ${latest.symbol} · 截至 ${latest.asOf}`:'本地证据快照'}</strong></div>
       <p>{latest?(missing.length?'缺项：'+missing.join('、'):'仅覆盖来源声明的项目。'):'仅使用宿主验收的授权数据。'}</p></div>
@@ -179,8 +204,8 @@ export function DataManager(){
           {!!view?.snapshots.length&&<details className="data-snapshots"><summary>已验收快照（{view.snapshots.length}）</summary><ul>{view.snapshots.map((s,i)=><li key={i}>{s.symbol} · 截至 {s.asOf} · {s.version} · {sourceName(s.source)}</li>)}</ul></details>}
         </section>
         <section className="data-sync">
-          <div className="data-heading"><h2>同步</h2><button className="data-accent" disabled={!available||!view?.sourceConfigured} onClick={()=>void run(()=>({action:'sync'}))}>同步本地研究证据</button></div>
-          <p className="data-meta">{view?.sourceConfigured?'读取宿主配置的固定本地源。':'宿主未确认可同步的固定本地源。'}</p>
+          <div className="data-heading"><h2>数据同步</h2><button className="data-accent" disabled={!available||!view?.sourceConfigured} onClick={()=>void run(()=>({action:'sync'}))}>读取本地证据文件</button></div>
+          <p className="data-meta">{view?.sourceConfigured?'已配置本地证据文件；此操作独立于下方的授权同步目录。':'未确认本地证据文件；这不影响已配置的授权同步目录。'}</p>
           <fieldset className="data-schedule">
             <legend>同步范围（手动与定时共用）</legend>
             <label><input type="radio" name="ta-sync-scope" checked={!isMarket} onChange={()=>setScope('symbol')}/> 单只股票</label>
@@ -236,8 +261,8 @@ export function DataManager(){
       </div>
       <aside className="data-side">
         <section><h2>来源连接</h2><p className="data-meta">仅显示连接状态，不显示路径或凭据。</p>
-          <div className="data-source"><div><strong>本地授权证据源</strong><p className="data-meta">由宿主配置，只读取相同来源。</p></div><span className="badge">{view?(view.sourceConfigured?'已配置':'未配置'):'待确认'}</span></div>
-          <div className="data-source"><div><strong>授权数据目录</strong><p className="data-meta">仅可选择宿主授权的目录，不提交路径。</p></div>
+          <div className="data-source"><div><strong>本地证据文件</strong><p className="data-meta">宿主指定的单个证据文件，与目录同步独立。</p></div><span className="badge">{view?(view.sourceConfigured?'已配置':'未配置'):'待确认'}</span></div>
+          <div className="data-source"><div><strong>授权同步目录</strong><p className="data-meta">仅可选择宿主授权的目录，不提交路径。</p></div>
             {view?.dataDirectory.configured?<select aria-label="授权数据目录" disabled={!available} value={view.dataDirectory.selection??''} onChange={e=>void run(()=>({action:'set_directory',selection:e.currentTarget.value||null}))}>
               <option value="">默认授权目录</option>{view.dataDirectory.choices.map(choice=><option key={choice} value={choice}>{choice}</option>)}
             </select>:<span className="data-neutral">未配置</span>}
@@ -252,5 +277,6 @@ export function DataManager(){
         </section>
       </aside>
     </div>
+    </details>
   </main>
 }

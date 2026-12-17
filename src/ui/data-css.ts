@@ -38,4 +38,7 @@ export const dataCss=`
 .ta-terminal[data-narrow=true] .data-columns{grid-template-columns:minmax(0,1fr)}
 .ta-terminal[data-narrow=true] .data-side{border-left:0;padding-left:0}
 .ta-terminal .workspace[hidden]{display:none}
+
+.ta-terminal .data-settings{margin-top:10px}
+.ta-terminal .data-settings>summary{cursor:pointer;width:fit-content;color:var(--accent);padding:8px 2px;margin-bottom:4px;font-weight:600}
 `

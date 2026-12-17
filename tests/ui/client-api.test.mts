@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createTerminalHost, TerminalRequestError, historyDisplayState, isResearchSendKey } from '../../src/ui/client-api.ts'
+import { createTerminalHost, TerminalRequestError, historyDisplayState, isResearchSendKey, researchRunIsSettled } from '../../src/ui/client-api.ts'
 
 const req={requestId:'req-one',symbol:'LOCAL',asOf:'2026-01-05',question:'Test question'}
 const first={runId:'run-one',rootSessionId:'root-one',requestId:'req-one',status:'accepted'}
@@ -133,4 +133,10 @@ test('ordinary Enter sends, Shift+Enter and both IME indicators preserve native 
   assert.equal(isResearchSendKey('Enter',false,true,13),false)
   assert.equal(isResearchSendKey('Enter',false,false,229),false)
   assert.equal(isResearchSendKey('a',false,false,65),false)
+})
+
+
+test('unreadable or reconciling details never count as a settled accepted run',()=>{
+  for(const status of [undefined,'unavailable','reconciliation_needed','queued','running'])assert.equal(researchRunIsSettled(status),false)
+  for(const status of ['completed','failed','cancelled','timed_out','interrupted'])assert.equal(researchRunIsSettled(status),true)
 })

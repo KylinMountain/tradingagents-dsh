@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState, useId } from 'react'
 import { DataManager } from './DataManager'
 import { terminalCss } from './terminal-css'
 import { RoleIcon, roleLabels } from './role-icons'
-import { historyDisplayState, isResearchSendKey } from './client-api'
+import { historyDisplayState, isResearchSendKey, researchRunIsSettled } from './client-api'
 
 const stages = [
   { id: 'analyst', name: '资料分析' },
@@ -90,17 +90,30 @@ export function TradingTerminal({host}: {host?: TerminalHost}) {
     return ()=>{window.clearTimeout(timer);abort.abort()}
   },[host,question,lookupEpoch])
   const [runs,setRuns]=useState<readonly TerminalRunSummary[]>([])
-  const [runId,setRunId]=useState<string|null>(readSelected)
+  const [runId,setRunId]=useState<string|null>(()=>readSelected()??(()=>{try{return window.sessionStorage.getItem(pendingIdKey+'.active')}catch{return null}})())
   const [run,setRun]=useState<TerminalRun|null>(null)
   const [receipt,setReceipt]=useState<TerminalReceipt|null>(null)
+  const [pendingRunId,setPendingRunId]=useState<string|null>(()=>{try{return window.sessionStorage.getItem(pendingIdKey+'.active')}catch{return null}})
+  const [legacyRunId,setLegacyRunId]=useState(()=>pendingRunId?null:readSelected())
+  const composerInput=useRef<HTMLTextAreaElement>(null)
+  function rememberPending(value:string|null){
+    setPendingRunId(value)
+    try{if(value)window.sessionStorage.setItem(pendingIdKey+'.active',value);else window.sessionStorage.removeItem(pendingIdKey+'.active')}catch{/* optional local state */}
+  }
+  function returnToComposer(){
+    setLegacyRunId(null);setRunId(null);setRunError('');setLastSync(null);setRail(null)
+    window.requestAnimationFrame(()=>composerInput.current?.focus())
+  }
   const [acceptedQuestion,setAcceptedQuestion]=useState<{runId:string;text:string}|null>(null)
   const [showData,setShowData]=useState(false)
   const dataHeader=useRef<HTMLButtonElement|null>(null)
+  const dataReturn=useRef<HTMLButtonElement|null>(null)
   const dataOpener=useRef<HTMLButtonElement|null>(null)
   function openData(trigger:HTMLButtonElement){dataOpener.current=trigger;setShowData(true)}
   function closeData(){setShowData(false);window.requestAnimationFrame(()=>{const entry=dataOpener.current;(entry?.isConnected?entry:dataHeader.current)?.focus()})}
   const [rail,setRail]=useState<Rail|null>(null)
   const [listError,setListError]=useState('')
+  const [listReady,setListReady]=useState(false)
   const [runError,setRunError]=useState('')
   const [submitError,setSubmitError]=useState('')
   const [busy,setBusy]=useState(false)
@@ -116,7 +129,20 @@ export function TradingTerminal({host}: {host?: TerminalHost}) {
   const selectedSummary=runs.find(item=>item.runId===runId)
   const selectedReceipt=receipt?.runId===runId?receipt:null
   const currentStatus=selectedRun?.status??selectedReceipt?.status??selectedSummary?.status
-  const waiting=!!runId&&(!selectedRun||isActive(currentStatus??'unavailable')||currentStatus==='reconciliation_needed')
+  const legacyKnownActive=!!legacyRunId&&[selectedRun?.status,selectedSummary?.status].some(status=>!!status&&status!=='unavailable'&&(isActive(status)||status==='reconciliation_needed'))
+  const legacyChecking=!!legacyRunId&&!researchRunIsSettled(selectedRun?.status)&&
+    (!listReady||(!selectedRun&&!runError&&!researchRunIsSettled(selectedSummary?.status)))
+  const waiting=legacyKnownActive||legacyChecking||
+    (!!pendingRunId&&!(selectedRun?.runId===pendingRunId&&researchRunIsSettled(selectedRun.status)))
+  useEffect(()=>{if(showData)dataReturn.current?.focus()},[showData])
+  useEffect(()=>{
+    if(!legacyRunId||runId!==legacyRunId)return
+    if(researchRunIsSettled(selectedRun?.status))setLegacyRunId(null)
+    else if(legacyKnownActive){rememberPending(legacyRunId);setLegacyRunId(null)}
+  },[legacyRunId,runId,legacyKnownActive,selectedRun])
+  useEffect(()=>{
+    if(pendingRunId&&selectedRun?.runId===pendingRunId&&researchRunIsSettled(selectedRun.status))rememberPending(null)
+  },[pendingRunId,selectedRun])
   const verifiedRunId=selectedRun?.runId??selectedSummary?.runId??selectedReceipt?.runId
   const chartSymbol=selectedRun?.symbol??selectedSummary?.symbol, chartDate=selectedRun?.asOf??selectedSummary?.asOf
   const chart=selectedRun?.chart
@@ -142,7 +168,7 @@ export function TradingTerminal({host}: {host?: TerminalHost}) {
     let active=true
     let timer:number|undefined
     async function update(){
-      try{const value=await host!.list();if(active){setRuns(value);setListError('')}}
+      try{const value=await host!.list();if(active){setRuns(value);setListReady(true);setListError('')}}
       catch(err){if(active)setListError(errorText(err))}
       if(active)timer=window.setTimeout(update,5000)
     }
@@ -201,7 +227,7 @@ export function TradingTerminal({host}: {host?: TerminalHost}) {
     setUncertain(null)
     try{window.sessionStorage.removeItem(pendingIdKey+'.uncertain')}catch{/* optional local state */}
   }
-  function activate(value:TerminalReceipt){clearUncertain();setSubmitError('');setReceipt(value);setRunId(value.runId);setReadEpoch(x=>x+1);setRail(null)}
+  function activate(value:TerminalReceipt){clearUncertain();setSubmitError('');setReceipt(value);rememberPending(researchRunIsSettled(value.status)?null:value.runId);setRunId(value.runId);setReadEpoch(x=>x+1);setRail(null)}
   async function recover(){
     if(!host||!uncertain||lock.current)return
     lock.current=true;setBusy(true)
@@ -249,10 +275,16 @@ export function TradingTerminal({host}: {host?: TerminalHost}) {
     {value.evidenceIds.length>0&&<div className="publication-evidence"><p className="eyebrow">证据</p>{evidenceLinks(value.evidenceIds,value.stage)}</div>}
     {!!value.limitations?.length&&<section className="publication-limits"><p className="eyebrow">未确认 / 反证</p><ul>{value.limitations.map((item,index)=><li key={index}>{item}</li>)}</ul></section>}
   </article>}
-  return <div className="ta-terminal" ref={shell} data-theme={theme} data-narrow={narrow}>
+  return <div className="ta-terminal" ref={shell} data-theme={theme} data-narrow={narrow} onKeyDown={event=>{
+    if(!showData||event.key!=='Escape'||event.defaultPrevented||event.nativeEvent.isComposing)return
+    const target=event.target
+    if(!(target instanceof HTMLElement)||!event.currentTarget.contains(target)||
+      target.closest('dialog,[role="dialog"],[role="alertdialog"],[popover],select,input,textarea,[contenteditable="true"]'))return
+    event.preventDefault();event.stopPropagation();closeData()
+  }}>
     <style>{terminalCss}</style>
     <header className="command-bar" inert={!showData&&narrow&&!!rail}><b className="mark" aria-hidden="true">↗</b><strong>TradingAgents</strong><span className="muted">{showData?'数据管理':'投研对话'}</span>
-      {showData?<button className="history-toggle" onClick={closeData}>‹ 返回投研</button>:<><button ref={dataHeader} className="history-toggle" onClick={e=>openData(e.currentTarget)}>数据管理</button><button aria-expanded={rail?.kind==='history'} onClick={e=>rail?.kind==='history'?closeRail():openRail({kind:'history'},e.currentTarget)}>运行历史</button></>}
+      {showData?<button ref={dataReturn} className="history-toggle" onClick={closeData}>‹ 返回投研</button>:<><button ref={dataHeader} className="history-toggle" onClick={e=>openData(e.currentTarget)}>数据管理</button><button aria-expanded={rail?.kind==='history'} onClick={e=>rail?.kind==='history'?closeRail():openRail({kind:'history'},e.currentTarget)}>运行历史</button></>}
     </header>
     {showData&&<DataManager/>}
     <div className="workspace" data-rail={!!rail} hidden={showData}>
@@ -263,9 +295,11 @@ export function TradingTerminal({host}: {host?: TerminalHost}) {
             <section className="overview" data-run-id={verifiedRunId} data-root-session-id={selectedRun?.rootSessionId??selectedReceipt?.rootSessionId??selectedSummary?.rootSessionId}>
               <div className="assistant"><b className="mark" aria-hidden="true">↗</b><div className="assistant-body">
                 <div className="byline"><strong>TradingAgents</strong>{verifiedRunId&&<span className="muted">运行 {verifiedRunId}</span>}</div>
-                {!runId?<h1>开始一轮投研</h1>:<p className="status-copy" role="status" data-status={currentStatus}>{runError&&selectedRun?'上次确认：':''}{currentStatus?statusLabel(selectedRun?.outcome??currentStatus):'正在向宿主读取运行记录'}</p>}
-                {!runId&&<p className="muted">输入标的、数据截至日期和问题。研究按四个阶段展开，结论可追溯到证据。</p>}
-                {runError&&<p className="muted" role="status">回读中断：{runError}{lastSync?' · 上次成功 '+lastSync:''}。不会重新提交。<button onClick={()=>setReadEpoch(x=>x+1)}>回读</button></p>}
+                {!runId?<h1>开始一轮投研</h1>:<p className="status-copy" role="status" data-status={runError?undefined:currentStatus}>{runError?(selectedRun?'上次确认：'+statusLabel(selectedRun.outcome??selectedRun.status):'运行详情暂不可用'):currentStatus?(!selectedRun&&!selectedReceipt?'上次回执：':'')+statusLabel(selectedRun?.outcome??currentStatus):'正在向宿主读取运行记录'}</p>}
+                {!runId&&<p className="muted">想研究哪只股票？直接输入股票名称或代码，再加上你想弄清的问题。</p>}
+                {runError&&<p className="muted" role="status">回读中断：{runError}{lastSync?' · 上次成功 '+lastSync:''}。不会重新提交。<button onClick={()=>setReadEpoch(x=>x+1)}>重试读取</button></p>}
+                {legacyChecking&&listError&&<p className="muted" role="status">尚无法确认上次运行状态。 <button onClick={()=>setReadEpoch(x=>x+1)}>重试读取历史</button></p>}
+                {runId&&<button type="button" className="subtle" disabled={legacyChecking&&!legacyKnownActive} onClick={returnToComposer}>返回新研究</button>}
                 {runId&&(chart&&chart.symbol===chartSymbol&&chart.asOf===chartDate?<Chart value={chart}/>:<p className="chart-notice">行情预览 · 未获得可展示的授权行情。 <button onClick={e=>openData(e.currentTarget)}>管理数据</button></p>)}
                 <nav className="phases" aria-label="研究阶段">
                   {stages.map((stage,i)=>{
@@ -287,18 +321,19 @@ export function TradingTerminal({host}: {host?: TerminalHost}) {
         <div className="composer"><div className="composer-inner">
           {(uncertain||submitError)&&<div role="alert" className="feedback"><strong><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"><circle cx="8" cy="8" r="6.5"/><path d="M8 4.7v3.5m0 2.8h.01"/></svg>{uncertain?'提交结果尚未确认':'未能提交研究'}</strong><p>{submitError}{uncertain?' 不会自动重提。':''}</p>{submitError&&<button type="button" onClick={e=>openData(e.currentTarget)}>检查数据来源</button>}{uncertain&&<button onClick={()=>void recover()} disabled={busy||!host}>回查这次提交</button>}</div>}
           <form onSubmit={submit}>
-            {!waiting&&question.trim()&&<div className="fields" aria-label="标的识别">
-              <span className="muted" role="status">{!host?'宿主投研服务未连接':!currentAnswer?'正在识别标的…':currentAnswer.failed?'暂时无法识别标的。':subject?`${subject.name} · ${subject.symbol}`:candidates.length?'找到多个标的，请确认。':'未找到标的，请试试完整股票名称或在问题里写明代码。'}</span>
+            {question.trim()&&<div className="fields" aria-label="标的识别">
+              <span className="muted" role="status">{!host?'宿主投研服务未连接':!currentAnswer?'正在识别标的，尚未提交。识别后再按 Enter。':currentAnswer.failed?'暂时无法识别标的。':subject?`${subject.name} · ${subject.symbol}`:candidates.length?'找到多个标的，请确认。':'未找到标的，请试试完整股票名称或在问题里写明代码。'}</span>
               {currentAnswer?.failed&&<button type="button" onClick={()=>{setAnswer(null);setLookupEpoch(n=>n+1)}}>重新识别</button>}
               {candidates.length>1&&<label>确认标的<select value={choice} onChange={e=>{setChoice(e.target.value);setDateOverride('')}}><option value="">请选择</option>{candidates.map(item=><option key={item.symbol} value={item.symbol}>{item.name} · {item.symbol}</option>)}</select></label>}
-              {subject&&!subject.asOf&&<span className="muted">未找到已授权的数据日期，请确认截止日期。</span>}
+              {subject&&!subject.asOf&&<span className="muted">未找到这只股票已授权的研究数据。若已有快照，请选择其截至日期。 <button type="button" onClick={e=>openData(e.currentTarget)}>去数据管理</button></span>}
               {subject&&<label>数据截至<input value={asOf} onChange={e=>setDateOverride(e.target.value)} type="date" required/></label>}
             </div>}
-            <div className="send-line"><label className="question-input"><span className="sr-only">研究问题</span><textarea placeholder={waiting?'等待本轮研究回执…':'例如：分析茅台'} value={waiting?'':question} disabled={waiting||busy} onChange={e=>editQuestion(e.target.value)} onCompositionStart={()=>{composing.current=true}} onCompositionEnd={()=>{composing.current=false}} onKeyDown={event=>{
+            <div className="send-line"><label className="question-input"><span className="sr-only">研究问题</span><textarea ref={composerInput} placeholder={waiting?'等待本轮研究回执…':'例如：分析茅台'} value={question} disabled={busy} onChange={e=>editQuestion(e.target.value)} onCompositionStart={()=>{composing.current=true}} onCompositionEnd={()=>{composing.current=false}} onKeyDown={event=>{
               if(!isResearchSendKey(event.key,event.shiftKey,composing.current||event.nativeEvent.isComposing,event.nativeEvent.keyCode))return
               event.preventDefault()
               if(!event.repeat&&host&&subject&&asOf&&!busy&&!waiting&&!uncertain)event.currentTarget.form?.requestSubmit()
             }} required maxLength={500}/></label><button type="submit" aria-label="发起研究" title="发起研究" disabled={!host||busy||waiting||!!uncertain||!subject||!asOf||!question.trim()}>↑</button></div>
+            {waiting&&pendingRunId!==runId&&<p className="muted" role="status">上一轮提交尚未确认结束。 <button type="button" onClick={()=>setRunId(pendingRunId)}>查看该运行</button></p>}
             <p className="muted">{busy?'正在向宿主提交…':host?'Enter 发送 · Shift+Enter 换行 · 只做研究，不执行交易':'宿主投研服务未连接'}</p>
           </form>
           <p className="footer">TradingAgents · 证据可追溯</p>
@@ -311,7 +346,7 @@ export function TradingTerminal({host}: {host?: TerminalHost}) {
           {listError&&<p className="muted" role="status">运行历史暂不可用：{listError}</p>}
           {runs.map(item=>{
             const state=historyDisplayState(item,selectedRun,!runError)
-            return <button className="history-row" key={item.runId} data-run-id={item.runId} aria-pressed={item.runId===runId} onClick={()=>{setRunId(item.runId);closeRail()}}><strong>{item.symbol??item.runId}</strong><span>{state.isReceipt?'上次回执：':''}{statusLabel(state.status)}</span><small>{item.asOf} · {item.runId}</small></button>
+            return <button className="history-row" key={item.runId} data-run-id={item.runId} aria-pressed={item.runId===runId} disabled={legacyChecking&&!legacyKnownActive} onClick={()=>{if(item.runId!==legacyRunId)setLegacyRunId(null);setRunId(item.runId);closeRail()}}><strong>{item.symbol??item.runId}</strong><span>{state.isReceipt?'上次回执：':''}{statusLabel(state.status)}</span><small>{item.asOf} · {item.runId}</small></button>
           })}
           {!runs.length&&!listError&&<p className="muted">尚未收到宿主的运行记录。</p>}
         </>:<div className="detail-content" key={rail.evidenceId??rail.role??rail.stage}>
@@ -330,7 +365,7 @@ export function TradingTerminal({host}: {host?: TerminalHost}) {
                 </button>
               })}</div></>:publications.length?publications.map(publication):<p className="muted">尚无此阶段可展示的已发布材料。</p>}
           </>}
-          {waiting&&<p className="rail-note muted">运行尚未结束，此详情不会随回执跳转。</p>}
+          {selectedRun&&isActive(selectedRun.status)&&<p className="rail-note muted">运行尚未结束，此详情不会随回执跳转。</p>}
         </div>}
       </aside></>}
     </div>
