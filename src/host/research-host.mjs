@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, open, unlink, readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { mountConversationRoute } from './conversation.mjs'
-import { dailyRule, dayOf, dueToday, nextDue, scheduledAction, validBaoSymbol, validTime } from './daily-sync.mjs'
+import { dailyRule, dayOf, dueToday, nextDue, scheduledAction, shiftDay, standardClose, validBaoSymbol, validTime } from './daily-sync.mjs'
 
 export const researchPath = '/api/tradingagents/research'
 export const stockResolverPath = researchPath+'/resolve'
@@ -372,12 +372,17 @@ export function createDataStore(config,baoStock,market,{clock=Date.now,startedAt
     async stockRows(){return (await read()).entries.map(({packet})=>({symbol:packet.symbol,asOf:packet.asOf}))},
     async packet(input){
       const entry=(await read()).entries.findLast(({packet})=>packet.symbol===input.symbol&&packet.asOf===input.asOf)
-      return entry?{...entry.packet,snapshotSha256:entry.metadata.sha256}:undefined
+      return entry?{...entry.packet,snapshotSha256:entry.metadata.sha256,chartAcceptedAt:entry.metadata.importedAt}:undefined
     },
     async chart(input){
       if(!canMarket())return null
       const state=await read()
       return await market.chart(input,state.marketSelection??undefined)
+    },
+    async recentChart(input){
+      if(!canMarket())return null
+      const state=await read()
+      return await market.recentChart?.(input,state.marketSelection??undefined)??null
     },
     change(value,signal=new AbortController().signal){
       const isFetch=value?.action==='fetch_baostock'||value?.action==='sync_market'
@@ -477,21 +482,34 @@ function makeStore(dir) {
   }
 }
 
-export function createResearchService(ctx,config={}, {authorizeModel=permittedNativeModel,domain,data=createDataStore(config)}={}) {
+export function createResearchService(ctx,config={}, {authorizeModel=permittedNativeModel,domain,data=createDataStore(config),clock=Date.now}={}) {
   const dir=config.receiptDirectory
   const store=typeof dir==='string' && isAbsolute(dir) ? makeStore(dir) : undefined
   const ready=()=>store?.init()
-  // Chart data is for display only. It must match both the security and
-  // cutoff, cannot make research eligible, and never enters agent evidence.
+  // A display chart may predate the requested research. Only its own
+  // accepted date travels with it, and it never becomes analyst evidence.
   async function displayChart(input,evidence){
-    if(evidence?.chart)return evidence.chart
-    try{return normalizeChart(await data.chart?.({symbol:input.symbol,asOf:input.asOf}),input.symbol,input.asOf)}
+    const now=clock(), today=dayOf(now)
+    const possibleCloseDay=now<standardClose(today)?shiftDay(today,-1):today
+    const through=input.asOf<possibleCloseDay?input.asOf:possibleCloseDay
+    const matching=value=>validDate(value?.asOf)&&value.asOf<=through
+      ?normalizeChart(value,input.symbol,value.asOf):null
+    const embedded=matching(evidence?.chart)
+    if(embedded){
+      const lastDay=embedded.bars.at(-1).date, stamp=evidence.chartAcceptedAt
+      // A receipt stamped before its last bar's close cannot be promoted by
+      // waiting. A direct operator file has no receipt; its historical bars
+      // are eligible, but an unverified same-day bar is not.
+      if(stamp===undefined?lastDay<today:Date.parse(stamp)>=standardClose(lastDay))return embedded
+    }
+    try{return matching(await data.recentChart?.({symbol:input.symbol,asOf:through}))}
     catch{return null}
   }
   async function captureEvidence(input){
     const evidence=await data.packet(input)??await evidenceFor(config,input)
-    if(!evidence)return undefined
-    return {...evidence,chart:await displayChart(input,evidence)}
+    if(evidence?.symbol!==input.symbol||evidence.asOf!==input.asOf)return undefined
+    const {chart,chartAcceptedAt,...packet}=evidence
+    return {...packet,chart:await displayChart(input,{chart,chartAcceptedAt})}
   }
   const active=new Set()
   const starting=new Map()

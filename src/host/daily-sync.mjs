@@ -6,6 +6,9 @@ export const shiftDay=(day,count)=>new Date(Date.parse(day)+count*dayMs).toISOSt
 export const validTime=value=>typeof value==='string'&&/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(value)
 export const validBaoSymbol=value=>typeof value==='string'&&/^(?:(?:600|601|603|605|688)\d{3}\.SH|(?:000|001|002|003|300|301)\d{3}\.SZ)$/.test(value)
 const instant=(day,time)=>Date.parse(day+'T'+time+':00+08:00')
+// Standard A-share closing auction ends at 15:00 Beijing.
+// This is a time bound, not a trading calendar or a sign of available data.
+export const standardClose=day=>instant(day,'15:00')
 
 export function dailyRule(value) {
   if(!value||typeof value.enabled!=='boolean'||value.days!=='daily'||value.timezone!==zone||!validTime(value.time))return null

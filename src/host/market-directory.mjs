@@ -1,15 +1,17 @@
 import {createHash,randomUUID} from 'node:crypto'
 import {constants} from 'node:fs'
-import {lstat,mkdir,open,readdir,realpath,rename,rm} from 'node:fs/promises'
+import {lstat,mkdir,open,opendir,readdir,realpath,rename,rm} from 'node:fs/promises'
 import {isAbsolute,join,resolve,sep} from 'node:path'
+import {standardClose} from './daily-sync.mjs'
 
 const maxBytes=32_000_000
 const metaBytes=1024
 const maxSymbols=8000
+const previewMaxEntries=65_536, previewMaxCandidates=64, previewMaxBytes=2*(maxBytes+metaBytes)
 const safeChoice=/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
 const symbolRE=/^(?:60[0135]\d{3}|688\d{3})\.SH$|^(?:00[0123]\d{3}|30[01]\d{3})\.SZ$/
 const fileRE=/^market-(\d{4}-\d{2}-\d{2})\.json$/
-const storedRE=/^market-\d{4}-\d{2}-\d{2}(?:-all|-single-\d{6}\.(?:SH|SZ))(?:-[a-f0-9]{64})?\.ndjson$/
+const storedRE=/^market-(\d{4}-\d{2}-\d{2})-(all|single-(\d{6}\.(?:SH|SZ)))(-[a-f0-9]{64})?\.ndjson$/
 const error=code=>({ok:false,code})
 const configuredPath=value=>typeof value==='string'&&isAbsolute(value)
 const exact=(value,keys)=>!!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join()===keys
@@ -31,12 +33,14 @@ async function selectedDirectory(root,selection){
   return child
 }
 
-async function readBytes(path,limit,{prefix=false}={}){
+async function readBytes(path,limit,{prefix=false,charge}={}){
   const file=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK)
   try{
     const stat=await file.stat()
     if(!stat.isFile()||(!prefix&&stat.size>limit))throw Error('file unavailable')
-    const bytes=Buffer.alloc(Math.min(prefix?limit:limit+1,stat.size+1))
+    const capacity=Math.min(prefix?limit:limit+1,stat.size+1)
+    if(charge&&!charge(capacity))throw Error('market preview read budget exhausted')
+    const bytes=Buffer.alloc(capacity)
     let used=0
     while(used<bytes.length){
       const {bytesRead}=await file.read(bytes,used,bytes.length-used,used)
@@ -94,10 +98,11 @@ function snapshotPath(destination,asOf,scope,selection,symbol){
   return join(destination,`market-${asOf}-${scope}${symbol?'-'+symbol:''}${selectionSuffix(selection)}.ndjson`)
 }
 
-async function readChart(path,asOf,scope,symbol){
+async function readChart(path,asOf,scope,symbol,charge){
   try{
-    // Read once from the selected exact-date snapshot; never search the archive.
-    const raw=await readBytes(path,maxBytes+metaBytes)
+    // Validate the exact selected receipt; the research-only caller can
+    // separately bound a search through earlier accepted receipts.
+    const raw=await readBytes(path,maxBytes+metaBytes,{charge})
     const split=raw.indexOf('\n')
     if(split<0)return null
     const header=JSON.parse(raw.slice(0,split)), frozen=raw.slice(split+1)
@@ -154,6 +159,45 @@ export function marketDirectoryPort({marketSourceDirectory,marketDirectory,recei
       ])
       const [single,all]=records
       return (single&&(!all||single.time>=all.time)?single:all)?.chart??null
+    },
+    async recentChart({asOf,symbol}={},selection){
+      if(!configured()||!day(asOf)||asOf>shanghaiToday()||
+        typeof symbol!=='string'||!symbolRE.test(symbol)||!validSelection(selection))return null
+      const suffix=selectionSuffix(selection)
+      try{
+        const destination=await ordinaryDirectory(store)
+        const candidates=[]
+        let seen=0
+        for await(const entry of await opendir(destination)){
+          if(++seen>previewMaxEntries)return null
+          if(!entry.isFile())continue
+          const info=storedRE.exec(entry.name)
+          if(!info)continue
+          const [,date,kind,ticker,dirSuffix='']=info
+          if(dirSuffix!==suffix||ticker&&ticker!==symbol||date>asOf||!day(date))continue
+          candidates.push({date,scope:kind==='all'?'all':'single',name:entry.name})
+        }
+        candidates.sort((a,b)=>b.date.localeCompare(a.date)||a.scope.localeCompare(b.scope))
+        let budget=previewMaxBytes, exhausted=false, best=null
+        const charge=bytes=>{
+          if(bytes>budget){exhausted=true;return false}
+          budget-=bytes;return true
+        }
+        for(const candidate of candidates.slice(0,previewMaxCandidates)){
+          if(best&&candidate.date<best.lastDate)break
+          const record=await readChart(join(destination,candidate.name),candidate.date,candidate.scope,symbol,charge)
+          if(exhausted)break
+          if(!record)continue
+          const lastDate=record.chart.bars.at(-1).date
+          // A file accepted during the session is not proof of a closed bar,
+          // even when a later read happens after today's auction.
+          if(record.time<standardClose(lastDate))continue
+          if(!best||lastDate>best.lastDate||lastDate===best.lastDate&&
+            (candidate.date>best.chart.asOf||candidate.date===best.chart.asOf&&record.time>best.time))
+            best={...record,lastDate}
+        }
+        return best?.chart??null
+      }catch{return null}
     },
     async view(selection){
       if(!configured())return {configured:false,latest:null}

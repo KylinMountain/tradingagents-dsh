@@ -114,7 +114,7 @@ test('uncertain native enqueue never auto-replays after reopening',async t=>{
   assert.deepEqual(await createResearchService(ctx,config).start(request),a)
   assert.equal(order.filter(row=>row[0]==='prompt').length,1)
 })
-test('chart preview is side-effect free, owner-only, and never a fallback or future price',async t=>{
+test('chart preview is side-effect free and rejects other symbols, future dates and non-owner reads',async t=>{
   const {ctx,config,service,order}=await fixture(t,{chart,missingCredential:true})
   assert.deepEqual(await service.chart(request.symbol,request.asOf),chart)
   assert.equal(await service.chart(request.symbol,'2026-01-06'),null)
@@ -431,25 +431,60 @@ test('explicit BaoStock fetch preserves admitted evidence, deduplicates and reta
   assert.ok(!prompt.includes('BaoStock'))
 })
 
-test('admission uses exact directory charts for display, not as model evidence or an eligibility grant',async t=>{
+test('preview and claim keep local charts and research evidence on separate date boundaries',async t=>{
   const {ctx,config,order}=await fixture(t)
-  let current={...chart,source:'Only for the chart display'}
-  const data={async packet(){},async chart(){return current}}
-  const service=createResearchService(ctx,config,{data})
-  assert.deepEqual(await service.chart(request.symbol,request.asOf),current)
-  assert.equal(await service.chart('600001.SH',request.asOf),null)
-  assert.equal(await service.chart(request.symbol,'2026-01-06'),null)
-  assert.equal((await service.start({...request,symbol:'600001.SH'})).code,'EVIDENCE_UNAVAILABLE')
+  // January 6, 14:59 Beijing. Today's research still needs January 6
+  // evidence, while the display gets today's most recent *possible* close.
+  let now=Date.parse('2026-01-06T06:59:00Z')
+  const today={...request,asOf:'2026-01-06'}
+  let latest={...chart,source:'Accepted directory history'}
+  let pack
+  const seen=[], data={async packet(){return pack},async recentChart(input){seen.push(input);return latest}}
+  const service=createResearchService(ctx,config,{data,clock:()=>now})
+  assert.deepEqual(await service.chart(today.symbol,today.asOf),latest)
+  assert.deepEqual(seen.at(-1),{symbol:today.symbol,asOf:request.asOf})
+  assert.equal(await service.chart('600001.SH',today.asOf),null)
+  assert.equal((await service.pin(today)).code,'EVIDENCE_UNAVAILABLE')
+  assert.equal((await service.start(today)).code,'EVIDENCE_UNAVAILABLE')
   assert.deepEqual(order,[])
-  const accepted=await service.start(request)
-  assert.equal(accepted.ok,true)
-  const detail=await service.read(accepted.receipt.runId)
-  assert.deepEqual(detail.chart,current)
+  pack={symbol:today.symbol,asOf:today.asOf,version:'today-pack-1',items:[{id:'v1',summary:'today evidence'}]}
+  const pin=await service.pin(today)
+  assert.equal(pin.ok,true)
+  assert.deepEqual(pin.pinnedEvidence.chart,latest)
+  const pinned=latest
+  latest={...chart,source:'Newer authorization after pin'}
+  const result=await service.start(today,{expectedEvidenceVersion:pin.evidenceVersion,pinnedEvidence:pin.pinnedEvidence})
+  assert.equal(result.ok,true)
+  const view=await service.read(result.receipt.runId)
+  assert.equal(view.asOf,today.asOf)
+  assert.deepEqual(view.chart,pinned)
+  assert.equal(await service.chart(today.symbol,'2026-01-04'),null)
   const prompt=order.find(([op])=>op==='prompt')[1].content[0].text
-  assert.equal(prompt.includes(current.source),false)
-  current={...chart,source:'Later replacement'}
-  assert.deepEqual((await service.read(accepted.receipt.runId)).chart,detail.chart)
-  assert.deepEqual(await service.chart(request.symbol,request.asOf),current)
-  const showEmbedded=createResearchService(ctx,config,{data:{...data,async packet(){return {chart}}}})
-  assert.deepEqual(await showEmbedded.chart(request.symbol,request.asOf),chart)
+  assert.doesNotMatch(prompt,/Accepted directory history|"open"/)
+  latest={...chart,asOf:today.asOf,bars:[{...chart.bars[0],date:today.asOf}]}
+  assert.equal(await service.chart(today.symbol,today.asOf),null)
+  now+=60_000  // 15:00 Beijing, allowed only if the directory receipt also proves it.
+  assert.deepEqual(await service.chart(today.symbol,today.asOf),latest)
+  assert.deepEqual(seen.at(-1),{symbol:today.symbol,asOf:today.asOf})
+  assert.deepEqual((await service.read(view.runId)).chart,pinned)
+})
+
+test('embedded charts do not promote same-day bars by waiting for the wall clock',async t=>{
+  const {ctx,config}=await fixture(t)
+  const today={...request,asOf:'2026-01-06'}
+  const direct={...chart,asOf:today.asOf,bars:[{...chart.bars[0],date:today.asOf}]}
+  let clock=Date.parse('2026-01-06T06:55:00Z')
+  let chartAcceptedAt
+  const data={async packet(){return {...today,items:[{id:'e1',summary:'fixture'}],chart:direct,chartAcceptedAt}}}
+  const service=createResearchService(ctx,config,{data,clock:()=>clock})
+  assert.equal(await service.chart(today.symbol,today.asOf),null)
+  chartAcceptedAt='2026-01-06T06:58:00Z'
+  clock=Date.parse('2026-01-06T07:02:00Z')
+  assert.equal(await service.chart(today.symbol,today.asOf),null)
+  chartAcceptedAt=undefined
+  assert.equal(await service.chart(today.symbol,today.asOf),null)
+  chartAcceptedAt='2026-01-06T07:00:00Z'
+  const pin=await service.pin(today)
+  assert.deepEqual(pin.pinnedEvidence.chart,direct)
+  assert.equal(Object.hasOwn(pin.pinnedEvidence,'chartAcceptedAt'),false)
 })

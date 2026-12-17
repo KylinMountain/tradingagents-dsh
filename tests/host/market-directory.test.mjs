@@ -115,3 +115,44 @@ test('view stays in its selected folder and prioritizes the newest declared day'
   assert.equal((await port.view('secondary')).latest.asOf,asOf)
   assert.equal((await port.view()).latest,null)
 })
+
+test('research-only recent chart skips midday receipts and absent tickers, stays in the authorized selection',async t=>{
+  const {source,output,valid,port}=await setup(t)
+  const symbol='600000.SH', other='000001.SZ', prior='2024-01-08', close='2024-01-09'
+  const selection='approved'
+  const chartOn=(symbol,asOf,barDate=asOf)=>{
+    const origin=entry(symbol)
+    return {...origin,chart:{...origin.chart,asOf,bars:[{...origin.chart.bars[0],date:barDate}]}}
+  }
+  async function publish(day,items,which=selection){
+    await writeFile(join(source,which,'market-'+day+'.json'),JSON.stringify({asOf:day,items}))
+    assert.equal((await port.sync({asOf:day,scope:'all',selection:which})).ok,true)
+  }
+  assert.equal((await port.sync({asOf,scope:'all',selection})).ok,true)
+  await mkdir(join(source,'secondary'))
+  await publish(prior,[chartOn(symbol,prior)],'secondary')
+  await publish(prior,[chartOn(other,prior)])
+  await publish(close,[chartOn(symbol,close)])
+  const path=join(output,(await readdir(output)).find(name=>name.startsWith('market-'+close+'-all-')))
+  const [header,payload]=(await readFile(path,'utf8')).split('\n')
+  const mark=(syncedAt)=>writeFile(path,JSON.stringify({...JSON.parse(header),syncedAt})+'\n'+payload)
+  await mark('2024-01-09T06:50:00.000Z')
+  // Exact reads retain the old data-page contract and do not search.
+  assert.deepEqual(await port.chart({asOf:close,symbol},selection),chartOn(symbol,close).chart)
+  // The research view requires a verified close stamp. Another ticker's
+  // newer batch and a different folder's matching ticker do not qualify.
+  assert.deepEqual(await port.recentChart({asOf:close,symbol},selection),valid.items[0].chart)
+  assert.deepEqual(await port.recentChart({asOf:close,symbol:other},selection),chartOn(other,prior).chart)
+  assert.equal(await port.recentChart({asOf:close,symbol}),null)
+  assert.equal(await port.recentChart({asOf:close,symbol:'600999.SH'},selection),null)
+  await mark('2024-01-09T07:00:00.000Z')
+  assert.deepEqual(await port.recentChart({asOf:close,symbol},selection),chartOn(symbol,close).chart)
+  assert.deepEqual(await port.recentChart({asOf:prior,symbol},selection),valid.items[0].chart)
+  // A newer snapshot can have an older last bar; pick true recency over
+  // filename date. A weekend cutoff with no additional data isn't an open.
+  await publish('2024-01-12',[chartOn(symbol,'2024-01-12',asOf)])
+  assert.deepEqual(await port.recentChart({asOf:'2024-01-13',symbol},selection),chartOn(symbol,close).chart)
+  // An unsynced source file is not evidence of current or available prices.
+  await writeFile(join(source,selection,'market-2024-01-13.json'),JSON.stringify({asOf:'2024-01-13',items:[chartOn(symbol,'2024-01-13')]}))
+  assert.deepEqual(await port.recentChart({asOf:'2024-01-13',symbol},selection),chartOn(symbol,close).chart)
+})
