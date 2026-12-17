@@ -5,8 +5,9 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
-from baostock_runner import _result
+from baostock_runner import _fetch_verified, _result
 
 
 INPUT = b'{"symbol":"600000.SH","start":"2024-01-02","end":"2024-01-05"}'
@@ -43,6 +44,13 @@ class BaostockRunnerTest(unittest.TestCase):
         for fetch in (down, lambda *_: [BAR, BAR], lambda *_: [dict(BAR, date="2024-01-08")],
                       lambda *_: [dict(BAR, volume=2**53)], lambda *_: [dict(BAR, high=float("inf"))]):
             self.assertEqual(_result(INPUT, fetch), dict(version=1, error="PROVIDER_UNAVAILABLE"))
+
+    def test_missing_or_wrong_sdk_version_has_stable_error_without_fetch(self):
+        for effect in (lambda *_: "0.9.3", lambda *_: (_ for _ in ()).throw(ImportError())):
+            with patch("baostock_runner.version", side_effect=effect), \
+                 patch("baostock_runner.baostock_daily.fetch") as query:
+                self.assertEqual(_result(INPUT, _fetch_verified), dict(version=1, error="SDK_UNAVAILABLE"))
+                query.assert_not_called()
 
     def test_actual_isolated_interpreter_one_line(self):
         script = Path(__file__).with_name("baostock_runner.py")

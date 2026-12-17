@@ -1,5 +1,6 @@
 """Fixed stdio bridge for the optional operator-installed BaoStock SDK."""
 from contextlib import redirect_stderr, redirect_stdout
+from importlib.metadata import version
 import json
 import math
 from pathlib import Path
@@ -13,7 +14,22 @@ from provider_contract import ProviderError, exchange_for, iso_day, validate_win
 
 MAX_INPUT = 512
 MAX_BARS = 300
+REQUIRED_SDK_VERSION = "0.9.4"
 BAR_KEYS = {"date", "open", "high", "low", "close", "volume"}
+
+
+class _SdkUnavailable(Exception):
+    pass
+
+
+def _fetch_verified(symbol, start, end):
+    try:
+        if version("baostock") != REQUIRED_SDK_VERSION:
+            raise _SdkUnavailable()
+        import baostock
+    except Exception:
+        raise _SdkUnavailable() from None
+    return baostock_daily.fetch(symbol, start, end, sdk=baostock)
 
 
 def _reject_duplicates(pairs):
@@ -64,13 +80,15 @@ def _result(raw, fetch):
                 raise ValueError()
         return {"version": 1, "symbol": symbol, "start": start, "end": end,
                 "bars": sorted(bars, key=lambda b: b["date"])}
+    except _SdkUnavailable:
+        return {"version": 1, "error": "SDK_UNAVAILABLE"}
     except Exception:
         # The browser/host receives no raw SDK response or local paths.
         return {"version": 1, "error": "PROVIDER_UNAVAILABLE"}
 
 
 def main():
-    result = _result(sys.stdin.buffer.read(MAX_INPUT + 1), baostock_daily.fetch)
+    result = _result(sys.stdin.buffer.read(MAX_INPUT + 1), _fetch_verified)
     sys.stdout.write(json.dumps(result, separators=(",", ":"), allow_nan=False) + "\n")
 
 
