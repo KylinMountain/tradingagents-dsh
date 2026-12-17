@@ -330,13 +330,14 @@ export function createDataStore(config,baoStock,market,{clock=Date.now,startedAt
       if(!rule?.enabled||!canMarket()||!Number.isFinite(db.schedule.savedAt))return
       const day=dueToday(rule,{now,startedAt,savedAt:db.schedule.savedAt,lastDay:db.scheduleLastRun?.day})
       if(!day||skippedDay===day||signal.aborted||activeDay)return
+      const executedScope={scope:rule.scope,...(rule.scope==='symbol'?{symbol:rule.symbol}:{})}
       if(pending){
         skippedDay=day
         const skipped=tail.then(async()=>{
           if(signal.aborted)return
           const state=await read()
           if(state.schedule?.savedAt!==db.schedule.savedAt||state.scheduleLastRun?.day===day)return
-          state.scheduleLastRun={day,at:new Date(clock()).toISOString(),status:'skipped_busy'}
+          state.scheduleLastRun={...executedScope,day,at:new Date(clock()).toISOString(),status:'skipped_busy'}
           await write(state)
         })
         tail=skipped.catch(()=>{})
@@ -347,7 +348,7 @@ export function createDataStore(config,baoStock,market,{clock=Date.now,startedAt
       const task=tail.then(async()=>{
         const state=await read()
         if(signal.aborted||state.schedule?.savedAt!==db.schedule.savedAt||state.scheduleLastRun?.day===day)return
-        state.scheduleLastRun={day,at:new Date(clock()).toISOString(),status:'claimed'}
+        state.scheduleLastRun={...executedScope,day,at:new Date(clock()).toISOString(),status:'claimed'}
         await write(state)
         let result,status
         try{
@@ -361,7 +362,7 @@ export function createDataStore(config,baoStock,market,{clock=Date.now,startedAt
         }catch{result={ok:false,code:'MARKET_SOURCE_UNAVAILABLE'};status='failed'}
         if(signal.aborted)return // Claimed is interpreted as interrupted after restart.
         const completed=await read()
-        completed.scheduleLastRun={day,at:new Date(clock()).toISOString(),status,
+        completed.scheduleLastRun={...executedScope,day,at:new Date(clock()).toISOString(),status,
           ...(result&&!result.ok?{code:result.code}:{})}
         await write(completed)
       }).finally(()=>{activeDay=null;pending--;fetchPending=false})

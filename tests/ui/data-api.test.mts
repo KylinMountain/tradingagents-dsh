@@ -109,3 +109,14 @@ test('directory chart GET reads exact persisted identity and last actual bar dat
   await assert.rejects(client.chart('000001.SZ','2026-01-08'),/无法核实/)
   await assert.rejects(createDataClient(async()=>new Response('Forbidden',{status:403})).chart('600000.SH','2026-01-08'),(error:unknown)=>error instanceof DataRefusal&&error.denied)
 })
+
+test('scheduled failure preserves verified scope and maps the actual Host refusal',()=>{
+  const result=parseDataView({...state,schedule:{enabled:true,scope:'market',days:'daily',timezone:'Asia/Shanghai',
+    time:'19:30',status:'ready',nextRun:null,lastRun:{at:'2026-01-05T00:00:00Z',scope:'symbol',status:'failed',code:'MARKET_NO_SYMBOL'}}})
+  assert.equal(result.schedule?.lastRun?.scope,'symbol')
+  assert.equal(result.schedule?.lastRun?.code,'MARKET_NO_SYMBOL')
+  assert.match(new DataRefusal(result.schedule!.lastRun!.code!).message,/未包含所选标的/)
+  assert.match(new DataRefusal('MARKET_INVALID_PACKET').message,/未通过.*校验/)
+  assert.match(new DataRefusal('MARKET_INVALID_INPUT').message,/标的和截至日期/)
+  assert.equal(new DataRefusal('BAOSTOCK_BUSY').message,new DataRefusal('MARKET_BUSY').message)
+})

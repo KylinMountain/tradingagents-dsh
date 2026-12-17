@@ -141,6 +141,7 @@ export function DataManager(){
     })
   }
   const latest=view?.latest, schedule=view?.schedule, attempt=view?.lastAttempt
+  const scheduledFailure=schedule?.lastRun?.status==='failed'&&schedule.lastRun.code?new DataRefusal(schedule.lastRun.code).message:null
   const available=!!view?.configured&&!error&&!loading&&!busy
   const isMarket=scope==='market'
   const source:SyncSource=isMarket?'directory':sourceDraft??(view?.baoStockConfigured?'baostock':'directory')
@@ -228,7 +229,7 @@ export function DataManager(){
           </form>}
           <dl><dt>最近验收</dt><dd>{latest?timeText(latest.importedAt):'—'}</dd>
             <dt>下次同步</dt><dd>{schedule?.enabled&&schedule.status==='ready'&&schedule.nextRun?timeText(schedule.nextRun):'未排期'}</dd>
-            <dt>最近定时结果</dt><dd>{schedule?.lastRun?`${timeText(schedule.lastRun.at)} · ${schedule.lastRun.scope?scopeName(schedule.lastRun.scope)+' · ':''}${Object.hasOwn(scheduleResult,schedule.lastRun.status)?scheduleResult[schedule.lastRun.status]:'状态待核实'}`:'—'}</dd></dl>
+            <dt>最近定时结果</dt><dd>{schedule?.lastRun?`${timeText(schedule.lastRun.at)} · ${schedule.lastRun.scope?scopeName(schedule.lastRun.scope)+(schedule.lastRun.symbol?' '+schedule.lastRun.symbol:'')+' · ':''}${Object.hasOwn(scheduleResult,schedule.lastRun.status)?scheduleResult[schedule.lastRun.status]:'状态待核实'}`:'—'}{scheduledFailure&&<p className="data-meta">{scheduledFailure}</p>}</dd></dl>
           <button type="button" disabled={loading||busy} onClick={()=>void refresh()}>刷新同步状态</button>
           <p className="data-meta">同步只更新数据。失败不会覆盖上次验收快照。</p>
         </section>
