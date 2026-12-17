@@ -1,0 +1,12 @@
+{
+  "name": "tradingagents-dsh-workspace",
+  "private": true,
+  "engines": { "node": "24.x" },
+  "workspaces": ["integrations/dsh/trading-terminal"],
+  "devDependencies": { "esbuild": "0.25.12" },
+  "scripts": {
+    "build": "npm run build --workspace @tradingagents/dsh-terminal",
+    "test": "node --test integrations/dsh/trading-team/*.test.mts integrations/dsh/trading-terminal/*.test.mts integrations/dsh/trading-terminal/*.test.mjs",
+    "pack:check": "node scripts/check-pack.mjs"
+  }
+}
