@@ -26,6 +26,13 @@ try {
   assert.equal(manifest.version,'0.1.0')
   assert.deepEqual(Object.keys(manifest.exports).sort(),['.','./client','./package.json','./research-scope'])
   assert.equal(manifest.dsh.client.platform,'web')
+  const lockRoot=JSON.parse(readFileSync('package-lock.json','utf8')).packages['']
+  const packedManifest=JSON.parse(execFileSync('tar',['-xOf',archive,'package/package.json'],{encoding:'utf8'}))
+  // Match the supported host runtime range, not this repo's CI/toolchain pin.
+  assert.equal(manifest.engines.node,'^24.22.3 || >=26.13.1')
+  assert.deepEqual(packedManifest.engines,manifest.engines)
+  assert.deepEqual(lockRoot.engines,manifest.engines)
+  assert.equal(readFileSync('.node-version','utf8').trim(),'24')
   assert.equal(Object.hasOwn(manifest,'workspaces'),false)
   for(const entry of [...Object.values(manifest.exports),manifest.dsh.bundle.patch]){
     assert.ok(expected.includes(entry.replace(/^\.\//,'')),'Manifest target not packaged: '+entry)
