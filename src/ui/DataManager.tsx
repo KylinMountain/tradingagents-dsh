@@ -1,16 +1,21 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {coverageRows,createDataClient,DataRefusal,MAX_PACKET_BYTES,type DataAction,type DataView} from './data-api'
+import {parseChart} from './client-api'
+import type {TerminalChart} from './TradingTerminal'
 import {dataCss} from './data-css'
 const labels:Record<string,string>={market:'日线行情',fundamentals:'公司财报',news:'资讯',smart_money:'资金流',market_analyst:'日线行情',fundamentals_analyst:'公司财报',news_analyst:'资讯',smart_money_analyst:'资金流',social_media_analyst:'舆情',macro_analyst:'宏观与行业',volume_price_analyst:'量价关系'}
 const coverageLabel=(key:string)=>Object.hasOwn(labels,key)?labels[key]:key
 const attemptNames:Record<string,string>={saved:'快照已验收',unchanged:'内容相同，当前快照未变',historical_duplicate:'此快照已在历史中；本次未切换当前快照',failed:'处理失败，未覆盖上次快照',queued:'已排队',running:'处理中'}
-const sourceName=(source:string)=>source==='operator'?'宿主配置的本地源':'导入的授权 JSON'
+const sourceName=(source:string)=>source==='baostock'?'BaoStock 日线':source==='operator'?'宿主配置的本地源':'导入的授权 JSON'
 const timeText=(value:string)=>new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})
 const errorText=(e:unknown)=>e instanceof Error?e.message:'暂未收到宿主确认。'
 export function DataManager(){
   const [client]=useState(createDataClient)
   const [view,setView]=useState<DataView|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState('')
   const [busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[time,setTime]=useState<string|null>(null)
+  const [symbol,setSymbol]=useState(''),[start,setStart]=useState(''),[cutoff,setCutoff]=useState('')
+  const [providerBusy,setProviderBusy]=useState(false),[preview,setPreview]=useState<TerminalChart|null>(null)
+  const providerAbort=useRef<AbortController|null>(null)
   const lock=useRef(false),file=useRef<HTMLInputElement>(null),current=useRef(0),title=useRef<HTMLHeadingElement>(null)
   const mounted=useRef(false), accessDenied=useRef(false), readAbort=useRef<AbortController|null>(null)
   function clearDenied(e:DataRefusal){
@@ -26,7 +31,7 @@ export function DataManager(){
     catch(e){if(mounted.current&&current.current===request){if(e instanceof DataRefusal&&e.denied)clearDenied(e);else {setError(errorText(e));setNotice('')}}}
     finally{if(mounted.current&&current.current===request)setLoading(false)}
   }
-  useEffect(()=>{mounted.current=true;title.current?.focus();void refresh();return()=>{mounted.current=false;current.current++;readAbort.current?.abort()}},[])
+  useEffect(()=>{mounted.current=true;title.current?.focus();void refresh();return()=>{mounted.current=false;current.current++;readAbort.current?.abort();providerAbort.current?.abort()}},[])
   useEffect(()=>{
     if(!['queued','running'].includes(view?.lastAttempt?.status??'')||error||busy)return
     const id=window.setTimeout(()=>void refresh(),2500)
@@ -41,19 +46,34 @@ export function DataManager(){
       const input=await make()
       if(!mounted.current||request!==current.current)return
       sent=true
-      const result=await client.act(input)
+      const provider=input.action==='fetch_baostock'?new AbortController():null
+      if(provider){providerAbort.current=provider;setProviderBusy(true);setPreview(null)}
+      const result=await client.act(input,provider?.signal)
       if(!mounted.current||request!==current.current)return
       setView(result);setLoading(false);setError('')
       if(input.action==='schedule'){
         setTime(null)
         setNotice(result.schedule?.status==='unavailable'&&result.schedule.time===input.time?'排程草稿已保存，定时采集仍关闭。':'宿主回读未确认草稿，定时采集仍关闭。')
-      }else setNotice(attemptNames[result.lastAttempt?.status??'']??'已收到宿主回执；当前没有明确的处理结果。')
+      }else{
+        setNotice(attemptNames[result.lastAttempt?.status??'']??'已收到宿主回执；当前没有明确的处理结果。')
+        if(input.action==='fetch_baostock'&&result.lastAttempt?.status!=='historical_duplicate'){
+          try{
+            const response=await fetch('/api/tradingagents/research?'+new URLSearchParams({symbol:input.symbol,asOf:input.asOf}),
+              {credentials:'same-origin',cache:'no-store',signal:provider?.signal})
+            const raw=await response.json()
+            if(mounted.current&&current.current===request&&response.ok&&raw?.ok===true){
+              const chart=parseChart(raw.chart,input.symbol,input.asOf)
+              if(chart?.source==='BaoStock')setPreview(chart)
+            }
+          }catch{}
+        }
+      }
     }catch(e){
       if(!mounted.current||request!==current.current)return
       if(e instanceof DataRefusal&&e.denied){clearDenied(e);return}
       if(sent)await refresh()
       if(mounted.current&&!accessDenied.current)setNotice(!sent||e instanceof DataRefusal?errorText(e):'未能确认操作结果。已尝试回读，未自动重试。')
-    }finally{lock.current=false;if(mounted.current)setBusy(false)}
+    }finally{lock.current=false;providerAbort.current=null;if(mounted.current){setBusy(false);setProviderBusy(false)}}
   }
   function choose(selected:File|undefined){
     if(!selected)return
@@ -96,6 +116,17 @@ export function DataManager(){
         <section className="data-sync">
           <div className="data-heading"><h2>同步</h2><button className="data-accent" disabled={!available||!view?.sourceConfigured} onClick={()=>void run(()=>({action:'sync'}))}>立即同步</button></div>
           <p className="data-meta">{view?.sourceConfigured?'读取宿主配置的固定本地源。':'宿主未确认可同步的固定本地源。'}</p>
+          <form className="data-schedule" onSubmit={e=>{e.preventDefault();void run(()=>({action:'fetch_baostock',symbol:symbol.trim().toUpperCase(),start,asOf:cutoff}))}}>
+            <h3>从 BaoStock 获取日线</h3>
+            <p className="data-meta">发送标的与日期，无需登录。仅更新行情，不启动投研。</p>
+            {!view?.baoStockConfigured&&<p className="data-meta">宿主尚未配置 BaoStock。</p>}
+            <label>标的<input required placeholder="600000.SH" value={symbol} onChange={e=>setSymbol(e.currentTarget.value)}/></label>
+            <label>开始日期<input type="date" required value={start} onChange={e=>setStart(e.currentTarget.value)}/></label>
+            <label>截至日期<input type="date" required value={cutoff} onChange={e=>setCutoff(e.currentTarget.value)}/></label>
+            <button disabled={!available||!view?.baoStockConfigured}>获取日线</button>
+            {providerBusy&&<button type="button" onClick={()=>providerAbort.current?.abort()}>取消请求</button>}
+          </form>
+          {preview&&<p className="data-meta" data-baostock-chart>{preview.symbol} · {preview.bars.length} 根日线 · {preview.bars[0]?.date} 至 {preview.bars.at(-1)?.date} · 最后收盘 {preview.bars.at(-1)?.close}</p>}
           <p>定时采集 · <span className="badge">未启用</span></p>
           <p className="data-meta">尚无采集服务和交易日历，不能启用。保存草稿不会排期或发起投研。</p>
           {view&&!schedule&&<p className="data-meta">排程草稿状态待核实，不影响导入或同步。</p>}

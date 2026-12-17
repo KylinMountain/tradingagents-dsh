@@ -62,3 +62,18 @@ test('historical duplicate identifies the active same-key snapshot rather than g
   assert.ok(!JSON.stringify(result).includes(activeSha256))
   assert.equal(parseDataView({...state,snapshots:[latest,matched],lastAttempt}).lastAttempt?.activeSnapshot,undefined)
 })
+
+test('fetches BaoStock only with scoped symbol and dates, decoding verified snapshots',async()=>{
+  const intent={action:'fetch_baostock',symbol:'600000.SH',start:'2026-01-01',asOf:'2026-01-05'} as const
+  const client=createDataClient(async(url,options)=>{
+    assert.equal(url,'/api/tradingagents/data')
+    assert.equal(options?.method,'POST')
+    assert.equal(options?.credentials,'same-origin')
+    assert.deepEqual(JSON.parse(String(options?.body)),intent)
+    return json({...state,baoStockConfigured:true,latest:{...state.latest,source:'baostock',hasChart:true}})
+  })
+  const result=await client.act(intent)
+  assert.equal(result.baoStockConfigured,true)
+  assert.equal(result.latest?.source,'baostock')
+  assert.equal(result.latest?.hasChart,true)
+})

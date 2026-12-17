@@ -30,7 +30,7 @@ const object=(value:unknown):Record<string,unknown>|null=>value&&typeof value===
 const stringValue=(value:unknown)=>typeof value==='string'?value:undefined
 const strings=(value:unknown):string[]=>Array.isArray(value)?value.filter((item):item is string=>typeof item==='string'):[]
 const revisionValue=(value:unknown)=>typeof value==='number'&&Number.isSafeInteger(value)&&value>0?value:undefined
-function parseChart(raw:unknown,symbol:unknown,asOf:unknown):TerminalChart|null{
+export function parseChart(raw:unknown,symbol:unknown,asOf:unknown):TerminalChart|null{
   const chart=object(raw)
   if(!chart||!nonempty(symbol)||!nonempty(asOf)||chart.symbol!==symbol||chart.asOf!==asOf||
     !nonempty(chart.source)||!nonempty(chart.adjustment)||!['unadjusted','qfq','hfq'].includes(chart.adjustment)||
