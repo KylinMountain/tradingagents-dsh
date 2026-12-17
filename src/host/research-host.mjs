@@ -156,6 +156,49 @@ async function evidenceFor(config,input,{keepCoverage=false}={}){
   const packet=packetFor(projected)
   return packet?.symbol===input.symbol&&packet.asOf===input.asOf?packet:undefined
 }
+// Identity metadata is owner-configured, not inferred from arbitrary evidence prose.
+const foldStock = value => value.normalize('NFKC').toUpperCase()
+function stockLabel(value){
+  return typeof value==='string'&&value.trim().length>=2&&value.length<=80&&!/[\p{C}]/u.test(value)
+    ?value.trim():undefined
+}
+export function resolveStockQuestion(question,rows){
+  if(typeof question!=='string'||!question.trim()||question.length>2000)return undefined
+  const input=foldStock(question)
+  const codes=new Set([...input.matchAll(/(?<![A-Z0-9])([0-9]{6})(?:[.]?(SH|SZ|BJ))?(?![A-Z0-9])/g)].map(m=>m[2]?m[1]+'.'+m[2]:m[1]))
+  const bySymbol=new Map()
+  for(const row of rows){
+    if(typeof row?.symbol!=='string'||!symbolPattern.test(row.symbol))continue
+    const name=stockLabel(row.name)
+    const labels=[name,...(Array.isArray(row.aliases)?row.aliases.slice(0,32).map(stockLabel):[])].filter(Boolean)
+    const hit=codes.has(row.symbol)||codes.has(row.symbol.slice(0,6))||
+      labels.some(label=>input.includes(foldStock(label)))
+    const previous=bySymbol.get(row.symbol)
+    const asOf=validDate(row.asOf)&&row.asOf<=shanghaiToday()?row.asOf:undefined
+    bySymbol.set(row.symbol,{symbol:row.symbol,name:previous?.name??name,
+      asOf:previous?.asOf&&(!asOf||previous.asOf>asOf)?previous.asOf:asOf,hit:hit||previous?.hit})
+  }
+  return [...bySymbol.values()].filter(row=>row.hit).sort((a,b)=>a.symbol.localeCompare(b.symbol))
+    .map(({symbol,name,asOf})=>({symbol,name:name??symbol,...(asOf?{asOf}:{})}))
+}
+async function stockIndex(config,data){
+  const rows=await data.stockRows?.()??[]
+  if(typeof config.evidenceFile==='string'&&isAbsolute(config.evidenceFile)){
+    try{
+      const raw=await readJson(config.evidenceFile,maxPacket)
+      const packet=packetFor(operatorPacket(raw))
+      if(packet)rows.push({symbol:packet.symbol,asOf:packet.asOf,name:raw.name,aliases:raw.aliases})
+    }catch{/* no authorized operator packet */}
+  }
+  if(typeof config.stockIndexFile==='string'&&isAbsolute(config.stockIndexFile)){
+    try{
+      const index=await readJson(config.stockIndexFile,2_000_000)
+      if(Array.isArray(index)&&index.length<=10_000)
+        rows.push(...index.map(row=>({symbol:row?.symbol,name:row?.name,aliases:row?.aliases})))
+    }catch{/* no authorized stock index */}
+  }
+  return rows
+}
 export function createDataStore(config,baoStock,market,{clock=Date.now,startedAt=clock()}={}){
   const base=config.dataDirectory??(typeof config.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)
     ?join(config.receiptDirectory,'data'):undefined)
@@ -304,6 +347,7 @@ export function createDataStore(config,baoStock,market,{clock=Date.now,startedAt
   }
   return {
     async view(){return view(await read())},
+    async stockRows(){return (await read()).entries.map(({packet})=>({symbol:packet.symbol,asOf:packet.asOf}))},
     async packet(input){
       const entry=(await read()).entries.findLast(({packet})=>packet.symbol===input.symbol&&packet.asOf===input.asOf)
       return entry?{...entry.packet,snapshotSha256:entry.metadata.sha256}:undefined
@@ -422,6 +466,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
     return ['queued','completed'].includes(row.status) ? {ok:true,receipt:receipt(row)} : failure(row,'START_RECONCILIATION_NEEDED')
   }
   return {
+    async resolve(question){return resolveStockQuestion(question,await stockIndex(config,data))},
     async start(raw) {
       const input=validateRequest(raw)
       if(!input)return sourceUnavailable('INVALID_INPUT')
@@ -712,6 +757,10 @@ export function mountResearchRoute(ctx,config,domain,baoStock,market) {
       }
       if(req.method==='GET'){
         const params=new URL(req.url,'http://localhost').searchParams
+        if(params.has('query')){
+          const matches=params.size===1?await service.resolve(params.get('query')):undefined
+          return respond(res,matches?200:422,matches?{ok:true,matches}:sourceUnavailable('INVALID_INPUT'))
+        }
         const requestId=params.get('requestId')
         if(requestId!==null){
           const result=await service.recover(requestId)

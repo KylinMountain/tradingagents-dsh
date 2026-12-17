@@ -49,6 +49,18 @@ On an isolated or intended deployment profile, configure this existing row via a
 
 The packet matches the requested `symbol` and `asOf`: `{"symbol":"600000.SH","asOf":"2026-01-05","version":"operator-pack-0001","items":[{"id":"public-ref-1","summary":"Authorized source summary."}]}`. Existing credential presence is checked through DSH, not by contacting a model vendor. The Host supplies the evidence to DSH only after an explicit authenticated start. Keep the same request ID when checking uncertain admission; a new ID requests a different run.
 
+### Resolve a stock from the research question
+
+The owner-only resolver uses authorized catalog symbols and the configured evidence
+packet. For matching company names and aliases, the Host can also set an absolute
+`stockIndexFile` in the TradingAgents row (private, operator-maintained JSON):
+`[{"symbol":"600000.SH","name":"浦发银行","aliases":["浦发"]}]`.
+Alternatively the trusted operator evidence file may include optional top-level
+`name` and `aliases`. These are used only for lookup and are not model evidence.
+Browser evidence import remains strict. A single match can prefill the symbol and
+the latest available evidence cutoff; multiple matches require selection and no
+match does not start research. The resolver neither calls a model nor creates a run.
+
 ### Data and read receipts
 
 The optional chart is included in the same operator packet, for example:
