@@ -4,13 +4,14 @@ A native DSH Web client module. DSH owns the page, navigation, profile and clien
 
 ## Build and try locally
 
-Requirements: Node 24, esbuild 0.25.12 already installed, and an existing local DeepSeek Harness CLI (Web profile). Use a disposable checkout and a fresh DSH profile directory. No model account, real market data or existing DSH profile is needed to verify the sidebar and the unconfigured refusal path. An actual research run requires the authorized evidence and current DSH model route described below.
+From the repository root. Requirements: Node 24 and an existing local DeepSeek Harness CLI (Web profile). The root npm lockfile supplies esbuild 0.25.12. Use a disposable checkout and a fresh DSH profile directory. No model account, real market data or existing DSH profile is needed to verify the sidebar and the unconfigured refusal path. An actual research run requires the authorized evidence and current DSH model route described below.
 
 ```sh
-cd integrations/dsh/trading-terminal
-ESBUILD=/absolute/path/to/esbuild npm run build
+npm ci --ignore-scripts
+npm run build
+npm run pack:check
 bundle_dir="$(mktemp -d)"
-npm_config_cache="$bundle_dir/npm-cache" npm pack --offline --ignore-scripts --pack-destination "$bundle_dir"
+npm --cache "$bundle_dir/npm-cache" pack --workspace @tradingagents/dsh-terminal --offline --ignore-scripts --pack-destination "$bundle_dir"
 bundle="$bundle_dir/tradingagents-dsh-terminal-0.1.0.tgz"
 
 # Keep the same fresh home for add and launch. Do not point this at a real profile.
@@ -25,7 +26,7 @@ The build produces `lib/client.js`, the native Team preset patch, and the compil
 
 ## Verification boundary
 
-- `node --test integrations/dsh/trading-team/*.test.mts integrations/dsh/trading-terminal/research-host.test.mjs integrations/dsh/trading-terminal/client-api.test.mts` checks the domain, admission/deduplication, accepted role products and client boundaries.
+- `npm test` from the repository root checks the domain, admission/deduplication, accepted role products and client boundaries.
 - Installed DSH Web 0.3.0-rc.2 was used in disposable, loopback-only profiles. The real sidebar and authenticated endpoint were exercised; a configured isolated run reached the native Risk Judge with a deterministic local test adapter. This does not test an external model, live market data or investment quality.
 - Desktop installation was not exercised. The legacy website, scheduler, and API were not changed. No model credential, evidence file, fixture provider, or local receipt record is distributed in the tarball.
 
