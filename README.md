@@ -2,9 +2,9 @@
 
 Ask an A-share research question, follow the native agent team, and inspect the evidence behind its conclusions, all inside DeepSeek Harness Web.
 
-![TradingAgents inside DeepSeek Harness Web, with the research conversation, four workflow stages, and an analyst detail panel](docs/images/dsh-web-research.png)
+![TradingAgents inside DeepSeek Harness Web: choose an analyst, open the evidence, and return to the research report](docs/images/dsh-web-demo.gif)
 
-*Actual DSH Web interface, shown with synthetic evidence and deterministic test replies.*
+*Recorded in DSH Web using synthetic data and fixed local replies. [View a still image](docs/images/dsh-web-research.png).*
 
 [Build and try it](#build-and-try-it) · [Prepare local data](docs/setup.md#data-management) · [Configure research](docs/setup.md#authenticated-research-runs)
 
