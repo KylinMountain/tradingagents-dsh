@@ -19,7 +19,9 @@ export const terminalCss = `
   .workspace{display:grid;grid-template-columns:minmax(0,1fr);min-height:0;position:relative;overflow:hidden}
   .workspace[data-rail=true]{grid-template-columns:minmax(0,1fr) minmax(290px,31%)}
   .chat{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0;min-width:0}
-  .timeline{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+  .timeline{min-height:0;overflow:auto;overflow-anchor:none;overscroll-behavior:contain;scrollbar-gutter:stable}
+  .timeline[data-following=false]{overflow-anchor:auto}
+  .timeline:focus-visible{outline-offset:-2px}
   .conversation,.composer-inner{width:min(100% - 72px,810px);margin-inline:auto}
   .conversation{padding:32px 0 26px}
   .question-bubble{width:fit-content;background:var(--bubble);border-radius:18px 18px 4px 18px;margin:0 0 28px auto;max-width:min(82%,630px);padding:10px 20px;font-size:16px}

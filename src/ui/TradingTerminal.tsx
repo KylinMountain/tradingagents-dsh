@@ -3,6 +3,7 @@ import {DataManager} from './DataManager'
 import {terminalCss} from './terminal-css'
 import {isResearchSendKey} from './client-api'
 import {turnLabel, type Turn} from './conversation'
+import {followAfterScroll,scrollPosition} from './conversation-scroll'
 import {useConversation} from './useConversation'
 import {DetailRail, ResearchCard, type Detail, type OpenDetail} from './Research'
 import type {TerminalHost} from './terminal-model'
@@ -49,7 +50,13 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
   const dataOpener=useRef<HTMLButtonElement|null>(null), railOpener=useRef<HTMLButtonElement|null>(null)
   const composer=useRef<HTMLTextAreaElement>(null), composing=useRef(false)
   const transcript=useRef<HTMLDivElement>(null), body=useRef<HTMLDivElement>(null)
-  const sticky=useRef(true), expanded=useRef<number|null>(null)
+  const sticky=useRef(true), lastScroll=useRef<ReturnType<typeof scrollPosition>|null>(null)
+  const expanded=useRef<{anchor:HTMLElement;offset:number}|null>(null)
+
+  function setFollowing(node:HTMLElement,value:boolean){
+    sticky.current=value
+    node.dataset.following=String(value)
+  }
 
   useEffect(()=>{
     const node=shell.current
@@ -92,20 +99,25 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     const node=transcript.current
     if(!node||!body.current||showData)return
     function adjust(){
-      if(!node)return
-      if(expanded.current!==null){
-        node.scrollTop+=node.scrollHeight-expanded.current
-        expanded.current=null
-      }else if(sticky.current)node.scrollTop=node.scrollHeight
+      if(!node?.clientHeight)return
+      const previous=expanded.current
+      expanded.current=null
+      if(previous?.anchor.isConnected)node.scrollTop+=previous.anchor.getBoundingClientRect().top-previous.offset
+      else if(sticky.current)node.scrollTop=node.scrollHeight
+      node.dataset.following=String(sticky.current)
+      // Record the actual clamped offset after each own write, not a requested
+      // position that may be larger than the scrollable area.
+      lastScroll.current=scrollPosition(node)
     }
-    const resize=new ResizeObserver(adjust);resize.observe(body.current);adjust()
+    const resize=new ResizeObserver(adjust)
+    resize.observe(body.current);resize.observe(node);adjust()
     return ()=>resize.disconnect()
   },[showData])
   function submit(event:React.FormEvent<HTMLFormElement>){
     event.preventDefault()
     const text=composer.current?.value.trim()
     if(!text||composing.current||!send(text))return
-    sticky.current=true
+    if(transcript.current)setFollowing(transcript.current,true)
     setQuestion('')
     composer.current?.focus({preventScroll:true})
   }
@@ -153,12 +165,25 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     {showData&&<DataManager/>}
     <div className="workspace" data-rail={!!rail} hidden={showData}>
       <main className="chat" inert={narrow&&!!rail}>
-        <div className="timeline" ref={transcript} onScroll={e=>{
-          const el=e.currentTarget;sticky.current=el.scrollHeight-el.scrollTop-el.clientHeight<48
+        <div className="timeline" ref={transcript} tabIndex={0} role="region" aria-label="研究对话记录" onScroll={e=>{
+          const node=e.currentTarget
+          const current=scrollPosition(node)
+          const following=followAfterScroll(sticky.current,lastScroll.current,current)
+          if(following!==sticky.current)setFollowing(node,following)
+          lastScroll.current=current
         }}>
           <div className="conversation" ref={body}>
             {first>0&&<button type="button" className="earlier" onClick={()=>{
-              expanded.current=transcript.current?.scrollHeight??null;setFirstVisible(rows[Math.max(0,first-20)].requestId)
+              const node=transcript.current
+              const anchor=body.current?.querySelector<HTMLElement>('[data-request-id]')
+              if(node&&anchor){
+                setFollowing(node,false)
+                // Preserve the first already-loaded turn during this prepend;
+                // suspend browser anchoring until our own correction is applied.
+                node.dataset.following='pending'
+                expanded.current={anchor,offset:anchor.getBoundingClientRect().top}
+              }
+              setFirstVisible(rows[Math.max(0,first-20)].requestId)
             }}>显示更早的消息</button>}
             {host&&displayed.map(turn=><TurnView key={turn.requestId} host={host} turn={turn} rail={rail} open={open}
               openData={openData} epoch={dataEpoch} fresh={!error} onRetry={()=>send(turn.text,turn.requestId)}/>)}
