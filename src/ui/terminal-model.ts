@@ -1,0 +1,26 @@
+import type {ConversationPort} from './conversation'
+export type TerminalReceipt = Readonly<{runId:string; rootSessionId:string; messageId?:string; status?:string}>
+export type TerminalRunSummary = Readonly<{runId:string; rootSessionId?:string; symbol?:string; asOf?:string; status:string}>
+export type TerminalEvidence = Readonly<{id:string; summary:string}>
+export type TerminalProduct = Readonly<{
+  stage:'analyst'|'research'|'trader'|'risk'; title:string; text:string; id?:string; taskId?:string;
+  evidenceIds:readonly string[]; limitations?:readonly string[]; role?:string; revision?:number;
+}>
+export type TerminalAnalyst = Readonly<{role:string; status:string; taskId?:string; revision?:number}>
+export type TerminalEvent = Readonly<{id:string; kind:string; at:string; taskId?:string; role?:string; stage?:string}>
+export type ChartBar = Readonly<{date:string;open:number;high:number;low:number;close:number;volume:number}>
+export type TerminalChart = Readonly<{symbol:string;asOf:string;source:string;adjustment:string;bars:readonly ChartBar[]}>
+export type TerminalRun = TerminalRunSummary & Readonly<{
+  stage:string; outcome?:string; nativePhase?:{stage:string;taskId:string;status:string;revision:number}; evidenceVersion?:string; pendingRoles?:readonly string[];
+  evidence?:readonly TerminalEvidence[]; products?:readonly TerminalProduct[]; tasks?:readonly {id:string; title:string; status:string; revision:number}[];
+  chart?:TerminalChart|null; researchQuestion?:string; analysts?:readonly TerminalAnalyst[]; timeline?:readonly TerminalEvent[];
+  report?: {kind:'published';outcome:string;synthesis:TerminalProduct;risk:TerminalProduct}|null;
+}>
+export type TerminalSubject = Readonly<{symbol:string;name:string;asOf?:string}>
+export type TerminalHost = ConversationPort & {
+  resolve(question:string, signal:AbortSignal): Promise<readonly TerminalSubject[]>;
+  submit(input: {symbol:string; asOf:string; question:string; requestId:string}): Promise<TerminalReceipt>;
+  list(): Promise<readonly TerminalRunSummary[]>;
+  recover(requestId:string): Promise<TerminalReceipt|null>;
+  read(runId:string): Promise<TerminalRun | null>;
+}

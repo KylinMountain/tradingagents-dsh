@@ -1,5 +1,7 @@
-import type { TerminalHost, TerminalSubject, TerminalReceipt, TerminalRun, TerminalProduct, TerminalChart, ChartBar } from './TradingTerminal'
+import {parseTranscript, parseTurn} from './conversation.ts'
+import type { TerminalHost, TerminalSubject, TerminalReceipt, TerminalRun, TerminalProduct, TerminalChart, ChartBar } from './terminal-model'
 
+const conversationEndpoint = '/api/tradingagents/conversation'
 const endpoint = '/api/tradingagents/research'
 const messages: Record<string,string> = {
   BAD_REQUEST:'提交内容未通过校验，请检查标的、日期和问题。',
@@ -109,11 +111,25 @@ export function createTerminalHost(
 ):TerminalHost {
   async function call(url:string, options:RequestInit = {}) {
     const result=await request(url,{...options,credentials:'same-origin',signal:options.signal?AbortSignal.any([options.signal,AbortSignal.timeout(12_000)]):AbortSignal.timeout(12_000),cache:'no-store'})
+    if(result.status===401||result.status===403)throw new TerminalRequestError(result.status===401?'UNAUTHORIZED':'FORBIDDEN',false)
     const raw=object(await result.json().catch(()=>null))
     if(!raw)throw new TerminalRequestError('INVALID_RECEIPT',false)
     return raw
   }
   return {
+    async conversation(signal?:AbortSignal){
+      const raw=await call(conversationEndpoint,{signal})
+      if(raw.ok!==true||!Array.isArray(raw.turns))throw new TerminalRequestError(stringValue(raw.code)??'UNAVAILABLE',false)
+      return parseTranscript(raw.turns)
+    },
+    async send({requestId,text}){
+      const raw=await call(conversationEndpoint,{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({requestId,text})})
+      if(raw.ok!==true)throw new TerminalRequestError(stringValue(raw.code)??'INVALID_RECEIPT',raw.ok===false&&raw.retrySafe===true)
+      const turn=parseTurn(raw.turn)
+      if(turn.requestId!==requestId||turn.text!==text)throw new TerminalRequestError('INVALID_RECEIPT',false)
+      return turn
+    },
     async resolve(question,signal):Promise<readonly TerminalSubject[]>{
       const v=await call(endpoint+'/resolve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:question}),signal})
       if(v.ok!==true||!Array.isArray(v.matches)||v.matches.length>20)throw new TerminalRequestError(stringValue(v.code)??'UNAVAILABLE',true)
