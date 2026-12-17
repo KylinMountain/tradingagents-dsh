@@ -87,7 +87,7 @@ For an operator who already has a locally authorized daily CSV, configure `legac
 
 In the local Web Host profile, an operator may set `baoStockPython` on the
 existing `tradingagents-terminal` row to the absolute executable path of a
-dedicated Python environment with BaoStock already installed. The plugin does
+dedicated Python environment with BaoStock 0.9.4 already installed. The plugin does
 not install Python or its libraries. Retain the separate `evidenceFile`:
 its operator-authorized symbol and cutoff date must exactly match the request.
 BaoStock supplies chart bars only, not analyst evidence, and the runner is
@@ -97,7 +97,7 @@ Choose the date window in Data Management, then confirm the BaoStock fetch.
 Only Shanghai and Shenzhen symbols are supported for this action, with at
 most 120 calendar days between start and cutoff. The cutoff must be earlier than today in Shanghai. This sends just the selected
 symbol and date window to BaoStock without user credentials. Fetch is managed
-through the default local DSH subprocess service. A missing provider, empty
+through the default local DSH subprocess service. This is managed execution, not a filesystem sandbox; only configure an interpreter and environment you trust. A missing provider, empty
 response, timeout or cancellation before catalog commit leaves the previous
 snapshot intact. Imported prices are unadjusted. No background refresh,
 automatic research run or trade is started.

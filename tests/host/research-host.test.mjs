@@ -3,6 +3,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { EventEmitter } from 'node:events'
 import { createResearchService, mountResearchRoute } from '../../src/host/research-host.mjs'
 
 const chart={symbol:'600000.SH',asOf:'2026-01-05',source:'SYNTH only',adjustment:'unadjusted',
@@ -362,20 +363,22 @@ test('manual sync independently accepts only the configured local daily export',
 
 test('explicit BaoStock fetch preserves admitted evidence, deduplicates and retains the chart on failure',async t=>{
   const {ctx,config,order}=await fixture(t)
-  let calls=0,supply=chart.bars
+  let calls=0,supply=chart.bars,drop
   const adapter={configured:()=>true,async fetch(input,signal){
     assert.equal(signal.aborted,false);calls++
     assert.deepEqual(input,{symbol:request.symbol,start:'2026-01-01',asOf:request.asOf})
+    if(drop){drop.emit('close');assert.equal(signal.aborted,true)}
     if(supply instanceof Error)throw supply
     return supply
   }}
   let route
   ctx.webServer={register(r){if(r.path.endsWith('/data'))route=r}}
   mountResearchRoute(ctx,config,undefined,adapter)
-  async function send(payload){
+  async function send(payload,disconnect=false){
     const req={method:payload?'POST':'GET',headers:{'content-type':'application/json'},
       async *[Symbol.asyncIterator](){yield JSON.stringify(payload)}}
-    const res={writeHead(){},end(str){this.body=JSON.parse(str)}}
+    const res=Object.assign(new EventEmitter(),{writeHead(){},end(str){this.body=JSON.parse(str);this.writableEnded=true}})
+    if(disconnect)drop=res
     await route.handler(req,res,{principal:{kind:'owner'}})
     return res.body
   }
@@ -392,6 +395,10 @@ test('explicit BaoStock fetch preserves admitted evidence, deduplicates and reta
   assert.equal((await send(action)).code,'BAOSTOCK_NO_BARS')
   supply=new Error('provider diagnostic is never returned')
   assert.deepEqual(await send(action),{ok:false,code:'BAOSTOCK_UNAVAILABLE'})
+  assert.equal((await send()).latest.sha256,first.latest.sha256)
+  supply=chart.bars.map(bar=>({...bar,volume:1400}))
+  assert.equal(await send(action,true),undefined)
+  drop=undefined
   assert.equal((await send()).latest.sha256,first.latest.sha256)
   const admitted=await createResearchService(ctx,config).start(request)
   assert.equal(admitted.ok,true)
