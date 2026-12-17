@@ -106,3 +106,16 @@ export function coverageRows(latest:Snapshot|null|undefined):readonly [string,Co
   }
   return [...rows,...declared]
 }
+
+/** Acceptance times belong to each dataset; attempts never advance either one. */
+export function dataOverview(view:DataView|null){
+  const datasets=[
+    ...(view?.latest?[{kind:'research' as const,asOf:view.latest.asOf,importedAt:view.latest.importedAt}]:[]),
+    ...(view?.marketSnapshot?[{kind:'directory' as const,asOf:view.marketSnapshot.asOf,importedAt:view.marketSnapshot.importedAt}]:[]),
+  ]
+  const manual=view?.lastAttempt??null
+  const timed=view?.schedule?.lastRun??null
+  const attempt=timed&&(!manual||Date.parse(timed.at)>Date.parse(manual.at))
+    ?{...timed,kind:'scheduled' as const}:manual?{...manual,kind:'manual' as const}:null
+  return {datasets,attempt}
+}

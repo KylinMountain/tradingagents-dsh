@@ -1,6 +1,6 @@
 import {Chart} from './Chart'
 import React,{useEffect,useRef,useState} from 'react'
-import {coverageRows,createDataClient,DataRefusal,MAX_PACKET_BYTES,type DataAction,type DataView,type SyncScope,type SyncSource,type SavedChart} from './data-api'
+import {coverageRows,dataOverview,createDataClient,DataRefusal,MAX_PACKET_BYTES,type DataAction,type DataView,type SyncScope,type SyncSource,type SavedChart} from './data-api'
 import {parseChart} from './client-api'
 import type {TerminalChart} from './TradingTerminal'
 import {dataCss} from './data-css'
@@ -153,15 +153,12 @@ export function DataManager(){
   const scopeName=(value:SyncScope)=>value==='market'?'全部股票':'单只股票'
   const scheduleReady=!!view?.marketSourceConfigured&&!!view?.dataDirectory.configured
   const quickSync=!!view?.configured&&!!view.sourceConfigured&&!view.baoStockConfigured&&!view.marketSourceConfigured
-  const lastUpdated=[latest?.importedAt,view?.marketSnapshot?.importedAt].filter((v):v is string=>!!v).sort().at(-1)
-  const lastScheduled=schedule?.lastRun
-  const scheduleIsLatest=!!lastScheduled&&(!attempt||lastScheduled.at>attempt.at)
-  const latestFailure=scheduleIsLatest
-    ? (lastScheduled.status==='failed'?scheduledFailure??'定时同步未完成':null)
-    : (attempt?.status==='failed'?(attempt.code?new DataRefusal(attempt.code).message:'同步未完成'):null)
-  const lastUnchanged=scheduleIsLatest
-    ? ['unchanged','no_new_data'].includes(lastScheduled.status)
-    : ['unchanged','historical_duplicate'].includes(attempt?.status??'')
+  const overview=dataOverview(view)
+  const recent=overview.attempt
+  const latestFailure=recent?.status==='failed'
+    ? (recent.code?new DataRefusal(recent.code).message:recent.kind==='scheduled'?'定时同步未完成':'同步未完成')
+    : null
+  const lastUnchanged=!!recent&&['unchanged','historical_duplicate','no_new_data'].includes(recent.status)
   function syncNow(){
     if(loading||busy||error)return
     if(quickSync&&available){void run(()=>({action:'sync'}));return}
@@ -176,10 +173,12 @@ export function DataManager(){
     {error&&<p role="alert" className="data-error">{error}{view?' 以下为上次确认的状态。':''} <button onClick={()=>void refresh()} disabled={loading||busy}>重新读取</button></p>}
     {!error&&loading&&!view&&<p role="status">正在读取宿主的数据目录…</p>}
     <section className="data-summary" aria-label="上次更新">
-      <div><small>{error&&lastUpdated?'上次确认的更新':'上次更新'}</small><p><strong>{lastUpdated?timeText(lastUpdated):view?'暂无已验收数据':'待确认'}</strong></p>
-        <p>{quickSync?'从已配置的本地证据文件读取，不联网。':view?'先在同步设置选择来源和范围。':''}</p>
-        {latestFailure&&!error&&<p role="status">最近同步失败：{latestFailure}。此前数据保留。</p>}
-        {lastUnchanged&&!error&&!notice&&<p>最近一次同步未更新数据。</p>}
+      <div><small>{error&&overview.datasets.length?'上次确认的更新':'上次更新'}</small>
+        {overview.datasets.length===0&&<p><strong>{view?'暂无已验收数据':'待确认'}</strong></p>}
+        {overview.datasets.map(row=><p key={row.kind}><strong>{row.kind==='research'?'投研资料':'目录行情'}</strong> · 数据截至 {row.asOf} · {timeText(row.importedAt)} 验收</p>)}
+        <p>{quickSync?'只从本地文件更新投研资料，不更新目录行情，不联网。':view?'先在同步设置选择来源和范围。':''}</p>
+        {recent&&latestFailure&&!error&&<p role="status">最近尝试 {timeText(recent.at)} 失败：{latestFailure}。此前数据保留。</p>}
+        {recent&&lastUnchanged&&!error&&<p>最近尝试 {timeText(recent.at)}：未更新数据。</p>}
         {!!(busy||notice)&&<p role="status">{busy?'等待宿主处理…':notice}</p>}
       </div>
       <button type="button" className="data-accent" onClick={syncNow} disabled={loading||busy||!!error}>{quickSync?'立即同步':'设置同步'}</button>

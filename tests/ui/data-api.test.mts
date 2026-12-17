@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {coverageRows,createDataClient,DataRefusal,parseDataView} from '../../src/ui/data-api.ts'
+import {coverageRows,createDataClient,dataOverview,DataRefusal,parseDataView} from '../../src/ui/data-api.ts'
 const state={ok:true,configured:true,sourceConfigured:true,
   latest:{symbol:'600000.SH',asOf:'2026-01-05',version:'TEST-DATA',importedAt:'2026-01-05T00:00:00Z',source:'import',coverage:{news:'missing'},hasChart:false,path:'/discarded',secret:'discarded'},
   snapshots:[],lastAttempt:{at:'2026-01-05T00:00:00Z',status:'unchanged'},schedule:{enabled:false,status:'disabled',time:'18:00',timezone:'Asia/Shanghai',days:'trading-days'}}
@@ -119,4 +119,38 @@ test('scheduled failure preserves verified scope and maps the actual Host refusa
   assert.match(new DataRefusal('MARKET_INVALID_PACKET').message,/未通过.*校验/)
   assert.match(new DataRefusal('MARKET_INVALID_INPUT').message,/标的和截至日期/)
   assert.equal(new DataRefusal('BAOSTOCK_BUSY').message,new DataRefusal('MARKET_BUSY').message)
+})
+
+const directory={
+  asOf:'2026-01-06',scope:'all',importedAt:'2026-01-07T00:00:00Z',
+  coverage:{status:'unverified',symbols:2},
+}
+
+test('overview shows only actual datasets and keeps their independent cutoff and acceptance times',()=>{
+  assert.deepEqual(dataOverview(null),{datasets:[],attempt:null})
+  assert.deepEqual(dataOverview(parseDataView(state)).datasets,[
+    {kind:'research',asOf:'2026-01-05',importedAt:'2026-01-05T00:00:00Z'},
+  ])
+  const directoryOnly=parseDataView({...state,latest:null,marketSnapshot:directory})
+  assert.deepEqual(dataOverview(directoryOnly).datasets,[
+    {kind:'directory',asOf:'2026-01-06',importedAt:'2026-01-07T00:00:00Z'},
+  ])
+  assert.deepEqual(dataOverview(parseDataView({...state,marketSnapshot:directory})).datasets,[
+    {kind:'research',asOf:'2026-01-05',importedAt:'2026-01-05T00:00:00Z'},
+    {kind:'directory',asOf:'2026-01-06',importedAt:'2026-01-07T00:00:00Z'},
+  ])
+})
+
+test('chronological attempts use instants across offsets and never advance acceptance times',()=>{
+  const schedule={enabled:true,scope:'market',days:'daily',timezone:'Asia/Shanghai',time:'19:30',status:'ready',
+    nextRun:'2026-01-08T11:30:00Z',lastRun:{at:'2026-01-07T23:45:00-05:00',day:'2026-01-08',status:'failed',code:'MARKET_NO_SYMBOL'}}
+  const lastAttempt={at:'2026-01-08T02:00:00Z',status:'unchanged'}
+  const baseline={...state,marketSnapshot:directory,schedule,lastAttempt}
+  const failure=dataOverview(parseDataView(baseline))
+  assert.equal(failure.attempt?.kind,'scheduled')
+  assert.equal(failure.attempt?.status,'failed')
+  const noChange=dataOverview(parseDataView({...baseline,lastAttempt:{...lastAttempt,at:'2026-01-08T05:00:00Z'}}))
+  assert.equal(noChange.attempt?.kind,'manual')
+  assert.equal(noChange.attempt?.status,'unchanged')
+  assert.deepEqual(noChange.datasets,failure.datasets)
 })
