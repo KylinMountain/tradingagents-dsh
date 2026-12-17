@@ -1,4 +1,5 @@
 """Normalize provider prices and lots into bounded OHLCV records."""
+from decimal import Decimal, InvalidOperation
 import math
 from provider_contract import ProviderError, iso_day
 
@@ -16,15 +17,21 @@ def chart_rows(rows, start, end):
         try:
             if any(isinstance(value, bool) for value in vals):
                 raise ValueError()
-            opening, high, low, close, shares = (float(value) for value in vals)
-            shares *= 100
-        except (TypeError, ValueError, OverflowError):
+            opening, high, low, close = (float(value) for value in vals[:4])
+            volume_lots = Decimal(str(lots))
+            if not volume_lots.is_finite():
+                raise ValueError()
+            # Shift by two places exactly without context-dependent rounding.
+            sign, digits, exponent = volume_lots.as_tuple()
+            shares = Decimal((sign, digits, exponent + 2))
+        except (TypeError, ValueError, OverflowError, InvalidOperation):
             raise ProviderError("provider returned invalid OHLCV numbers") from None
-        if (not all(map(math.isfinite, (opening, high, low, close, shares)))
+        if (not all(map(math.isfinite, (opening, high, low, close)))
                 or low <= 0 or low > min(opening, close)
-                or high < max(opening, close) or shares < 0):
+                or high < max(opening, close) or not 0 <= shares <= 2**53 - 1
+                or shares != shares.to_integral_value()):
             raise ProviderError("provider returned inconsistent OHLCV values")
-        result.append(dict(date=day, open=opening, high=high, low=low, close=close, volume=shares))
+        result.append(dict(date=day, open=opening, high=high, low=low, close=close, volume=int(shares)))
     if not result:
         raise ProviderError("provider returned no daily bars for the selected window")
     return sorted(result, key=lambda row: row["date"])

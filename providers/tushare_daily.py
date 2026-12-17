@@ -1,5 +1,6 @@
 """Optional Tushare unadjusted daily bars via its official HTTPS JSON API."""
 from datetime import datetime
+from decimal import Decimal
 import json
 import os
 import re
@@ -29,7 +30,7 @@ def _post(payload):
             body = response.read(MAX_RESPONSE_BYTES + 1)
         if len(body) > MAX_RESPONSE_BYTES:
             raise ProviderError("Tushare daily response exceeded the size limit")
-        return json.loads(body)
+        return json.loads(body, parse_float=Decimal)
     except ProviderError:
         raise
     except Exception:

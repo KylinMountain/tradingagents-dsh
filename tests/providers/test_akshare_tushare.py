@@ -1,3 +1,6 @@
+from contextlib import redirect_stdout, redirect_stderr
+from io import StringIO
+from tempfile import TemporaryDirectory
 import json
 from pathlib import Path
 import sys
@@ -7,6 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "providers"))
 import akshare_daily
+import export_daily
 from provider_contract import ProviderError
 import tushare_daily
 
@@ -58,6 +62,41 @@ class DailyAdaptersTest(unittest.TestCase):
         with patch.object(tushare_daily, "build_opener", return_value=SimpleNamespace(open=open_request)) as opener:
             self.assertEqual(tushare_daily._post({"api_name": "daily"}), {"code": 0})
         self.assertIsInstance(opener.call_args.args[0], tushare_daily._NoRedirect)
+
+    def test_decimal_volume_through_cli_and_rejection_preserves_output(self):
+        fields = list(tushare_daily.FIELDS)
+        args = ("--symbol", "600000.SH", "--start", START, "--end", END)
+        with TemporaryDirectory() as directory:
+            base = Path(directory) / "base.json"
+            output = Path(directory) / "with-chart.json"
+            base.write_text(json.dumps(dict(symbol="600000.SH", asOf=END, version="operator-version",
+                                            items=[dict(id="obs", summary="Offline only")])))
+            args += ("--evidence", str(base), "--output", str(output))
+            for provider in (akshare_daily, tushare_daily):
+                provider_name = provider.__name__.split("_")[0]
+                original = provider.fetch
+                for value, expected in [(1.14, 114), (.14, 14), ("0.014", None), (True, None)]:
+                    with self.subTest(provider=provider_name, lots=value):
+                        if provider is akshare_daily:
+                            sdk = SimpleNamespace(stock_zh_a_hist_em=lambda **_: SimpleNamespace(to_dict=lambda **_: [
+                                {"日期": START, "股票代码": "600000", "开盘": 9, "最高": 10,
+                                 "最低": 8, "收盘": 9.4, "成交量": value}]))
+                        else:
+                            sdk = lambda _: {"code": 0, "data": {"fields": fields, "items": [
+                                ["600000.SH", START.replace("-", ""), 9, 10, 8, 9.4, value]]}}
+                        before = output.read_bytes() if output.exists() else None
+                        with patch.object(provider, "fetch", side_effect=lambda *a: original(*a, sdk=sdk)), \
+                             patch.dict(tushare_daily.os.environ, {"TUSHARE_TOKEN": "test-placeholder"}, clear=True), \
+                             redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                            status = export_daily.main(["--provider", provider_name, *args])
+                        if expected is None:
+                            self.assertEqual(status, 1)
+                            self.assertEqual(output.read_bytes(), before)
+                        else:
+                            self.assertEqual(status, 0)
+                            volume = json.loads(output.read_bytes())["chart"]["bars"][0]["volume"]
+                            self.assertIs(type(volume), int)
+                            self.assertEqual(volume, expected)
 
     def test_clear_failure_for_absent_permission_and_missing_akshare(self):
         with patch.dict(tushare_daily.os.environ, {}, clear=True):
