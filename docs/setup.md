@@ -83,7 +83,7 @@ The optional chart is included in the same operator packet, for example:
 }
 ```
 
-Use `unadjusted`, `qfq`, or `hfq`. Bars have strictly increasing dates no later than `asOf` or the current Shanghai date and valid OHLCV values. Missing or invalid chart data appears as unavailable, never as synthetic or fetched prices. Owner-authenticated `GET ?symbol=…&asOf=…` reads the applicable chart without creating a Session, using a model or launching a run. The run captures its own admitted chart for later reference. The chart is not injected into model prompts. Data and redistribution permissions remain the operator's responsibility.
+Use `unadjusted`, `qfq`, or `hfq`. Bars have strictly increasing dates no later than `asOf` or the current Shanghai date and valid OHLCV values. Missing or invalid chart data appears as unavailable, never as synthetic prices. Owner-authenticated `GET ?symbol=…&asOf=…` reads the applicable chart without creating a Session, using a model or launching a run. The run captures its own admitted chart for later reference. The chart is not injected into model prompts. Data and redistribution permissions remain the operator's responsibility.
 
 The submitted question is stored in the private run receipt and bound to the native root and evidence fingerprint. Every native child, including revisits, receives it as an opaque user research subject, not a grant of permission. The same frozen evidence can be used for distinct questions without merging their identities or products. Its owner-only detail projection is not part of the receipt list, timeline or task board. Old runs have no reconstructed question; previously queued rows without one require reconciliation.
 
@@ -93,117 +93,58 @@ Deterministic model adapters are not distributed in this repository or its tarba
 
 ### Data management
 
-**同步行情** imports prices only. Without a connected source, **接入行情** opens setup instead; **检查目录** checks an empty directory without claiming a sync. Neither button fetches an individual ticker.
+Daily price bars are read on demand. There is no directory to configure, no
+sync button for prices and no timer. When a chart preview or a new research
+run needs bars for a symbol, the host reads its local cache first and asks the
+configured provider only for the date ranges that are still missing.
 
-Under **同步设置 → 投研资料**, the authenticated DSH owner can import an explicitly selected JSON packet (maximum 48,000 bytes), or read the operator-configured `evidenceFile`. For coverage, optionally add a flat `coverage` map such as `{"news":"available","fundamentals":"missing"}`. Absent coverage is undeclared, not measured. Import and sync never start a run. No brokerage or data-vendor credentials are accepted.
+- **Where:** one JSON file per symbol under `bars/<source>/<SYMBOL>.json` in the
+  private data directory (`dataDirectory`, or `receiptDirectory/data` by default).
+  Keep it outside the agent workspace and use one DSH Web Host per directory.
+- **Only closed days:** the cache never stores a day later than yesterday in
+  Shanghai, so today's bar becomes available the next day. A range that the
+  provider returned is marked covered; the last three days stay open until a bar
+  for them arrives, so a late publication is picked up on the next read.
+- **Only missing ranges:** requests are split into windows the provider accepts
+  (at most 300 calendar days for BaoStock) and run one at a time. A failed,
+  empty or invalid response keeps what is already cached and shows the chart as
+  unavailable or partial; no bar is synthesized or carried forward.
+- **Pinned per run:** a research run captures the chart it was admitted with into
+  its receipt. Later cache updates never change an earlier run. The chart is
+  shown to the owner and is not given to the models.
 
-The operator may set an absolute `dataDirectory`; otherwise the private catalog is saved inside `receiptDirectory/data`. Use a single DSH Host process per catalog and put both directories outside the agent workspace. The catalog is written atomically and bounded at 128 snapshots. Invalid packets preserve good entries. Duplicate content does not add a snapshot even if its label is changed. A historical duplicate does not change the active snapshot. An operator-configured legacy file can carry extra envelope and item metadata; only the documented fields are projected. Browser imports reject extra fields. New admission and saved packets cannot use a cutoff later than today in Shanghai. Chart previews and new runs can display a chart for the same symbol dated on or before the research date. A chart alone never qualifies a run for research. Historical runs retain the chart originally captured at admission, even when newer prices become available.
+**数据管理 → 查看日线** reads the chart for one symbol and date through the same
+cache, without creating a Session, using a model or launching a run.
 
-The optional daily schedule is initially off and uses the Shanghai timezone.
-Old schedule drafts never enable it. Scheduled synchronization works only
-with the authorized local market directory described below. It does not
-start cron, query an external provider or launch research.
-
-For an operator who already has a locally authorized daily CSV, configure `legacyChartCsvFile` to its absolute path and put the explicit chart `symbol`, `asOf`, `source` and `adjustment` in `evidenceFile` (omit `chart.bars` in this mode). Reading configured research materials uses only these two fixed files. The CSV uses the old project's `Date,Open,High,Low,Close,Volume` fields; this standalone reader handles plain numeric CSV, not arbitrary legacy output. It sorts by date, rejects duplicate/invalid/out-of-window rows in the normal validator, and does not treat chart bars as research evidence. The browser cannot supply a CSV path. No legacy server, Python environment, network provider or cache is required.
-
-### Optional BaoStock API compatibility
-
-In the local Web Host profile, an operator may set `baoStockPython` on the
-existing `tradingagents-terminal` row to the absolute executable path of a
-dedicated Python environment with BaoStock 0.9.4 already installed. The plugin does
-not install Python or its libraries. Retain the separate `evidenceFile`:
-its operator-authorized symbol and cutoff date must exactly match the request.
-BaoStock supplies chart bars only, not analyst evidence, and the runner is
-never exposed to models.
-
-One-time local setup, if you opt in:
+The built-in provider is BaoStock (Shanghai and Shenzhen A shares, unadjusted
+daily bars). It needs a dedicated Python environment with BaoStock 0.9.4: set
+`baoStockPython` on the `tradingagents-terminal` row of your DSH Web profile to
+that interpreter's absolute path and restart the host. Without it, charts come
+only from research materials that embed their own bars. The plugin does not
+install Python or its libraries, and the browser cannot supply a program path.
+Only the selected symbol and date window are sent to BaoStock, without user
+credentials. The runner is managed through the default local DSH subprocess
+service; this is managed execution, not a filesystem sandbox.
 
 ```sh
 python3 -m venv "$HOME/.local/share/tradingagents-dsh/baostock-venv"
 "$HOME/.local/share/tradingagents-dsh/baostock-venv/bin/python" -m pip install 'baostock==0.9.4'
 ```
 
-Set `baoStockPython` once to that interpreter's expanded absolute path in
-your DSH Web profile, then restart the host. Do not enter a program path in
-the browser. Python is optional; JSON import and manual sync still work
-without it. The optional legacy owner API action `fetch_baostock` remains
-available to existing clients. It is not exposed by the data panel or invoked
-by directory sync.
-Only Shanghai and Shenzhen symbols are supported for this action, with at
-most 120 calendar days between start and cutoff. The cutoff must be earlier than today in Shanghai. This sends just the selected
-symbol and date window to BaoStock without user credentials. Fetch is managed
-through the default local DSH subprocess service. This is managed execution, not a filesystem sandbox; only configure an interpreter and environment you trust. A missing provider, empty
-response, timeout or cancellation before catalog commit leaves the previous
-snapshot intact. Imported prices are unadjusted. No background refresh,
-automatic research run or trade is started. Cancellation cannot undo an already committed snapshot. A missing or mismatched SDK is reported as unavailable without fetching.
+To add another source, give `barCache` (`src/host/bar-cache.mjs`) a provider
+with `source`, `adjustment`, `maxDays`, `configured()`, `supports(symbol)` and
+`fetch({symbol, start, end}, signal)` returning validated bars or `null`. Each
+source keeps its own cache folder, so sources are never mixed.
 
-### Authorized market directory and daily synchronization
+`dataDirectoryRoot` and the previous market-directory schedule are no longer
+used and are ignored if still present in a profile or saved catalog. The old
+owner API actions `schedule`, `fetch_baostock` and `set_directory` now return
+`INVALID_INPUT`.
 
-Set the absolute `dataDirectoryRoot` on the operator-owned
-`tradingagents-terminal` row. This authorizes one directory tree on the Host,
-not a browser-selected path. Data Management chooses the root or one existing
-direct subdirectory; only safe directory names appear in the selector.
-Market snapshots are stored separately in the private receipt directory
-(`data/market-snapshots` by default), never in the input directory. Neither the directory
-nor the snapshots become analyst evidence automatically.
+### Research materials
 
-The selected directory may contain daily files named `market-YYYY-MM-DD.json`.
-An authorized source supplies each file. The normalized shape is
-`{asOf, items:[{symbol, chart:{symbol, asOf, source, adjustment:"unadjusted", bars:[...]}}]}`.
-Use the existing OHLCV fields. For a large universe, include one daily bar per
-symbol rather than hundreds of historical bars: the file cap is 32 MB and
-8,000 supported Shanghai/Shenzhen symbols. The data-management chart reader
-requires the exact symbol and snapshot date. In research, a matching embedded
-chart is used only if eligible; otherwise the preview and new admission look
-for a recent already accepted snapshot in the selected directory. The chart’s
-cutoff and last daily bar may both predate the research date.
+Under **数据管理 → 投研资料**, the authenticated DSH owner can import an explicitly selected JSON packet (maximum 48,000 bytes), or read the operator-configured `evidenceFile`. For coverage, optionally add a flat `coverage` map such as `{"news":"available","fundamentals":"missing"}`. Absent coverage is undeclared, not measured. Import and sync never start a run. No brokerage or data-vendor credentials are accepted.
 
-Today's cutoff is ineligible before the regular closing auction ends at 15:00
-Beijing time ([Shanghai](https://www.sse.com.cn/lawandrules/sselawsrules2025/stocks/exchange/c/c_20260424_10816482.shtml),
-[Shenzhen](https://docs.static.szse.cn/www/lawrules/rule/trade/current/W020260424690713155663.pdf#page=7),
-[Beijing](https://www.bse.cn/jygl_list/200028217.html)). A saved snapshot's receipt must also be at or after its last
-bar's regular close; waiting past 15:00 does not turn a previously saved
-intraday bar into a closing bar. A direct operator file has no such receipt
-and cannot supply a same-day closing bar. The plugin neither computes an
-exchange trading calendar nor claims the selected file is the newest
-exchange publication. It does not query live prices.
+The private catalog is saved in the same data directory. The catalog is written atomically and bounded at 128 snapshots. Invalid packets preserve good entries. Duplicate content does not add a snapshot even if its label is changed. A historical duplicate does not change the active snapshot. An operator-configured legacy file can carry extra envelope and item metadata; only the documented fields are projected. Browser imports reject extra fields. New admission and saved packets cannot use a cutoff later than today in Shanghai. A packet that embeds a chart for the requested symbol and date is used as is; otherwise the chart is read through the bar cache. A chart alone never qualifies a run for research.
 
-Press **同步行情** for the latest dated file through today in Shanghai.
-The host rechecks the selected directory at click time and validates the
-whole file before accepting it. It reports how many symbols were in that
-file, not full A-share coverage. Invalid data leaves the previous snapshot
-in place; unchanged content does not advance its acceptance time. An empty
-directory is not evidence of an exchange holiday. No per-symbol network
-fan-out runs. To inspect a saved chart without syncing again, use
-**同步设置 → 查看已同步的 K 线**.
-
-New daily schedules use the same whole-file rule. A previously saved
-single-symbol timer keeps its exact scope. To change it, check **每日同步目录内全部股票**
-and confirm **改为每日同步目录全部**. To stop it instead, select **关闭原计划**.
-A manual bulk sync does not change the timer.
-
-An enabled timer only runs while the same DSH Web Host stays open. It makes at
-most one automatic attempt per Shanghai calendar day, claims the day
-durably before writing, and never catches up missed times. A crash after
-claim is shown as interrupted and may be retried manually; disabling after
-an attempt has already started does not undo an applied snapshot. A busy
-manual synchronization blocks the scheduled attempt rather than launching
-overlapping work. The UI shows the next eligible time and last known
-result, not a guarantee of a successful ingestion.
-
-Use one active DSH Web Host per private plugin state directory. The catalog
-and daily claim are designed for one writer and do not provide cross-process
-locking. The input root must be explicitly configured; the default private
-location described above is for output only.
-
-Synthetic shape example for `market-2026-01-09.json` (not market data):
-
-```json
-{
-  "asOf": "2026-01-09",
-  "items": [
-    {"symbol":"600000.SH","chart":{"symbol":"600000.SH","asOf":"2026-01-09","source":"authorized-example","adjustment":"unadjusted","bars":[{"date":"2026-01-09","open":10,"high":12,"low":9,"close":11,"volume":100}]}},
-    {"symbol":"000001.SZ","chart":{"symbol":"000001.SZ","asOf":"2026-01-09","source":"authorized-example","adjustment":"unadjusted","bars":[{"date":"2026-01-09","open":20,"high":21,"low":18,"close":19,"volume":120}]}}
-  ]
-}
-```
+For an operator who already has a locally authorized daily CSV, configure `legacyChartCsvFile` to its absolute path and put the explicit chart `symbol`, `asOf`, `source` and `adjustment` in `evidenceFile` (omit `chart.bars` in this mode). The CSV uses the old project's `Date,Open,High,Low,Close,Volume` fields; this standalone reader handles plain numeric CSV, not arbitrary legacy output. It sorts by date, rejects duplicate/invalid/out-of-window rows in the normal validator, and does not treat chart bars as research evidence. The browser cannot supply a CSV path.

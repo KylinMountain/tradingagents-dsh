@@ -304,8 +304,9 @@ test('owner data catalog survives cold reopen and never changes admitted run evi
   }
   const api=mount()
   assert.equal((await api(null,'guest')).code,'OWNER_REQUIRED')
-  assert.equal((await api()).schedule.status,'disabled')
-  assert.equal((await api({action:'schedule',enabled:false,days:'trading-days',time:'18:00',timezone:'America/Chicago'})).code,'INVALID_INPUT')
+  assert.deepEqual((await api()).bars,{configured:false,source:null})
+  assert.equal((await api({action:'schedule',enabled:false,days:'daily',time:'18:00',timezone:'Asia/Shanghai'})).code,'INVALID_INPUT')
+  assert.equal((await api({action:'fetch_baostock',symbol:request.symbol,start:'2026-01-01',asOf:request.asOf})).code,'INVALID_INPUT')
   const admittedPacket={symbol:request.symbol,asOf:request.asOf,version:'immutable-pack-1',
     items:[{id:'source1',summary:'Synthetic fixture; not real market data.'}],chart}
   const extended={...admittedPacket,archiveLabel:'operator notes',
@@ -337,15 +338,11 @@ test('owner data catalog survives cold reopen and never changes admitted run evi
   assert.equal((await api({action:'import',packet:{...packet,chart:{...packet.chart,bars:[]}}})).code,'INVALID_PACKET')
   const other={...packet,symbol:'000001.SZ',chart:null}
   await api({action:'import',packet:other})
-  assert.equal((await api({action:'schedule',enabled:true})).code,'SCHEDULE_UNAVAILABLE')
-  await api({action:'schedule',enabled:false,days:'trading-days',time:'17:45',timezone:'Asia/Shanghai'})
   assert.equal((await api()).snapshots.length,3)
   const cold=await mount()()
   assert.equal(cold.lastFailure.code,'INVALID_PACKET')
   assert.equal(cold.snapshots.length,3)
-  assert.equal(cold.schedule.status,'unavailable')
-  assert.equal(cold.schedule.time,'17:45')
-  assert.ok(!('nextRun' in cold.schedule))
+  assert.ok(!('schedule' in cold))
   assert.ok(!JSON.stringify(cold).includes(config.evidenceFile))
   assert.deepEqual(await service.chart(request.symbol,request.asOf),packet.chart)
   assert.deepEqual((await service.read(a.receipt.runId)).chart,chart)
@@ -354,12 +351,11 @@ test('owner data catalog survives cold reopen and never changes admitted run evi
   assert.equal(order.filter(row=>row[0]==='prompt').length,2)
   const file=join(config.receiptDirectory,'data','catalog.json')
   const db=JSON.parse(await readFile(file,'utf8'))
-  for(const schedule of [{time:'21:00',timezone:'America/Chicago',days:'trading-days'},{time:'oops'}]){
-    await writeFile(file,JSON.stringify({...db,schedule}))
-    const reopened=await mount()()
-    assert.deepEqual(reopened.schedule,{time:'19:30',timezone:'Asia/Shanghai',days:'trading-days',enabled:false,status:'disabled'})
-    assert.equal(reopened.latest.sha256,cold.latest.sha256)
-  }
+  // A catalog saved by an older version with a schedule still opens; the schedule is ignored.
+  await writeFile(file,JSON.stringify({...db,schedule:{enabled:true,days:'daily',time:'21:00',timezone:'Asia/Shanghai',scope:'market'}}))
+  const reopened=await mount()()
+  assert.ok(!('schedule' in reopened))
+  assert.equal(reopened.latest.sha256,cold.latest.sha256)
   await writeFile(file,JSON.stringify({...db,entries:Array.from({length:128},(_,i)=>({
     ...db.entries[0],metadata:{...db.entries[0].metadata,sha256:String(i).padStart(64,'0')},
   }))}))
@@ -405,51 +401,47 @@ test('manual sync independently accepts only the configured local daily export',
   assert.deepEqual(order,[])
 })
 
-test('explicit BaoStock fetch preserves admitted evidence, deduplicates and retains the chart on failure',async t=>{
+test('charts read daily bars through the cache; a pinned study keeps its own bars',async t=>{
   const {ctx,config,order}=await fixture(t)
-  let calls=0,supply=chart.bars,drop
-  const adapter={configured:()=>true,async fetch(input,signal){
-    assert.equal(signal.aborted,false);calls++
-    assert.deepEqual(input,{symbol:request.symbol,start:'2026-01-01',asOf:request.asOf})
-    if(drop){drop.emit('close');assert.equal(signal.aborted,true)}
-    if(supply instanceof Error)throw supply
-    return supply
-  }}
+  const {barCache}=await import('../../src/host/bar-cache.mjs')
+  const calls=[]
+  let supply=[{date:'2026-01-02',open:10,high:11,low:9,close:10.5,volume:100},{date:'2026-01-05',open:12,high:14,low:11,close:13,volume:1300}]
+  const provider={source:'Fixture',adjustment:'unadjusted',maxDays:300,configured:()=>true,supports:()=>true,
+    async fetch(input){calls.push(input);if(supply instanceof Error)throw supply;return supply.filter(bar=>bar.date>=input.start&&bar.date<=input.end)}}
+  const now=Date.parse('2026-01-08T02:00:00Z')
+  const bars=barCache({directory:join(config.receiptDirectory,'data','bars'),provider,clock:()=>now})
   let route
   ctx.webServer={register(r){if(r.path.endsWith('/data'))route=r}}
-  mountResearchRoute(ctx,config,undefined,adapter)
-  async function send(payload,disconnect=false){
-    const req={method:payload?'POST':'GET',headers:{'content-type':'application/json'},
-      async *[Symbol.asyncIterator](){yield JSON.stringify(payload)}}
-    const res=Object.assign(new EventEmitter(),{writeHead(){},end(str){this.body=JSON.parse(str);this.writableEnded=true}})
-    if(disconnect)drop=res
+  mountResearchRoute(ctx,config,undefined,bars)
+  async function get(query){
+    const req={method:'GET',url:'/api/tradingagents/data'+(query?'?'+new URLSearchParams(query):''),headers:{}}
+    const res={writeHead(status){this.status=status},end(str){this.body=JSON.parse(str)}}
     await route.handler(req,res,{principal:{kind:'owner'}})
     return res.body
   }
-  const action={action:'fetch_baostock',symbol:request.symbol,start:'2026-01-01',asOf:request.asOf}
-  assert.equal((await send()).baoStockConfigured,true)
-  assert.equal((await send({...action,symbol:'000001.SZ'})).code,'EVIDENCE_UNAVAILABLE')
-  assert.equal(calls,0)
-  const first=await send(action)
-  assert.equal(first.latest.source,'baostock')
-  assert.equal(first.snapshots.length,1)
-  assert.deepEqual(await servicePreview(ctx,config),{...chart,source:'BaoStock'})
-  assert.equal((await send(action)).lastAttempt.status,'unchanged')
-  supply=null
-  assert.equal((await send(action)).code,'BAOSTOCK_NO_BARS')
-  supply=new Error('provider diagnostic is never returned')
-  assert.deepEqual(await send(action),{ok:false,code:'BAOSTOCK_UNAVAILABLE'})
-  assert.equal((await send()).latest.sha256,first.latest.sha256)
-  supply=chart.bars.map(bar=>({...bar,volume:1400}))
-  assert.equal(await send(action,true),undefined)
-  drop=undefined
-  assert.equal((await send()).latest.sha256,first.latest.sha256)
-  const admitted=await createResearchService(ctx,config).start(request)
+  assert.deepEqual((await get()).bars,{configured:true,source:'Fixture'})
+  const shown=await get({symbol:request.symbol,asOf:request.asOf})
+  assert.equal(shown.chart.asOf,request.asOf)
+  assert.equal(shown.chart.source,'Fixture')
+  assert.deepEqual(shown.chart.bars.map(bar=>bar.date),['2026-01-02','2026-01-05'])
+  assert.equal(calls.length,1)
+  assert.equal(calls[0].end,request.asOf)
+  // Covered days are not requested again, even when the provider is down.
+  supply=new Error('down')
+  assert.deepEqual((await get({symbol:request.symbol,asOf:request.asOf})).chart.bars,shown.chart.bars)
+  assert.equal(calls.length,1)
+  supply=[{date:'2026-01-05',open:99,high:99,low:99,close:99,volume:1}]
+  const service=createResearchService(ctx,config,{data:{async packet(){return undefined},
+    recentChart:(input,signal)=>bars.read({symbol:input.symbol,start:'2025-06-01',end:input.asOf},signal)
+      .then(r=>r?.bars.length?{symbol:input.symbol,asOf:r.bars.at(-1).date,source:r.source,adjustment:r.adjustment,bars:r.bars}:null)}})
+  const pin=await service.pin(request)
+  assert.equal(pin.pinnedEvidence.chart.bars.at(-1).close,13)
+  const admitted=await service.start(request,{expectedEvidenceVersion:pin.evidenceVersion,pinnedEvidence:pin.pinnedEvidence})
   assert.equal(admitted.ok,true)
+  assert.equal((await service.read(admitted.receipt.runId)).chart.bars.at(-1).close,13)
   const prompt=JSON.stringify(order.find(x=>x[0]==='prompt'))
-  assert.ok(prompt.includes('Synthetic fixture'))
   assert.ok(!prompt.includes('"open"'))
-  assert.ok(!prompt.includes('BaoStock'))
+  assert.equal((await get({symbol:'830799.BJ',asOf:request.asOf})).code,'MARKET_INVALID_INPUT')
 })
 
 test('preview and claim keep local charts and research evidence on separate date boundaries',async t=>{

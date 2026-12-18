@@ -13,8 +13,8 @@
   "files": [
     "src/host/host.mjs",
     "src/host/baostock.mjs",
-    "src/host/daily-sync.mjs",
-    "src/host/market-directory.mjs",
+    "src/host/bar-cache.mjs",
+    "src/host/market-days.mjs",
     "providers/baostock_runner.py",
     "providers/baostock_daily.py",
     "providers/provider_contract.py",

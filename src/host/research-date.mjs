@@ -1,5 +1,5 @@
 // Date constraints for a new study chosen by the native agent; never an intent router.
-import {dayOf, shiftDay} from './daily-sync.mjs'
+import {dayOf, shiftDay} from './market-days.mjs'
 function canonical(y,m,d) {
   if(!/^\d{4}$/.test(y)||!/^\d{1,2}$/.test(m)||!/^\d{1,2}$/.test(d))return
   const iso=y+'-'+m.padStart(2,'0')+'-'+d.padStart(2,'0')

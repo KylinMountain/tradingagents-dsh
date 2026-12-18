@@ -1,7 +1,8 @@
 import * as domain from '../../bundle/lib/run-products.mjs'
+import { isAbsolute, join } from 'node:path'
 import { mountResearchRoute } from './research-host.mjs'
-import { marketDirectoryPort } from './market-directory.mjs'
 import { baoStockPort } from './baostock.mjs'
+import { barCache, baoStockProvider } from './bar-cache.mjs'
 
 export const name = 'tradingagents-terminal-host'
 export const inject = ['webServer','sessionController','agentTeams','agents','agentDefaultModel','llm','tools','subagents']
@@ -13,8 +14,11 @@ export function apply(ctx,config) {
       return ()=>{subprocess=undefined}
     })
   })
-  const market=config?.dataDirectoryRoot
-    ?marketDirectoryPort({marketSourceDirectory:config.dataDirectoryRoot,marketDirectory:config.marketDirectory,receiptDirectory:config.receiptDirectory})
+  // Daily bars are read on demand and cached next to the private data catalog.
+  const base=config?.dataDirectory??(typeof config?.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)
+    ?join(config.receiptDirectory,'data'):undefined)
+  const bars=typeof base==='string'&&isAbsolute(base)
+    ?barCache({directory:join(base,'bars'),provider:baoStockProvider(baoStockPort(()=>subprocess,config?.baoStockPython))})
     :undefined
-  ctx.effect(() => mountResearchRoute(ctx,config,domain,baoStockPort(()=>subprocess,config?.baoStockPython),market))
+  ctx.effect(() => mountResearchRoute(ctx,config,domain,bars))
 }
