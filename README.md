@@ -21,7 +21,7 @@ Ask in plain language and follow DSH’s native agent teams from evidence to a r
 
 ## Try from source
 
-Use **Node 24** and a local DSH installation. Tested with **DSH Web 0.3.0-rc.2**. There is no published release package yet. Build from the [native conversation preview branch](https://github.com/KylinMountain/tradingagents-dsh/tree/feature/native-reply-stream), not the older default branch.
+Use **Node 24** and a local DSH installation. Tested with **DSH Web 0.3.0-rc.2**. There is no published release package yet.
 
 ```sh
 npm ci --ignore-scripts
@@ -37,7 +37,7 @@ npm pack --offline --ignore-scripts
 | --- | --- |
 | **Research evidence** | Import an authorized JSON packet for the stock and date, or read a configured local file. Prices alone do not start a study. |
 | **Daily price bars** | Sync all symbols in the newest authorized local file. The optional daily timer runs only while DSH is running. This is not a live feed or full-market coverage. |
-| **Vendor data** | The [source checkout includes export adapters](providers/README.md) for BaoStock, AKShare and Tushare. BaoStock also has an [optional legacy API action](docs/setup.md#optional-baostock-api-compatibility) for historical bars. AKShare and Tushare are not live-verified plugin feeds; Tushare needs its own data permission. |
+| **Vendor data** | The [source checkout includes export adapters](https://github.com/KylinMountain/tradingagents-dsh/blob/main/providers/README.md) for BaoStock, AKShare and Tushare. BaoStock also has an [optional legacy API action](docs/setup.md#optional-baostock-api-compatibility) for historical bars. AKShare and Tushare are not live-verified plugin feeds; Tushare needs its own data permission. |
 
 TradingAgents does research only. It does not place orders.
 

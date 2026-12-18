@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react'
-import {researchRunIsSettled, TerminalRequestError} from './client-api'
+import {nextResearchPoll, TerminalRequestError} from './client-api'
 import type {TerminalHost, TerminalRun} from './terminal-model'
 
 /** Pinned read: changing history selection or closing the rail cannot retarget a live card. */
@@ -11,17 +11,20 @@ export function useResearch(host:TerminalHost|undefined,id:string|undefined,revi
     const runId=id
     let active=true
     let timer:number|undefined
+    let failures=0
+    const later=(delay:number|undefined)=>{if(delay!==undefined)timer=window.setTimeout(poll,delay)}
     async function poll(){
       try{
         const run=await host!.read(runId)
         if(!active)return
+        failures=0
         if(!run||run.runId!==runId){
           setFrame({id:runId,error:'暂时无法确认这份研究的进度。'})
-          timer=window.setTimeout(poll,5000)
+          later(nextResearchPoll({missing:true}))
           return
         }
         setFrame({id:runId,run})
-        if(!researchRunIsSettled(run.status))timer=window.setTimeout(poll,2000)
+        later(nextResearchPoll(run))
       }catch(err){
         if(!active)return
         // Never keep a previous owner's data after a permission or identity change.
@@ -29,9 +32,10 @@ export function useResearch(host:TerminalHost|undefined,id:string|undefined,revi
           setFrame({id:runId,error:'当前会话没有访问权限。'})
           return
         }
+        const delay=nextResearchPoll({failures:++failures})
         setFrame(previous=>({id:runId,run:previous?.id===runId?previous.run:undefined,
-          error:'这份研究暂时读不到，正在重新连接。'}))
-        timer=window.setTimeout(poll,5000)
+          error:delay===undefined?'这份研究暂时读不到。':'这份研究暂时读不到，正在重新连接。'}))
+        later(delay)
       }
     }
     void poll()

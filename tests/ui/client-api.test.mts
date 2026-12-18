@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createTerminalHost, TerminalRequestError, historyDisplayState, isResearchSendKey, researchRunIsSettled, researchPhaseIsRunning, researchSubmissionLabel, initialResearchRunId } from '../../src/ui/client-api.ts'
+import { createTerminalHost, TerminalRequestError, historyDisplayState, isResearchSendKey, researchRunIsSettled, researchRunIsLive, nextResearchPoll, researchPhaseIsRunning, researchSubmissionLabel, initialResearchRunId } from '../../src/ui/client-api.ts'
 
 const req={requestId:'req-one',symbol:'LOCAL',asOf:'2026-01-05',question:'Test question'}
 const first={runId:'run-one',rootSessionId:'root-one',requestId:'req-one',status:'accepted'}
@@ -202,4 +202,28 @@ test('reads a sanitized unreadable receipt in history and detail without breakin
   assert.equal(run?.report,null)
   assert.equal(Object.hasOwn(run??{},'path'),false)
   assert.equal(Object.hasOwn(run??{},'raw'),false)
+})
+
+test('cards poll only live runs and give up on missing or repeatedly unreachable ones',()=>{
+  for(const status of ['queued','starting','running','in_progress'])assert.equal(researchRunIsLive(status),true)
+  for(const status of [undefined,'unavailable','reconciliation_needed','completed','failed'])assert.equal(researchRunIsLive(status),false)
+  assert.equal(nextResearchPoll({status:'running'}),2000)
+  assert.equal(nextResearchPoll({status:'reconciliation_needed'}),undefined)
+  assert.equal(nextResearchPoll({status:'unavailable'}),undefined)
+  assert.equal(nextResearchPoll({missing:true}),undefined)
+  assert.equal(nextResearchPoll({failures:1}),5000)
+  assert.equal(nextResearchPoll({failures:6}),undefined)
+})
+
+test('abandon posts only the action and request id and returns the ended turn',async()=>{
+  const bodies:unknown[]=[]
+  const api=createTerminalHost(async(url,init)=>{
+    assert.equal(String(url),'/api/tradingagents/conversation')
+    bodies.push(JSON.parse(String(init?.body)))
+    return read({ok:true,turn:{requestId:'research-0001',text:'研究五粮液',status:'failed',code:'ABANDONED_BY_OWNER',symbol:'000858.SZ',asOf:'2026-01-02'}})
+  })
+  const turn=await api.abandon!('research-0001')
+  assert.deepEqual(bodies,[{action:'abandon',requestId:'research-0001'}])
+  assert.equal(turn.status,'failed')
+  await assert.rejects(createTerminalHost(async()=>read({ok:false,code:'NOT_ABANDONABLE'})).abandon!('research-0001'),(error:TerminalRequestError)=>error.code==='NOT_ABANDONABLE')
 })

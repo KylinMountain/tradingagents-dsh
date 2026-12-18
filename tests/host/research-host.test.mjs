@@ -22,10 +22,11 @@ async function fixture(t, flags={}) {
     agentDefaultModel:{currentSelection:root.model.current},llm:{listProviders:()=>[{id:'local-fixed'}]},
     get:()=>({describe:async()=>({configured:!flags.missingCredential})}),
     sessionController:{
-      async create(p){order.push(['create',p]);return {sessionId:p.sessionId,agentPreset:p.agentPreset}},
+      async create(p){order.push(['create',p]);if(flags.createFails)throw Error('create failed');return {sessionId:p.sessionId,agentPreset:p.agentPreset}},
+      async resolveAgent(id){order.push(['resolve',id]);return flags.resolved??{error:{code:'session/not-found'}}},
       async prompt(p){order.push(['prompt',p]);if(flags.promptUnconfirmed)throw Error('lost receipt');return {accepted:true}},
     },
-    agents:{get:()=>root},
+    agents:{get:id=>flags.coldRoots?undefined:root},
     agentTeams:{
       async setEnabled(actor,on){assert.equal(actor,root);assert.equal(on,true);order.push(['enable'])},
       async createTask(actor,task){
@@ -507,4 +508,39 @@ test('embedded charts do not promote same-day bars by waiting for the wall clock
   const pin=await service.pin(today)
   assert.deepEqual(pin.pinnedEvidence.chart,direct)
   assert.equal(Object.hasOwn(pin.pinnedEvidence,'chartAcceptedAt'),false)
+})
+
+test('a start that fails before the coordinator prompt ends its receipt and never relaunches',async t=>{
+  const {service,order,ctx,config}=await fixture(t,{createFails:true})
+  const a=await service.start(request)
+  assert.equal(a.code,'NATIVE_START_FAILED')
+  assert.equal(a.retrySafe,false)
+  assert.equal(a.receipt.status,'failed')
+  assert.equal((await service.recover(request.requestId)).status,'failed')
+  assert.equal((await createResearchService(ctx,config).start(request)).receipt.status,'failed')
+  assert.deepEqual(order.map(row=>row[0]),['create'])
+  assert.deepEqual(await service.settleStopped(a.receipt.runId),{status:'failed',code:'NATIVE_START_FAILED'})
+})
+test('concurrent writers reserve one receipt and create one native root',async t=>{
+  const {ctx,config,order}=await fixture(t)
+  const results=await Promise.all([createResearchService(ctx,config),createResearchService(ctx,config)].map(s=>s.start(request)))
+  assert.equal(order.filter(row=>row[0]==='create').length,1)
+  assert.equal(results.filter(row=>row.ok).length>=1,true)
+  const {readdir}=await import('node:fs/promises')
+  assert.deepEqual((await readdir(config.receiptDirectory)).filter(name=>name.endsWith('.tmp')),[])
+})
+test('a reservation left by a crash ends only on an authoritative missing root',async t=>{
+  const {ctx,config,order}=await fixture(t,{coldRoots:true})
+  const service=createResearchService(ctx,config)
+  const {receipt}=await service.start(request)
+  const path=join(config.receiptDirectory,receipt.runId+'.json')
+  const row=JSON.parse(await readFile(path,'utf8'))
+  await writeFile(path,JSON.stringify({...row,status:'starting'}))
+  const live=await fixture(t,{coldRoots:true,resolved:{agent:{}}})
+  const probe=createResearchService({...ctx,sessionController:live.ctx.sessionController},config)
+  assert.equal((await probe.settleStopped(receipt.runId)).status,'reconciliation_needed')
+  assert.equal(await probe.rootActive(receipt.runId),false)
+  assert.deepEqual(await createResearchService(ctx,config).settleStopped(receipt.runId),{status:'failed',code:'NATIVE_START_FAILED'})
+  assert.equal((await service.read(receipt.runId)).status,'failed')
+  assert.ok(order.some(row=>row[0]==='resolve'))
 })

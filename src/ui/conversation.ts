@@ -29,6 +29,8 @@ export type Turn = ConversationTurn|LocalTurn
 export interface ConversationPort {
   conversation(signal?:AbortSignal):Promise<readonly ConversationTurn[]>
   send(message:Message):Promise<ConversationTurn>
+  /** Give up on a study whose start can't be confirmed. It is never retried. */
+  abandon?(requestId:string):Promise<ConversationTurn>
   replies?(emit:(event:ReplyUpdate)=>void,signal:AbortSignal):Promise<ReplyStreamEnd>
 }
 export function localTurn(turn:Turn):turn is LocalTurn {
@@ -89,6 +91,11 @@ export function pendingConfirmation(turn:Turn):boolean {
   return !unreadableHistory(turn)&&!!(turn.symbol||turn.runId)
 }
 
+/** A study row (not a legacy run or an unreadable record) the owner may give up on. */
+export function abandonable(turn:Turn):boolean {
+  return !localTurn(turn)&&turn.status==='reconciliation_needed'&&!!turn.symbol&&
+    !turn.requestId.startsWith('legacy:')&&!unreadableStudy(turn)
+}
 export function turnLabel(turn:Turn):string {
   if(!localTurn(turn)&&unreadableStudy(turn))return turn.status==='reconciliation_needed'?
     unreadableStudyMessage+'研究状态待确认，不会重复发起。':unreadableStudyMessage
@@ -102,9 +109,10 @@ export function turnLabel(turn:Turn):string {
     case 'starting':return '正在准备研究…'
     case 'running':return '研究进行中'
     case 'completed':return '本轮研究已结束。'
-    case 'reconciliation_needed':return '正在确认进度，不会重复发起研究。'
+    case 'reconciliation_needed':return '正在确认进度，不会重复发起研究。'+(abandonable(turn)?'如果不再需要，可以放弃这次研究。':'')
     case 'failed':return turn.reply?'':turn.code==='CONVERSATION_ENDED_NO_CONFIRMED_REPLY'?'这条消息已结束，没有可确认的回复。':turn.code==='NATIVE_RESEARCH_ENDED_WITHOUT_REPORT'?
       '研究已结束，但没有发布完整报告。':turn.code==='AUTHORIZED_MODEL_UNAVAILABLE'?
-      '请先在 DSH 中确认可用的模型，再发这条消息。':turn.runId?'研究未完成。':'这条消息未能处理，请稍后再试。'
+      '请先在 DSH 中确认可用的模型，再发这条消息。':turn.code==='ABANDONED_BY_OWNER'?'已放弃这次研究，不会再发起。':
+      turn.code==='NATIVE_START_FAILED'||turn.code==='START_NOT_ADMITTED'?'研究没能启动，可以重新提问。':turn.runId?'研究未完成。':'这条消息未能处理，请稍后再试。'
   }
 }

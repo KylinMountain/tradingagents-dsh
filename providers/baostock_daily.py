@@ -53,7 +53,12 @@ def fetch(symbol: str, start: str, end: str, *, sdk=None) -> list[dict]:
                     raise ProviderError("BaoStock did not finish the daily result")
                 return bars
             finally:
-                sdk.logout()
+                try:
+                    sdk.logout()
+                except Exception:
+                    # A failed logout must not hide the fetched bars or the
+                    # original error.
+                    pass
         except ProviderError:
             raise
         except Exception:

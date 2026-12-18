@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { constants as fsFlags } from 'node:fs'
-import { mkdir, open, unlink, readFile, readdir, rename, writeFile } from 'node:fs/promises'
+import { link, mkdir, open, unlink, readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { mountConversationRoute } from './conversation.mjs'
 import { dailyRule, dayOf, dueToday, nextDue, scheduledAction, shiftDay, standardClose, validBaoSymbol, validTime } from './daily-sync.mjs'
@@ -11,6 +11,9 @@ const requestIdPattern = /^[a-zA-Z0-9_-]{12,128}$/
 const runPattern = /^ta-[0-9a-f]{32}$/
 const unreadableCode='RESEARCH_RECEIPT_UNREADABLE'
 const stoppedCode='NATIVE_RESEARCH_ENDED_WITHOUT_REPORT'
+// No native prompt was ever sent for this receipt, so no Team can be running for it.
+const startFailedCode='NATIVE_START_FAILED'
+const terminalCode=row=>row.terminal?.code===startFailedCode?startFailedCode:stoppedCode
 const coordinator = 'ta-coordinator'
 const stages = Object.freeze(['Analysis', 'Research', 'Proposal', 'Risk review'])
 const stageNames={analyst:stages[0],research:stages[1],trader:stages[2],risk:stages[3]}
@@ -78,7 +81,7 @@ export function validateRequest(value) {
 function receipt(row) {
   if(row.code===unreadableCode)return unreadable(row.runId)
   const {runId,rootSessionId,requestId,evidenceVersion,status,symbol,asOf}=row
-  return {runId,rootSessionId,requestId,evidenceVersion,status,symbol,asOf,...(status==='failed'&&{code:stoppedCode})}
+  return {runId,rootSessionId,requestId,evidenceVersion,status,symbol,asOf,...(status==='failed'&&{code:terminalCode(row)})}
 }
 function failure(row,code) {
   return {ok:false,code,retrySafe:false,receipt:receipt({...row,status:'starting'})}
@@ -471,7 +474,8 @@ function readableReceipt(row,id) {
     runFor(row.requestId)===id&&typeof row.rootSessionId==='string'&&row.rootSessionId.length>0&&
     typeof row.symbol==='string'&&symbolPattern.test(row.symbol)&&validDate(row.asOf)&&
     (['starting','queued','completed'].includes(row.status)||
-      (row.status==='failed'&&row.terminal?.code===stoppedCode&&Number.isSafeInteger(row.terminal.seq)))&&
+      (row.status==='failed'&&(row.terminal?.code===stoppedCode&&Number.isSafeInteger(row.terminal.seq)||
+        row.terminal?.code===startFailedCode)))&&
     (row.stageTasks===undefined||object(row.stageTasks))&&
     (row.roleTasks===undefined||(object(row.roleTasks)&&Object.values(row.roleTasks).every(object)))&&
     (row.timeline===undefined||Array.isArray(row.timeline))&&
@@ -501,9 +505,14 @@ function makeStore(dir) {
     },
     async reserve(id,row){
       // Exclusive reservation also prevents a second Host process reissuing
-      // a start whose Session or prompt delivery became unconfirmed.
-      try {await writeFile(path(id),JSON.stringify(row),{flag:'wx',mode:0o600,flush:true});return true}
+      // a start whose Session or prompt delivery became unconfirmed. Write a
+      // complete, flushed temp file first, then publish it with link(), which
+      // fails on an existing name: a crash never leaves a half-written receipt.
+      const temp=path(id)+'.'+randomUUID()+'.tmp'
+      await writeFile(temp,JSON.stringify(row),{flag:'wx',mode:0o600,flush:true})
+      try {await link(temp,path(id));return true}
       catch(error){if(error?.code==='EEXIST')return false;throw error}
+      finally{await unlink(temp).catch(()=>{})}
     },
     async write(id,row){
       const temp=path(id)+'.'+randomUUID()+'.tmp'
@@ -605,6 +614,15 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
   const starting=new Map()
   const unreadableStart=input=>({ok:false,code:unreadableCode,retrySafe:false,
     receipt:{...unreadable(runFor(input.requestId)),requestId:input.requestId}})
+  async function endStart(row){
+    try{
+      row.status='failed'
+      row.terminal={code:startFailedCode}
+      record(row,'native_start_failed')
+      await store.write(row.runId,row)
+      return true
+    }catch{return false}
+  }
   const replay=(row,input)=>{
     if(!row||row.code===unreadableCode)return unreadableStart(input)
     if(row.inputFingerprint!==hash(input))return {ok:false,code:'REQUEST_ID_CONFLICT',retrySafe:false}
@@ -648,7 +666,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       row.subjectFingerprint=hash(subjectFor(row))
       record(row,'reserved')
       if(!await store.reserve(runId,row))return replay(await store.read(runId),input)
-      let settleStart
+      let settleStart,promptSent=false
       starting.set(runId,new Promise(resolve=>{settleStart=resolve}))
       try {
         const result=await ctx.sessionController.create({
@@ -674,6 +692,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         await store.write(runId,row)
         // The native Agent owns enqueue/step execution; this is not a second
         // run loop. The browser never chooses a provider or identifies peers.
+        promptSent=true
         const accepted=await ctx.sessionController.prompt({sessionId:row.rootSessionId,requestId:input.requestId,mode:'queue',content:[{type:'text',text:[
           'TradingAgents research only; no orders, real-world transactions, secret access, or outbound tools.',
           'Use ta_research_step with this runId to hand off each role through DSH. Continue only after a successful receipt; stop on refusal. A plain response does not close any task.',
@@ -685,6 +704,10 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         await store.write(runId,row)
         return {ok:true,receipt:receipt(row)}
       } catch {
+        // Only the coordinator prompt can start Team work. Before it was sent,
+        // a created root is inert, so this receipt can end now. After an
+        // unconfirmed prompt the Team may be live: never relaunch, reconcile.
+        if(!promptSent&&await endStart(row))return {ok:false,code:startFailedCode,retrySafe:false,receipt:receipt(row)}
         return failure(row,'START_RECONCILIATION_NEEDED')
       } finally { starting.delete(runId);settleStart() }
     },
@@ -800,8 +823,20 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       try{
         const row=await inspect(store.read(runId))
         if(!row||row.code===unreadableCode)return {...uncertain,code:unreadableCode}
-        if(row.status==='failed')return {status:'failed',code:stoppedCode}
+        if(row.status==='failed')return {status:'failed',code:terminalCode(row)}
         if(row.status==='completed')return // Its verified report is the only success authority.
+        if(row.status==='starting'){
+          // A reservation left by a crash or lost create. Only an authoritative
+          // missing native root proves no prompt and no Team exist for it.
+          const found=await inspect(Promise.resolve(ctx.sessionController.resolveAgent?.(row.rootSessionId)))
+            .catch(error=>({error}))
+          if(found?.agent||found?.error?.code!=='session/not-found'||ctx.agents.get(row.rootSessionId))return uncertain
+          const latest=await inspect(store.read(runId))
+          signal.throwIfAborted()
+          if(hash(latest??null)!==hash(row))return uncertain
+          if(!await endStart(row))return uncertain
+          return {status:'failed',code:startFailedCode}
+        }
         if(row.status!=='queued'||!subjectBound(row)||!row.run||row.pendingChild||!domain||
           domain.readRunProducts(owner,runId,row.run).stage==='complete')return uncertain
         // The same turn must have entered and ended in the attached native
@@ -912,12 +947,20 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       await ready()
       return (await store.all()).filter(Boolean).map(receipt)
     },
+    // Whether this Host has the run's coordinator loaded. A cold root does not
+    // resume by itself, so only a loaded one can still be doing Team work.
+    async rootActive(runId){
+      if(!store||typeof runId!=='string'||!runPattern.test(runId))return false
+      if(starting.has(runId)||active.has(runId))return true
+      const row=await store.read(runId)
+      return !!row&&row.code!==unreadableCode&&['starting','queued'].includes(row.status)&&!!ctx.agents.get(row.rootSessionId)
+    },
     async historyForConversation(){
       if(!store)return []
       await ready()
       return (await store.all()).map(row=>row.code===unreadableCode?row:({
         requestId:row.requestId,runId:row.runId,status:row.status,symbol:row.symbol,asOf:row.asOf,
-        ...(row.status==='failed'&&{code:stoppedCode}),
+        ...(row.status==='failed'&&{code:terminalCode(row)}),
         ...(subjectBound(row)&&{researchQuestion:row.researchQuestion}),
         createdAt:historyTime(row),
       })).sort((a,b)=>(a.createdAt??'').localeCompare(b.createdAt??'')||a.runId.localeCompare(b.runId))

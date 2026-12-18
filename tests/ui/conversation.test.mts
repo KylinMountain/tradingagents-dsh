@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {createTerminalHost, TerminalRequestError} from '../../src/ui/client-api.ts'
-import {acknowledge, hydrate, parseTranscript, parseTurn, pendingConfirmation, turnLabel, unreadableHistory, type Turn} from '../../src/ui/conversation.ts'
+import {abandonable, acknowledge, hydrate, parseTranscript, parseTurn, pendingConfirmation, turnLabel, unreadableHistory, type Turn} from '../../src/ui/conversation.ts'
 
 const message={requestId:'owner-message-01',text:'刚才那份报告为什么缺现金流？不必重跑。'}
 const first={...message,status:'thinking'} as const
@@ -108,4 +108,16 @@ test('a finished native research without a final report is not a pending start o
   const failed=parseTurn({...held,status:'failed',code:'NATIVE_RESEARCH_ENDED_WITHOUT_REPORT'})
   assert.equal(pendingConfirmation(failed),false)
   assert.equal(turnLabel(failed),'研究已结束，但没有发布完整报告。')
+})
+
+test('only a reconciling study row can be abandoned, and its end says it will not be retried',()=>{
+  const study={requestId:'research-0001',text:'研究五粮液',status:'reconciliation_needed',symbol:'000858.SZ',asOf:'2026-01-02'} as Turn
+  assert.equal(abandonable(study),true)
+  assert.match(turnLabel(study),/放弃/)
+  assert.equal(abandonable({...study,requestId:'legacy:ta-x'} as Turn),false)
+  assert.equal(abandonable({...study,symbol:undefined} as Turn),false)
+  assert.equal(abandonable({...study,code:'RESEARCH_RECEIPT_UNREADABLE'} as Turn),false)
+  assert.equal(abandonable({...study,status:'running'} as Turn),false)
+  assert.match(turnLabel({...study,status:'failed',code:'ABANDONED_BY_OWNER'} as Turn),/已放弃/)
+  assert.match(turnLabel({...study,status:'failed',code:'NATIVE_START_FAILED'} as Turn),/没能启动/)
 })

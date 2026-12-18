@@ -2,7 +2,7 @@ import React, {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {DataManager} from './DataManager'
 import {terminalCss} from './terminal-css'
 import {isResearchSendKey} from './client-api'
-import {localTurn,pendingConfirmation,turnLabel,unreadableHistory,unreadableStudy,unreadableStudyMessage,type Turn} from './conversation'
+import {abandonable,localTurn,pendingConfirmation,turnLabel,unreadableHistory,unreadableStudy,unreadableStudyMessage,type Turn} from './conversation'
 import {followAfterScroll,scrollPosition} from './conversation-scroll'
 import {liveReplyFor,type ReplyPreview} from './reply-stream'
 import {useConversation} from './useConversation'
@@ -11,9 +11,10 @@ import type {TerminalHost} from './terminal-model'
 
 export type * from './terminal-model'
 
-function TurnView({host,turn,rail,open,fresh,onRetry,preview}:{
-  host:TerminalHost;turn:Turn;rail:Detail|null;open:OpenDetail;fresh:boolean;onRetry:()=>void;preview:ReplyPreview|null
+function TurnView({host,turn,rail,open,fresh,onRetry,onAbandon,preview}:{
+  host:TerminalHost;turn:Turn;rail:Detail|null;open:OpenDetail;fresh:boolean;onRetry:()=>void;onAbandon:()=>void;preview:ReplyPreview|null
 }){
+  const [abandoning,setAbandoning]=useState(false)
   const status=turn.status
   const hasRun=!!turn.runId
   const partial=liveReplyFor(turn,preview)
@@ -32,6 +33,8 @@ function TurnView({host,turn,rail,open,fresh,onRetry,preview}:{
         {label&&(!hasRun||unreadable||status==='reconciliation_needed'||status==='failed')&&<p className="status-copy"
           role="status" data-submission-state={status} data-thinking={fresh&&status==='thinking'}>
           {label}{status==='refused'&&<button type="button" className="inline-control" onClick={onRetry}>重试发送</button>}
+          {host.abandon&&abandonable(turn)&&<button type="button" className="inline-control" disabled={abandoning}
+            onClick={()=>{setAbandoning(true);void host.abandon!(turn.requestId).catch(()=>{}).finally(()=>{setAbandoning(false);onAbandon()})}}>放弃这次研究</button>}
         </p>}
         {turn.runId&&!unreadable&&<ResearchCard host={host} runId={turn.runId} status={status} rail={rail}
           open={open} fresh={fresh}/>}
@@ -194,7 +197,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
               setFirstVisible(rows[Math.max(0,first-20)].requestId)
             }}>显示更早的消息</button>}
             {host&&displayed.map(turn=><TurnView key={turn.requestId} host={host} turn={turn} rail={rail} open={open}
-              fresh={!error} preview={preview?.requestId===turn.requestId?preview:null} onRetry={()=>send(turn.text,turn.requestId)}/>)}
+              fresh={!error} preview={preview?.requestId===turn.requestId?preview:null} onRetry={()=>send(turn.text,turn.requestId)} onAbandon={refresh}/>)}
             {!displayed.length&&<div className="overview welcome">
               <b className="mark" aria-hidden="true">↗</b>
               <h1>想研究哪只股票？</h1>

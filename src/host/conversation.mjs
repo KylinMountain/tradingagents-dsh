@@ -14,6 +14,8 @@ const statusOf=view=>view?.status==='completed'&&view.report?.kind==='published'
 const terminal=status=>status==='completed'||status==='failed'
 const unreadableCode='RESEARCH_RECEIPT_UNREADABLE'
 const noConfirmedReply='CONVERSATION_ENDED_NO_CONFIRMED_REPLY'
+const notAdmitted='START_NOT_ADMITTED'
+const abandoned='ABANDONED_BY_OWNER'
 
 // rc.2's PTC registry uses this exact source for a host-inserted notice.
 // Do not count it as a second owner request. It cannot authorize a tool
@@ -102,12 +104,20 @@ async function idleCut(ctx,sessionId,signal) {
 }
 
 // Read passive history only. Never resume a cold agent or resend an ambiguous
-// user prompt on load. A late, matching live turn can still settle its own row.
-async function restorePrompts(ctx,store,signal) {
-  const pending=new Set(store.openPrompts().map(row=>row.rpcId))
-  if(!pending.size)return
+// user prompt on load. Only rows open before this mount are considered: once
+// the bound session is loaded and provably idle with nothing queued, a row without a
+// completed native turn can never receive one, so it ends instead of
+// staying 'thinking' forever. Returns true once those rows are resolved.
+async function restorePrompts(ctx,store,signal,openBefore) {
+  const pending=new Set(store.openPrompts().map(row=>row.rpcId).filter(id=>openBefore.has(id)))
+  if(!pending.size)return true
   const sessionId=store.boundSession()
-  if(!sessionId)return
+  if(!sessionId){
+    // The session is bound before any prompt is sent: none of these rows
+    // reached DSH. A new admission in this process only adds new rows.
+    for(const rpcId of pending)store.endTurn(rpcId,'failed',null,'CONVERSATION_UNAVAILABLE')
+    return true
+  }
   const readSignal=AbortSignal.any([signal,AbortSignal.timeout(1500)])
   const before=await idleCut(ctx,sessionId,readSignal)
   if(!before)return
@@ -122,8 +132,16 @@ async function restorePrompts(ctx,store,signal) {
   for(let i=events.length-1;i>=0&&pending.size;i--){
     if(events[i].type!=='turn/end')continue
     const result=nativeTurn(events,true,i,true)
-    if(result?.reason==='completed'&&pending.delete(result.rpcId))settle(store,events,result,true)
+    if(result&&pending.delete(result.rpcId))settle(store,events,result,true)
   }
+  if(!pending.size)return true
+  // A cold session may still be resumed and write its turn end; check again
+  // later. A loaded, idle session with an empty inbox will not: the turn ended
+  // without a confirmed reply, fell outside the readable window, or the prompt
+  // was never accepted.
+  if(!before.agent)return
+  for(const rpcId of pending)store.endTurn(rpcId,'failed',null,noConfirmedReply)
+  return true
 }
 
 function owned(ctx,agent,id) {
@@ -194,6 +212,14 @@ async function foregroundPrompt(service,store,row) {
 // A lost start acknowledgement is never a license to launch a second Team.
 async function reconcile(service,store,row,receipt) {
   const ref=receipt??await service.recover(row.jobId)
+  // Research reserves its receipt before any native session exists. Once a
+  // start attempt has ended without one, nothing was started and nothing can
+  // be running. A claimed row is first moved to reconciliation, so a start that
+  // another writer still has in flight gets one more probe before it fails.
+  if(ref===undefined&&!receipt&&!row.runId&&row.status==='reconciliation_needed'){
+    store.move(row,'failed',{code:notAdmitted})
+    return true
+  }
   const runId=ref?.runId
   if(!runId||ref.requestId!==row.jobId||(row.runId&&row.runId!==runId)){
     store.move(row,'reconciliation_needed',{code:'START_RECONCILIATION_NEEDED'})
@@ -216,7 +242,10 @@ async function pump(service,store) {
   if(active&&!await reconcile(service,store,active))return
   if(!store.pending())return
   for(const old of legacyRuns(await service.historyForConversation(),store.turns())){
-    if(terminal(old.status))continue
+    // Older direct runs are not this queue's work. Wait only for one whose
+    // coordinator is loaded here and may still act; an unreadable record or a
+    // cold root after restart never holds up new studies.
+    if(terminal(old.status)||old.code===unreadableCode||!await service.rootActive?.(old.runId))continue
     const view=await service.read(old.runId)
     if(terminal(statusOf(view)))continue
     if(view?.requestId!==old.requestId||view?.runId!==old.runId||
@@ -241,10 +270,21 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
   const store=conversationStore(config.receiptDirectory)
   const liveReplies=replyStream()
   const stop=new AbortController()
-  void restorePrompts(ctx,store,stop.signal).catch(()=>{})
+  let openAtMount
+  try{openAtMount=new Set(store.openPrompts().map(row=>row.rpcId))}catch{openAtMount=new Set()}
+  let restored=false,restoring=false,lastRestore=0
+  function restore(){
+    if(restored||restoring||stop.signal.aborted)return
+    restoring=true;lastRestore=Date.now()
+    void restorePrompts(ctx,store,stop.signal,openAtMount).then(done=>{if(done)restored=true},()=>{})
+      .finally(()=>{restoring=false})
+  }
+  restore()
   let pumping=false,admission=Promise.resolve()
   async function tick(){
     if(pumping||stop.signal.aborted)return
+    // A busy or unreachable session at mount is checked again later.
+    if(!restored&&Date.now()-lastRestore>=Math.max(interval*10,5000))restore()
     pumping=true
     try{await pump(service,store)}catch{/* Fail closed. Probe durable state again, never retry an uncertain start. */}
     finally{pumping=false}
@@ -407,6 +447,16 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
         if(req.method==='GET')return respond(res,200,{ok:true,turns:await stream(service,store)})
         if(req.method!=='POST')return reject(405,'METHOD_NOT_ALLOWED')
         const raw=await body(req)
+        if(exact(raw,['action','requestId'])&&raw.action==='abandon'){
+          // The owner may give up on a study whose start can't be confirmed,
+          // accepting that it is not retried. This only frees the queue; it
+          // never starts or replays research.
+          const row=typeof raw.requestId==='string'?store.lookup(raw.requestId):undefined
+          if(!row||!row.symbol||row.status!=='reconciliation_needed')return reject(409,'NOT_ABANDONABLE')
+          if(!store.move(row,'failed',{code:abandoned}))return reject(409,'NOT_ABANDONABLE')
+          setImmediate(tick)
+          return respond(res,200,{ok:true,turn:publicTurn(store.lookup(raw.requestId))})
+        }
         if(!exact(raw,['requestId','text'])||typeof raw.requestId!=='string'||
           !/^[a-zA-Z0-9_-]{12,128}$/.test(raw.requestId)||!message(raw.text,1000))return reject(422,'INVALID_INPUT',true)
         if(!store.configured)return reject(422,'RECEIPT_STORE_UNCONFIGURED',true)

@@ -2,7 +2,7 @@ name: Build, test and verify package
 on:
   pull_request:
   push:
-    branches: [main, refactor/native-root-package, feat/provider-daily-export]
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -21,3 +21,6 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm run pack:check
+      # The runner's system Python; the provider tests use only the standard library.
+      - run: python3 -B -m unittest discover -s providers
+      - run: python3 -B -m unittest discover -s tests/providers

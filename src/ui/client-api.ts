@@ -143,6 +143,14 @@ export function createTerminalHost(
       if(turn.requestId!==requestId||turn.text!==text)throw new TerminalRequestError('INVALID_RECEIPT',false)
       return turn
     },
+    async abandon(requestId:string){
+      const raw=await call(conversationEndpoint,{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'abandon',requestId})})
+      if(raw.ok!==true)throw new TerminalRequestError(stringValue(raw.code)??'INVALID_RECEIPT',false)
+      const turn=parseTurn(raw.turn)
+      if(turn.requestId!==requestId)throw new TerminalRequestError('INVALID_RECEIPT',false)
+      return turn
+    },
     async resolve(question,signal):Promise<readonly TerminalSubject[]>{
       const v=await call(endpoint+'/resolve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:question}),signal})
       if(v.ok!==true||!Array.isArray(v.matches)||v.matches.length>20)throw new TerminalRequestError(stringValue(v.code)??'UNAVAILABLE',true)
@@ -203,6 +211,22 @@ export function isResearchSendKey(key:string, shift:boolean, composing:boolean, 
 /** Never infer that an accepted run ended from a failed read or a history summary. */
 export function researchRunIsSettled(status:string|undefined):boolean {
   return status!==undefined&&['completed','failed','cancelled','timed_out','interrupted'].includes(status)
+}
+
+/** Only these statuses can still change on their own; anything else waits for a new signal. */
+export function researchRunIsLive(status:string|undefined):boolean {
+  return status!==undefined&&['queued','starting','running','in_progress'].includes(status)
+}
+
+/**
+ * Delay before the next card read, or undefined to stop. A missing, unreadable
+ * or reconciling run does not change by itself, so it is read again only when
+ * the conversation moves or the owner asks. Network errors retry a few times.
+ */
+export function nextResearchPoll(result:{status?:string}|{missing:true}|{failures:number}):number|undefined {
+  if('failures' in result)return result.failures<=5?5000:undefined
+  if('missing' in result)return undefined
+  return researchRunIsLive(result.status)?2000:undefined
 }
 
 /** The list is a receipt feed, not a live task state. */

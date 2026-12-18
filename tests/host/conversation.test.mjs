@@ -39,6 +39,7 @@ async function fixture(t) {
     read:async id=>rows.get(id),
     resolve:async()=>[target],
     pin:async()=>({ok:true,evidenceVersion:'pinned-v1',pinnedEvidence:{items:['snapshot-only']}}),
+    rootActive:async id=>!['completed','failed'].includes(rows.get(id)?.status),
     start:async(input,options)=>{
       starts.push({input,options})
       const receipt={...input,runId:C,status:'queued'}
@@ -323,7 +324,9 @@ test('reject untrusted owner, foreign and stale calls; only direct native public
 test('after lost start acknowledgement do not replay; reconcile only from confirmed matching receipt',async t=>{
   const f=await fixture(t)
   f.rows.delete(B)
-  f.service.start=async input=>{f.starts.push(input);throw Error('lost receipt')}
+  // Research reserves the receipt before any native work, so a lost
+  // acknowledgement still leaves one to reconcile from.
+  f.service.start=async input=>{f.starts.push(input);f.rows.set(C,{...input,runId:C,status:'starting'});throw Error('lost receipt')}
   await f.send(future)
   await until(()=>f.prompts.length===1)
   await f.exec('ta_enqueue_research',target)
@@ -445,13 +448,18 @@ test('a genuine second owner input or a forged PTC marker does not acquire or se
     const before=f.inspections.state
     f.mount()
     await until(()=>f.inspections.state===before+2)
-    assert.equal((await f.send(post)).turn.status,'thinking')
+    // The turn ended with no reply attributable to this RPC: the row ends
+    // instead of waiting forever, and the private draft is never published.
+    await until(async()=>(await f.send(post)).turn.status==='failed')
+    const row=(await f.send(post)).turn
+    assert.equal(row.code,'CONVERSATION_ENDED_NO_CONFIRMED_REPLY')
+    assert.equal(row.reply,undefined)
   }
   assert.equal(f.prompts.length,4)
   assert.equal(f.starts.length,0)
 })
 
-test('unconfirmed, pending, changing, and unbound native states leave original rows untouched',async t=>{
+test('unconfirmed, pending and changing native states leave original rows untouched; unbound rows end',async t=>{
   const f=await fixture(t)
   await f.send(follow)
   await until(()=>f.prompts.length===1)
@@ -494,7 +502,11 @@ test('unconfirmed, pending, changing, and unbound native states leave original r
   unbound.mount()
   await wait(15)
   assert.equal(unbound.inspections.state,0)
-  assert.equal((await unbound.send(follow)).turn.status,'thinking')
+  // A session is bound before any prompt is sent, so an unbound row never
+  // reached the model and ends without being prompted.
+  const ended=(await unbound.send(follow)).turn
+  assert.equal(ended.status,'failed')
+  assert.equal(ended.code,'CONVERSATION_UNAVAILABLE')
   assert.equal(unbound.prompts.length,0)
 })
 
@@ -592,4 +604,49 @@ test('missing public permit, mixed tools, or interrupted public attempt never be
     assert.equal((await f.turns()).at(-1).reply,undefined)
   }
   assert.doesNotMatch(JSON.stringify(sub.values),/SENTINEL/)
+})
+
+test('a start that ended without any receipt ends the study instead of blocking the queue',async t=>{
+  const f=await fixture(t)
+  f.rows.delete(B)
+  f.service.start=async input=>{f.starts.push(input);throw Error('rejected before reservation')}
+  await f.send(future)
+  await until(()=>f.prompts.length===1)
+  await f.exec('ta_enqueue_research',target)
+  f.finish()
+  await until(async()=>(await f.turns()).at(-1).status==='failed')
+  assert.equal((await f.turns()).at(-1).code,'START_NOT_ADMITTED')
+  await wait(30)
+  assert.equal(f.starts.length,1)
+})
+
+test('the owner can abandon a study that needs reconciliation; nothing is relaunched',async t=>{
+  const f=await fixture(t)
+  f.rows.delete(B)
+  f.service.start=async input=>{f.starts.push(input);f.rows.set(C,{...input,runId:C,status:'starting'});throw Error('lost receipt')}
+  await f.send(future)
+  await until(()=>f.prompts.length===1)
+  await f.exec('ta_enqueue_research',target)
+  f.finish()
+  await until(async()=>(await f.turns()).at(-1).status==='reconciliation_needed')
+  const study=(await f.turns()).at(-1)
+  assert.equal((await f.send({action:'abandon',requestId:'missing-request-0001'})).status,409)
+  assert.equal((await f.send({action:'abandon',requestId:study.requestId},'peer')).status>=400,true)
+  const result=await f.send({action:'abandon',requestId:study.requestId})
+  assert.equal(result.turn.status,'failed')
+  assert.equal(result.turn.code,'ABANDONED_BY_OWNER')
+  assert.equal((await f.send({action:'abandon',requestId:study.requestId})).status,409)
+  await wait(30)
+  assert.equal(f.starts.length,1)
+})
+
+test('an older run whose coordinator is not loaded here does not hold up a new study',async t=>{
+  const f=await fixture(t)
+  f.service.rootActive=async()=>false
+  await f.send(future)
+  await until(()=>f.prompts.length===1)
+  await f.exec('ta_enqueue_research',target)
+  f.finish()
+  await until(()=>f.starts.length===1)
+  assert.equal(f.rows.get(B).status,'running')
 })
