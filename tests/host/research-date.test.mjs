@@ -85,3 +85,20 @@ test('relative dates use the Shanghai receipt day and repeated dates are not amb
   assert.equal(resolveStudyDate(studyDatePolicy('截至上周五研究浦发银行','2026-12-20T16:00:00Z')).asOf,'2026-12-18')
   assert.equal(resolveStudyDate(studyDatePolicy('Non-stock text containing tomorrowland',after)).asOf,'2026-12-18')
 })
+
+test('price decimals and ordinary weekly scope do not become cutoff candidates',()=>{
+  const accepted='2026-12-17T16:00:00Z'
+  for(const text of [
+    '帮我研究茅台，我买入成本 1385.25',
+    '帮我分析茅台，成本 2026.05 元',
+    '帮我研究茅台，看看本周有什么变化',
+  ]){
+    const policy=studyDatePolicy(text,accepted)
+    assert.equal(policy.code,null,text)
+    assert.deepEqual(resolveStudyDate(policy),{ok:true,asOf:'2026-12-18'},text)
+  }
+  for(const text of ['截至 2026.05 研究茅台','截至上周末研究茅台','截至上一个交易日研究茅台']){
+    assert.equal(resolveStudyDate(studyDatePolicy(text,accepted)).code,'DATE_NEEDS_CLARIFICATION',text)
+  }
+  assert.equal(resolveStudyDate(studyDatePolicy('截至 2026.05.01 研究茅台，看看本周有没有变化',accepted)).asOf,'2026-05-01')
+})

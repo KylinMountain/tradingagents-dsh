@@ -15,7 +15,9 @@ const offsets=new Map([
   ['前天',-2],['day before yesterday',-2],['明天',1],['明日',1],['tomorrow',1],['后天',2],['day after tomorrow',2],
 ])
 // These mention time but not one unambiguous calendar date in this contract.
-const unresolved=/(?<!\d)\d{4}\s*(?:年\s*\d+\s*月|[-./]\s*\d+(?!\d))|(?<!\d)\d{1,2}\s*月\s*\d{1,2}\s*[日号]|(?:上|前|最近(?:的|一个)?|下个|上一|前一|下一个|当前)交易日|(?:上|这|本|下)(?:周|星期)(?:[一二三四五六日天]|末)?|\b(?:previous|last|next)\s+trading\s+day\b/giu
+const unresolved=/(?<!\d)\d{4}\s*(?:年\s*\d+\s*月|[-/]\s*\d+(?!\d))|(?<!\d)\d{1,2}\s*月\s*\d{1,2}\s*[日号]|(?:上(?:一?个|一)?|前一?|最近(?:的|一个)?|下(?:一?个)?|当前)交易日|\b(?:previous|last|next)\s+trading\s+day\b/giu
+// A decimal or a broad time window only describes the study date if explicitly bound.
+const needsAnchor=/(?<!\d)\d{4}\s*\.\s*\d+|(?:上|这|本|下)(?:周|星期)(?:[一二三四五六日天]|末)?/gu
 const cutoffBefore=/(?:截至(?:到|至|于)?|截止(?:到|至|于)?(?:日期|日)?|\b(?:as\s+of|cutoff(?:\s+date)?|through))\s*[:：]?\s*(?:北京时间\s*)?[`"'「『“（(]?\s*$/iu
 const studyDateBefore=/(?:按|按照)\s*$/u
 const studyDateAfter=/^\s*(?:(?:再|重新|继续)\s*)?(?:研究|分析|复盘)/u
@@ -44,6 +46,7 @@ export function studyDatePolicy(text,createdAt) {
     format:'relative',
   }))
   collect(unresolved,()=>({format:'unresolved'}))
+  collect(needsAnchor,()=>({format:'unresolved',needsAnchor:true}))
   mentions.sort((a,b)=>a.index-b.index)
 
   // A direct cutoff wins over background references. Adjacent alternative
@@ -61,7 +64,7 @@ export function studyDatePolicy(text,createdAt) {
   const cutoffs=boundDates((before,after)=>cutoffBefore.test(before)||cutoffAfter.test(after))
   const studyDays=boundDates((before,after)=>studyDateBefore.test(before)&&studyDateAfter.test(after))
   const incidental=mention=>sourceDateBefore.test(normalized.slice(0,mention.index))&&sourceDateAfter.test(normalized.slice(mention.end))
-  const candidates=cutoffs.length?cutoffs:studyDays.length?studyDays:mentions.filter(mention=>!incidental(mention))
+  const candidates=cutoffs.length?cutoffs:studyDays.length?studyDays:mentions.filter(mention=>!mention.needsAnchor&&!incidental(mention))
   const stated=[...new Set(candidates.flatMap(({date})=>date?[date]:[]))].sort()
   const invalid=candidates.some(({date,format})=>!date&&format==='absolute')
   const unknown=candidates.some(({format})=>format==='unresolved')
