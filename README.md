@@ -1,26 +1,27 @@
 # TradingAgents DSH
 
-Ask an A-share research question, follow the native agent team, and inspect the evidence behind its conclusions, all inside DeepSeek Harness Web.
+**An A-share research desk inside DeepSeek Harness Web.**
 
-![TradingAgents inside DeepSeek Harness Web: choose an analyst, open the evidence, and return to the research report](docs/images/dsh-web-demo.gif)
+Ask in plain language and follow DSH’s native agent teams from evidence to a reviewed report. Keep asking in the same conversation while another study runs; new studies join the queue.
 
-*Recorded in DSH Web using synthetic data and fixed local replies. [View a still image](docs/images/dsh-web-research.png).*
+*DSH Web recording of a completed synthetic study. [View the still image](docs/images/dsh-web-research.png).*
 
-[Build and try it](#build-and-try-it) · [Prepare local data](docs/setup.md#data-management) · [Configure research](docs/setup.md#authenticated-research-runs)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/dsh-web-research.png">
+  <img src="docs/images/dsh-web-demo.gif" alt="A completed TradingAgents study in DSH Web: open the analyst roster, trace an individual result to its evidence, and return to the report." width="790">
+</picture>
 
-## How it works
+[Try from source](#try-from-source) · [Configure research](docs/setup.md#one-conversation-separate-research-runs) · [Connect data](docs/setup.md#data-management) · [Research roles](docs/research-roles.md)
 
-**Start with evidence.** Import an authorized JSON snapshot or sync a configured local source, then check what it covers.
+## One conversation, a team behind it
 
-**Keep asking.** Discuss a published result while a new study is running. Request another study to queue it in the same conversation; its progress and report appear under that request.
+- **Ask or follow up.** Replies stream in place. Open evidence from a published report without stopping the team’s current study.
+- **See which stage is working.** Analysis, bull/bear debate, proposal and risk review use DSH’s native Team board. The final report appears once the results have been checked.
+- **Keep the dates straight.** New studies default to today in Shanghai. The chart shows its own last available trading day. Without authorized research evidence for the requested stock and date, the plugin explains what’s missing instead of using older data silently.
 
-**Follow the team.** Track analysis, bull/bear debate, Trader proposal, and risk review, and open completed stages to see what each agent published.
+## Try from source
 
-**Read the result.** Review the research synthesis, independent risk decision, and supporting evidence summaries in the same conversation.
-
-## Build and try it
-
-No release is published. Build the plugin with Node 24, then add the tarball to a fresh DSH Web profile:
+Use **Node 24** and a local DSH installation. Tested with **DSH Web 0.3.0-rc.2**. There is no published release package yet. Build from the [native conversation preview branch](https://github.com/KylinMountain/tradingagents-dsh/tree/feature/native-reply-stream), not the older default branch.
 
 ```sh
 npm ci --ignore-scripts
@@ -28,10 +29,16 @@ npm run build
 npm pack --offline --ignore-scripts
 ```
 
-Follow the [local setup guide](docs/setup.md#build-and-try-locally) to load the tarball and open **TradingAgents** in the DSH sidebar. You can verify the panel without model credentials. Running research requires authorized local evidence and the model route already configured in DSH.
+[Load the tarball in a disposable DSH Web profile](docs/setup.md#build-and-try-locally), then open **TradingAgents** from the sidebar. You can verify the panel without model credentials. Research uses your existing authorized DSH model route and local evidence; there is no separate service or model selector to configure.
 
-Tested with **DSH Web 0.3.0-rc.2**. Desktop installation, live market data, and external model output were not verified in the packaged test. Use **同步行情** to load every symbol in the newest [authorized local file](docs/setup.md#authorized-market-directory-and-daily-synchronization), manually or on an opt-in daily schedule. This is not a live market feed. The plugin does not place orders.
+## Where the data comes from
 
-## Source and license
+| Data | How it works |
+| --- | --- |
+| **Research evidence** | Import an authorized JSON packet for the stock and date, or read a configured local file. Prices alone do not start a study. |
+| **Daily price bars** | Sync all symbols in the newest authorized local file. The optional daily timer runs only while DSH is running. This is not a live feed or full-market coverage. |
+| **Vendor data** | The [source checkout includes export adapters](providers/README.md) for BaoStock, AKShare and Tushare. BaoStock also has an [optional legacy API action](docs/setup.md#optional-baostock-api-compatibility) for historical bars. AKShare and Tushare are not live-verified plugin feeds; Tushare needs its own data permission. |
 
-Extracted from [TradingAgents-AShare at `b212fc12`](https://github.com/KylinMountain/TradingAgents-AShare/tree/b212fc12d66a72fbbc3a51ee0ae6b6a42ead8345). The original Python runtime, frontend, API, and scheduler are not required. See the [original license terms](LICENSE) and [Lucide notices](docs/licenses/LUCIDE-LICENSE.txt).
+TradingAgents does research only. It does not place orders.
+
+Based on [TradingAgents-AShare](https://github.com/KylinMountain/TradingAgents-AShare/tree/b212fc12d66a72fbbc3a51ee0ae6b6a42ead8345). [License](LICENSE) · [Icon notices](docs/licenses/LUCIDE-LICENSE.txt)
