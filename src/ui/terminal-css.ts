@@ -57,6 +57,10 @@ export const terminalCss = `
   .phase-status{display:flex;align-items:center;gap:6px}.phase-status i{width:11px;height:11px;flex:0 0 11px;background:var(--muted);opacity:.65;border-radius:50%}
   .phase-status i.done{width:9px;flex-basis:9px;height:5px;background:transparent;border-left:2px solid var(--accent);border-bottom:2px solid var(--accent);border-radius:0;transform:translateY(-1px) rotate(-45deg);opacity:1}.phase-status i.live{background:var(--accent);opacity:1}
   .receipts{color:var(--muted);font-size:12px}.receipts summary{cursor:pointer}
+  .stance{margin-block:10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px}
+  .stance strong{font-size:16px}
+  .stance ul{margin:4px 0 8px;padding-left:18px}
+  .disclaimer{margin-top:14px;color:var(--muted);font-size:12px}
   .activity{list-style:none;padding:0;margin:6px 0 0;display:grid;gap:6px}
   .activity>li{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline}
   .activity time{font-variant-numeric:tabular-nums;opacity:.75}

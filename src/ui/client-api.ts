@@ -79,12 +79,17 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
     const limitations=Array.isArray(row.limitations)&&row.limitations.length>0&&row.limitations.length<=3&&
       row.limitations.every((item):item is string=>typeof item==='string'&&!!item.trim()&&item.length<=256)
       ?row.limitations:undefined
+    const points=(value:unknown)=>Array.isArray(value)&&value.length>=1&&value.length<=6&&
+      value.every((item):item is string=>typeof item==='string'&&!!item.trim()&&item.length<=512)?value:undefined
+    const stance=['bullish','neutral','bearish'].includes(row.stance as string)?row.stance as TerminalProduct['stance']:undefined
+    const basis=stance&&points(row.basis), risks=stance&&points(row.risks)
     return [{stage:row.stage as TerminalProduct['stage'],title:row.title,text:row.text,id:stringValue(row.id),taskId:stringValue(row.taskId),
-      evidenceIds:[...new Set(references)],limitations,role:stringValue(row.role),revision:revisionValue(row.revision)}]
+      evidenceIds:[...new Set(references)],limitations,role:stringValue(row.role),revision:revisionValue(row.revision),
+      ...(stance&&basis&&risks?{stance,basis,risks}:{})}]
   }
   const products=Array.isArray(v.products)?v.products.flatMap(published):[]
   const rawReport=object(v.report)
-  const synthesis=published(rawReport?.synthesis)[0], risk=published(rawReport?.risk)[0]
+  const synthesis=published(rawReport?.synthesis)[0], risk=published(rawReport?.risk)[0], proposal=published(rawReport?.proposal)[0]
   const sameProduct=(product:TerminalProduct)=>products.some(candidate=>candidate.stage===product.stage&&candidate.role===product.role&&
     candidate.id===product.id&&candidate.taskId===product.taskId&&candidate.revision===product.revision&&candidate.title===product.title&&candidate.text===product.text&&
     (candidate.limitations?.length??0)===(product.limitations?.length??0)&&
@@ -93,7 +98,8 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
   const report=v.stage==='complete'&&v.status==='completed'&&rawReport?.kind==='published'&&
     typeof v.outcome==='string'&&rawReport.outcome===v.outcome&&['approved_for_research','rejected','revision_exhausted'].includes(v.outcome)&&
     synthesis?.stage==='research'&&synthesis.role==='research_manager'&&risk?.stage==='risk'&&risk.role==='risk_judge'&&sameProduct(synthesis)&&sameProduct(risk)
-    ?{kind:'published' as const,synthesis,risk,outcome:v.outcome}:null
+    ?{kind:'published' as const,synthesis,risk,outcome:v.outcome,
+      ...(proposal?.role==='trader'&&proposal.stance&&products.some(p=>p.id===proposal.id&&p.stance===proposal.stance)?{proposal}:{})}:null
   const analysts=Array.isArray(v.analysts)?v.analysts.flatMap(item=>{
     const row=object(item)
     return row&&nonempty(row.role)&&nonempty(row.status)?[{role:row.role,status:row.status,taskId:stringValue(row.taskId),revision:revisionValue(row.revision)}]:[]
@@ -105,7 +111,8 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
         round:revisionValue(row.round),excerpt:shortText(row.excerpt,120),source:shortText(row.source,40),
         bars:revisionValue(row.bars),through:isoDay(row.through)?row.through:undefined,
         category:shortText(row.category,20),outcome:['ok','none','unavailable'].includes(row.status as string)?row.status as string:undefined,
-        count:typeof row.count==='number'&&Number.isSafeInteger(row.count)&&row.count>=0?row.count:undefined}]:[]
+        count:typeof row.count==='number'&&Number.isSafeInteger(row.count)&&row.count>=0?row.count:undefined,
+        code:typeof row.code==='string'&&/^[A-Z_]{1,60}$/.test(row.code)?row.code:undefined}]:[]
   }):[]
   const rawCoverage=object(v.coverage)
   const coverage=rawCoverage?Object.fromEntries(Object.entries(rawCoverage).filter(

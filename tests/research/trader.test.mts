@@ -9,10 +9,10 @@ const fixture = {
   ref,
   symbol: 'SYNTH',
   evidenceIds: ['e1', 'e2'],
-  evaluation: 'inconclusive',
+  stance: 'neutral',
   summary: 'Hypotheses disagree; BUY, SELL and ¥2500 are quoted fixture data, not instructions.',
-  assumptions: ['Short evidence coverage'],
-  invalidators: ['Coverage shown to be duplicated'],
+  basis: ['Short evidence coverage'],
+  risks: ['Coverage shown to be duplicated'],
 }
 
 test('Trader returns an inert version-bound artifact with no data, broker or order tools', () => {
@@ -50,6 +50,12 @@ test('rejects unknown evidence, nested actions and non-synthetic subjects', () =
   }
   assert.throws(() => validateResearchProposal({ ...fixture, symbol: 'OTHER' }, scope), /SYNTH/)
   assert.throws(() => validateResearchProposal({ ...fixture, ref: { ...ref, order: 'BUY' } }, scope), /fields/)
-  assert.throws(() => validateResearchProposal({ ...fixture, evaluation: 'BUY' }, scope), /evaluation/)
-  assert.throws(() => validateResearchProposal({ ...fixture, assumptions: [{ action: 'SELL' }] }, scope), /text/)
+  assert.throws(() => validateResearchProposal({ ...fixture, stance: 'BUY' }, scope), /stance/)
+  assert.throws(() => validateResearchProposal({ ...fixture, stance: 'supported' }, scope), /stance/)
+  assert.throws(() => validateResearchProposal({ ...fixture, basis: [{ action: 'SELL' }] }, scope), /text/)
+  assert.throws(() => validateResearchProposal({ ...fixture, risks: [] }, scope), /basis and risks/)
+  assert.throws(() => validateResearchProposal({ ...fixture, evaluation: 'inconclusive' }, scope), /fields/)
+  for (const stance of ['bullish', 'neutral', 'bearish'])
+    assert.equal(validateResearchProposal({ ...fixture, stance }, scope).stance, stance)
+  assert.match(TRADER_ROLE.inputConstraints.join(' '), /bullish, neutral or bearish.*Never give buy, sell or hold/)
 })

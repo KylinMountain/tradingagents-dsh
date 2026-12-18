@@ -225,6 +225,7 @@ test('root stops until a same-root, claim-bound native role delivers each typed 
       const packet=JSON.parse(spec.prompt[0].text.split('\n').at(-1))
       const {assignment,symbol}=packet
       assert.equal(spec.agentPreset,'ta-'+assignment.role)
+      assert.match(spec.prompt[0].text,/only as bullish, neutral or bearish\. Never give buy, sell or hold calls, price targets, position sizes or stop-loss levels/)
       assert.deepEqual(packet.subject,{kind:'user_research_subject',researchQuestion:subject,
         runId:assignment.runId,rootSessionId:spec.parent.id,evidenceVersion:assignment.evidenceVersion})
       assert.deepEqual(packet.evidence,[{id:'source1',summary:'Synthetic fixture; not real market data.'}])
@@ -235,7 +236,7 @@ test('root stops until a same-root, claim-bound native role delivers each typed 
       const evidenceIds=['source1']
       const product=assignment.role==='trader'?{kind:'proposal',proposal:{
         ref:{runId:assignment.runId,evidenceVersion:assignment.evidenceVersion,revision:assignment.revision},symbol,evidenceIds,
-        evaluation:'inconclusive',summary:'No conclusion. '+subject,assumptions:[],invalidators:[],
+        stance:'neutral',summary:'No conclusion. '+subject,basis:['Thin evidence'],risks:['Unconfirmed: '+subject],
       }}:assignment.role==='risk_judge'?{kind:'judgment',verdict:assignment.revision===1?'revise':'reject',text:'Insufficient evidence. '+subject,evidenceIds,limitations:['No confirming event: '+subject]}:
         {kind:'report',text:'Report from '+assignment.role+' '+subject,evidenceIds}
       return {childId:child.id,get result(){
@@ -264,6 +265,11 @@ test('root stops until a same-root, claim-bound native role delivers each typed 
   assert.deepEqual(view.report.risk.limitations,['No confirming event: '+subject])
   assert.ok(!('limitations' in view.report.synthesis))
   assert.equal(view.report.synthesis.role,'research_manager')
+  assert.equal(view.report.disclaimer,'仅为研究参考，不构成投资建议。')
+  assert.equal(view.report.proposal.role,'trader')
+  assert.equal(view.report.proposal.stance,'neutral')
+  assert.deepEqual(view.report.proposal.basis,['Thin evidence'])
+  assert.equal(view.report.proposal.revision,2)
   assert.ok(view.analysts.every(item=>item.status==='completed'&&item.taskId&&item.revision===3))
   assert.ok(view.timeline.filter(e=>e.kind==='role_published').every(item=>item.revision===3))
   // While a role works, the owner sees who it is and what it has called.
@@ -558,7 +564,7 @@ test('whole-market sync stays off until the owner sets it, runs once a weekday a
   t.after(async()=>{const fs=await import('node:fs/promises');await fs.rm(dir,{recursive:true,force:true})})
   const runs=[]
   let release
-  const bars={configured:()=>true,source:'Eastmoney',canSnapshot:()=>true,
+  const bars={configured:()=>true,source:'TradingAgents Cloud',canSnapshot:()=>true,
     async syncMarket(){runs.push(1);await new Promise(r=>{release=r});return {ok:true,date:'2026-03-09',listed:5,saved:4,skipped:1,failed:0,complete:true}}}
   // Monday 2026-03-09, 16:10 Shanghai
   let now=Date.parse('2026-03-09T08:10:00Z')
@@ -595,7 +601,7 @@ test('whole-market sync stays off until the owner sets it, runs once a weekday a
   const manual=await data.change({action:'market_sync'})
   assert.equal(manual.marketSync.running,true)
   await new Promise(r=>setTimeout(r,20));release()
-  const unavailable=createDataStore({dataDirectory:dir},{configured:()=>true,source:'BaoStock',canSnapshot:()=>false})
+  const unavailable=createDataStore({dataDirectory:dir},{configured:()=>true,source:'Imported',canSnapshot:()=>false})
   assert.equal((await unavailable.change({action:'market_sync'})).code,'MARKET_SYNC_UNAVAILABLE')
   assert.equal((await unavailable.change({action:'market_schedule',enabled:true,time:'17:00'})).code,'MARKET_SYNC_UNAVAILABLE')
   assert.equal((await unavailable.view()).marketSync.available,false)
@@ -612,8 +618,8 @@ test('with nothing imported, a study gathers its own evidence and records what w
         items:[{id:'fin-2025-09-30',publishedOn:'2025-10-30',summary:'2025 年三季报：营业总收入 50 亿元。'},
           {id:'gap-'+input.asOf,summary:'自动取证说明：本次没有新闻（来源暂时取不到）。'}],
         coverage:{market:'missing',fundamentals:'available',announcements:'missing',news:'missing'},
-        collection:[{kind:'market',status:'missing',count:0},{kind:'fundamentals',status:'ok',count:1,source:'Eastmoney'},
-          {kind:'announcements',status:'none',count:0,source:'Eastmoney'},{kind:'news',status:'unavailable',count:0,source:'Eastmoney'}]}
+        collection:[{kind:'market',status:'missing',count:0},{kind:'fundamentals',status:'ok',count:1,source:'TradingAgents Cloud'},
+          {kind:'announcements',status:'none',count:0,source:'TradingAgents Cloud'},{kind:'news',status:'unavailable',count:0,source:'TradingAgents Cloud'}]}
     }}
   const data=createDataStore(plain,undefined,{evidence})
   const service=createResearchService(ctx,plain,{data})
@@ -663,4 +669,70 @@ test('the owner picks the analyst seats for the next study; at least one stays',
   assert.equal(one.ok,true)
   await assert.rejects(domain.openRun('o',{runId:'ta-x',symbol:'600000.SH',asOf:'2026-01-05',selected:[]},{read:async()=>({version:'v',items:[{id:'a',summary:'b'}]})}),
     /one to seven/)
+})
+
+test('the cloud is the only source: a spent quota or refused key stops the study with that reason',async t=>{
+  const {ctx,config}=await fixture(t)
+  const {evidenceFile,...plain}=config
+  let status={state:'unused'},fail
+  const cloud={keyed:false,status:()=>status}
+  const evidence={configured:()=>true,stockRows:async()=>[],async collect(input){
+    if(fail)status={state:'error',code:fail,at:new Date().toISOString()}
+    if(fail==='CLOUD_UNAVAILABLE_ALL')return undefined
+    return {symbol:input.symbol,asOf:input.asOf,version:'auto-'+'1'.repeat(32),items:[{id:'fin-2025-09-30',summary:'x'}],
+      coverage:{fundamentals:'available',news:'missing'},collection:[{kind:'fundamentals',status:'ok',count:1,source:'TradingAgents Cloud'},
+        {kind:'news',status:'unavailable',count:0,source:'TradingAgents Cloud'}]}
+  }}
+  const data=createDataStore(plain,undefined,{evidence,cloud})
+  assert.deepEqual((await data.view()).cloud,{enabled:true,keyed:false,state:'unused',account:null})
+  const service=createResearchService(ctx,plain,{data})
+  for(const code of ['CLOUD_QUOTA_EXHAUSTED','CLOUD_AUTH_FAILED']){
+    fail=code
+    assert.deepEqual(await service.pin({...request,requestId:'test-cloud-'+code}),{ok:false,code,retrySafe:true})
+  }
+  fail='CLOUD_UNAVAILABLE_ALL'
+  status={state:'unused'}
+  const down=createResearchService(ctx,plain,{data:createDataStore(plain,undefined,{evidence:{...evidence,
+    async collect(){status={state:'error',code:'CLOUD_UNAVAILABLE',at:new Date().toISOString()};return undefined}},cloud})})
+  assert.equal((await down.pin({...request,requestId:'test-cloud-down-0001'})).code,'CLOUD_UNAVAILABLE')
+  // Part of it failed: the study runs and says so.
+  fail='CLOUD_UNAVAILABLE'
+  const pinned=await service.pin(request)
+  assert.equal(pinned.ok,true)
+  const {receipt}=await service.start(request,{expectedEvidenceVersion:pinned.evidenceVersion,pinnedEvidence:pinned.pinnedEvidence})
+  const view=await service.read(receipt.runId)
+  assert.deepEqual(view.timeline.filter(e=>e.kind==='cloud_error').map(e=>e.code),['CLOUD_UNAVAILABLE'])
+  assert.equal((await data.view()).cloud.code,'CLOUD_UNAVAILABLE')
+  // Not set up yet: no study, a clear reason.
+  const unset={keyed:false,status:()=>({state:'error',code:'CLOUD_NOT_CONFIGURED'})}
+  const idle=createResearchService(ctx,plain,{data:createDataStore(plain,undefined,{cloud:unset})})
+  assert.equal((await idle.pin({...request,requestId:'test-cloud-unset-01'})).code,'CLOUD_NOT_CONFIGURED')
+  assert.deepEqual((await createDataStore(plain).view()).cloud,{enabled:false})
+})
+
+test('the owner can save or remove a key and see the plan; the key itself is never shown',async t=>{
+  const {config}=await fixture(t)
+  const calls=[]
+  let keyed=false
+  const cloud={configured:()=>true,get keyed(){return keyed},status:()=>({state:'ok'}),
+    account:()=>calls.includes('account')?{plan:keyed?'pro':'free',limit:keyed?200:5,remaining:3}:undefined,
+    async refreshAccount(){calls.push('account')},
+    async upgradeUrl(){return 'https://data.example.com/upgrade?device=d1'},
+    async activate(key){calls.push('activate');if(key!=='good-key-0123456789abc')throw Object.assign(Error(),{code:'CLOUD_AUTH_FAILED'});keyed=true},
+    async clearKey(){calls.push('clear');keyed=false}}
+  const data=createDataStore(config,undefined,{cloud})
+  const first=await data.view()
+  assert.deepEqual(first.cloud,{enabled:true,keyed:false,state:'ok',account:{plan:'free',limit:5,remaining:3},
+    upgradeUrl:'https://data.example.com/upgrade?device=d1'})
+  await data.view()
+  assert.equal(calls.filter(c=>c==='account').length,1,'read at most once a minute')
+  assert.equal((await data.change({action:'cloud_key',key:'bad-key-0123456789abcd'})).code,'CLOUD_AUTH_FAILED')
+  const saved=await data.change({action:'cloud_key',key:'good-key-0123456789abc'})
+  assert.equal(saved.cloud.keyed,true)
+  assert.ok(!JSON.stringify(saved).includes('good-key-0123456789abc'))
+  assert.ok(!(await readFile(join(config.receiptDirectory,'data','catalog.json'),'utf8').catch(()=>'')).includes('good-key'))
+  const removed=await data.change({action:'cloud_key',key:null})
+  assert.equal(removed.cloud.keyed,false)
+  assert.equal((await data.change({action:'cloud_key',key:'x',extra:1})).code,'INVALID_INPUT')
+  assert.equal((await createDataStore(config).change({action:'cloud_key',key:'good-key-0123456789abc'})).code,'CLOUD_NOT_CONFIGURED')
 })

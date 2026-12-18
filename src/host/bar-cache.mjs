@@ -6,7 +6,7 @@ import { dayOf, daysBetween, shiftDay, validBaoSymbol, validDay } from './market
 // Read-through cache of daily bars, one file per symbol and source.
 //
 // A provider is any object with
-//   source       short label stored with every bar, e.g. 'BaoStock'
+//   source       short label stored with every bar, e.g. 'TradingAgents Cloud'
 //   adjustment   'unadjusted' | 'qfq' | 'hfq'
 //   maxDays      calendar days one request may span
 //   configured() whether it can be called now
@@ -178,7 +178,8 @@ export function barCache({directory,provider,clock=Date.now}={}) {
     async syncMarket(signal) {
       if(!canSnapshot())return {ok:false,code:'MARKET_SYNC_UNAVAILABLE'}
       let snap
-      try{snap=await provider.snapshot(signal)}catch{return {ok:false,code:'MARKET_SOURCE_UNAVAILABLE'}}
+      try{snap=await provider.snapshot(signal)}
+      catch(error){return {ok:false,code:/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'MARKET_SOURCE_UNAVAILABLE'}}
       if(!validDay(snap?.date)||!Array.isArray(snap.items))return {ok:false,code:'MARKET_SOURCE_UNAVAILABLE'}
       if(snap.date>closed())return {ok:false,code:'MARKET_NOT_CLOSED',date:snap.date}
       let saved=0,skipped=0,failed=0
@@ -195,15 +196,5 @@ export function barCache({directory,provider,clock=Date.now}={}) {
       }
       return {ok:true,date:snap.date,listed:snap.listed??items.length,saved,skipped,failed,complete:!signal?.aborted}
     },
-  }
-}
-
-/** The bundled BaoStock runner, exposed as a provider. */
-export function baoStockProvider(port) {
-  return {
-    source:'BaoStock',adjustment:'unadjusted',maxDays:300,
-    configured:()=>!!port?.configured(),
-    supports:validBaoSymbol,
-    fetch:({symbol,start,end},signal)=>port.fetch({symbol,start,asOf:end},signal),
   }
 }

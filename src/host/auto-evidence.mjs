@@ -64,7 +64,7 @@ function resultItem(row) {
 
 /**
  * @param directory  private data directory (evidence cache goes under it)
- * @param source     an evidence source such as eastMoneyEvidence()
+ * @param source     an evidence source such as cloudEvidence(client)
  */
 export function autoEvidence({directory,source,clock=Date.now}={}) {
   const usable=typeof directory==='string'&&isAbsolute(directory)&&!!source
@@ -89,8 +89,10 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
     }
     for(const kind of kinds){
       try{
-        const rows=await jobs[kind]()
-        out[kind]={ok:true,rows:Array.isArray(rows)?rows:[]}
+        const value=await jobs[kind]()
+        // A source may say which provider answered (cloud or public fallback).
+        const rows=Array.isArray(value)?value:value?.rows
+        out[kind]={ok:true,rows:Array.isArray(rows)?rows:[],source:typeof value?.source==='string'?value.source:source.source}
       }catch{out[kind]={ok:false,rows:[]}}
       onStep?.(kind,out[kind])
     }
@@ -135,7 +137,7 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
         items.push(...list)
         coverage[kind]=list.length?'available':'missing'
         const status=list.length?'ok':state?.ok?'none':'unavailable'
-        collection.push({kind,status,count:list.length,source:source.source})
+        collection.push({kind,status,count:list.length,source:state?.source??source.source})
         if(!list.length)gaps.push(kindNames[kind]+(status==='none'?'（这段时间没有）':'（来源暂时取不到）'))
       }
       if(!market)gaps.unshift(kindNames.market+'（没有取到）')

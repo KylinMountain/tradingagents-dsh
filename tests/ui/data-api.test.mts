@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {coverageRows,createDataClient,DataRefusal,parseDataView} from '../../src/ui/data-api.ts'
-const state={ok:true,configured:true,sourceConfigured:true,bars:{configured:true,source:'BaoStock'},
+const state={ok:true,configured:true,sourceConfigured:true,bars:{configured:true,source:'TradingAgents Cloud'},
   latest:{symbol:'600000.SH',asOf:'2026-01-05',version:'TEST-DATA',importedAt:'2026-01-05T00:00:00Z',source:'import',coverage:{news:'missing'},hasChart:false,path:'/discarded',secret:'discarded'},
   snapshots:[],lastAttempt:{at:'2026-01-05T00:00:00Z',status:'unchanged'}}
 const json=(value:unknown)=>new Response(JSON.stringify(value))
@@ -9,7 +9,7 @@ test('reads a real-shaped data summary without exposing local paths or credentia
   const result=parseDataView(state)
   assert.equal(result.latest?.coverage.news,'missing')
   assert.equal(result.lastAttempt?.status,'unchanged')
-  assert.deepEqual(result.bars,{configured:true,source:'BaoStock'})
+  assert.deepEqual(result.bars,{configured:true,source:'TradingAgents Cloud'})
   assert.ok(!JSON.stringify(result).includes('discarded'))
   assert.deepEqual(parseDataView({...state,bars:{configured:true,source:'<script>'}}).bars,{configured:true,source:null})
   assert.deepEqual(parseDataView({...state,bars:undefined}).bars,{configured:false,source:null})
@@ -27,7 +27,7 @@ test('sends only packet bytes as parsed JSON; old schedule fields are ignored',a
   await client.act({action:'import',packet:{version:'TEST-DATA'}})
   assert.deepEqual(requests,[undefined,{action:'import',packet:{version:'TEST-DATA'}}])
 })
-test('older catalogs that list BaoStock snapshots still read',()=>{
+test('older catalogs with legacy market snapshots still read',()=>{
   const old={...state.latest,source:'baostock'}
   assert.equal(parseDataView({...state,latest:old,snapshots:[old]}).latest?.source,'baostock')
 })
@@ -97,4 +97,27 @@ test('analyst seats: every seat is described and limited seats say why',async()=
   assert.deepEqual(parseAnalysts({selected:['news_analyst','x-bad','other'],all:['news_analyst','market_analyst'],saved:true}),
     {selected:['news_analyst'],all:['news_analyst','market_analyst'],saved:true})
   assert.deepEqual(parseAnalysts(null),{selected:[],all:[],saved:false})
+})
+
+test('the data service state reads as one plain line',async()=>{
+  const {parseCloud,cloudText}=await import('../../src/ui/data-api.ts')
+  assert.deepEqual(parseCloud(undefined),{enabled:false,keyed:false,state:'off'})
+  assert.equal(cloudText(parseCloud(undefined)),'')
+  const ok=parseCloud({enabled:true,keyed:false,state:'ok',limit:5,remaining:3,at:'2026-03-09T08:00:00Z'})
+  assert.equal(cloudText(ok),'数据由 TradingAgents 云端提供，使用免费额度。今天还能取 3/5 只股票。')
+  const spent=parseCloud({enabled:true,state:'error',code:'CLOUD_QUOTA_EXHAUSTED',resetAt:'2026-03-09T16:00:00Z'})
+  assert.equal(cloudText(spent),'今天的免费数据额度已用完，2026/3/10 00:00:00 恢复。在 DSH 的 TradingAgents 插件设置里填写 cloudKey 可以提升额度。')
+  assert.match(cloudText(parseCloud({enabled:true,state:'error',code:'CLOUD_NOT_CONFIGURED'})),/还没有开通/)
+  assert.match(cloudText(parseCloud({enabled:true,keyed:true,state:'error',code:'CLOUD_AUTH_FAILED'})),/cloudKey/)
+  assert.equal(parseCloud({enabled:true,state:'error',code:'rm -rf'}).code,undefined)
+})
+
+test('plan, quota and the purchase page come from the service; other pages are not opened',async()=>{
+  const {parseCloud,cloudText}=await import('../../src/ui/data-api.ts')
+  const state=parseCloud({enabled:true,keyed:true,state:'ok',account:{plan:'pro',limit:200,remaining:180,expiresAt:'2027-03-09T00:00:00Z'},
+    upgradeUrl:'https://data.example.com/upgrade?device=d1'})
+  assert.equal(cloudText(state),'数据由 TradingAgents 云端提供，使用你的 key 的额度。当前套餐：专业版。今天还能取 180/200 只股票。')
+  assert.equal(state.upgradeUrl,'https://data.example.com/upgrade?device=d1')
+  for(const bad of ['javascript:alert(1)','http://data.example.com/upgrade','https://u:p@data.example.com/upgrade','https://data.example.com/pay'])
+    assert.equal(parseCloud({enabled:true,upgradeUrl:bad}).upgradeUrl,undefined)
 })

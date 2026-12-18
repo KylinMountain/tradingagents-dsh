@@ -125,6 +125,29 @@ test('final reply requires settled status, canonical published products and matc
   }
 })
 
+test('the trader view is a stance with its basis and risks, never an instruction',async()=>{
+  const synthesis={kind:'published',stage:'research',role:'research_manager',title:'Research',text:'Verified synthesis',revision:1,evidenceIds:['E1']}
+  const risk={...synthesis,stage:'risk',role:'risk_judge',title:'Risk',text:'Verified judgment'}
+  const proposal={...synthesis,id:'trader:2:0:trader',stage:'trader',role:'trader',title:'trader',text:'View summary',
+    stance:'bearish',basis:['Margins fell'],risks:['A buyback could support the price']}
+  const view={...first,status:'completed',stage:'complete',outcome:'rejected',evidence:[{id:'E1',summary:'Authorized'}],
+    products:[synthesis,proposal,risk],report:{kind:'published',outcome:'rejected',synthesis,risk,proposal}}
+  const get=async(raw:unknown)=>createTerminalHost(async()=>read({ok:true,view:raw})).read('run-one')
+  const run=await get(view)
+  assert.equal(run?.report?.proposal?.stance,'bearish')
+  assert.deepEqual(run?.report?.proposal?.basis,['Margins fell'])
+  assert.deepEqual(run?.report?.proposal?.risks,['A buyback could support the price'])
+  for(const bad of [{stance:'BUY'},{basis:[]},{risks:['x'.repeat(513)]},{basis:['a','b','c','d','e','f','g']}]){
+    const changed={...proposal,...bad}
+    const next=await get({...view,products:[synthesis,changed,risk],report:{...view.report,proposal:changed}})
+    assert.equal(next?.report?.proposal,undefined)
+    assert.equal(next?.products?.[1]?.stance,undefined)
+    assert.equal(next?.report?.risk.text,risk.text,'the report still stands without a stance')
+  }
+  const other=await get({...view,report:{...view.report,proposal:{...proposal,stance:'bullish'}}})
+  assert.equal(other?.report?.proposal,undefined,'must match the published product')
+})
+
 test('renders only explicitly supplied, bounded publication limitations',async()=>{
   const published={kind:'published',stage:'analyst',role:'smart_money_analyst',title:'Research',text:'Published text',taskId:'seat1',evidenceIds:['E1']}
   const view={...first,status:'running',evidence:[{id:'E1',summary:'Authorized'}],

@@ -11,6 +11,7 @@ export const TRADER_ROLE = {
     'Use frozen SYNTH evidence and the investment manager artifact; identify assumptions and invalidators.',
     'Use the supplied run ID, evidence version and proposal revision; a revision must consume the matching prior feedback.',
     'Return a research artifact only. Do not submit or encode an executable instruction, order or account action.',
+    'State the view only as bullish, neutral or bearish with its main basis and risks. Never give buy, sell or hold calls, price targets, position sizes or stop-loss levels.',
   ],
   sourceRefs: [
     'tradingagents/graph/setup.py:157-175,244-278',
@@ -25,14 +26,16 @@ export type ResearchProposal = Readonly<{
   ref: ProposalRef
   symbol: string
   evidenceIds: readonly string[]
-  evaluation: 'supported' | 'challenged' | 'inconclusive'
+  // A research view, not an instruction: 偏多 / 中性 / 偏空.
+  stance: 'bullish' | 'neutral' | 'bearish'
   summary: string
-  assumptions: readonly string[]
-  invalidators: readonly string[]
+  basis: readonly string[]
+  risks: readonly string[]
 }>
+export const stances = ['bullish', 'neutral', 'bearish'] as const
 
 const refKeys = ['runId', 'evidenceVersion', 'revision']
-const proposalKeys = ['ref', 'symbol', 'evidenceIds', 'evaluation', 'summary', 'assumptions', 'invalidators']
+const proposalKeys = ['ref', 'symbol', 'evidenceIds', 'stance', 'summary', 'basis', 'risks']
 const limitedText = (value: unknown, max: number): value is string =>
   typeof value === 'string' && value.trim().length > 0 && value.length <= max
 
@@ -80,10 +83,8 @@ export function validateResearchProposal(input: unknown, scope: ProposalScope): 
   if (!limitedText(symbol, 32) || proposal.symbol !== symbol) {
     throw new Error(scope.symbol === undefined ? 'First-stage proposals allow only SYNTH' : 'Proposal symbol does not match the frozen run')
   }
-  const { evaluation, summary } = proposal
-  if (evaluation !== 'supported' && evaluation !== 'challenged' && evaluation !== 'inconclusive') {
-    throw new Error('Invalid research evaluation')
-  }
+  const { stance, summary } = proposal
+  if (!stances.includes(stance as ResearchProposal['stance'])) throw new Error('Invalid research stance')
   if (!limitedText(summary, 2_048)) throw new Error('Invalid proposal summary')
   const evidenceIds = requireTexts(proposal.evidenceIds, 16, 128)
   const allowed = new Set(scope.evidenceIds)
@@ -91,12 +92,13 @@ export function validateResearchProposal(input: unknown, scope: ProposalScope): 
     || new Set(evidenceIds).size !== evidenceIds.length) {
     throw new Error('Proposal requires unique references to frozen evidence')
   }
-  const assumptions = requireTexts(proposal.assumptions, 8, 512)
-  const invalidators = requireTexts(proposal.invalidators, 8, 512)
+  const basis = requireTexts(proposal.basis, 6, 512)
+  const risks = requireTexts(proposal.risks, 6, 512)
+  if (!basis.length || !risks.length) throw new Error('A research view needs its main basis and risks')
   return Object.freeze({
-    ref, symbol, evaluation, summary,
+    ref, symbol, stance: stance as ResearchProposal['stance'], summary,
     evidenceIds: Object.freeze(evidenceIds),
-    assumptions: Object.freeze(assumptions),
-    invalidators: Object.freeze(invalidators),
+    basis: Object.freeze(basis),
+    risks: Object.freeze(risks),
   })
 }

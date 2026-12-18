@@ -35,10 +35,10 @@ npm pack --offline --ignore-scripts
 
 | Data | How it works |
 | --- | --- |
-| **Research evidence** | Gathered when a study starts: a price summary from the daily bars, reported results, recent announcements and news, from Eastmoney's public endpoints. A kind that cannot be fetched is named in the study instead of stopping it. An imported JSON packet or configured local file for the same stock and date takes precedence. |
-| **Daily price bars** | Work out of the box from Eastmoney's public endpoints, with no Python or account. Read on demand through a local per-symbol cache: cached days are reused and only missing closed days are fetched. An optional daily whole-market sync can warm the cache after the close. This is not a live feed. |
-| **Vendor data** | The [source checkout includes export adapters](https://github.com/KylinMountain/tradingagents-dsh/blob/main/providers/README.md) for BaoStock, AKShare and Tushare. BaoStock can be [selected instead of Eastmoney](docs/setup.md#optional-source-baostock) for chart bars. AKShare and Tushare are not live-verified plugin feeds; Tushare needs its own data permission. |
+| **Research evidence** | Gathered from the TradingAgents cloud data service when a study starts: a price summary from the daily bars, reported results, recent announcements and news. A kind that cannot be fetched is named in the study. An imported JSON packet or configured local file for the same stock and date takes precedence. |
+| **Daily price bars** | From the same service, read on demand through a local per-stock cache: cached days are reused and only missing closed days are fetched. Nothing to install. A free daily quota works without a key; a key from the service raises it. This is not a live feed. |
+| **Cloud contract** | The service follows Tushare's fields and units. Its full API, quota rules and Alipay payment flow are in [docs/cloud-api.md](docs/cloud-api.md). The service is not live yet. |
 
-TradingAgents does research only. It does not place orders.
+TradingAgents does research only. It does not place orders. Conclusions are given as 偏多, 中性 or 偏空 with their basis and risks; reports are for reference only and are not investment advice.
 
 Based on [TradingAgents-AShare](https://github.com/KylinMountain/TradingAgents-AShare/tree/b212fc12d66a72fbbc3a51ee0ae6b6a42ead8345). [License](LICENSE) · [Icon notices](docs/licenses/LUCIDE-LICENSE.txt)

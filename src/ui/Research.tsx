@@ -5,7 +5,7 @@ import {historyDisplayState,researchPhaseIsRunning,researchRunIsSettled} from '.
 import type {TerminalHost, TerminalRun, TerminalProduct, TerminalRunSummary} from './terminal-model'
 import {useResearch} from './useResearch'
 import {unreadableStudy,unreadableStudyMessage} from './conversation'
-import {activityLines,missingKinds,toolLabel} from './research-activity'
+import {activityLines,disclaimer,missingKinds,stanceNames,toolLabel} from './research-activity'
 
 const stages = [
   { id: 'analyst', name: '资料分析' },
@@ -41,9 +41,19 @@ function Publication({item,run,open}:{item:TerminalProduct;run:TerminalRun;open:
         <button type="button" key={id} data-evidence-id={id}
           onClick={e=>open({kind:'run',runId:run.runId,stage:item.stage,evidenceId:id},e.currentTarget)}>证据 {id}</button>)}
     </div>}
+    {item.stance&&<Stance item={item}/>}
     {!!item.limitations?.length&&<section className="publication-limits"><p className="eyebrow">未确认 / 反证</p>
       <ul>{item.limitations.map((text,i)=><li key={i}>{text}</li>)}</ul></section>}
   </article>
+}
+
+function Stance({item}:{item:TerminalProduct}){
+  if(!item.stance)return null
+  return <section className="stance" data-stance={item.stance}>
+    <p><span className="eyebrow">研究结论</span> <strong>{stanceNames[item.stance]}</strong></p>
+    {!!item.basis?.length&&<><p className="eyebrow">主要依据</p><ul>{item.basis.map((text,i)=><li key={i}>{text}</li>)}</ul></>}
+    {!!item.risks?.length&&<><p className="eyebrow">风险点</p><ul>{item.risks.map((text,i)=><li key={i}>{text}</li>)}</ul></>}
+  </section>
 }
 
 function Report({run,open}:{run:TerminalRun;open:OpenDetail}){
@@ -51,8 +61,10 @@ function Report({run,open}:{run:TerminalRun;open:OpenDetail}){
   if(!report||run.stage!=='complete'||run.status!=='completed')return null
   return <section className="finished" data-published-report>
     <p className="eyebrow">已发布 · {statusLabel(report.outcome)}</p><h2>研究报告</h2>
+    {report.proposal&&<Stance item={report.proposal}/>}
     <Publication item={report.synthesis} run={run} open={open}/>
     <Publication item={report.risk} run={run} open={open}/>
+    <p className="disclaimer" data-disclaimer>{disclaimer}</p>
   </section>
 }
 

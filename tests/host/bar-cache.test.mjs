@@ -3,7 +3,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { barCache, baoStockProvider, closedThrough, missingRanges, validBars } from '../../src/host/bar-cache.mjs'
+import { barCache, closedThrough, missingRanges, validBars } from '../../src/host/bar-cache.mjs'
 
 const bar=(date,close=10)=>({date,open:close,high:close+1,low:close-1,close,volume:100})
 async function fixture(t,{now='2026-03-10T02:00:00Z',days,extra={}}={}) {
@@ -97,15 +97,6 @@ test('missing ranges subtract merged coverage',()=>{
   assert.deepEqual(missingRanges([['2026-01-03','2026-01-04'],['2026-01-05','2026-01-06']],'2026-01-01','2026-01-10'),
     [['2026-01-01','2026-01-02'],['2026-01-07','2026-01-10']])
   assert.deepEqual(missingRanges([['2025-12-01','2026-02-01']],'2026-01-01','2026-01-10'),[])
-})
-
-test('the BaoStock provider passes the window as the runner expects',async()=>{
-  const seen=[]
-  const provider=baoStockProvider({configured:()=>true,async fetch(input){seen.push(input);return []}})
-  assert.equal(provider.supports('600000.SH'),true)
-  assert.equal(provider.supports('830799.BJ'),false)
-  await provider.fetch({symbol:'600000.SH',start:'2026-01-01',end:'2026-01-09'})
-  assert.deepEqual(seen,[{symbol:'600000.SH',start:'2026-01-01',asOf:'2026-01-09'}])
 })
 
 test('a sameDay provider may cache today only after 16:00 Shanghai',async t=>{

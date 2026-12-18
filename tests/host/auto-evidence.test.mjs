@@ -6,7 +6,7 @@ import test from 'node:test'
 import { autoEvidence, evidenceFor, marketSummary } from '../../src/host/auto-evidence.mjs'
 
 const day=i=>new Date(Date.parse('2026-01-01')+i*86_400_000).toISOString().slice(0,10)
-const chart={symbol:'600000.SH',asOf:'2026-03-09',source:'Eastmoney',adjustment:'unadjusted',
+const chart={symbol:'600000.SH',asOf:'2026-03-09',source:'TradingAgents Cloud',adjustment:'unadjusted',
   bars:Array.from({length:70},(_,i)=>({date:day(i),open:10+i/10,high:10.5+i/10,low:9.5+i/10,close:10+i/10,volume:1_000_000}))}
 
 async function fixture(t,{now='2026-03-10T02:00:00Z'}={}) {
@@ -18,7 +18,7 @@ async function fixture(t,{now='2026-03-10T02:00:00Z'}={}) {
       {period:'2025-12-31',published:'2026-04-20',revenue:7e9,profit:1e9},
     ],notices:[{id:'AN1',date:'2026-03-02',title:'关于回购股份的公告',kind:'重大事项'},{id:'AN0',date:'2025-10-01',title:'太早的公告'}],
     news:'down'}
-  const source={source:'Eastmoney',configured:()=>true,
+  const source={source:'TradingAgents Cloud',configured:()=>true,
     async results(){calls.push('results');return state.results},
     async notices(){calls.push('notices');return state.notices},
     async news(){calls.push('news');if(state.news==='down')throw Error('down');return state.news},
@@ -31,7 +31,7 @@ test('the price summary states what the pinned bars show',()=>{
   const item=marketSummary(chart)
   assert.equal(item.id,'market-'+day(69))
   assert.equal(item.publishedOn,day(69))
-  assert.match(item.summary,/^日线（Eastmoney，不复权，2026-01-01 至 2026-03-11，共 70 根）；最新收盘 16\.9/)
+  assert.match(item.summary,/^日线（TradingAgents Cloud，不复权，2026-01-01 至 2026-03-11，共 70 根）；最新收盘 16\.9/)
   assert.match(item.summary,/近 5 日 \+3\.05%/)
   assert.match(item.summary,/20 日均线 [\d.]+，60 日均线 [\d.]+/)
   assert.match(item.summary,/近 20 日日均成交 100 万股/)

@@ -282,6 +282,25 @@ test('the default and an explicit today are not replaced by a local packet or a 
   assert.equal(f.starts.length,0)
 })
 
+test('when the cloud cannot supply a study, the host says why and how to go on',async t=>{
+  const f=await fixture(t)
+  const cases=[['CLOUD_QUOTA_EXHAUSTED',/免费数据额度已用完.*cloudKey/],['CLOUD_AUTH_FAILED',/没有接受设置里的 cloudKey/],
+    ['CLOUD_UNAVAILABLE',/暂时连不上.*请稍后再试/],['CLOUD_NOT_CONFIGURED',/还没有开通/]]
+  for(const [index,[code,reply]] of cases.entries()){
+    f.service.pin=async()=>({ok:false,code})
+    const owner={requestId:'cloud-refusal-'+index,text:'研究五粮液'}
+    await f.send(owner)
+    await until(()=>f.prompts.length===index+1)
+    assert.equal((await f.exec('ta_enqueue_research',{symbol:target.symbol})).code,code)
+    f.finish()
+    const result=(await f.send(owner)).turn
+    assert.equal(result.status,'answered')
+    assert.match(result.reply,reply)
+    assert.match(result.reply,/未发起研究/)
+  }
+  assert.equal(f.starts.length,0)
+})
+
 test('a dated follow-up reads the existing report during another run without requesting new evidence',async t=>{
   const f=await fixture(t)
   f.service.pin=async()=>assert.fail('A dated follow-up must not reserve a study')

@@ -4,8 +4,8 @@ import { workflowHint } from '../../src/research/workflow.mts'
 
 const scope = { runId: 'replay', evidenceVersion: 'fixture-v1', revision: 1, evidenceIds: ['s1'] }
 const ref = { runId: scope.runId, evidenceVersion: scope.evidenceVersion, revision: scope.revision }
-const proposal = { ref, symbol: 'SYNTH', evidenceIds: ['s1'], evaluation: 'inconclusive',
-  summary: 'Evidence is incomplete.', assumptions: ['An independent source exists.'], invalidators: ['Contradictory observation.'] }
+const proposal = { ref, symbol: 'SYNTH', evidenceIds: ['s1'], stance: 'neutral',
+  summary: 'Evidence is incomplete.', basis: ['An independent source exists.'], risks: ['Contradictory observation.'] }
 const receipt = (role: string) => ({ role, runId: scope.runId, evidenceVersion: scope.evidenceVersion })
 
 test('all selected analyst receipts gate Bull independently of arrival order', () => {

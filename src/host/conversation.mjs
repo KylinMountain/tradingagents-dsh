@@ -16,6 +16,13 @@ const unreadableCode='RESEARCH_RECEIPT_UNREADABLE'
 const noConfirmedReply='CONVERSATION_ENDED_NO_CONFIRMED_REPLY'
 const notAdmitted='START_NOT_ADMITTED'
 const abandoned='ABANDONED_BY_OWNER'
+// The host's own words when the cloud data service cannot supply a study.
+const cloudReplies={
+  CLOUD_QUOTA_EXHAUSTED:'今天的免费数据额度已用完，未发起研究。在 DSH 的 TradingAgents 插件设置里填写 cloudKey 可以提升额度，也可以明天再试。',
+  CLOUD_AUTH_FAILED:'TradingAgents 云端数据服务没有接受设置里的 cloudKey，未发起研究。请检查 cloudKey 是否填对。',
+  CLOUD_UNAVAILABLE:'TradingAgents 云端数据服务暂时连不上，没能取到数据，未发起研究。请稍后再试。',
+  CLOUD_NOT_CONFIGURED:'TradingAgents 云端数据服务还没有开通，暂时取不到数据，未发起研究。',
+}
 
 // rc.2's PTC registry uses this exact source for a host-inserted notice.
 // Do not count it as a second owner request. It cannot authorize a tool
@@ -177,8 +184,8 @@ async function stream(service,store) {
 
 function publishedProduct(product) {
   if(product?.kind!=='published')return
-  const {id,stage,role,revision,text,evidenceIds,limitations}=product
-  return {kind:'published',id,stage,role,revision,text,evidenceIds,limitations}
+  const {id,stage,role,revision,text,evidenceIds,limitations,stance,basis,risks}=product
+  return {kind:'published',id,stage,role,revision,text,evidenceIds,limitations,...(stance&&{stance,basis,risks})}
 }
 function evidenceView(view) {
   // No pending work, chain of thought, filesystem paths, chart or native session
@@ -188,7 +195,8 @@ function evidenceView(view) {
   return {runId,symbol,asOf,question,status,products,...(code&&{code}),
     evidence:(view.evidence??[]).map(({id,summary})=>({id,summary})),
     report:status==='completed'&&report?.kind==='published'?{kind:'published',outcome:report.outcome,
-      synthesis:publishedProduct(report.synthesis),risk:publishedProduct(report.risk)}:null}
+      synthesis:publishedProduct(report.synthesis),risk:publishedProduct(report.risk),
+      ...(report.proposal&&{proposal:publishedProduct(report.proposal)}),disclaimer:report.disclaimer}:null}
 }
 
 async function foregroundPrompt(service,store,row) {
@@ -203,6 +211,7 @@ async function foregroundPrompt(service,store,row) {
     'For questions on earlier studies call ta_read_research with the runId, then ta_respond({}) in its own tool step. Only cite published facts and evidence. If a result is missing, explain the gap; never rerun to answer a follow-up.',
     'For a clear new study, call ta_enqueue_research with its unambiguous symbol. The Host binds researchDate.selected when the user gave a clear cutoff, even without asOf. Otherwise it binds researchDate.today, the Shanghai date at message acceptance. Omit asOf normally; never supply a different day. The latest local data date is availability, NEVER the requested date. If researchDate.code is non-null, address the date problem once instead of guessing or starting research. Do not ask the user for the data source: use the authorized sources already configured. Do not wait for the study or claim completion.',
     'When ready to answer or clarify, call ta_respond with EMPTY arguments, alone. In the next step write only the final reply directly as assistant text. Do not publish internal reasoning, drafts, tool arguments or JSON. Text written before ta_respond is not shown. Do not call any tools after ta_respond.',
+    'Describe any directional view only as 偏多, 中性 or 偏空 (bullish, neutral or bearish) with its basis and risks. Never give buy, sell or hold calls, price targets, position sizes or stop-loss levels, even if asked. When you summarize a study, end with: 仅为研究参考，不构成投资建议。',
     'Only ask for clarification about a genuinely ambiguous instrument or a specific requested historical date that is ambiguous; never ask which date when none was requested. The host itself reports missing evidence. Never trade or fetch outside data.',
     JSON.stringify({text,researchDate,matches,history}),
   ].join('\n')
@@ -405,10 +414,11 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
         const pin=await service.pin({requestId:row.jobId,question:row.text,symbol,asOf})
         check()
         if(!pin.ok){
-          if(pin.code==='EVIDENCE_UNAVAILABLE'){
+          if(pin.code==='EVIDENCE_UNAVAILABLE'||Object.hasOwn(cloudReplies,pin.code)){
             const match=matches?.find(m=>m.symbol===symbol)
-            const reply=(match?.name??symbol)+'：研究日期 '+asOf+'（北京时间）。没有导入这一天的投研资料，自动取数也没取到行情、财务、公告或新闻，未发起研究。'+
-              (match?.asOf&&match.asOf<asOf?'现有资料截至 '+match.asOf+'，没有用它替代。':'')
+            const reply=(match?.name??symbol)+'：研究日期 '+asOf+'（北京时间）。'+(Object.hasOwn(cloudReplies,pin.code)?cloudReplies[pin.code]:
+              '没有导入这一天的投研资料，自动取数也没取到行情、财务、公告或新闻，未发起研究。'+
+              (match?.asOf&&match.asOf<asOf?'现有资料截至 '+match.asOf+'，没有用它替代。':''))
             if(!store.endTurn(rpcId,'answered',reply))throw Error('Conversation message already handled')
             exec.concludeTurn()
           }

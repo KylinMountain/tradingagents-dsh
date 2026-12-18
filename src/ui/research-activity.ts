@@ -6,6 +6,15 @@ export type ActivityLine = Readonly<{
 }>
 
 const kindNames:Record<string,string>={market:'日线行情',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
+export const stanceNames:Record<string,string>={bullish:'偏多',neutral:'中性',bearish:'偏空'}
+export const disclaimer='仅为研究参考，不构成投资建议。'
+const cloudNotes:Record<string,string>={
+  CLOUD_QUOTA_EXHAUSTED:'今天的免费数据额度已用完，部分资料没取到',
+  CLOUD_AUTH_FAILED:'云端没有接受设置里的 cloudKey，部分资料没取到',
+  CLOUD_UNAVAILABLE:'云端数据服务暂时不可用，部分资料没取到，研究照常进行',
+  CLOUD_NOT_CONFIGURED:'云端数据服务还没开通',
+}
+export const cloudNote=(code:string|undefined)=>code&&Object.hasOwn(cloudNotes,code)?cloudNotes[code]:'云端数据服务没能回答，部分资料没取到'
 export const kindName=(kind:string)=>Object.hasOwn(kindNames,kind)?kindNames[kind]:kind
 /** The kinds of evidence a gathered study went without, in plain names. */
 export function missingKinds(run:TerminalRun){
@@ -45,6 +54,7 @@ export function activityLines(run:TerminalRun,label:(role:string)=>string,now=Da
       case 'chart_missing':text='没有取到日线，只用投研资料继续';break
       case 'evidence_collected':text='取'+kindName(e.category??'')+'：'+(e.outcome==='ok'?(e.count??0)+' 条'+(e.source?'（'+e.source+'）':'')
         :e.outcome==='none'?'这段时间没有':'来源暂时取不到，研究照常进行');break
+      case 'cloud_error':text=cloudNote(e.code);break
       case 'native_root_ready':text='研究团队就绪';break
       case 'queued':text='排队等待开始';break
       case 'stage_claimed':text='开始'+stageText(e.stage,e.round);break

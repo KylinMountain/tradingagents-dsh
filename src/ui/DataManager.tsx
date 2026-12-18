@@ -1,14 +1,14 @@
 import {Chart} from './Chart'
 import React,{useEffect,useRef,useState} from 'react'
 import {
-  analystInfo, coverageRows, createDataClient, DataRefusal,
+  analystInfo, cloudText, coverageRows, createDataClient, DataRefusal,
   MAX_PACKET_BYTES, type DataAction, type DataView, marketRunText, type SavedChart,
 } from './data-api'
 import {dataCss} from './data-css'
 const labels:Record<string,string>={market:'日线行情',fundamentals:'公司财报',news:'资讯',smart_money:'资金流',market_analyst:'日线行情',fundamentals_analyst:'公司财报',news_analyst:'资讯',smart_money_analyst:'资金流',social_media_analyst:'舆情',macro_analyst:'宏观与行业',volume_price_analyst:'量价关系'}
 const coverageLabel=(key:string)=>Object.hasOwn(labels,key)?labels[key]:key
 const attemptNames:Record<string,string>={saved:'快照已验收',unchanged:'内容相同，当前快照未变',historical_duplicate:'此快照已在历史中；本次未切换当前快照',failed:'处理失败，未覆盖上次快照'}
-const sourceName=(source:string)=>source==='baostock'?'BaoStock 日线（旧版快照）':source==='operator'?'本地文件':'导入的授权 JSON'
+const sourceName=(source:string)=>source==='baostock'?'旧版行情快照':source==='operator'?'本地文件':'导入的授权 JSON'
 const timeText=(value:string)=>new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})
 const errorText=(e:unknown)=>e instanceof Error?e.message:'暂未收到确认。'
 export function DataManager(){
@@ -46,6 +46,7 @@ export function DataManager(){
     const timer=setInterval(()=>{if(!lock.current)void refresh()},3000)
     return ()=>clearInterval(timer)
   },[syncing])
+  const [cloudKey,setCloudKey]=useState('')
   const [seats,setSeats]=useState<readonly string[]>([])
   const savedSeats=view?.analysts.selected.join()
   useEffect(()=>{if(view)setSeats(view.analysts.selected)},[savedSeats])
@@ -107,8 +108,7 @@ export function DataManager(){
   const ready=coverage.filter(([,status])=>status==='available').length
   const bars=view?.bars
   const barsText=!view?'':!view.configured?'DSH 尚未设置数据保存位置。'
-    :bars?.configured?'日线按需读取：先查本地缓存，缺的已收盘交易日再从 '+bars.source+' 获取并存下。打开就能用，不需要同步。'
-    :'没有接入日线来源。只显示已缓存的日线和资料里自带的 K 线。'
+    :'行情、财务、公告和新闻在研究时按需取，先查本地缓存，缺的再向云端要。不需要你管理数据。'
   return <main className="data-manager" data-data-manager aria-busy={loading||busy}>
     <style>{dataCss}</style>
     <h1 tabIndex={-1} ref={title}>数据管理</h1>
@@ -119,6 +119,7 @@ export function DataManager(){
         <small>投研资料</small>
         <p><strong>{latest?latest.symbol+' · 数据截至 '+latest.asOf:view?'暂无已验收资料':'待确认'}</strong>{latest?' · '+timeText(latest.importedAt)+' 验收':''}</p>
         <p id="ta-bars-scope">{barsText}</p>
+
         {!!(busy||notice)&&<p role="status">{busy?'正在处理…':notice}</p>}
       </div>
     </section>
@@ -129,10 +130,25 @@ export function DataManager(){
         <label>截至日期<input type="date" required max={today} value={chartDay} onChange={e=>setChartDay(e.currentTarget.value)}/></label>
         <button disabled={!available} aria-describedby="ta-bars-scope">查看 K 线</button>
       </form>
-      <p className="data-meta">只用已收盘的交易日，最多约 8 个月。东方财富来源下，当天日线 16:00 后可取。</p>
+      <p className="data-meta">只用已收盘的交易日，最多约 8 个月。当天日线 16:00 后可取。</p>
       {chartNotice&&<p className="data-meta" role="status">{chartNotice}</p>}
       {savedChart&&<div data-directory-chart><Chart value={savedChart}/></div>}
     </section>
+    {view?.cloud.enabled&&<section className="data-group" data-cloud>
+      <div className="data-heading"><h2>数据服务</h2>
+        {view.cloud.upgradeUrl&&<a className="data-upgrade" href={view.cloud.upgradeUrl} target="_blank" rel="noopener noreferrer">升级套餐</a>}</div>
+      <p data-cloud-state={view.cloud.code??view.cloud.state}>{cloudText(view.cloud)}</p>
+      {view.cloud.account?.expiresAt&&<p className="data-meta">key 有效期至 {timeText(view.cloud.account.expiresAt)}</p>}
+      <p className="data-meta">付款在云端的购买页面完成，插件里不收付款信息。买好后把收到的 key 填在下面。</p>
+      <form className="data-schedule" onSubmit={e=>{e.preventDefault();const key=cloudKey.trim();if(!key)return
+        void run(()=>({action:'cloud_key',key}),v=>{setCloudKey('');return v.cloud.keyed?'key 已保存并绑定到这台设备。':'key 没有生效。'})}}>
+        <label>key<input type="password" autoComplete="off" spellCheck={false} value={cloudKey}
+          placeholder={view.cloud.keyed?'已填写，可以换一个':'粘贴购买后收到的 key'} onChange={e=>setCloudKey(e.currentTarget.value)}/></label>
+        <button disabled={!available||!cloudKey.trim()}>保存 key</button>
+        {view.cloud.keyed&&<button type="button" disabled={!available}
+          onClick={()=>void run(()=>({action:'cloud_key',key:null}),()=>'已移除这台设备上的 key。')}>移除 key</button>}
+      </form>
+    </section>}
     <section className="data-group" data-analysts>
       <div className="data-heading"><h2>分析师</h2></div>
       <p className="data-meta">勾选下一次研究要用的分析师，至少保留一位。已经开始的研究不受影响。灰色的分析师缺少专门的数据源，结论会更依赖推断。</p>
@@ -152,8 +168,8 @@ export function DataManager(){
     </section>
     <section className="data-group" data-market-sync>
       <div className="data-heading"><h2>全市场同步（可选）</h2></div>
-      <p className="data-meta">每个交易日收盘后，一次拉取沪深全部股票当天的日线，存进同一套缓存。研究时读日线就不用再等。没开就不会运行；漏掉的日子在用到时按需补齐。</p>
-      {view&&!view.marketSync.available?<p className="data-meta">当前日线来源不支持一次拉取全市场。</p>:<>
+      <p className="data-meta">每个交易日收盘后，从云端一次拉取沪深全部股票当天的日线，存进同一套缓存。研究时读日线就不用再等。没开就不会运行；漏掉的日子在用到时按需补齐。</p>
+      {view&&!view.marketSync.available?<p className="data-meta">云端数据服务开通后才能使用。</p>:<>
         <form className="data-schedule" onSubmit={e=>{e.preventDefault()
           void run(()=>({action:'market_schedule',enabled:syncEnabled,time:syncAt}),v=>v.marketSync.enabled?'已设为每个交易日 '+v.marketSync.time+' 同步全市场。':'已关闭全市场定时同步。')}}>
           <label className="data-checkbox"><input type="checkbox" checked={syncEnabled} onChange={e=>setSyncEnabled(e.currentTarget.checked)}/>每个交易日自动同步</label>
@@ -166,7 +182,7 @@ export function DataManager(){
     </section>
     <details className="data-group data-snapshots">
       <summary>投研资料</summary>
-      <p>可选。不导入也能研究：研究开始时会自动取行情、财务、公告和新闻。导入了同一股票同一日期的资料，就优先用导入的。这里不会发起研究。</p>
+      <p>可选。不导入也能研究：研究开始时会自动从云端取行情、财务、公告和新闻。导入了同一股票同一日期的资料，就优先用导入的。这里不会发起研究。</p>
       {view&&!view.configured&&<p>请先在 DSH 的 TradingAgents 插件配置中设置可写的 <code>receiptDirectory</code>。</p>}
       <div className="data-heading">
         <button onClick={()=>file.current?.click()} disabled={!available}>导入资料文件</button>
