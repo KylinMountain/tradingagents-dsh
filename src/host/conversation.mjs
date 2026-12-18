@@ -12,6 +12,7 @@ const message=(text,max)=>typeof text==='string'&&text.trim().length>0&&text.len
 const statusOf=view=>view?.status==='completed'&&view.report?.kind==='published'?'completed':
   view?.status==='failed'?'failed':['running','queued'].includes(view?.status)?'running':'reconciliation_needed'
 const terminal=status=>status==='completed'||status==='failed'
+const unreadableCode='RESEARCH_RECEIPT_UNREADABLE'
 
 // Binding is derived from the *current* native turn, never from model supplied ids.
 // In DSH rc.2 followup().source.rpcId is carried into user/message; an extra
@@ -89,21 +90,24 @@ function publicTurn(row,position) {
   return {requestId,text,createdAt,status,...(reply&&{reply}),...(runId&&{runId}),
     ...(symbol&&{symbol,asOf}),...(code&&{code}),...(position&&{position})}
 }
-async function legacyRuns(service,rows) {
+function legacyRuns(history,rows) {
   const known=new Set(rows.flatMap(row=>[row.jobId,row.runId]).filter(Boolean))
-  const history=await service.historyForConversation()
   return history.filter(row=>!known.has(row.runId)&&!known.has(row.requestId))
 }
 async function stream(service,store) {
   const rows=store.turns()
-  const old=await legacyRuns(service,rows)
+  const history=await service.historyForConversation()
+  const old=legacyRuns(history,rows)
+  const unreadable=new Set(history.filter(row=>row.code===unreadableCode).map(row=>row.runId))
   let position=0
   return [
-    ...old.map(({runId,researchQuestion,symbol,asOf,createdAt,status})=>({
-      requestId:'legacy:'+runId,text:researchQuestion||symbol+' · 既有研究',runId,symbol,asOf,createdAt,
+    ...old.map(({runId,researchQuestion,symbol,asOf,createdAt,status,code})=>({
+      requestId:'legacy:'+runId,text:code===unreadableCode?'这条研究记录暂时读不出来。':researchQuestion||symbol+' · 既有研究',
+      runId,symbol,asOf,createdAt,...(code&&{code}),
       status:status==='queued'?'running':terminal(status)||status==='starting'||status==='running'?status:'reconciliation_needed',
     })),
-    ...rows.map(row=>publicTurn(row,row.status==='queued'?++position:undefined)),
+    ...rows.map(row=>publicTurn(unreadable.has(row.runId)?{...row,code:unreadableCode,
+      status:terminal(row.status)?row.status:'reconciliation_needed'}:row,row.status==='queued'?++position:undefined)),
   ]
 }
 
@@ -115,9 +119,9 @@ function publishedProduct(product) {
 function evidenceView(view) {
   // No pending work, chain of thought, filesystem paths, chart or native session
   // ids. The current published projection is the only source of research facts.
-  const {runId,symbol,asOf,researchQuestion:question,status,report}=view
+  const {runId,symbol,asOf,researchQuestion:question,status,report,code}=view
   const products=(view.products??[]).map(publishedProduct).filter(Boolean)
-  return {runId,symbol,asOf,question,status,products,
+  return {runId,symbol,asOf,question,status,products,...(code&&{code}),
     evidence:(view.evidence??[]).map(({id,summary})=>({id,summary})),
     report:status==='completed'&&report?.kind==='published'?{kind:'published',outcome:report.outcome,
       synthesis:publishedProduct(report.synthesis),risk:publishedProduct(report.risk)}:null}
@@ -149,10 +153,15 @@ async function reconcile(service,store,row,receipt) {
     store.move(row,'reconciliation_needed',{code:'START_RECONCILIATION_NEEDED'})
     return false
   }
-  const view=await service.read(runId)
-  const status=view?.runId===runId&&view.requestId===row.jobId?statusOf(view):'reconciliation_needed'
-  if(row.status!==status||!row.runId)store.move(row,status,{runId,
-    code:status==='reconciliation_needed'?'START_RECONCILIATION_NEEDED':undefined})
+  const view=await service.read(runId).catch(()=>undefined)
+  let status=view?.runId===runId&&view.requestId===row.jobId?statusOf(view):'reconciliation_needed'
+  let code=view?.code
+  if(!terminal(status)&&view?.requestId===row.jobId&&view?.runId===runId){
+    const stopped=await service.settleStopped?.(runId)
+    if(stopped){status=statusOf(stopped);code=stopped.code}
+  }
+  code??=status==='reconciliation_needed'?'START_RECONCILIATION_NEEDED':undefined
+  if(row.status!==status||!row.runId||(row.code??undefined)!==code)store.move(row,status,{runId,code})
   return terminal(status)
 }
 
@@ -160,8 +169,12 @@ async function pump(service,store) {
   const active=store.active()
   if(active&&!await reconcile(service,store,active))return
   if(!store.pending())return
-  for(const old of await legacyRuns(service,store.turns())){
-    if(!terminal(old.status)&&!terminal(statusOf(await service.read(old.runId))))return
+  for(const old of legacyRuns(await service.historyForConversation(),store.turns())){
+    if(terminal(old.status))continue
+    const view=await service.read(old.runId)
+    if(terminal(statusOf(view)))continue
+    if(view?.requestId!==old.requestId||view?.runId!==old.runId||
+      (await service.settleStopped?.(old.runId))?.status!=='failed')return
   }
   const row=store.claim()
   if(!row)return

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { constants as fsFlags } from 'node:fs'
 import { mkdir, open, unlink, readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { mountConversationRoute } from './conversation.mjs'
@@ -8,6 +9,8 @@ export const researchPath = '/api/tradingagents/research'
 export const stockResolverPath = researchPath+'/resolve'
 const requestIdPattern = /^[a-zA-Z0-9_-]{12,128}$/
 const runPattern = /^ta-[0-9a-f]{32}$/
+const unreadableCode='RESEARCH_RECEIPT_UNREADABLE'
+const stoppedCode='NATIVE_RESEARCH_ENDED_WITHOUT_REPORT'
 const coordinator = 'ta-coordinator'
 const stages = Object.freeze(['Analysis', 'Research', 'Proposal', 'Risk review'])
 const stageNames={analyst:stages[0],research:stages[1],trader:stages[2],risk:stages[3]}
@@ -25,6 +28,9 @@ function projectProducts(run, roleTasks) {
   })
 }
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+const runFor = requestId=>'ta-'+hash(requestId).slice(0,32)
+const object=value=>!!value&&typeof value==='object'&&!Array.isArray(value)
+const unreadable=runId=>({runId,status:'reconciliation_needed',code:unreadableCode})
 const sourceUnavailable = code => ({ok:false,code,retrySafe:true})
 const symbolPattern=/^[0-9]{6}\.(SH|SZ|BJ)$/
 const datePattern=/^\d{4}-\d\d-\d\d$/
@@ -70,21 +76,22 @@ export function validateRequest(value) {
   return {requestId,symbol,asOf,question}
 }
 function receipt(row) {
+  if(row.code===unreadableCode)return unreadable(row.runId)
   const {runId,rootSessionId,requestId,evidenceVersion,status,symbol,asOf}=row
-  return {runId,rootSessionId,requestId,evidenceVersion,status,symbol,asOf}
+  return {runId,rootSessionId,requestId,evidenceVersion,status,symbol,asOf,...(status==='failed'&&{code:stoppedCode})}
 }
 function failure(row,code) {
   return {ok:false,code,retrySafe:false,receipt:receipt({...row,status:'starting'})}
 }
-async function readText(path, max) {
-  const file=await open(path,'r')
+async function readText(path, max, flags='r') {
+  const file=await open(path,flags)
   try {
     const info=await file.stat()
     if (!info.isFile() || info.size > max) throw Error('invalid input file')
     return await file.readFile('utf8')
   } finally { await file.close() }
 }
-const readJson=async(path,max)=>JSON.parse(await readText(path,max))
+const readJson=async(path,max,flags)=>JSON.parse(await readText(path,max,flags))
 export function parseLocalDailyCsv(raw){
   const lines=raw.replace(/^\uFEFF/,'').split(/\r?\n/).map(line=>line.trim())
     .filter(line=>line&&!line.startsWith('#'))
@@ -459,14 +466,32 @@ function encodeRequest(row,evidence) {
   return JSON.stringify({runId:row.runId,rootSessionId:row.rootSessionId,
     evidenceVersion:row.evidenceVersion,symbol:row.symbol,asOf:row.asOf,question:row.researchQuestion,evidence:{version:evidence.version,items:researchItems(evidence)}})
 }
+function readableReceipt(row,id) {
+  return object(row)&&row.runId===id&&typeof row.requestId==='string'&&requestIdPattern.test(row.requestId)&&
+    runFor(row.requestId)===id&&typeof row.rootSessionId==='string'&&row.rootSessionId.length>0&&
+    typeof row.symbol==='string'&&symbolPattern.test(row.symbol)&&validDate(row.asOf)&&
+    (['starting','queued','completed'].includes(row.status)||
+      (row.status==='failed'&&row.terminal?.code===stoppedCode&&Number.isSafeInteger(row.terminal.seq)))&&
+    (row.stageTasks===undefined||object(row.stageTasks))&&
+    (row.roleTasks===undefined||(object(row.roleTasks)&&Object.values(row.roleTasks).every(object)))&&
+    (row.timeline===undefined||Array.isArray(row.timeline))&&
+    (row.run===undefined||object(row.run)&&row.run.runId===id&&
+      Array.isArray(row.run.receipts)&&row.run.receipts.every(r=>object(r?.assignment)&&object(r.product))&&
+      Array.isArray(row.run.evidence)&&Array.isArray(row.run.selected))
+}
 function makeStore(dir) {
   const path=id=>join(dir,id+'.json')
   return {
     async init(){await mkdir(dir,{mode:0o700,recursive:true})},
     async read(id) {
-      try { return await readJson(path(id),1_048_576) } catch(error) {
+      try {
+        const row=await readJson(path(id),1_048_576,fsFlags.O_RDONLY|fsFlags.O_NOFOLLOW|fsFlags.O_NONBLOCK)
+        return readableReceipt(row,id)?row:unreadable(id)
+      } catch(error) {
         if(error?.code==='ENOENT')return undefined
-        throw error
+        // An existing but damaged/unreadable reservation is not a missing
+        // request. Only its filename identity is safe to project.
+        return unreadable(id)
       }
     },
     async reserve(id,row){
@@ -481,10 +506,55 @@ function makeStore(dir) {
       await rename(temp,path(id))
     },
     async all() {
-      const entries=(await readdir(dir)).filter(name=>/^ta-[0-9a-f]{32}\.json$/.test(name))
-      return Promise.all(entries.map(name=>this.read(name.slice(0,-5))))
+      const ids=(await readdir(dir)).map(name=>name.endsWith('.json')?name.slice(0,-5):'').filter(id=>runPattern.test(id))
+      return Promise.all(ids.map(async id=>await this.read(id)??unreadable(id)))
     },
   }
+}
+
+function exactOwnerEnd(records,requestId,liveFrom){
+  if(!Array.isArray(records)||!Number.isSafeInteger(liveFrom))return
+  let end,matched=false
+  for(let i=records.length-1;i>=0;i--){
+    const event=records[i]?.event
+    if(!event||!Number.isSafeInteger(event.seq)||event.seq<liveFrom)return
+    if(event.type==='turn/end'){
+      if(end)return
+      const reason=event.data.reason
+      if(!['completed','error','blocked','max-tokens'].includes(reason?.kind)&&
+        !(reason?.kind==='aborted'&&reason.reason?.kind==='user'))return
+      end=event
+    }else if(event.type==='user/message'&&event.data.source?.kind!=='runtime-context'){
+      const source=event.data.source
+      if(!end||matched||source?.kind!=='user'||source.rpcId!==requestId||
+        (source.principal&&source.principal.kind!=='owner'))return
+      matched=true
+    }else if(event.type==='turn/start'){
+      if(end&&matched&&end.data.turn===event.data.turn)return {seq:end.seq,reason:end.data.reason.kind}
+      return
+    }
+  }
+}
+function quiescent(state) {
+  return state?.active===true&&state.running===false&&Number.isSafeInteger(state.cursor)&&
+    Array.isArray(state.queue)&&state.queue.length===0&&Array.isArray(state.pendingInput)&&state.pendingInput.length===0
+}
+function settledBoard(row,tasks) {
+  if(!Array.isArray(tasks)||!object(row.stageTasks)||!object(row.roleTasks)||!stages.every(s=>row.stageTasks[s]))return false
+  const bootstrap=new Map(stages.map((s,i)=>[row.stageTasks[s],{subject:s,blockedBy:i?[row.stageTasks[stages[i-1]]]:[]}]))
+  const ids=new Set([...Object.values(row.stageTasks),...Object.values(row.roleTasks).map(r=>r.taskId)])
+  if(ids.size!==tasks.length||new Set(tasks.map(t=>t.id)).size!==ids.size)return false
+  return tasks.every(task=>{
+    if(!ids.has(task.id))return false
+    if(task.status==='completed')return true
+    // A pristine stage card seeds the board's structure; it does not carry
+    // a role activation. Do not treat a reopened or assigned task this way.
+    const initial=bootstrap.get(task.id)
+    return task.status==='pending'&&task.revision===1&&initial&&task.subject===initial.subject&&
+      task.description==='TA '+row.runId&&task.ownerId==null&&task.ownerName==null&&
+      Array.isArray(task.writeScopes)&&task.writeScopes.length===0&&
+      JSON.stringify(task.blockedBy)===JSON.stringify(initial.blockedBy)
+  })
 }
 
 export function createResearchService(ctx,config={}, {authorizeModel=permittedNativeModel,domain,data=createDataStore(config),clock=Date.now}={}) {
@@ -517,11 +587,15 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
     return {...packet,chart:await displayChart(input,{chart,chartAcceptedAt})}
   }
   const active=new Set()
+  const reconciling=new Set()
   const starting=new Map()
+  const unreadableStart=input=>({ok:false,code:unreadableCode,retrySafe:false,
+    receipt:{...unreadable(runFor(input.requestId)),requestId:input.requestId}})
   const replay=(row,input)=>{
+    if(!row||row.code===unreadableCode)return unreadableStart(input)
     if(row.inputFingerprint!==hash(input))return {ok:false,code:'REQUEST_ID_CONFLICT',retrySafe:false}
     if(row.status==='queued'&&!subjectBound(row))return failure(row,'START_RECONCILIATION_NEEDED')
-    return ['queued','completed'].includes(row.status) ? {ok:true,receipt:receipt(row)} : failure(row,'START_RECONCILIATION_NEEDED')
+    return ['queued','completed','failed'].includes(row.status) ? {ok:true,receipt:receipt(row)} : failure(row,'START_RECONCILIATION_NEEDED')
   }
   return {
     async resolve(question){return resolveStockQuestion(question,await stockIndex(config,data))},
@@ -540,7 +614,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       if(!input)return sourceUnavailable('INVALID_INPUT')
       if(!store)return sourceUnavailable('RECEIPT_STORE_UNCONFIGURED')
       await ready()
-      const runId='ta-'+hash(input.requestId).slice(0,32)
+      const runId=runFor(input.requestId)
       const existing=await store.read(runId)
       if(existing)return replay(existing,input)
       if(input.asOf>shanghaiToday())return sourceUnavailable('INVALID_INPUT')
@@ -604,7 +678,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       if(!store||!domain||typeof runId!=='string'||!runPattern.test(runId)||!root||
         ctx.agents.get(root.id)!==root) throw Error('Unavailable research root')
       await starting.get(runId)
-      if(active.has(runId))throw Error('Research step is already in progress')
+      if(active.has(runId)||reconciling.has(runId))throw Error('Research step is already in progress')
       active.add(runId)
       try{
         const row=await store.read(runId)
@@ -694,11 +768,65 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         }
       }finally{active.delete(runId)}
     },
+    async settleStopped(runId) {
+      if(!store||typeof runId!=='string'||!runPattern.test(runId)||active.has(runId)||starting.has(runId)||reconciling.has(runId))return
+      // A worker cannot publish a role or start another child while we
+      // verify and persist this run's terminal state.
+      reconciling.add(runId)
+      const uncertain={status:'reconciliation_needed'}
+      try{
+        const row=await store.read(runId)
+        if(!row||row.code===unreadableCode)return {...uncertain,code:unreadableCode}
+        if(row.status==='failed')return {status:'failed',code:stoppedCode}
+        if(row.status==='completed')return // Its verified report is the only success authority.
+        if(row.status!=='queued'||!subjectBound(row)||!row.run||row.pendingChild||!domain||
+          domain.readRunProducts(owner,runId,row.run).stage==='complete')return uncertain
+        // The same turn must have entered and ended in the attached native
+        // lifecycle; a restored/forked or missing log is not terminal proof.
+        const root=ctx.agents.get(row.rootSessionId), session=root?.session
+        const native=ctx.sessionController
+        if(session?.id!==row.rootSessionId||ctx.get('agentPresets')?.presetForSession(session)!==coordinator||
+          ctx.subagents?.rootOf(root)!==root)return uncertain
+        const signal=AbortSignal.timeout(1500)
+        const args={sessionId:root.id}
+        const state=await native.state(args,signal)
+        if(state?.active===true&&(state.running||state.queue?.length||state.pendingInput?.length))return
+        if(!quiescent(state)||!ctx.agentTeams.isEnabled(root))return uncertain
+        const page=await native.events({address:{kind:'session',...args},throughSeq:state.cursor,maxMessages:128},signal)
+        const ending=page?.cursor===state.cursor&&exactOwnerEnd(page.records,row.requestId,session.firstLiveSeq)
+        if(!ending)return uncertain
+        const children=await ctx.subagents.listDescendants(root.id,signal)
+        const known=new Set(Object.values(row.roleTasks??{}).map(task=>task.childId))
+        if(!Array.isArray(children)||children.length!==known.size||
+          children.some(child=>child.kind!=='child'||child.parentId!==root.id||child.activity!=='inactive'||
+            !known.delete(child.id)||child.hasChildren||ctx.agents.get(child.id)))return uncertain
+        for(const child of children){
+          const projection=await native.projections({sessionId:child.id},signal)
+          const inbox=projection?.values?.inbox
+          if(projection?.kind!=='sequenced'||!Array.isArray(inbox?.['next-turn'])||inbox['next-turn'].length||
+            !Array.isArray(inbox?.['next-step'])||inbox['next-step'].length)return uncertain
+        }
+        const latest=await store.read(runId)
+        const checked=await native.state(args,signal)
+        signal.throwIfAborted()
+        if(hash(latest??null)!==hash(row)||ctx.agents.get(root.id)!==root||root.session!==session||
+          !quiescent(checked)||checked.cursor!==state.cursor||session.seq-1!==state.cursor||
+          !ctx.agentTeams.isEnabled(root)||!settledBoard(row,ctx.agentTeams.listTasks(root))||
+          ctx.subagents.capacityOf(root).running!==0||children.some(child=>ctx.agents.get(child.id)))return uncertain
+        row.status='failed'
+        row.terminal={code:stoppedCode,...ending}
+        record(row,'native_ended_without_report',{nativeSeq:ending.seq,nativeReason:ending.reason})
+        await store.write(runId,row)
+        return {status:'failed',code:stoppedCode}
+      }catch{return uncertain}
+      finally{reconciling.delete(runId)}
+    },
     async read(runId) {
       if(!store || typeof runId!=='string' || !runPattern.test(runId))return undefined
       await ready()
       const row=await store.read(runId)
       if(!row)return undefined
+      if(row.code===unreadableCode)return {...row,report:null}
       const root=ctx.agents.get(row.rootSessionId)
       const live=root && ctx.agentTeams.isEnabled(root)?ctx.agentTeams.listTasks(root):undefined
       let stored
@@ -715,14 +843,17 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         id:task.id,title:titleById.get(task.id),status:task.status,revision:task.revision,
       }]:[])
       const completedIds=new Set(tasks.filter(task=>task.status==='completed').map(task=>task.id))
-      const view=domain&&row.run?domain.readRunProducts(owner,runId,row.run):undefined
+      let view,next
+      try{
+        view=domain&&row.run?domain.readRunProducts(owner,runId,row.run):undefined
+        next=view&&view.stage!=='complete'?domain.nextAssignments(row.run)[0]:undefined
+      }catch{return {...unreadable(runId),report:null}}
       const publishedRun=row.run?{...row.run,receipts:row.run.receipts.filter(
         ({assignment})=>completedIds.has(row.roleTasks?.[assignment.key]?.taskId),
       )}:undefined
       const settled=view?.stage==='complete'&&!row.pendingChild&&publishedRun.receipts.length===row.run.receipts.length
-        && Object.values(row.stageTasks).every(id=>completedIds.has(id))
+        && stages.every(name=>row.stageTasks?.[name])&&Object.values(row.stageTasks).every(id=>completedIds.has(id))
       const products=publishedRun?projectProducts(publishedRun,row.roleTasks):[]
-      const next=view&&view.stage!=='complete'&&row.run?domain.nextAssignments(row.run)[0]:undefined
       const phaseName=next&&stageNames[next.stage]+(next.revision>1?' r'+next.revision:'')
       const phaseTask=phaseName&&tasks.find(t=>t.id===row.stageTasks[phaseName])
       const nativePhase=phaseTask?{stage:next.stage,taskId:phaseTask.id,status:phaseTask.status,revision:phaseTask.revision}:null
@@ -735,7 +866,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         return {role,taskId:binding?.taskId,status:task?.status??(binding?'unavailable':'not_started'),revision:task?.revision}
       })
       const uncertain=((!subjectBound(row)&&row.status==='queued') || (row.pendingChild&&!active.has(runId)) || (row.status==='starting'&&!starting.has(runId)))
-      return {...receipt(row),status:uncertain?'reconciliation_needed':settled?'completed':tasks.some(task=>task.status==='in_progress')?'running':row.status==='completed'?'unavailable':row.status,
+      return {...receipt(row),status:row.status==='failed'?'failed':uncertain?'reconciliation_needed':settled?'completed':tasks.some(task=>task.status==='in_progress')?'running':row.status==='completed'?'unavailable':row.status,
         tasks,stage:view?.stage,nativePhase,outcome:settled?view.status:undefined,pendingRoles:view?.pendingRoles,evidence:row.run?.evidence??[],
         products,report,analysts,snapshotSha256:row.snapshotSha256,timeline:row.timeline??[],evidencePlan:row.run?{status:'authorized',version:row.evidenceVersion,items:row.run.evidence}:undefined,researchQuestion:subjectBound(row)?row.researchQuestion:undefined,chart:row.chart??null}
 
@@ -748,7 +879,8 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
     async recover(requestId) {
       if(!store||typeof requestId!=='string'||!requestIdPattern.test(requestId))return undefined
       await ready()
-      const row=await store.read('ta-'+hash(requestId).slice(0,32))
+      const row=await store.read(runFor(requestId))
+      if(row?.code===unreadableCode)return {...row,requestId}
       return row?.requestId===requestId?receipt(row):undefined
     },
     async list() {
@@ -759,11 +891,12 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
     async historyForConversation(){
       if(!store)return []
       await ready()
-      return (await store.all()).filter(Boolean).map(row=>({
+      return (await store.all()).map(row=>row.code===unreadableCode?row:({
         requestId:row.requestId,runId:row.runId,status:row.status,symbol:row.symbol,asOf:row.asOf,
+        ...(row.status==='failed'&&{code:stoppedCode}),
         ...(subjectBound(row)&&{researchQuestion:row.researchQuestion}),
-        createdAt:row.timeline?.[0]?.at??row.asOf+'T00:00:00.000Z',
-      })).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.runId.localeCompare(b.runId))
+        createdAt:typeof row.timeline?.[0]?.at==='string'?row.timeline[0].at:row.asOf+'T00:00:00.000Z',
+      })).sort((a,b)=>(a.createdAt??'').localeCompare(b.createdAt??'')||a.runId.localeCompare(b.runId))
     },
   }
 }
