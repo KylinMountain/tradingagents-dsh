@@ -176,6 +176,96 @@ test('owner stream: A remains readable during B; one new study waits, survives r
   if(process.platform!=='win32')assert.equal((await stat(join(f.dir,'conversation.sqlite'))).mode&0o077,0)
 })
 
+test('a new turn binds an explicit user date without relying on the model argument',async t=>{
+  const f=await fixture(t)
+  f.rows.delete(B)
+  const pins=[]
+  f.service.pin=async input=>{
+    pins.push(input)
+    return {ok:true,evidenceVersion:'historic-evidence',pinnedEvidence:{symbol:input.symbol,asOf:input.asOf}}
+  }
+  const text='截至 2026-01-05 研究五粮液，参考 2026-01-02 公告'
+  await f.send({requestId:'explicit-date-0001',text})
+  await until(()=>f.prompts.length===1)
+  const prompt=JSON.parse(f.prompts[0].content[0].text.split('\n').at(-1))
+  assert.equal(prompt.researchDate.selected,'2026-01-05')
+  const queued=await f.exec('ta_enqueue_research',{symbol:target.symbol})
+  assert.equal(queued.asOf,'2026-01-05')
+  f.finish()
+  await until(()=>f.starts.length===1)
+  assert.equal(pins.length,1)
+  assert.equal(pins[0].asOf,'2026-01-05')
+  assert.equal(f.starts[0].input.asOf,'2026-01-05')
+  assert.equal(f.starts[0].options.pinnedEvidence.asOf,'2026-01-05')
+})
+
+test('tool date drift and ambiguous, invalid or future cutoffs produce one durable reply and no research',async t=>{
+  const f=await fixture(t)
+  f.rows.delete(B)
+  f.service.pin=async()=>assert.fail('Bookkeeping must not substitute a data date')
+  const cases=[
+    ['用 2026-01-05 的资料研究五粮液','today','DATE_CONFLICT',/指定.*2026-01-05.*未发起/],
+    ['按 2026-01-05 研究五粮液','2026-01-02','DATE_CONFLICT',/指定.*2026-01-05.*未发起/],
+    ['请比较 2026-01-05、2026-01-06 的资料研究五粮液',undefined,'DATE_NEEDS_CLARIFICATION',/截至哪一天/],
+    ['研究截止到前一交易日',undefined,'DATE_NEEDS_CLARIFICATION',/截至哪一天/],
+    ['截至 2026-02-29 研究五粮液',undefined,'INVALID_RESEARCH_DATE',/日期无效/],
+    ['研究 2099-01-05 的五粮液',undefined,'DATE_IN_FUTURE',/还没到/],
+    ['研究五粮液','2026-01-02','DATE_NOT_REQUESTED',/没有指定其他日期/],
+  ]
+  for(const [index,[text,asOf,code,reply]] of cases.entries()){
+    const input={requestId:'date-refusal-'+index.toString().padStart(4,'0'),text}
+    await f.send(input)
+    await until(()=>f.prompts.length===index+1)
+    const clock=JSON.parse(f.prompts[index].content[0].text.split('\n').at(-1)).researchDate.today
+    const args={symbol:target.symbol,...(asOf&&{asOf:asOf==='today'?clock:asOf})}
+    let concluded=0
+    assert.deepEqual(await f.exec('ta_enqueue_research',args,{concludeTurn(){concluded++}}),{queued:false,code})
+    assert.equal(concluded,1)
+    await assert.rejects(f.exec('ta_enqueue_research',{symbol:target.symbol}))
+    f.finish()
+    const duplicate=await f.send(input)
+    assert.equal(duplicate.turn.status,'answered')
+    assert.match(duplicate.turn.reply,reply)
+    const rows=(await f.turns()).filter(row=>row.requestId===input.requestId)
+    assert.equal(rows.length,1)
+    assert.equal(rows[0].runId,undefined)
+    assert.equal(rows[0].asOf,undefined)
+  }
+  assert.equal(f.starts.length,0)
+})
+
+test('without a date, an older catalog date is reported but never substituted',async t=>{
+  const f=await fixture(t)
+  const pins=[]
+  f.service.pin=async input=>{pins.push(input);return {ok:false,code:'EVIDENCE_UNAVAILABLE'}}
+  const owner={requestId:'exact-date-gap-1',text:'研究五粮液'}
+  await f.send(owner)
+  await until(()=>f.prompts.length===1)
+  const date=JSON.parse(f.prompts[0].content[0].text.split('\n').at(-1)).researchDate.today
+  assert.deepEqual(await f.exec('ta_enqueue_research',{symbol:target.symbol}),
+    {queued:false,asOf:date,code:'EVIDENCE_UNAVAILABLE'})
+  assert.equal(pins[0].asOf,date)
+  f.finish()
+  const result=(await f.send(owner)).turn
+  assert.equal(result.status,'answered')
+  assert.match(result.reply,/现有资料截至 2026-01-02，没有用它替代/)
+  assert.equal(f.starts.length,0)
+})
+
+test('a dated follow-up reads the existing report during another run without requesting new evidence',async t=>{
+  const f=await fixture(t)
+  f.service.pin=async()=>assert.fail('A dated follow-up must not reserve a study')
+  await f.send({requestId:'dated-followup-001',text:'2026-01-02 那份茅台报告为什么没分析现金流？'})
+  await until(()=>f.prompts.length===1)
+  const published=await f.exec('ta_read_research',{runId:A})
+  assert.equal(published.asOf,'2026-01-02')
+  await f.arm()
+  f.finish('completed',[{type:'text',text:'这份报告的已授权资料缺现金流。'}])
+  assert.equal((await f.turns()).at(-1).reply,'这份报告的已授权资料缺现金流。')
+  assert.equal(f.rows.get(B).status,'running')
+  assert.equal(f.starts.length,0)
+})
+
 test('reject untrusted owner, foreign and stale calls; only direct native public text is projected',async t=>{
   const f=await fixture(t)
   assert.equal((await f.send(future,'guest')).status,403)
