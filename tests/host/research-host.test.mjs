@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { EventEmitter } from 'node:events'
-import { createDataStore, createResearchService, mountResearchRoute } from '../../src/host/research-host.mjs'
+import { analystIds, createDataStore, createResearchService, mountResearchRoute } from '../../src/host/research-host.mjs'
 
 const chart={symbol:'600000.SH',asOf:'2026-01-05',source:'SYNTH only',adjustment:'unadjusted',
   bars:[{date:'2026-01-05',open:12,close:13,high:14,low:11,volume:1300}]}
@@ -636,4 +636,31 @@ test('with nothing imported, a study gathers its own evidence and records what w
   // Turned off or unavailable: the old refusal stands.
   const off=createResearchService(ctx,plain,{data:createDataStore(plain)})
   assert.equal((await off.pin({...request,requestId:'test-research-0003'})).code,'EVIDENCE_UNAVAILABLE')
+})
+
+test('the owner picks the analyst seats for the next study; at least one stays',async t=>{
+  const domain=await import('../../src/research/run-products.mts')
+  const {defaultAnalystIds}=await import('../../src/research/catalog.mts')
+  assert.deepEqual(analystIds,defaultAnalystIds)
+  const {ctx,config}=await fixture(t)
+  const data=createDataStore(config)
+  assert.deepEqual((await data.view()).analysts,{selected:analystIds,all:analystIds,saved:false})
+  assert.deepEqual((await createDataStore({...config,selectedAnalysts:['news_analyst','market_analyst']}).view()).analysts.selected,
+    ['market_analyst','news_analyst'])
+  for(const selected of [[],['trader'],['news_analyst','news_analyst'],'news_analyst'])
+    assert.equal((await data.change({action:'analysts',selected})).code,'INVALID_ANALYSTS')
+  const saved=await data.change({action:'analysts',selected:['volume_price_analyst','fundamentals_analyst']})
+  assert.deepEqual(saved.analysts,{selected:['fundamentals_analyst','volume_price_analyst'],all:analystIds,saved:true})
+  assert.deepEqual(await createDataStore(config).selectedAnalysts(),['fundamentals_analyst','volume_price_analyst'])
+  // The owner's choice wins over the operator default, and fixes the study's roster.
+  const service=createResearchService(ctx,{...config,selectedAnalysts:analystIds},{domain,data})
+  const {receipt}=await service.start(request)
+  const view=await service.read(receipt.runId)
+  assert.deepEqual(view.analysts.map(a=>a.role),['fundamentals_analyst','volume_price_analyst'])
+  await data.change({action:'analysts',selected:['news_analyst']})
+  assert.deepEqual((await service.read(receipt.runId)).analysts.map(a=>a.role),['fundamentals_analyst','volume_price_analyst'])
+  const one=await createResearchService(ctx,config,{domain,data}).start({...request,requestId:'test-research-0009'})
+  assert.equal(one.ok,true)
+  await assert.rejects(domain.openRun('o',{runId:'ta-x',symbol:'600000.SH',asOf:'2026-01-05',selected:[]},{read:async()=>({version:'v',items:[{id:'a',summary:'b'}]})}),
+    /one to seven/)
 })

@@ -230,6 +230,10 @@ async function stockIndex(config,data){
 // Research evidence packets are imported or read on request. Daily bars are
 // not synchronised ahead of time: they are read through the bar cache when a
 // chart or a study needs them, and only missing closed days are fetched.
+// The analyst seats an owner can switch on or off, in roster order.
+export const analystIds=['market_analyst','social_media_analyst','news_analyst','fundamentals_analyst','macro_analyst','smart_money_analyst','volume_price_analyst']
+const validAnalysts=value=>Array.isArray(value)&&value.length>=1&&value.length<=analystIds.length&&
+  new Set(value).size===value.length&&value.every(id=>analystIds.includes(id))
 const syncTimePattern=/^(?:1[6-9]|2[0-3]):[0-5]\d$/
 const defaultSyncTime='16:30'
 function shanghaiClock(ms){
@@ -258,6 +262,9 @@ export function createDataStore(config,bars,{clock=Date.now,evidence}={}){
   // Optional whole-market sync: off until the owner turns it on. It only warms
   // the same per-symbol cache that on-demand reads use.
   let running=false,stopSync
+  // Owner's choice wins; then the operator's selectedAnalysts; then all seats.
+  const chosenAnalysts=db=>analystIds.filter(id=>(validAnalysts(db.analysts)?db.analysts
+    :validAnalysts(config.selectedAnalysts)?config.selectedAnalysts:analystIds).includes(id))
   const settings=db=>({enabled:db.marketSync?.enabled===true,
     time:typeof db.marketSync?.time==='string'&&syncTimePattern.test(db.marketSync.time)?db.marketSync.time:defaultSyncTime})
   function view(db){
@@ -265,6 +272,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence}={}){
     return {ok:true,configured,sourceConfigured,
       bars:{configured:!!bars?.configured(),source:bars?.source??null},
       marketSync:{available:!!bars?.canSnapshot?.(),...settings(db),running,last:db.marketSyncLast??null},
+      analysts:{selected:chosenAnalysts(db),all:analystIds,saved:validAnalysts(db.analysts)},
       latest:snapshots[0]??null,snapshots,lastAttempt:db.lastAttempt,
       lastSuccess:snapshots[0]?.importedAt??null,lastFailure:db.lastFailure??null}
   }
@@ -298,6 +306,11 @@ export function createDataStore(config,bars,{clock=Date.now,evidence}={}){
         return {ok:false,code:'INVALID_INPUT'}
       if(value.enabled&&!bars?.canSnapshot?.())return {ok:false,code:'MARKET_SYNC_UNAVAILABLE'}
       db.marketSync={enabled:value.enabled,time:value.time}
+      await write(db)
+      return view(db)
+    }else if(value?.action==='analysts'&&Object.keys(value).sort().join()==='action,selected'){
+      if(!validAnalysts(value.selected))return {ok:false,code:'INVALID_ANALYSTS'}
+      db.analysts=analystIds.filter(id=>value.selected.includes(id))
       await write(db)
       return view(db)
     }else if(value?.action==='market_sync'&&Object.keys(value).length===1){
@@ -361,6 +374,11 @@ export function createDataStore(config,bars,{clock=Date.now,evidence}={}){
       return startSync('schedule')
     },
     stop(){stopSync?.()},
+    /** Analyst seats for the next study. */
+    async selectedAnalysts(){
+      try{return chosenAnalysts(await read())}
+      catch{return validAnalysts(config.selectedAnalysts)?config.selectedAnalysts:undefined}
+    },
     async stockRows(){return (await read()).entries.map(({packet})=>({symbol:packet.symbol,asOf:packet.asOf}))},
     /** Listed stock names from the evidence source, cached; never blocks on a fetch. */
     async stockNames(){try{return await evidence?.stockRows()??[]}catch{return []}},
@@ -622,7 +640,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       const evidence=pinnedEvidence??await captureEvidence(input)
       if(!evidence)return sourceUnavailable('EVIDENCE_UNAVAILABLE')
       if(!await authorizeModel(ctx,config))return sourceUnavailable('AUTHORIZED_MODEL_UNAVAILABLE')
-      const run=domain?await domain.openRun(owner,{runId,symbol:input.symbol,asOf:input.asOf,selected:config.selectedAnalysts},{
+      const run=domain?await domain.openRun(owner,{runId,symbol:input.symbol,asOf:input.asOf,selected:await data.selectedAnalysts?.()??config.selectedAnalysts},{
         read:async()=>({version:evidence.version,items:researchItems(evidence)}),
       }):undefined
       const row={...input, question:undefined,researchQuestion:input.question, inputFingerprint:hash(input),runId,

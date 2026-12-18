@@ -1,7 +1,7 @@
 import {Chart} from './Chart'
 import React,{useEffect,useRef,useState} from 'react'
 import {
-  coverageRows, createDataClient, DataRefusal,
+  analystInfo, coverageRows, createDataClient, DataRefusal,
   MAX_PACKET_BYTES, type DataAction, type DataView, marketRunText, type SavedChart,
 } from './data-api'
 import {dataCss} from './data-css'
@@ -46,6 +46,9 @@ export function DataManager(){
     const timer=setInterval(()=>{if(!lock.current)void refresh()},3000)
     return ()=>clearInterval(timer)
   },[syncing])
+  const [seats,setSeats]=useState<readonly string[]>([])
+  const savedSeats=view?.analysts.selected.join()
+  useEffect(()=>{if(view)setSeats(view.analysts.selected)},[savedSeats])
   const [syncEnabled,setSyncEnabled]=useState(false),[syncAt,setSyncAt]=useState('16:30')
   const syncSaved=view?.marketSync
   useEffect(()=>{if(syncSaved){setSyncEnabled(syncSaved.enabled);setSyncAt(syncSaved.time)}},[syncSaved?.enabled,syncSaved?.time])
@@ -129,6 +132,23 @@ export function DataManager(){
       <p className="data-meta">只用已收盘的交易日，最多约 8 个月。东方财富来源下，当天日线 16:00 后可取。</p>
       {chartNotice&&<p className="data-meta" role="status">{chartNotice}</p>}
       {savedChart&&<div data-directory-chart><Chart value={savedChart}/></div>}
+    </section>
+    <section className="data-group" data-analysts>
+      <div className="data-heading"><h2>分析师</h2></div>
+      <p className="data-meta">勾选下一次研究要用的分析师，至少保留一位。已经开始的研究不受影响。灰色的分析师缺少专门的数据源，结论会更依赖推断。</p>
+      <form className="analyst-list" onSubmit={e=>{e.preventDefault()
+        void run(()=>({action:'analysts',selected:seats}),v=>'已保存：下次研究用 '+v.analysts.selected.length+' 位分析师。')}}>
+        {(view?.analysts.all??[]).map(id=>{
+          const info=Object.hasOwn(analystInfo,id)?analystInfo[id]:{label:id,data:'全部资料'}
+          const on=seats.includes(id)
+          return <label key={id} className="analyst-row" data-limited={!!info.limit||undefined}>
+            <input type="checkbox" checked={on} disabled={on&&seats.length===1}
+              onChange={e=>{const checked=e.currentTarget.checked;setSeats(list=>checked?[...list,id]:list.filter(x=>x!==id))}}/>
+            <span><strong>{info.label}</strong><small>自动数据：{info.data}</small>{info.limit&&<small className="analyst-limit">{info.limit}</small>}</span>
+          </label>
+        })}
+        <button disabled={!available||!seats.length||seats.slice().sort().join()===view?.analysts.selected.slice().sort().join()}>保存</button>
+      </form>
     </section>
     <section className="data-group" data-market-sync>
       <div className="data-heading"><h2>全市场同步（可选）</h2></div>

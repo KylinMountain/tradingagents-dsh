@@ -36,6 +36,13 @@ export const dataCss=`
   .data-schedule input{max-width:150px;accent-color:var(--accent)}
   .data-accent{color:var(--paper);background:var(--accent);border-color:var(--accent)}
   .data-error{color:var(--warning);margin-bottom:12px}
+  .analyst-list{display:grid;gap:8px;margin-block:10px}
+  .analyst-row{display:flex;gap:10px;align-items:flex-start;font-size:14px}
+  .analyst-row span{display:grid;gap:2px}
+  .analyst-row small{color:var(--muted);font-size:12px}
+  .analyst-row[data-limited] strong{color:var(--muted)}
+  .analyst-row .analyst-limit{font-style:italic}
+  .analyst-list button{justify-self:start}
 }
 .ta-terminal .workspace[hidden]{display:none}
 `

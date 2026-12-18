@@ -214,6 +214,21 @@ each role handed in. The list collapses into **研究过程** once the study end
 It is read from the run receipt and the working role's own session log; it is
 shown to the owner only and never sent to the models.
 
+### Choosing analysts
+
+Under **数据管理 → 分析师** the owner ticks which of the seven analyst seats the
+next study uses: 市场走势, 量价关系, 基本面, 新闻, 舆情, 资金动向 and 宏观与行业.
+All are on by default and at least one must stay on. Each seat shows which kinds
+of automatic evidence it receives. 资金动向 (no fund-flow source), 舆情 (no
+forum or social-media source) and 宏观与行业 (no dedicated macro or industry
+data) are greyed with the reason but can still be ticked; their conclusions
+rest more on inference. The choice is saved in the private data catalog and
+fixes the roster when a study is admitted; studies already admitted keep
+theirs. An operator may set a default with `selectedAnalysts` (an array of seat
+ids) on the `tradingagents-terminal` row; the owner's saved choice wins over
+it. The bull and bear researchers, research manager, trader and risk roles
+always take part.
+
 ### Research materials
 
 Under **数据管理 → 投研资料**, the authenticated DSH owner can import an explicitly selected JSON packet (maximum 48,000 bytes), or read the operator-configured `evidenceFile`. For coverage, optionally add a flat `coverage` map such as `{"news":"available","fundamentals":"missing"}`. Absent coverage is undeclared, not measured. Import and sync never start a run. No brokerage or data-vendor credentials are accepted.

@@ -46,8 +46,8 @@ export async function openRun(ownerId: string, input: RunInput, port?: EvidenceP
     throw new Error('Invalid authorized run identity')
   }
   const selected = [...(input.selected ?? defaultAnalystIds)]
-  if (![4,7].includes(selected.length) || new Set(selected).size !== selected.length
-    || selected.some(role => !defaultAnalystIds.includes(role))) throw new Error('Select four or seven distinct enabled analysts')
+  if (selected.length < 1 || selected.length > defaultAnalystIds.length || new Set(selected).size !== selected.length
+    || selected.some(role => !defaultAnalystIds.includes(role))) throw new Error('Select one to seven distinct enabled analysts')
   const request = Object.freeze({ ownerId, runId: input.runId, symbol: input.symbol, asOf: input.asOf })
   const source = await port.read(request)
   if (!obj(source) || !text(source.version, 128) || !Array.isArray(source.items) ||

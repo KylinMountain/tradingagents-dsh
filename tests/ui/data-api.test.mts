@@ -87,3 +87,14 @@ test('whole-market sync state is read strictly and its last run reads as one lin
   assert.match(marketRunText(failed.last!),/手动同步没有完成：行情源暂时读不到/)
   assert.equal(parseMarketSync({last:{at:'x',trigger:'manual',status:'done'}}).last,null)
 })
+
+test('analyst seats: every seat is described and limited seats say why',async()=>{
+  const {analystInfo,parseAnalysts}=await import('../../src/ui/data-api.ts')
+  const {defaultAnalystIds}=await import('../../src/research/catalog.mts')
+  assert.deepEqual(Object.keys(analystInfo).sort(),[...defaultAnalystIds].sort())
+  assert.deepEqual(Object.entries(analystInfo).filter(([,v])=>v.limit).map(([k])=>k).sort(),
+    ['macro_analyst','smart_money_analyst','social_media_analyst'])
+  assert.deepEqual(parseAnalysts({selected:['news_analyst','x-bad','other'],all:['news_analyst','market_analyst'],saved:true}),
+    {selected:['news_analyst'],all:['news_analyst','market_analyst'],saved:true})
+  assert.deepEqual(parseAnalysts(null),{selected:[],all:[],saved:false})
+})
