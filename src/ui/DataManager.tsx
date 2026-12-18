@@ -1,7 +1,7 @@
 import {Chart} from './Chart'
 import React,{useEffect,useRef,useState} from 'react'
 import {
-  analystInfo, cloudText, coverageRows, createDataClient, DataRefusal,
+  analystInfo, canBuy, cloudText, coverageRows, createDataClient, DataRefusal,
   MAX_PACKET_BYTES, type DataAction, type DataView, marketRunText, type SavedChart,
 } from './data-api'
 import {dataCss} from './data-css'
@@ -46,6 +46,7 @@ export function DataManager(){
     const timer=setInterval(()=>{if(!lock.current)void refresh()},3000)
     return ()=>clearInterval(timer)
   },[syncing])
+  const [pasted,setPasted]=useState('')
   const [email,setEmail]=useState(''),[code,setCode]=useState(''),[codeTo,setCodeTo]=useState(''),[resendAt,setResendAt]=useState(0),[now,setNow]=useState(Date.now())
   useEffect(()=>{if(resendAt<=now)return;const t=setTimeout(()=>setNow(Date.now()),1000);return ()=>clearTimeout(t)},[resendAt,now])
   const wait=Math.max(0,Math.ceil((resendAt-now)/1000))
@@ -127,27 +128,39 @@ export function DataManager(){
     </section>}
     {view?.cloud.enabled&&<section className="data-group" data-cloud>
       <div className="data-heading"><h2>数据服务</h2>
-        {view.cloud.upgradeUrl&&<a className="data-upgrade" href={view.cloud.upgradeUrl} target="_blank" rel="noopener noreferrer">{view.cloud.email?'续费或换套餐':'升级套餐'}</a>}</div>
+        {canBuy(view.cloud)&&<a className="data-upgrade" href={view.cloud.upgradeUrl} target="_blank" rel="noopener noreferrer">{view.cloud.ownKey?'续费或换套餐':'升级套餐'}</a>}</div>
       <p data-cloud-state={view.cloud.code??view.cloud.state}>{cloudText(view.cloud)}</p>
       {quota&&<div className="quota" role="meter" aria-label="今天剩余额度" aria-valuemin={0} aria-valuemax={quota.limit} aria-valuenow={quota.remaining}
         data-low={quota.remaining/quota.limit<=0.2||undefined}><span style={{width:Math.round(100*quota.remaining/quota.limit)+'%'}}/></div>}
-      {view.cloud.account?.expiresAt&&<p className="data-meta">套餐有效期至 {timeText(view.cloud.account.expiresAt)}</p>}
-      <p className="data-meta">不登录也能用，每台设备每天有免费额度。升级套餐要先用邮箱登录，套餐跟着账号走，换电脑或重装插件后登录同一个邮箱就能恢复。付款在 TradingAgents 的购买页面用支付宝完成，插件里不经手付款信息。</p>
-      {view.cloud.email?<div className="data-schedule" data-signed-in>
-        <p>已登录：<strong>{view.cloud.email}</strong></p>
-        <button type="button" disabled={!available} onClick={()=>void run(()=>({action:'logout'}),()=>'已退出登录，这台设备回到免费额度。')}>退出登录</button>
-      </div>:!codeTo?<form className="data-schedule" data-login onSubmit={e=>{e.preventDefault();const to=email.trim();if(to)sendCode(to)}}>
-        <label>邮箱<input type="email" autoComplete="email" inputMode="email" required placeholder="you@example.com" value={email} onChange={e=>setEmail(e.currentTarget.value)}/></label>
-        <button disabled={!available||!email.trim()}>获取验证码</button>
-        <span className="data-meta">登录或恢复已购套餐</span>
-      </form>:<form className="data-schedule" data-login onSubmit={e=>{e.preventDefault()
-        void run(()=>({action:'login',email:codeTo,code:code.trim()}),v=>{setCodeTo('');setCode('');return v.cloud.email?'已登录 '+v.cloud.email+'。':'没有登录成功，请再试一次。'})}}>
-        <label>验证码<input autoComplete="one-time-code" inputMode="numeric" pattern="\d{6}" maxLength={6} required placeholder="6 位数字" value={code}
-          onChange={e=>setCode(e.currentTarget.value.replace(/\D/g,''))}/></label>
-        <button disabled={!available||code.length!==6}>登录</button>
-        <button type="button" className="link-button" disabled={!available||wait>0} onClick={()=>sendCode(codeTo)}>{wait>0?wait+' 秒后可重发':'重新发送'}</button>
-        <button type="button" className="link-button" onClick={()=>{setCodeTo('');setCode('')}}>换个邮箱</button>
-      </form>}
+      {view.cloud.account?.expiresAt&&<p className="data-meta">套餐有效期至 {timeText(view.cloud.account.expiresAt)}，到期前续费会顺延，key 不用换。</p>}
+      {view.cloud.account?.earlyUser&&view.cloud.account.discountPercent&&canBuy(view.cloud)&&!view.cloud.ownKey
+        &&<p className="data-meta" data-early-user>你是早期用户，第一次购买优惠 {view.cloud.account.discountPercent}%。</p>}
+      {view.cloud.ownKey?<div className="data-schedule" data-signed-in>
+        <p>已登录{view.cloud.email?<>：<strong>{view.cloud.email}</strong></>:''}</p>
+        <button type="button" disabled={!available} onClick={()=>void run(()=>({action:'logout'}),()=>'已在这台电脑上退出，回到免费额度。套餐还在账户上，随时可以再登录。')}>退出登录</button>
+      </div>:<>
+        <p className="data-meta">不登录也能用，每台电脑每天有免费额度。买过套餐的话，用购买时的邮箱登录就能恢复，换电脑、重装插件都一样。付款在 TradingAgents 的购买页面用支付宝完成，插件里不经手付款信息。</p>
+        <h3 className="data-subhead">登录 / 恢复购买</h3>
+        {!codeTo?<form className="data-schedule" data-login onSubmit={e=>{e.preventDefault();const to=email.trim();if(to)sendCode(to)}}>
+          <label>邮箱<input type="email" autoComplete="email" inputMode="email" required placeholder="购买时用的邮箱" value={email} onChange={e=>setEmail(e.currentTarget.value)}/></label>
+          <button disabled={!available||!email.trim()}>获取验证码</button>
+        </form>:<form className="data-schedule" data-login onSubmit={e=>{e.preventDefault()
+          void run(()=>({action:'login',email:codeTo,code:code.trim()}),v=>{setCodeTo('');setCode('');return v.cloud.ownKey?'已登录'+(v.cloud.email?' '+v.cloud.email:'')+'，套餐已恢复到这台电脑。':'没有登录成功，请再试一次。'})}}>
+          <label>验证码<input autoComplete="one-time-code" inputMode="numeric" pattern="\d{6}" maxLength={6} required placeholder="6 位数字" value={code}
+            onChange={e=>setCode(e.currentTarget.value.replace(/\D/g,''))}/></label>
+          <button disabled={!available||code.length!==6}>登录</button>
+          <button type="button" className="link-button" disabled={!available||wait>0} onClick={()=>sendCode(codeTo)}>{wait>0?wait+' 秒后可重发':'重新发送'}</button>
+          <button type="button" className="link-button" onClick={()=>{setCodeTo('');setCode('')}}>换个邮箱</button>
+        </form>}
+        <details className="data-key">
+          <summary>有 key？直接粘贴</summary>
+          <form className="data-schedule" onSubmit={e=>{e.preventDefault();const key=pasted.trim();if(!key)return
+            void run(()=>({action:'cloud_key',key}),v=>{setPasted('');return v.cloud.ownKey?'key 已生效，绑定到这台电脑。':'key 没有生效。'})}}>
+            <label>key<input type="password" autoComplete="off" spellCheck={false} value={pasted} placeholder="购买结果页上的 key" onChange={e=>setPasted(e.currentTarget.value)}/></label>
+            <button disabled={!available||!pasted.trim()}>保存</button>
+          </form>
+        </details>
+      </>}
     </section>}
     <section className="data-group" data-analysts>
       <div className="data-heading"><h2>分析师</h2></div>

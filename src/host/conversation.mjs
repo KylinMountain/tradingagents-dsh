@@ -20,6 +20,7 @@ const abandoned='ABANDONED_BY_OWNER'
 const cloudReplies={
   CLOUD_QUOTA_EXHAUSTED:'今天的数据额度用完了，这次没有开始研究。可以在右上角“设置 → 数据服务”升级套餐，或明天再试。',
   CLOUD_AUTH_FAILED:'登录已失效，这次没有开始研究。请到右上角“设置 → 数据服务”退出后重新登录。',
+  CLOUD_DEVICE_LIMIT:'这个账户登录的电脑已经满了，这次没有开始研究。请到右上角“设置 → 数据服务”用邮箱重新登录，会自动腾出最久没用的那台。',
   CLOUD_UNAVAILABLE:'云端数据服务暂时连不上，没取到数据，这次没有开始研究。请稍后再试。',
   CLOUD_NOT_CONFIGURED:'云端数据服务还没开通，暂时取不到数据，这次没有开始研究。',
 }

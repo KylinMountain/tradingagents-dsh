@@ -108,17 +108,31 @@ test('the data service state reads as one plain line',async()=>{
   const spent=parseCloud({enabled:true,state:'error',code:'CLOUD_QUOTA_EXHAUSTED',resetAt:'2026-03-09T16:00:00Z'})
   assert.equal(cloudText(spent),'今天的免费额度用完了，2026/3/10 00:00:00 恢复。升级套餐可以多研究几只。')
   assert.match(cloudText(parseCloud({enabled:true,state:'error',code:'CLOUD_NOT_CONFIGURED'})),/还没开通/)
-  assert.match(cloudText(parseCloud({enabled:true,keyed:true,state:'error',code:'CLOUD_AUTH_FAILED',email:'a@b.cn'})),/登录已失效/)
+  assert.match(cloudText(parseCloud({enabled:true,keyed:true,state:'error',code:'CLOUD_AUTH_FAILED',ownKey:true})),/登录已失效/)
   assert.equal(parseCloud({enabled:true,state:'error',code:'rm -rf'}).code,undefined)
 })
 
 test('plan, quota and the purchase page come from the service; other pages are not opened',async()=>{
   const {parseCloud,cloudText}=await import('../../src/ui/data-api.ts')
-  const state=parseCloud({enabled:true,keyed:true,email:'me@example.com',state:'ok',account:{plan:'pro',limit:200,remaining:180,expiresAt:'2027-03-09T00:00:00Z'},
+  const state=parseCloud({enabled:true,keyed:true,ownKey:true,email:'m****@example.com',state:'ok',account:{plan:'pro',limit:200,remaining:180,expiresAt:'2027-03-09T00:00:00Z'},
     upgradeUrl:'https://data.example.com/upgrade?device=d1'})
-  assert.equal(cloudText(state),'数据由 TradingAgents 云端提供，用的是 me@example.com 的套餐额度。当前套餐：专业版。今天还能取 180/200 只股票。')
+  assert.equal(cloudText(state),'数据由 TradingAgents 云端提供，用的是 m****@example.com 的套餐额度。当前套餐：专业版。今天还能取 180/200 只股票。')
   assert.equal(state.upgradeUrl,'https://data.example.com/upgrade?device=d1')
   assert.equal(parseCloud({enabled:true,email:'<b>@x'}).email,undefined)
+})
+
+test('the free period hides buying; max and promo plans have names; an early-user discount is read',async()=>{
+  const {parseCloud,cloudText,canBuy,planName}=await import('../../src/ui/data-api.ts')
+  assert.equal(planName('max'),'旗舰版');assert.equal(planName('promo'),'限时免费');assert.equal(planName('x1','季卡'),'季卡')
+  const promo=parseCloud({enabled:true,state:'ok',upgradeUrl:'https://data.example.com/upgrade?device=d1',
+    account:{plan:'promo',planName:'限时免费',limit:50,remaining:49,promo:true,purchasable:false,earlyUser:true,discountPercent:30}})
+  assert.equal(canBuy(promo),false)
+  assert.equal(cloudText(promo),'现在是限时免费期，不用登录。今天还能取 49/50 只股票。')
+  assert.equal(promo.account?.discountPercent,30)
+  const paid=parseCloud({enabled:true,state:'ok',upgradeUrl:'https://data.example.com/upgrade?device=d1',account:{plan:'max',planName:'旗舰版',purchasable:true}})
+  assert.equal(canBuy(paid),true)
+  assert.match(cloudText(paid),/当前套餐：旗舰版/)
+  assert.equal(parseCloud({enabled:true,account:{discountPercent:150}}).account?.discountPercent,undefined)
   for(const bad of ['javascript:alert(1)','http://data.example.com/upgrade','https://u:p@data.example.com/upgrade','https://data.example.com/pay'])
     assert.equal(parseCloud({enabled:true,upgradeUrl:bad}).upgradeUrl,undefined)
 })

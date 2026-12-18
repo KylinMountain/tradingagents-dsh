@@ -104,14 +104,16 @@ answer, the plugin says why instead of switching to another source.
   quota, counted per stock per day against a random device id that the plugin
   makes on first run.
 - **Paid plans belong to an email account.** **设置 → 数据服务** shows the plan
-  and what is left today, has an **升级套餐** link to the service's purchase
-  page, and a sign-in form: the owner types an email, gets a six-digit code by
-  mail and enters it. The service returns a session token for this device,
-  kept in the private data directory and never shown. Signing in with the same
-  email on another computer, or after reinstalling, restores the plan. Payment
-  happens only on the purchase page (Alipay). **退出登录** removes the token and
-  the device goes back to the free quota. An operator may also set `cloudKey`
-  on the `tradingagents-terminal` row; it is used only when nobody is signed in.
+  and what is left today, and an **升级套餐** link to the service's purchase page
+  (hidden while a free period is on). Payment happens only on that page
+  (Alipay). To use a plan on this computer, the owner uses **登录 / 恢复购买**:
+  types the purchase email, gets a six-digit code by mail and enters it. The
+  service returns a key of the account bound to this computer, kept in the
+  private data directory and never shown. The same works on a new computer or
+  after reinstalling. A key from the purchase result page can also be pasted.
+  **退出登录** forgets the key here, and the computer goes back to the free
+  quota. An operator may also set `cloudKey` on the `tradingagents-terminal`
+  row; it is used only when the owner has no key on that computer.
 - **Until the service is live:** `defaultCloudUrl` in `src/host/cloud.mjs` is
   unset, so studies without an imported packet are refused with "云端数据服务还没有开通".
   For development, set `cloudUrl` to a test service (HTTPS, or `http://127.0.0.1`).

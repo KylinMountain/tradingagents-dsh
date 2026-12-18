@@ -8,6 +8,9 @@ export const dataCss=`
   .data-manager .link-button{background:none;border:0;padding:0 4px;color:var(--accent);cursor:pointer;font:inherit}
   .data-manager .link-button:disabled{color:var(--muted);cursor:default}
   [data-signed-in] p{margin:0}
+  .data-subhead{font-size:13px;font-weight:600;margin:14px 0 4px}
+  .data-key{margin-top:8px}
+  .data-key summary{cursor:pointer;color:var(--muted);font-size:13px}
   .data-lede{color:var(--muted);margin:-4px 0 18px;max-width:62ch}
   .data-notice{color:var(--accent);margin:0 0 12px}
   .quota{height:6px;border-radius:999px;background:color-mix(in srgb,var(--line) 70%,transparent);overflow:hidden;margin:4px 0 10px;max-width:360px}

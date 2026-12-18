@@ -287,7 +287,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
       bars:{configured:!!bars?.configured(),source:bars?.source??null},
       marketSync:{available:!!bars?.canSnapshot?.(),...settings(db),running,last:db.marketSyncLast??null},
       analysts:{selected:chosenAnalysts(db),all:analystIds,saved:validAnalysts(db.analysts)},
-      cloud:cloud?{enabled:true,keyed:cloud.keyed,...(cloud.email?{email:cloud.email}:{}),...cloud.status(),account:cloud.account?.()??null,
+      cloud:cloud?{enabled:true,keyed:cloud.keyed,...(cloud.ownKey?{ownKey:true}:{}),...(cloud.email?{email:cloud.email}:{}),...cloud.status(),account:cloud.account?.()??null,
         ...(upgradeUrl?{upgradeUrl}:{})}:{enabled:false},
       latest:snapshots[0]??null,snapshots,lastAttempt:db.lastAttempt,
       lastSuccess:snapshots[0]?.importedAt??null,lastFailure:db.lastFailure??null}
@@ -324,14 +324,15 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
       db.marketSync={enabled:value.enabled,time:value.time}
       await write(db)
       return view(db)
-    }else if(['login_code','login','logout'].includes(value?.action)
-      &&Object.keys(value).sort().join()===({login_code:'action,email',login:'action,code,email',logout:'action'})[value.action]){
+    }else if(['login_code','login','logout','cloud_key'].includes(value?.action)
+      &&Object.keys(value).sort().join()===({login_code:'action,email',login:'action,code,email',logout:'action',cloud_key:'action,key'})[value.action]){
       if(!cloud?.configured?.())return {ok:false,code:'CLOUD_NOT_CONFIGURED'}
       const signal=AbortSignal.timeout(15_000)
       try{
         if(value.action==='logout'){await cloud.logout(signal);accountRead=0;await refreshCloud();return view(db)}
         if(value.action==='login_code'){await cloud.sendCode(value.email,signal);return {...view(db),codeSent:true}}
-        await cloud.login(value.email,value.code,signal)
+        if(value.action==='cloud_key')await cloud.activate(value.key,signal)
+        else await cloud.login(value.email,value.code,signal)
       }catch(error){return {ok:false,code:/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'CLOUD_UNAVAILABLE'}}
       accountRead=clock()
       return view(db)
@@ -598,7 +599,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
     // back, and is noted on the study when only part of it failed.
     const cloud=data.cloudStatus?.()
     const failed=cloud?.state==='error'&&(cloud.code==='CLOUD_NOT_CONFIGURED'||Date.parse(cloud.at)>=gatherStart)?cloud.code:undefined
-    if(failed==='CLOUD_QUOTA_EXHAUSTED'||failed==='CLOUD_AUTH_FAILED'||failed==='CLOUD_NOT_CONFIGURED')return {refused:failed}
+    if(['CLOUD_QUOTA_EXHAUSTED','CLOUD_AUTH_FAILED','CLOUD_DEVICE_LIMIT','CLOUD_NOT_CONFIGURED'].includes(failed))return {refused:failed}
     if(!auto?.items?.length)return failed?{refused:failed}:undefined
     return {symbol:input.symbol,asOf:input.asOf,version:auto.version,items:auto.items,coverage:auto.coverage,
       collection:[...(failed?[{kind:'cloud',status:'error',code:failed}]:[]),...auto.collection],chart}

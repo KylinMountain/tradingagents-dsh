@@ -710,17 +710,19 @@ test('the cloud is the only source: a spent quota or refused key stops the study
   assert.deepEqual((await createDataStore(plain).view()).cloud,{enabled:false})
 })
 
-test('the owner signs in with an emailed code to use a paid plan; the session token is never shown',async t=>{
+test('the owner restores a paid plan with an emailed code or a pasted key; the key is never shown',async t=>{
   const {config}=await fixture(t)
   const calls=[]
   let email
-  const cloud={configured:()=>true,get keyed(){return !!email},get email(){return email},async signedIn(){return !!email},status:()=>({state:'ok'}),
+  let own=false
+  const cloud={configured:()=>true,get keyed(){return own},get ownKey(){return own},get email(){return email},async signedIn(){return own},status:()=>({state:'ok'}),
     account:()=>calls.includes('account')?{plan:email?'pro':'free',limit:email?200:5,remaining:3}:undefined,
     async refreshAccount(){calls.push('account')},
     async upgradeUrl(){return 'https://data.example.com/upgrade?device=d1'},
     async sendCode(to){calls.push('code:'+to);if(to!=='me@example.com')throw Object.assign(Error(),{code:'CLOUD_RATE_LIMITED'})},
-    async login(to,code){calls.push('login');if(code!=='123456')throw Object.assign(Error(),{code:'CLOUD_CODE_INVALID'});email=to},
-    async logout(){calls.push('logout');email=undefined}}
+    async login(to,code){calls.push('login');if(code!=='123456')throw Object.assign(Error(),{code:'CLOUD_CODE_INVALID'});email='m****@example.com';own=true},
+    async activate(key){calls.push('activate');if(key!=='ta_live_good0123456789abcdef')throw Object.assign(Error(),{code:'CLOUD_AUTH_FAILED'});own=true},
+    async logout(){calls.push('logout');email=undefined;own=false}}
   const data=createDataStore(config,undefined,{cloud})
   const first=await data.view()
   assert.deepEqual(first.cloud,{enabled:true,keyed:false,state:'ok',account:{plan:'free',limit:5,remaining:3},
@@ -731,13 +733,19 @@ test('the owner signs in with an emailed code to use a paid plan; the session to
   assert.equal((await data.change({action:'login_code',email:'me@example.com'})).codeSent,true)
   assert.equal((await data.change({action:'login',email:'me@example.com',code:'000000'})).code,'CLOUD_CODE_INVALID')
   const signed=await data.change({action:'login',email:'me@example.com',code:'123456'})
-  assert.equal(signed.cloud.email,'me@example.com')
+  assert.equal(signed.cloud.email,'m****@example.com')
+  assert.equal(signed.cloud.ownKey,true)
   assert.equal(signed.cloud.keyed,true)
   assert.ok(!(await readFile(join(config.receiptDirectory,'data','catalog.json'),'utf8').catch(()=>'')).includes('123456'))
   const out=await data.change({action:'logout'})
   assert.equal(out.cloud.email,undefined)
   assert.equal(out.cloud.keyed,false)
+  assert.equal(out.cloud.ownKey,undefined)
+  assert.equal((await data.change({action:'cloud_key',key:'ta_live_bad0123456789abcdefg'})).code,'CLOUD_AUTH_FAILED')
+  const pasted=await data.change({action:'cloud_key',key:'ta_live_good0123456789abcdef'})
+  assert.equal(pasted.cloud.ownKey,true)
+  assert.ok(!JSON.stringify(pasted).includes('ta_live_good'))
   assert.equal((await data.change({action:'login',email:'me@example.com',code:'123456',extra:1})).code,'INVALID_INPUT')
-  assert.equal((await data.change({action:'cloud_key',key:'good-key-0123456789abc'})).code,'INVALID_INPUT')
+  assert.equal((await data.change({action:'cloud_key',key:null,extra:1})).code,'INVALID_INPUT')
   assert.equal((await createDataStore(config).change({action:'logout'})).code,'CLOUD_NOT_CONFIGURED')
 })

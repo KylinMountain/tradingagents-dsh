@@ -1,8 +1,9 @@
 # TradingAgents Cloud API, version 1
 
 This is the contract between the TradingAgents DSH plugin and the TradingAgents
-cloud data service. The service is not built yet. Implement it to this document,
-for example as a Cloudflare Worker with a database and a scheduled job.
+cloud data service. The service is written (Go + SQLite, repository
+`tradingagents-cloud`, not deployed yet) and follows this document. Its own notes
+on implementation details are in that repository's `docs/API.md`.
 
 The plugin side is already done. It is in `src/host/cloud.mjs` and is tested
 against a fake server in `tests/host/cloud.test.mjs`. If you change this
@@ -21,9 +22,11 @@ contract, change both.
 - **Free needs no account.** The free quota is per device, so the plugin works
   the moment it is installed.
 - **Paid plans belong to an email account.** The buyer signs in with an
-  emailed six-digit code, on the purchase page and in the plugin. The plan is
-  attached to the account, so signing in again on a new computer or after a
-  reinstall restores it. There is no password.
+  emailed six-digit code on the purchase page. The plan and its end date
+  belong to the account, and keys belong to the account. In the plugin,
+  登录 / 恢复购买 with the same email gives that computer a new key of the
+  account, so a new computer or a reinstall gets the plan back. There is no
+  password. Renewing extends the plan; existing keys keep working.
 - **Payment happens on the service only.** The plugin opens the service's
   purchase page. No payment data passes through the plugin.
 
@@ -33,7 +36,7 @@ contract, change both.
 | --- | --- |
 | Base URL | `https://<host>` with no path. The plugin calls `<base>/v1/...`. HTTPS only. |
 | Plugin setting | `cloudUrl` on the `tradingagents-terminal` row. Before launch it is unset; once the service is live, set `defaultCloudUrl` in `src/host/cloud.mjs`. |
-| Methods | `GET` for data and `/v1/account`. `POST` with a JSON body (`Content-Type: application/json`) for `/v1/auth/*`. |
+| Methods | `GET` for data and `/v1/account`. `POST /v1/activate` with no body. `POST /v1/login/*` with a JSON body (`Content-Type: application/json`). |
 | Dates in requests | `YYYYMMDD` in Asia/Shanghai, the same as Tushare. |
 | Time zone | All "day" boundaries (quota, closed bars) are Asia/Shanghai. |
 | Timeout | The plugin waits up to 20 s per request. |
@@ -50,7 +53,7 @@ A successful table response uses Tushare's own shape:
 - `fields` lists the column names. Each `items` row has values in that order.
 - Extra fields are allowed and ignored by the plugin. Required fields are
   listed per endpoint.
-- Object responses (`/v1/account`, `/v1/auth/*`) use
+- Object responses (`/v1/account`, `/v1/activate`, `/v1/login/*`) use
   `{"code":0,"msg":"","data":{...}}`.
 - Any non-zero `code` with HTTP 200 is treated as `UNAVAILABLE`.
 
@@ -61,34 +64,46 @@ Every request carries:
 | Header | Value |
 | --- | --- |
 | `X-TA-Device` | A random UUID v4. The plugin makes it on first run and keeps it in its private data directory (`cloud-device.json`). It identifies one installation, not a person. |
-| `Authorization` | `Bearer <token>`. Present only when the owner has signed in on this device (or an operator set a key, see below). |
+| `Authorization` | `Bearer <key>`. Present only when this computer has a key (from 登录 / 恢复购买, a pasted key, or an operator's `cloudKey`). |
 
 Rules:
 
-- **Not signed in:** the request is anonymous and uses the free quota of that
-  device.
-- **Signed in:** the token names one session of one account on one device.
-  The request uses the account's plan. Quota is counted per account, shared
-  by all its devices.
-- **Token format:** `[A-Za-z0-9_-]{16,128}`. Recommended: `tas_` + 32 random
-  base62 characters. Store only its SHA-256. Sessions slide: each use extends
-  them to 180 days from the last use. Sign-out, a refund that ends the plan, or
-  the device limit (section 7.3) revokes them.
+- **Without a key:** the request is anonymous and uses the free (or, during a
+  free period, the promo) quota of that device.
+- **With a key:** the key belongs to an account; the request uses the
+  account's plan until its end date. Quota and the per-minute rate are
+  counted per account, shared by its computers.
+- **Keys:** `ta_live_` + 32 base62 characters (the plugin accepts
+  `[A-Za-z0-9_-]{16,128}`). Store only the SHA-256. An account may hold
+  several keys: one from the first purchase, one per plugin login, and more
+  made on the account page. Revoking a key on the account page signs that
+  computer out.
+- **Devices per account:** 专业版 3, 旗舰版 5. A key used on a new device binds
+  it. Pasting a key (`/v1/activate`) on one device too many is refused with
+  `DEVICE_LIMIT`; 登录 / 恢复购买 instead frees the device that was used least
+  recently, because a buyer who moved computers must not be locked out.
 - **Device ids are not secrets.** Never grant paid access on a device id
   alone.
 - **Operator key (optional):** an operator may set `cloudKey` on the plugin
-  row for a whole deployment. It is sent the same way, used only when nobody
-  is signed in on that device, and maps to an account on the service.
+  row for a whole deployment. It is used only when this computer has no key of
+  its own.
 
 ## 4. Plans, quota and rate limits
 
-| Plan | Who | Stocks per day | Whole-market list (`/v1/daily?trade_date=`) |
-| --- | --- | --- | --- |
-| `free` | any device, not signed in (or signed in without a paid plan) | 5 distinct `ts_code` per device | not included (`PLAN_REQUIRED`) |
-| `pro` | signed-in accounts with a paid plan | 200 distinct `ts_code` per account | included |
+| Plan id | Name | Who | Stocks per day | Whole-market list | Devices | Price |
+| --- | --- | --- | --- | --- | --- | --- |
+| `free` | 免费 | any device without a key | 5 per device | no (`PLAN_REQUIRED`) | 1 | free |
+| `promo` | 限时免费 | any device without a key, while the free period is on | 50 per device | no | 1 | free |
+| `pro` | 专业版 | accounts with a paid plan | 200 per account | yes | 3 | 9.9 元 the first month, then 39.9 元 a month, same quota |
+| `max` | 旗舰版 | accounts with a paid plan | 1000 per account | yes | 5 | 99 元 a month |
 
-The numbers are defaults; the service owns them and reports them in headers
-and `/v1/account`.
+The service owns these numbers (`config/plans.json`) and reports them in
+headers and `/v1/account`. The plugin names `free`, `promo`, `pro` and `max`
+itself and otherwise shows `plan_name`, or the id. During a free period
+nobody gets less than the promo allowance, and buying is closed
+(`purchasable: false`), so the plugin hides 升级套餐. Devices that used the
+service during the free period are marked `early_user` and may get a first
+purchase discount (`early_user_discount_percent`).
 
 Counting rules:
 
@@ -96,8 +111,9 @@ Counting rules:
   (`/v1/daily` with `ts_code`, `/v1/fina_indicator`, `/v1/anns`, `/v1/news`) is
   called for it. Later calls for the same stock that day are free. One study
   therefore costs one unit, however many endpoints it touches.
-- `/v1/stock_basic`, `/v1/account` and `/v1/auth/*` never count.
-- A request that returns `NO_DATA` for a stock still counts that stock.
+- `/v1/stock_basic`, `/v1/account`, `/v1/activate`, `/v1/login/*` and the whole-market list never count.
+- A request that returns `NO_DATA` for a stock still counts that stock. Bad
+  parameters, unknown stocks and upstream failures do not count.
 - The day resets at 00:00 Asia/Shanghai.
 
 Headers on every response:
@@ -108,7 +124,8 @@ Headers on every response:
 | `X-TA-Quota-Remaining` | Units left today, after this request. |
 | `X-TA-Quota-Reset` | ISO 8601 time of the next reset. |
 
-Rate limit: at most 60 requests per minute per device and 600 per account. Over
+Rate limit: at most 60 requests per minute per device without a key and 600
+per account with one. Over
 the limit, return 429 with `RATE_LIMITED` and `Retry-After` in seconds. This
 protects the service; it is not a quota.
 
@@ -117,7 +134,8 @@ protects the service; it is not a quota.
 | HTTP | `code` | When | Plugin behaviour |
 | --- | --- | --- | --- |
 | 404 | `NO_DATA` | Valid request, nothing in that window (suspended, before listing, no announcements). | Treated as an empty answer, not a failure. |
-| 401 | `AUTH_FAILED` | Token unknown, revoked or expired. | Stops the study: "登录已失效", and asks the owner to sign in again. Waits 10 minutes before asking again. |
+| 401 | `AUTH_FAILED` | Key unknown, revoked, or its account's plan has ended. | Stops the study: "登录已失效", and asks the owner to sign out and in again. Waits 10 minutes before asking again. |
+| 403 | `DEVICE_LIMIT` | The key's account already uses its maximum number of devices. Body has `account_url`. | Stops the study and suggests 登录 / 恢复购买, which frees a device. Waits 10 minutes before asking again. |
 | 403 | `PLAN_REQUIRED` | The plan does not include this endpoint (whole-market list on `free`). | Shows the upgrade hint. |
 | 429 | `QUOTA_EXHAUSTED` | Daily units used up. Body includes `reset_at`. | Stops the study with "今天的免费数据额度已用完" and the upgrade hint. Waits 10 minutes before asking again. |
 | 429 | `RATE_LIMITED` | Too many requests. Send `Retry-After`. | Treated as temporarily unavailable. |
@@ -129,10 +147,16 @@ service is down, and the plugin shows them only in the sign-in form:
 
 | HTTP | `code` | When | Plugin wording |
 | --- | --- | --- | --- |
-| 400 | `EMAIL_INVALID` | Not an email address, or a disposable domain you block. | 邮箱格式不对 |
-| 400 | `CODE_INVALID` | Wrong code, or no code was sent to this email. | 验证码不对 |
-| 400 | `CODE_EXPIRED` | Older than 10 minutes, already used, or 5 wrong tries. | 验证码过期了，请重新获取 |
-| 429 | `RATE_LIMITED` | Too many codes (section 7.2). Send `Retry-After`. | 获取验证码太频繁了 |
+| 400 | `BAD_EMAIL` | Not an email address. | 邮箱格式不对 |
+| 400 | `CODE_INVALID` | Wrong or expired code (valid 10 minutes, used once). | 验证码不对或已过期 |
+| 429 | `CODE_LOCKED` | 5 wrong tries; a new code is needed. | 验证码输错太多次了，请重新获取 |
+| 429 | `CODE_TOO_SOON` | Another code within 60 seconds. `Retry-After: 60`. | 刚发过验证码，请 1 分钟后再试 |
+| 429 | `CODE_LIMIT` | Daily number of codes used up. | 今天获取验证码的次数用完了 |
+| 503 | `MAIL_FAILED` | The mail could not be sent. | 验证码邮件没发出去 |
+| 403 | `PLAN_REQUIRED` | (`/v1/login/verify` only) Signed in, but the account has no current plan, so no key is issued. Body has `upgrade_url`. | 这个邮箱还没有购买套餐 |
+| 403 | `DEVICE_LIMIT` | (`/v1/activate` only) A pasted key on one device too many. | 这个账户登录的电脑已经满了 |
+| 401 | `AUTH_FAILED` | (`/v1/activate` only) The pasted key is unknown or revoked. | key 没有生效 |
+| 429 | `RATE_LIMITED` | Too many requests from one network. | 操作太频繁了 |
 
 Error body: `{"code":"QUOTA_EXHAUSTED","msg":"...","reset_at":"2026-03-10T00:00:00+08:00"}`.
 `msg` is for logs only; the plugin shows its own wording.
@@ -268,74 +292,84 @@ week. Send `Cache-Control: max-age=86400`.
 
 ### 7.1 `GET /v1/account`
 
-Returns the plan of the device, or of the signed-in account when a token is
-sent. It does not count against quota.
+Returns the plan of the device, or of the key's account when a key is sent.
+It does not count against quota.
 
 ```json
-{"code":0,"msg":"","data":{"plan":"pro","limit":200,"remaining":180,
- "reset_at":"2026-03-10T00:00:00+08:00","expires_at":"2027-03-09T00:00:00+08:00","email":"me@example.com"}}
+{"code":0,"msg":"","data":{"plan":"pro","plan_name":"专业版","limit":200,"remaining":180,
+ "reset_at":"2026-03-10T00:00:00+08:00","expires_at":"2027-03-09T00:00:00+08:00","key_bound":true,
+ "market_list":true,"promo":false,"purchasable":true,"early_user":false,
+ "upgrade_url":"https://<host>/upgrade?device=<uuid>","email":"m****@example.com"}}
 ```
 
-`plan` uses `[a-z0-9_-]{1,40}`. The plugin knows `free` (免费) and `pro` (专业版)
-and shows any other plan by its id. `expires_at` is the end of the paid plan,
-or null. `email` is present only for a signed-in request.
+| Field | Meaning | Plugin use |
+| --- | --- | --- |
+| `plan`, `plan_name` | Plan id (`[a-z0-9_-]{1,40}`) and its Chinese name. | Shown as 当前套餐. |
+| `limit`, `remaining`, `reset_at` | Today's units. | Quota bar. |
+| `expires_at` | End of the paid plan, or null. | 套餐有效期至. |
+| `key_bound` | Whether the key is bound to this device. | Not shown. |
+| `market_list` | Whole-market list included. | Not shown; the plugin learns it from `PLAN_REQUIRED`. |
+| `promo` | A free period is on. | "现在是限时免费期". |
+| `purchasable` | Buying is open (false during a free period or before payment is set up). | Hides 升级套餐 when false. |
+| `early_user`, `early_user_discount_percent` | Used the service during the free period; first-purchase discount in percent (present only when configured). | "你是早期用户，第一次购买优惠 N%". |
+| `upgrade_url` | Purchase page for this device. | Ignored: the plugin builds `<base>/upgrade?device=` itself and opens nothing else. |
+| `email` | Masked account email, only with a key. | 已登录：m****@example.com. |
 
-### 7.2 `POST /v1/auth/code`
+### 7.2 `POST /v1/activate`
 
-Body: `{"email":"me@example.com"}`. No `Authorization`. The plugin trims and
-lower-cases the address first.
+Headers: `Authorization: Bearer <key>` and `X-TA-Device`. For a key pasted
+from the purchase result page or the account page. Checks the key, binds it
+to the device and answers with the same body as `/v1/account`. Errors:
+401 `AUTH_FAILED`, 403 `DEVICE_LIMIT` (with `account_url`). Repeating it for
+the same device succeeds. The plugin saves the key only after success.
 
-- Make a six-digit code from a CSPRNG, store its SHA-256 with the email, the
-  device id and `expires_at` = now + 10 minutes, and mail it. A new code
-  replaces the previous one for that email.
-- Answer `{"code":0,"data":{"expires_in":600,"resend_after":60}}` whether or
-  not an account exists, so the endpoint does not reveal who has one. The
-  account is created at the first successful login.
-- Limits, per email and per device: one code per 60 seconds, 5 per hour,
-  20 per day. Over a limit: 429 `RATE_LIMITED` with `Retry-After`.
-- Mail: a transactional sender on the company's own domain (for example
-  阿里云邮件推送 or Amazon SES) with SPF, DKIM and DMARC set, subject
-  "TradingAgents 登录验证码", body with the code, "10 分钟内有效", and "如果不是你本人
-  操作，可以忽略这封邮件". No link in the mail, so it cannot be used for phishing
-  and copies of it are harmless after 10 minutes.
+### 7.3 `POST /v1/login/start`: 登录 / 恢复购买, step 1
 
-### 7.3 `POST /v1/auth/login`
-
-Body: `{"email":"me@example.com","code":"123456"}`. No `Authorization`;
-`X-TA-Device` is required.
-
-- Compare the code's hash in constant time. After 5 wrong tries the code is
-  spent (`CODE_EXPIRED`). A used code is spent.
-- On success: create the account if it is new, create a session for
-  `(account, device)` (replacing any older session of the same account on
-  that device), and answer:
-
-```json
-{"code":0,"msg":"","data":{"token":"tas_...","email":"me@example.com","plan":"pro","limit":200,
- "remaining":200,"reset_at":"2026-03-10T00:00:00+08:00","expires_at":"2027-03-09T00:00:00+08:00"}}
+```
+POST /v1/login/start
+Content-Type: application/json
+{"email":"me@example.com"}
+→ 200 {"code":0,"data":{"sent":true,"expires_in":600}}
 ```
 
-- The plugin stores `{token,email}` in `cloud-session.json` in its private
-  data directory and never shows the token.
-- Device limit: at most 3 devices with a live session per account. A fourth
-  login succeeds and revokes the session that was used least recently, so a
-  buyer who moved computers is never locked out. The account page on the
-  service lists devices and can sign any of them out.
+No `Authorization`. The plugin trims and lower-cases the address. The service
+mails a six-digit code valid for 10 minutes, at most one per 60 seconds and a
+daily maximum per address, from the company's own domain with SPF and DKIM.
+In development only (`APP_ENV=development` and no mail host) the reply also
+carries `dev_code`; production never does, and the plugin ignores it.
 
-### 7.4 `POST /v1/auth/logout`
+### 7.4 `POST /v1/login/verify`: 登录 / 恢复购买, step 2
 
-`Authorization: Bearer <token>`. Revokes that session and answers
-`{"code":0}`. It succeeds for an unknown token too. The plugin deletes its
-local session either way, then uses the free quota again.
+```
+POST /v1/login/verify
+X-TA-Device: <uuid>
+Content-Type: application/json
+{"email":"me@example.com","code":"123456"}
+→ 200 {"code":0,"data":{ ...same as /v1/account..., "key":"ta_live_…"}}
+```
 
-### 7.5 `GET /upgrade?device=<uuid>`: purchase page (web)
+- Returns a **new key** of the account, already bound to this device. The
+  plugin saves `{key, email}` (the masked email) in `cloud-key.json` in its
+  private data directory and never shows the key.
+- If the account has no current plan: 403 `PLAN_REQUIRED` with `upgrade_url`,
+  and no key.
+- If the account is at its device limit, the least recently used device is
+  freed.
 
-The plugin's 升级套餐 link opens this page in the user's browser. It is the
-only path to payment. The page asks for the email first and signs in with the
-same code flow (7.2 and 7.3, with a web session cookie instead of a token),
-then shows the plans, the order form and the result. The `device` parameter
-only lets the result page say "回到插件，用同一个邮箱登录即可"; never trust it as
-proof of anything.
+There is no logout endpoint. 退出登录 in the plugin deletes the local key; the
+key stays on the account until it is revoked on the account page.
+
+### 7.5 Web pages
+
+- `GET /upgrade?device=<uuid>`: purchase page, opened by the plugin's
+  升级套餐 link. It is the only path to payment. The buyer signs in with the
+  same email code flow (web session cookie), picks a plan and pays.
+  `device` is informational; never trust it as proof of anything.
+- `GET /upgrade/result?order=<no>`: shows the result. On a first purchase it
+  shows a key once and says "回到插件，在设置 → 数据服务用这个邮箱登录，或粘贴这个 key".
+  On a renewal it says the existing keys keep working.
+- `GET /account`: the buyer's devices and keys; release a device, make or
+  revoke a key.
 
 ## 8. Caching and freshness (service side)
 
@@ -360,8 +394,8 @@ Responses may carry `ETag` and `Cache-Control`; the plugin ignores them.
 ## 9. Payment with Alipay (支付宝)
 
 Payment runs entirely on the service. The plugin only opens `/upgrade`; the
-plan lands on the buyer's account, and the plugin sees it after signing in
-with the same email. The design keeps the payment channel behind an adapter,
+plan lands on the buyer's account, and the plugin gets it by 登录 / 恢复购买
+with the same email (or by pasting the key the result page shows). The design keeps the payment channel behind an adapter,
 so another channel can be added. Alipay is the first one, under the company's
 own merchant account (企业支付宝商户).
 
@@ -427,12 +461,11 @@ Common to both:
    `WAIT_BUYER_PAY` with `alipay.trade.close`, and marks them `closed`.
    Before making a new `out_trade_no` for the same purchase, query the old
    one. If it is paid, do not charge again.
-6. **Grant the plan.** Insert an `entitlements` row for the account: the plan,
-   `starts_at` and `ends_at`. A renewal of the same plan starts where the
-   current one ends; an upgrade starts now. The account's plan is the
-   highest one whose window covers now. `/upgrade/result` says "已开通。回到插件，
-   在设置 → 数据服务用 me@example.com 登录即可", and optionally mails a receipt.
-   Devices already signed in to the account get the plan on their next
+6. **Grant the plan.** Set or extend the account's plan and end date: a
+   renewal of the same plan starts where the current one ends; an upgrade
+   starts now. If the account has no key yet, make one (section 3), store its
+   SHA-256 and show it once on `/upgrade/result`. A renewal makes no new key.
+   Devices already using a key of the account get the plan on their next
    request.
 7. **Refund.** An admin action calls `alipay.trade.refund` with
    `out_trade_no`, `refund_amount` and an `out_request_no` unique within the
@@ -440,95 +473,30 @@ Common to both:
    Alipay processes one request number once. A `code` of `10000` only means
    accepted: `fund_change=Y` means refunded. Otherwise confirm with
    `alipay.trade.fastpay.refund.query` after more than 5 seconds. Space
-   refunds on one trade at least 3 seconds apart. On success, end the order's
-   entitlement (or shorten it, for a partial refund) and record it in
-   `refunds`. Sessions stay; the account falls back to the free plan.
+   refunds on one trade at least 3 seconds apart. On success, shorten the
+   account's plan by the refunded period and record it in `refunds`. Keys
+   stay; once the plan has ended they answer `AUTH_FAILED`.
 8. **Reconciliation.** Each day, download the bill with
    `alipay.data.dataservice.bill.downloadurl.query` and compare it with
    `orders` and `refunds`.
 
 ### 9.3 Tables
 
-```sql
-CREATE TABLE plans (
-  id TEXT PRIMARY KEY,                 -- 'free', 'pro'
-  daily_units INTEGER NOT NULL,
-  market_list INTEGER NOT NULL,        -- 1 if whole-market list is included
-  price_cents INTEGER,                 -- NULL for free
-  period_days INTEGER                  -- plan length per purchase
-);
-CREATE TABLE devices (
-  id TEXT PRIMARY KEY,                 -- X-TA-Device
-  first_seen TEXT NOT NULL,
-  last_seen TEXT NOT NULL
-);
-CREATE TABLE accounts (
-  id TEXT PRIMARY KEY,
-  email TEXT NOT NULL UNIQUE,          -- trimmed, lower case
-  created_at TEXT NOT NULL,
-  disabled_at TEXT
-);
-CREATE TABLE login_codes (
-  email TEXT PRIMARY KEY,              -- one live code per email
-  code_sha256 TEXT NOT NULL,
-  device_id TEXT,
-  attempts INTEGER NOT NULL DEFAULT 0, -- spent after 5
-  expires_at TEXT NOT NULL,
-  created_at TEXT NOT NULL
-);
-CREATE TABLE code_sends (              -- for the 60 s / hour / day limits
-  subject TEXT NOT NULL,               -- 'email:<addr>' or 'device:<id>'
-  sent_at TEXT NOT NULL
-);
-CREATE TABLE sessions (
-  id TEXT PRIMARY KEY,
-  token_sha256 TEXT NOT NULL UNIQUE,   -- never the token itself
-  account_id TEXT NOT NULL REFERENCES accounts(id),
-  device_id TEXT NOT NULL REFERENCES devices(id),
-  created_at TEXT NOT NULL,
-  last_used_at TEXT NOT NULL,          -- sliding 180-day expiry
-  revoked_at TEXT,
-  UNIQUE (account_id, device_id)
-);
-CREATE TABLE entitlements (
-  id TEXT PRIMARY KEY,
-  account_id TEXT NOT NULL REFERENCES accounts(id),
-  plan_id TEXT NOT NULL REFERENCES plans(id),
-  order_id TEXT REFERENCES orders(id),
-  starts_at TEXT NOT NULL,
-  ends_at TEXT NOT NULL,
-  revoked_at TEXT                      -- set by a refund
-);
-CREATE TABLE orders (
-  id TEXT PRIMARY KEY,
-  out_trade_no TEXT NOT NULL UNIQUE,
-  channel TEXT NOT NULL,               -- 'alipay'
-  product TEXT NOT NULL,               -- 'page_pay' | 'precreate'
-  plan_id TEXT NOT NULL REFERENCES plans(id),
-  amount_cents INTEGER NOT NULL,
-  account_id TEXT NOT NULL REFERENCES accounts(id),
-  status TEXT NOT NULL,                -- created | pending | paid | closed | refunded
-  channel_trade_no TEXT,               -- Alipay trade_no
-  created_at TEXT NOT NULL,
-  paid_at TEXT
-);
-CREATE TABLE payment_events (
-  notify_id TEXT PRIMARY KEY,          -- idempotency for notifications
-  out_trade_no TEXT NOT NULL,
-  trade_status TEXT NOT NULL,
-  total_amount TEXT NOT NULL,
-  raw TEXT NOT NULL,                   -- verified parameters, for audit
-  received_at TEXT NOT NULL
-);
-CREATE TABLE refunds (
-  out_request_no TEXT PRIMARY KEY,
-  order_id TEXT NOT NULL REFERENCES orders(id),
-  amount_cents INTEGER NOT NULL,
-  status TEXT NOT NULL,                -- requested | refunded | failed
-  created_at TEXT NOT NULL,
-  confirmed_at TEXT
-);
-```
+The schema is in the service's `internal/store/store.go`. The tables that
+carry accounts and payment are:
+
+| Table | Holds |
+| --- | --- |
+| `devices` | Each `X-TA-Device` seen, first and last use, early-user mark. |
+| `users` | Accounts by email (trimmed, lower case), plan and end date. |
+| `api_keys` | Keys of an account: SHA-256 only, created, revoked. |
+| `key_devices` | Which devices a key is bound to, and when last used (for freeing the least recently used). |
+| `email_codes` | Code hash, address, expiry, wrong tries. |
+| `sessions` | Web sessions of the purchase and account pages. |
+| `usage_units` | One row per day, subject (device or account) and stock. |
+| `orders` | `out_trade_no`, account, plan, amount, status, Alipay `trade_no`. |
+| `payment_events` | Verified notifications, unique on `notify_id`. |
+| `refunds` | `out_request_no`, order, amount, status. |
 
 ### 9.4 Payment adapter
 
@@ -550,17 +518,22 @@ interface PaymentChannel {
 ## 10. Plugin behaviour summary
 
 - **Gathering a study:** bars first through the cache, then results,
-  announcements and news. If the quota is spent or the sign-in expired, the
-  plugin refuses the study with the reason. If the service is down and
-  nothing came back, it refuses the study. If part came back, it runs the
-  study, notes 云端数据服务暂时不可用 in the progress list and names the gaps.
-- **设置 → 数据服务:** shows the plan, the units left today as a bar, the plan's
-  end date and an 升级套餐 link (only `<base>/upgrade?...` over HTTPS is
-  opened). Not signed in: an email field and 获取验证码, then a code field with
-  登录, a 60-second resend timer and 换个邮箱. Signed in: the email and 退出登录.
-  The token lives in the private data directory and is never shown.
+  announcements and news. If the quota is spent, the sign-in expired or the
+  account is at its device limit, the plugin refuses the study with the
+  reason. If the service is down and nothing came back, it refuses the study.
+  If part came back, it runs the study, notes 云端数据服务暂时不可用 in the
+  progress list and names the gaps.
+- **设置 → 数据服务:** the plan, the units left today as a bar, the plan's end
+  date, the free-period line, an early-user discount line, and 升级套餐 (only
+  when `purchasable` is not false; only `<base>/upgrade?...` over HTTPS is
+  opened). Without a key: 登录 / 恢复购买 (email → 获取验证码 → 6-digit code →
+  登录, with a 60-second resend timer and 换个邮箱) and a folded 有 key？直接粘贴.
+  With a key: 已登录 and the masked email, and 退出登录.
+- **Stored on the computer:** `cloud-device.json` (device id) and
+  `cloud-key.json` (`{key, email}`), in the private data directory. The key is
+  never shown again.
 - **Operator key:** an operator may set `cloudKey` in the profile; it is used
-  only when nobody is signed in on that device.
+  only when this computer has no key of its own.
 
 ## Sources
 

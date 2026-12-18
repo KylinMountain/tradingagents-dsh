@@ -6,9 +6,10 @@ import { dayOf, validBaoSymbol, validDay } from './market-days.mjs'
 // TradingAgents cloud data service. The contract (docs/cloud-api.md) mirrors
 // Tushare's field names so the service can cache Tushare and answer as is.
 // Without signing in the service grants a small free quota per device. A
-// paid plan belongs to an email account: signing in on a device with an
-// emailed code lets that device use it, and signing in again restores it
-// on a new device. It is the default and only automatic source: when it cannot
+// paid plan belongs to an email account. Signing in with an emailed code
+// gets this device a key of that account; signing in again on a new
+// computer restores the plan. A key from the purchase page can also be
+// pasted. Either way the plugin only ever sends Bearer <key>. It is the default and only automatic source: when it cannot
 // answer, the study says why. Nothing switches to another source by itself.
 
 /** Set to the service address once it is live; the cloud then becomes the default source. */
@@ -55,18 +56,20 @@ export const validEmail=value=>typeof value==='string'&&value.length<=254&&/^[^\
 export const validCode=value=>typeof value==='string'&&/^\d{6}$/.test(value)
 const normalEmail=value=>typeof value==='string'?value.trim().toLowerCase():value
 // The service's sign-in refusals, as ours. None of them is a data outage.
-const signInCodes={EMAIL_INVALID:'CLOUD_EMAIL_INVALID',CODE_INVALID:'CLOUD_CODE_INVALID',CODE_EXPIRED:'CLOUD_CODE_EXPIRED',RATE_LIMITED:'CLOUD_RATE_LIMITED'}
+const signInCodes={BAD_EMAIL:'CLOUD_EMAIL_INVALID',CODE_INVALID:'CLOUD_CODE_INVALID',CODE_LOCKED:'CLOUD_CODE_LOCKED',
+  CODE_TOO_SOON:'CLOUD_CODE_TOO_SOON',CODE_LIMIT:'CLOUD_CODE_LIMIT',MAIL_FAILED:'CLOUD_MAIL_FAILED',RATE_LIMITED:'CLOUD_RATE_LIMITED',
+  PLAN_REQUIRED:'CLOUD_NO_PLAN',DEVICE_LIMIT:'CLOUD_DEVICE_LIMIT',AUTH_FAILED:'CLOUD_AUTH_FAILED'}
 
 /**
  * One client per host. The device id is made on first use and kept in the
  * private data directory; the anonymous free quota is counted against it.
- * After the owner signs in, the session token (kept beside it, never shown)
- * is sent instead and the account's plan applies. An operator's cloudKey is
- * used only when nobody is signed in.
+ * After the owner signs in or pastes a key, that key (kept beside it, never
+ * shown) is sent instead and the account's plan applies. An operator's
+ * cloudKey is used only when the owner has no key of their own.
  */
 export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date.now,timeoutMs=20_000,cooldownMs=10*60_000}={}) {
   const usable=typeof directory==='string'&&isAbsolute(directory)
-  let device,session,sessionLoaded=false,account,status=url?{state:'unused'}:{state:'error',code:'CLOUD_NOT_CONFIGURED'}
+  let device,saved,savedLoaded=false,account,status=url?{state:'unused'}:{state:'error',code:'CLOUD_NOT_CONFIGURED'}
   async function readJson(name) {
     if(!usable)return undefined
     try{return JSON.parse(await readFile(join(directory,name),'utf8'))}catch{return undefined}
@@ -88,22 +91,28 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
     await writeJson('cloud-device.json',{deviceId:device}).catch(()=>{})
     return device
   }
-  async function loadSession() {
-    if(!sessionLoaded){
-      const saved=await readJson('cloud-session.json')
-      session=validKey(saved?.token)&&validEmail(saved?.email)?{token:saved.token,email:saved.email}:undefined
-      sessionLoaded=true
+  async function loadSaved() {
+    if(!savedLoaded){
+      const file=await readJson('cloud-key.json')
+      saved=validKey(file?.key)?{key:file.key,...(validEmail(file.email)?{email:file.email}:{})}:undefined
+      savedLoaded=true
     }
-    return session
+    return saved
   }
   async function currentKey() {
-    return (await loadSession())?.token??(validKey(key)?key:undefined)
+    return (await loadSaved())?.key??(validKey(key)?key:undefined)
+  }
+  async function keep(newKey,email) {
+    const value={key:newKey,...(validEmail(email)?{email}:{})}
+    await writeJson('cloud-key.json',value)
+    saved=value;savedLoaded=true
   }
   function fail(code,extra={}) {
     status={state:'error',code,at:new Date(clock()).toISOString(),...extra}
     return Object.assign(Error(code),{code})
   }
-  const resting=()=>(status.code==='CLOUD_QUOTA_EXHAUSTED'||status.code==='CLOUD_AUTH_FAILED')&&clock()-Date.parse(status.at)<cooldownMs
+  const restCodes=['CLOUD_QUOTA_EXHAUSTED','CLOUD_AUTH_FAILED','CLOUD_DEVICE_LIMIT']
+  const resting=()=>restCodes.includes(status.code)&&clock()-Date.parse(status.at)<cooldownMs
   /** One call: the service's error codes become ours; quota headers are kept. */
   async function call(method,path,{params={},json,bearer,signal,rest=true,signIn=false}={}) {
     if(!url)throw Object.assign(Error('CLOUD_NOT_CONFIGURED'),{code:'CLOUD_NOT_CONFIGURED'})
@@ -132,6 +141,7 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
       if(response.headers.has(name)&&Number.isSafeInteger(value)&&value>=0)quota[field]=value
     }
     if(response.status===403&&body?.code==='PLAN_REQUIRED')throw fail('CLOUD_PLAN_REQUIRED',quota)
+    if(response.status===403&&body?.code==='DEVICE_LIMIT')throw fail('CLOUD_DEVICE_LIMIT')
     if(response.status===401||response.status===403)throw fail('CLOUD_AUTH_FAILED')
     if(response.status===429&&body?.code==='QUOTA_EXHAUSTED')
       throw fail('CLOUD_QUOTA_EXHAUSTED',{...quota,...(typeof body?.reset_at==='string'?{resetAt:body.reset_at}:{})})
@@ -144,17 +154,26 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
   }
   const plan=data=>{
     const n=v=>Number.isSafeInteger(v)&&v>=0?v:undefined
+    const flag=v=>typeof v==='boolean'?v:undefined
+    const name=plain(data?.plan_name).slice(0,20)
+    const pct=n(data?.early_user_discount_percent)
     return {plan:typeof data?.plan==='string'&&/^[a-z0-9_-]{1,40}$/.test(data.plan)?data.plan:undefined,
+      ...(name?{planName:name}:{}),
       limit:n(data?.limit),remaining:n(data?.remaining),
       resetAt:typeof data?.reset_at==='string'&&Number.isFinite(Date.parse(data.reset_at))?data.reset_at:undefined,
-      expiresAt:typeof data?.expires_at==='string'&&Number.isFinite(Date.parse(data.expires_at))?data.expires_at:undefined}
+      expiresAt:typeof data?.expires_at==='string'&&Number.isFinite(Date.parse(data.expires_at))?data.expires_at:undefined,
+      marketList:flag(data?.market_list),promo:flag(data?.promo),purchasable:flag(data?.purchasable),earlyUser:flag(data?.early_user),
+      ...(pct!==undefined&&pct>0&&pct<100?{discountPercent:pct}:{}),
+      ...(validEmail(data?.email)?{email:data.email}:{})}
   }
   return {
     configured:()=>!!url&&typeof fetch==='function',
     /** Whether an account or an operator key is in use rather than the free device quota. */
-    get keyed(){return sessionLoaded?!!(session??validKey(key)):validKey(key)},
-    get email(){return session?.email},
-    async signedIn(){return !!(await loadSession())},
+    get keyed(){return savedLoaded?!!(saved||validKey(key)):validKey(key)},
+    /** The owner's account, as the service shows it (masked), once this device has its own key. */
+    get email(){return saved?(account?.email??saved.email):undefined},
+    get ownKey(){return !!saved},
+    async signedIn(){return !!(await loadSaved())},
     status:()=>status,
     account:()=>account,
     async get(path,params,signal) {
@@ -172,30 +191,35 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
     async sendCode(email,signal) {
       email=normalEmail(email)
       if(!validEmail(email))throw Object.assign(Error('CLOUD_EMAIL_INVALID'),{code:'CLOUD_EMAIL_INVALID'})
-      await call('POST','/v1/auth/code',{json:{email},bearer:'',signal,rest:false,signIn:true})
+      await call('POST','/v1/login/start',{json:{email},bearer:'',signal,rest:false,signIn:true})
     },
-    /** Trade the emailed code for a session on this device, then keep it. */
+    /** 登录 / 恢复购买: trade the emailed code for a new key of the account, bound to this device, and keep it. */
     async login(email,code,signal) {
       email=normalEmail(email)
       if(!validEmail(email))throw Object.assign(Error('CLOUD_EMAIL_INVALID'),{code:'CLOUD_EMAIL_INVALID'})
       if(!validCode(code))throw Object.assign(Error('CLOUD_CODE_INVALID'),{code:'CLOUD_CODE_INVALID'})
-      const result=await call('POST','/v1/auth/login',{json:{email,code},bearer:'',signal,rest:false,signIn:true})
+      const result=await call('POST','/v1/login/verify',{json:{email,code},bearer:'',signal,rest:false,signIn:true})
       const data=result.body?.data
-      if(!validKey(data?.token))throw Object.assign(Error('Unexpected sign-in reply'),{code:'CLOUD_UNAVAILABLE'})
-      const signed={token:data.token,email:validEmail(normalEmail(data.email))?normalEmail(data.email):email}
-      await writeJson('cloud-session.json',signed)
-      session=signed;sessionLoaded=true
+      if(!validKey(data?.key))throw Object.assign(Error('Unexpected sign-in reply'),{code:'CLOUD_UNAVAILABLE'})
       account={...plan(data),at:new Date(clock()).toISOString()}
-      if(status.code==='CLOUD_AUTH_FAILED'||status.code==='CLOUD_QUOTA_EXHAUSTED')status={state:'unused'}
+      await keep(data.key,account.email)
+      if(restCodes.includes(status.code))status={state:'unused'}
       return account
     },
-    /** Sign this device out. The service is told when it can be reached; the local session goes either way. */
-    async logout(signal) {
-      const token=(await loadSession())?.token
-      if(token)await call('POST','/v1/auth/logout',{bearer:token,signal,rest:false,signIn:true}).catch(()=>{})
-      if(usable)await unlink(join(directory,'cloud-session.json')).catch(()=>{})
-      session=undefined;sessionLoaded=true;account=undefined
-      if(status.code==='CLOUD_AUTH_FAILED'||status.code==='CLOUD_QUOTA_EXHAUSTED')status={state:'unused'}
+    /** Check a pasted key with the service, bind it to this device, then keep it. */
+    async activate(newKey,signal) {
+      if(!validKey(newKey))throw Object.assign(Error('CLOUD_KEY_INVALID'),{code:'CLOUD_KEY_INVALID'})
+      const result=await call('POST','/v1/activate',{bearer:newKey,signal,rest:false,signIn:true})
+      account={...plan(result.body?.data),at:new Date(clock()).toISOString()}
+      await keep(newKey,account.email)
+      if(restCodes.includes(status.code))status={state:'unused'}
+      return account
+    },
+    /** Sign out here: forget this device's key. The key stays on the account until revoked on the account page. */
+    async logout() {
+      if(usable)await unlink(join(directory,'cloud-key.json')).catch(()=>{})
+      saved=undefined;savedLoaded=true;account=undefined
+      if(restCodes.includes(status.code))status={state:'unused'}
     },
     /** The service's purchase page for this device. Payment happens there, never in the plugin. */
     async upgradeUrl() {

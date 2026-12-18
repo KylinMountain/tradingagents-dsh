@@ -137,52 +137,93 @@ test('cloud evidence follows Tushare fields and never looks past the research da
   assert.deepEqual(await source.stocks(),[{symbol:'600519.SH',name:'贵州茅台'}])
 })
 
-test('paid plans need an emailed-code sign-in; the session is kept, restored after a restart and dropped on sign-out',async t=>{
-  const token='tas_0123456789abcdef0123'
+test('登录 / 恢复购买 trades an emailed code for a key of the account; a pasted key also works; sign-out forgets it here',async t=>{
+  const loginKey='ta_live_0123456789abcdefABCDEFghijklmnop', pastedKey='ta_live_pastedpastedpastedpasted0123'
+  const account=(plan,extra={})=>({code:0,msg:'',data:{plan,plan_name:plan==='pro'?'专业版':'免费',limit:plan==='pro'?200:5,remaining:plan==='pro'?180:4,
+    reset_at:'2026-03-10T00:00:00+08:00',expires_at:plan==='pro'?'2027-03-09T00:00:00+08:00':null,market_list:plan==='pro',
+    promo:false,purchasable:true,early_user:false,upgrade_url:'https://evil.example.com/upgrade',...extra}})
   const f=await fakeCloud(t,(url,req,json)=>{
-    if(url.pathname==='/v1/auth/code')return json?.email==='me@example.com'?[200,{code:0,msg:'',data:{expires_in:600,resend_after:60}}]:[429,{code:'RATE_LIMITED'}]
-    if(url.pathname==='/v1/auth/login'){
-      if(json?.code==='000000')return [400,{code:'CODE_EXPIRED'}]
-      return json?.email==='me@example.com'&&json?.code==='123456'
-        ?[200,{code:0,data:{token,email:'me@example.com',plan:'pro',limit:200,remaining:200,expires_at:'2027-03-09T00:00:00+08:00'}}]
+    if(url.pathname==='/v1/login/start'){
+      if(json?.email==='me@example.com')return [200,{code:0,data:{sent:true,expires_in:600}}]
+      if(json?.email==='soon@example.com')return [429,{code:'CODE_TOO_SOON'}]
+      return [503,{code:'MAIL_FAILED'}]
+    }
+    if(url.pathname==='/v1/login/verify'){
+      if(json?.email==='free@example.com')return [403,{code:'PLAN_REQUIRED',upgrade_url:'https://x/upgrade'}]
+      if(json?.code==='000000')return [429,{code:'CODE_LOCKED'}]
+      return json?.email==='me@example.com'&&json?.code==='123456'&&req.headers['x-ta-device']
+        ?[200,{...account('pro',{email:'m****@example.com'}),data:{...account('pro',{email:'m****@example.com'}).data,key:loginKey}}]
         :[400,{code:'CODE_INVALID'}]
     }
-    if(url.pathname==='/v1/auth/logout')return [200,{code:0}]
-    if(url.pathname==='/v1/account')return [200,{code:0,data:req.headers.authorization?{plan:'pro',limit:200,remaining:180}:{plan:'free',limit:5,remaining:4}}]
+    if(url.pathname==='/v1/activate'){
+      if(req.headers.authorization==='Bearer '+pastedKey)return [200,account('pro',{email:'m****@example.com'})]
+      if(req.headers.authorization==='Bearer ta_live_fullfullfullfullfullfull0000')return [403,{code:'DEVICE_LIMIT'}]
+      return [401,{code:'AUTH_FAILED'}]
+    }
+    if(url.pathname==='/v1/account')return [200,req.headers.authorization?account('pro',{email:'m****@example.com'}):account('free')]
     return [200,table(['ts_code','name'],[])]
   })
   const client=cloudClient({url:f.url,directory:f.dir})
   assert.equal(client.keyed,false)
-  assert.deepEqual({...await client.refreshAccount(),at:undefined},{plan:'free',limit:5,remaining:4,resetAt:undefined,expiresAt:undefined,at:undefined})
+  const free=await client.refreshAccount()
+  assert.equal(free.plan,'free');assert.equal(free.purchasable,true);assert.equal(free.email,undefined)
+  assert.equal(free.upgradeUrl,undefined,'the purchase page address is never taken from a reply')
   await assert.rejects(client.sendCode('not-an-email'),{code:'CLOUD_EMAIL_INVALID'})
-  await assert.rejects(client.sendCode('other@example.com'),{code:'CLOUD_RATE_LIMITED'})
+  await assert.rejects(client.sendCode('soon@example.com'),{code:'CLOUD_CODE_TOO_SOON'})
+  await assert.rejects(client.sendCode('bounce@example.com'),{code:'CLOUD_MAIL_FAILED'})
   await client.sendCode(' Me@Example.com ')
-  const sent=f.seen.findLast(s=>s.path==='/v1/auth/code')
+  const sent=f.seen.findLast(s=>s.path==='/v1/login/start')
   assert.deepEqual(sent.json,{email:'me@example.com'})
   assert.equal(sent.auth,undefined,'asking for a code carries no credential')
   await assert.rejects(client.login('me@example.com','12345'),{code:'CLOUD_CODE_INVALID'})
   await assert.rejects(client.login('me@example.com','654321'),{code:'CLOUD_CODE_INVALID'})
-  await assert.rejects(client.login('me@example.com','000000'),{code:'CLOUD_CODE_EXPIRED'})
-  assert.equal(client.status().state,'ok','a wrong code is not a data outage')
-  await assert.rejects(readFile(join(f.dir,'cloud-session.json')),'nothing is kept before a sign-in succeeds')
+  await assert.rejects(client.login('me@example.com','000000'),{code:'CLOUD_CODE_LOCKED'})
+  await assert.rejects(client.login('free@example.com','123456'),{code:'CLOUD_NO_PLAN'})
+  assert.equal(client.status().state,'ok','a refused sign-in is not a data outage')
+  await assert.rejects(readFile(join(f.dir,'cloud-key.json')),'nothing is kept before a sign-in succeeds')
   const signed=await client.login('me@example.com','123456')
-  assert.equal(signed.plan,'pro')
-  assert.equal(client.email,'me@example.com')
-  assert.equal(client.keyed,true)
+  assert.equal(signed.plan,'pro');assert.equal(signed.planName,'专业版');assert.equal(signed.marketList,true)
+  assert.equal(client.email,'m****@example.com','the masked address from the service, not the typed one')
+  assert.equal(client.keyed,true);assert.equal(client.ownKey,true)
+  assert.deepEqual(JSON.parse(await readFile(join(f.dir,'cloud-key.json'),'utf8')),{key:loginKey,email:'m****@example.com'})
   const device=JSON.parse(await readFile(join(f.dir,'cloud-device.json'),'utf8')).deviceId
-  assert.ok(f.seen.filter(s=>s.path.startsWith('/v1/auth/')).every(s=>s.device===device))
-  // A restart picks the session up, and it wins over an operator key.
+  assert.ok(f.seen.filter(s=>s.path.startsWith('/v1/login/')).every(s=>s.device===device))
+  // A restart picks the key up, and it wins over an operator key.
   const later=cloudClient({url:f.url,directory:f.dir,key:'operator-key-0123456789'})
   await later.get('/v1/stock_basic',{})
-  assert.equal(f.seen.at(-1).auth,'Bearer '+token)
-  assert.equal(later.email,'me@example.com')
+  assert.equal(f.seen.at(-1).auth,'Bearer '+loginKey)
+  assert.equal(later.email,'m****@example.com')
   assert.equal((await later.refreshAccount()).remaining,180)
   assert.equal(await later.upgradeUrl(),f.url+'/upgrade?device='+device)
   await later.logout()
-  assert.equal(f.seen.findLast(s=>s.path==='/v1/auth/logout').auth,'Bearer '+token)
-  assert.equal(later.email,undefined)
+  assert.equal(later.email,undefined);assert.equal(later.ownKey,false)
   await later.get('/v1/stock_basic',{})
   assert.equal(f.seen.at(-1).auth,'Bearer operator-key-0123456789')
-  await assert.rejects(readFile(join(f.dir,'cloud-session.json')))
+  await assert.rejects(readFile(join(f.dir,'cloud-key.json')))
+  // Pasting a key from the purchase page.
+  await assert.rejects(later.activate('short'),{code:'CLOUD_KEY_INVALID'})
+  await assert.rejects(later.activate('ta_live_wrongwrongwrongwrongwrong00'),{code:'CLOUD_AUTH_FAILED'})
+  await assert.rejects(later.activate('ta_live_fullfullfullfullfullfull0000'),{code:'CLOUD_DEVICE_LIMIT'})
+  await assert.rejects(readFile(join(f.dir,'cloud-key.json')),'a refused key is not kept')
+  assert.equal((await later.activate(pastedKey)).plan,'pro')
+  assert.equal(JSON.parse(await readFile(join(f.dir,'cloud-key.json'),'utf8')).key,pastedKey)
   assert.equal(await cloudClient({url:undefined}).upgradeUrl(),undefined)
+})
+
+test('the free period and an early-user discount come from the service; a full account stops data calls for a while',async t=>{
+  let full=true
+  const f=await fakeCloud(t,url=>{
+    if(url.pathname==='/v1/account')return [200,{code:0,data:{plan:'promo',plan_name:'限时免费<b>',limit:50,remaining:50,promo:true,purchasable:false,
+      early_user:true,early_user_discount_percent:30,reset_at:'2026-03-10T00:00:00+08:00',expires_at:null}}]
+    return full?[403,{code:'DEVICE_LIMIT'}]:[200,table(['ts_code','name'],[])]
+  })
+  const client=cloudClient({url:f.url,directory:f.dir,key:'operator-key-0123456789',clock:()=>Date.parse('2026-03-09T08:00:00Z')})
+  const promo=await client.refreshAccount()
+  assert.deepEqual({plan:promo.plan,name:promo.planName,promo:promo.promo,buy:promo.purchasable,early:promo.earlyUser,pct:promo.discountPercent},
+    {plan:'promo',name:'限时免费',promo:true,buy:false,early:true,pct:30})
+  await assert.rejects(client.get('/v1/stock_basic',{}),{code:'CLOUD_DEVICE_LIMIT'})
+  full=false
+  const calls=f.seen.length
+  await assert.rejects(client.get('/v1/stock_basic',{}),{code:'CLOUD_DEVICE_LIMIT'})
+  assert.equal(f.seen.length,calls,'no new request while resting')
 })
