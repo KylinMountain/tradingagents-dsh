@@ -57,6 +57,13 @@ export const terminalCss = `
   .phase-status{display:flex;align-items:center;gap:6px}.phase-status i{width:11px;height:11px;flex:0 0 11px;background:var(--muted);opacity:.65;border-radius:50%}
   .phase-status i.done{width:9px;flex-basis:9px;height:5px;background:transparent;border-left:2px solid var(--accent);border-bottom:2px solid var(--accent);border-radius:0;transform:translateY(-1px) rotate(-45deg);opacity:1}.phase-status i.live{background:var(--accent);opacity:1}
   .receipts{color:var(--muted);font-size:12px}.receipts summary{cursor:pointer}
+  .activity{list-style:none;padding:0;margin:6px 0 0;display:grid;gap:6px}
+  .activity>li{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline}
+  .activity time{font-variant-numeric:tabular-nums;opacity:.75}
+  .activity>li[data-live]>span{color:var(--ink);font-weight:600}
+  .activity .excerpt{flex-basis:100%;color:var(--ink);opacity:.85;quotes:none;padding-left:10px;border-left:2px solid var(--line)}
+  .tool-calls{flex-basis:100%;list-style:none;padding:0 0 0 10px;margin:0;display:grid;gap:2px}
+  .tool-calls pre{margin:4px 0 0;white-space:pre-wrap;word-break:break-all;font-size:11px}
   .finished{padding:16px 0;border-top:1px solid var(--line)}
   .publication{border-bottom:1px solid var(--line);padding:14px 0}.publication h3{margin-bottom:5px}.publication .report{font-size:15px}
   .publication-evidence,.publication-limits{margin-top:13px;border-top:1px solid var(--line);padding-top:10px}.publication-limits ul{margin:6px 0 0;padding-inline-start:17px;overflow-wrap:anywhere}

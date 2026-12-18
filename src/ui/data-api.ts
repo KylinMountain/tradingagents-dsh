@@ -3,9 +3,11 @@ import type {TerminalChart} from './TradingTerminal'
 export type SavedChart=TerminalChart&{lastBarDate:string;snapshotVersion?:string}
 export const MAX_PACKET_BYTES=48_000
 export type Snapshot={symbol:string;asOf:string;version:string;importedAt:string;source:'operator'|'import'|'baostock';coverage:Record<string,'available'|'missing'>;hasChart:boolean}
-export type DataView={configured:boolean;sourceConfigured:boolean;bars:{configured:boolean;source:string|null};latest:Snapshot|null;snapshots:readonly Snapshot[];lastAttempt:null|{at:string;status:string;code?:string;activeSnapshot?:Pick<Snapshot,'symbol'|'asOf'|'version'>}}
-export type DataAction={action:'sync'}|{action:'import';packet:unknown}
-const messages:Record<string,string>={EVIDENCE_UNAVAILABLE:'缺少匹配同一标的和截至日期的授权证据。',MARKET_INVALID_INPUT:'请检查股票代码和截至日期。',DATA_NOT_CONFIGURED:'请先在 DSH 设置数据保存位置。',SOURCE_NOT_CONFIGURED:'请先在 DSH 设置本地投研资料文件。',INVALID_PACKET:'快照未通过校验，请检查授权 JSON 格式。',SOURCE_UNAVAILABLE:'配置的本地源无法读取。',INVALID_INPUT:'提交内容无效。',DATA_CAPACITY:'快照库已满（128 份），本次未写入；已有快照保留。',FORBIDDEN:'当前会话无权访问数据管理。',DATA_UNAVAILABLE:'暂时无法读取 DSH 的数据目录。',OWNER_REQUIRED:'当前会话无权访问数据管理。',UNAUTHORIZED:'当前会话无权访问数据管理。'}
+export type MarketSyncRun={at:string;trigger:'schedule'|'manual';status:'done'|'failed';date?:string;listed?:number;saved?:number;skipped?:number;failed?:number;complete?:boolean;code?:string}
+export type MarketSync={available:boolean;enabled:boolean;time:string;running:boolean;last:MarketSyncRun|null}
+export type DataView={configured:boolean;sourceConfigured:boolean;bars:{configured:boolean;source:string|null};marketSync:MarketSync;latest:Snapshot|null;snapshots:readonly Snapshot[];lastAttempt:null|{at:string;status:string;code?:string;activeSnapshot?:Pick<Snapshot,'symbol'|'asOf'|'version'>}}
+export type DataAction={action:'sync'}|{action:'import';packet:unknown}|{action:'market_schedule';enabled:boolean;time:string}|{action:'market_sync'}
+const messages:Record<string,string>={EVIDENCE_UNAVAILABLE:'缺少匹配同一标的和截至日期的授权证据。',MARKET_INVALID_INPUT:'请检查股票代码和截至日期。',DATA_NOT_CONFIGURED:'请先在 DSH 设置数据保存位置。',SOURCE_NOT_CONFIGURED:'请先在 DSH 设置本地投研资料文件。',INVALID_PACKET:'快照未通过校验，请检查授权 JSON 格式。',SOURCE_UNAVAILABLE:'配置的本地源无法读取。',INVALID_INPUT:'提交内容无效。',DATA_CAPACITY:'快照库已满（128 份），本次未写入；已有快照保留。',FORBIDDEN:'当前会话无权访问数据管理。',DATA_UNAVAILABLE:'暂时无法读取 DSH 的数据目录。',OWNER_REQUIRED:'当前会话无权访问数据管理。',UNAUTHORIZED:'当前会话无权访问数据管理。',MARKET_SYNC_UNAVAILABLE:'当前日线来源不支持全市场同步。',MARKET_SYNC_RUNNING:'全市场同步正在进行，请稍后。',MARKET_SOURCE_UNAVAILABLE:'行情源暂时读不到，已有缓存不受影响。',MARKET_NOT_CLOSED:'行情源给的是还没收盘的数据，本次没有存。16:00 以后再同步。'}
 export class DataRefusal extends Error {readonly code:string
   constructor(code:string){super(Object.hasOwn(messages,code)?messages[code]:'DSH 未确认这次操作。');this.code=code}
   get denied(){return ['UNAUTHORIZED','OWNER_REQUIRED','FORBIDDEN'].includes(this.code)}
@@ -13,6 +15,16 @@ export class DataRefusal extends Error {readonly code:string
 const obj=(v:unknown):Record<string,unknown>|null=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null
 const str=(v:unknown):v is string=>typeof v==='string'
 const statuses=['saved','unchanged','historical_duplicate','failed']
+const count=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0?v:undefined
+const syncTime=(v:unknown):v is string=>str(v)&&/^(?:1[6-9]|2[0-3]):[0-5]\d$/.test(v)
+export function parseMarketSync(raw:unknown):MarketSync{
+  const m=obj(raw), l=obj(m?.last)
+  const last:MarketSyncRun|null=l&&str(l.at)&&Number.isFinite(Date.parse(l.at))&&(l.trigger==='schedule'||l.trigger==='manual')&&(l.status==='done'||l.status==='failed')
+    ?{at:l.at,trigger:l.trigger,status:l.status,date:str(l.date)&&/^\d{4}-\d\d-\d\d$/.test(l.date)?l.date:undefined,
+      listed:count(l.listed),saved:count(l.saved),skipped:count(l.skipped),failed:count(l.failed),
+      complete:typeof l.complete==='boolean'?l.complete:undefined,code:str(l.code)?l.code:undefined}:null
+  return {available:m?.available===true,enabled:m?.enabled===true,time:syncTime(m?.time)?m.time:'16:30',running:m?.running===true,last}
+}
 export function parseDataView(raw:unknown):DataView {
   const v=obj(raw)
   if(!v||v.ok!==true||typeof v.configured!=='boolean'||typeof v.sourceConfigured!=='boolean')throw new Error('DSH 返回了无法核实的数据状态。')
@@ -40,7 +52,14 @@ export function parseDataView(raw:unknown):DataView {
     }
   }
   const lastAttempt=a&&str(a.at)&&Number.isFinite(Date.parse(a.at))&&str(a.status)&&statuses.includes(a.status)?{at:a.at,status:a.status,code:str(a.code)?a.code:undefined,activeSnapshot}:null
-  return {configured:v.configured,sourceConfigured:v.sourceConfigured,bars,latest,snapshots,lastAttempt}
+  return {configured:v.configured,sourceConfigured:v.sourceConfigured,bars,marketSync:parseMarketSync(v.marketSync),latest,snapshots,lastAttempt}
+}
+export function marketRunText(run:MarketSyncRun){
+  const head=new Date(run.at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})+' · '+(run.trigger==='schedule'?'定时':'手动')+'同步'
+  if(run.status==='failed')return head+'没有完成：'+new DataRefusal(run.code??'').message
+  return head+'完成：'+(run.date?run.date+' 收盘数据，':'')+'存入 '+(run.saved??0)+' 只'+
+    (run.listed!==undefined?'（行情源列出 '+run.listed+' 只，停牌或无效的跳过）':'')+
+    (run.failed?'，'+run.failed+' 只写入失败':'')+(run.complete===false?'，中途停止':'')+'。'
 }
 export function createDataClient(request:typeof fetch=(url,options)=>fetch(url,options)){
   async function call(action?:DataAction,signal?:AbortSignal) {

@@ -7,13 +7,16 @@ export type TerminalProduct = Readonly<{
   evidenceIds:readonly string[]; limitations?:readonly string[]; role?:string; revision?:number;
 }>
 export type TerminalAnalyst = Readonly<{role:string; status:string; taskId?:string; revision?:number}>
-export type TerminalEvent = Readonly<{id:string; kind:string; at:string; taskId?:string; role?:string; stage?:string}>
+export type TerminalEvent = Readonly<{id:string; kind:string; at:string; taskId?:string; role?:string; stage?:string;
+  round?:number; excerpt?:string; source?:string; bars?:number; through?:string}>
+export type TerminalToolCall = Readonly<{name:string; input:string; done:boolean}>
+export type TerminalLive = Readonly<{role:string; since?:string; tools:readonly TerminalToolCall[]}>
 export type ChartBar = Readonly<{date:string;open:number;high:number;low:number;close:number;volume:number}>
 export type TerminalChart = Readonly<{symbol:string;asOf:string;source:string;adjustment:string;bars:readonly ChartBar[]}>
 export type TerminalRun = TerminalRunSummary & Readonly<{
   stage:string; outcome?:string; nativePhase?:{stage:string;taskId:string;status:string;revision:number}; evidenceVersion?:string; pendingRoles?:readonly string[];
   evidence?:readonly TerminalEvidence[]; products?:readonly TerminalProduct[]; tasks?:readonly {id:string; title:string; status:string; revision:number}[];
-  chart?:TerminalChart|null; researchQuestion?:string; analysts?:readonly TerminalAnalyst[]; timeline?:readonly TerminalEvent[];
+  chart?:TerminalChart|null; researchQuestion?:string; analysts?:readonly TerminalAnalyst[]; timeline?:readonly TerminalEvent[]; live?:TerminalLive|null;
   report?: {kind:'published';outcome:string;synthesis:TerminalProduct;risk:TerminalProduct}|null;
 }>
 export type TerminalSubject = Readonly<{symbol:string;name:string;asOf?:string}>

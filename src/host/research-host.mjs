@@ -42,6 +42,10 @@ function validDate(s){
   const date=new Date(s)
   return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===s
 }
+const clip=(text,max)=>{
+  const flat=typeof text==='string'?text.replace(/\s+/g,' ').trim():''
+  return flat.length>max?flat.slice(0,max-1)+'…':flat
+}
 function record(row,kind,details={}){
   row.timeline??=[]
   row.timeline.push({id:String(row.timeline.length+1),kind,at:new Date().toISOString(),...details})
@@ -219,7 +223,14 @@ async function stockIndex(config,data){
 // Research evidence packets are imported or read on request. Daily bars are
 // not synchronised ahead of time: they are read through the bar cache when a
 // chart or a study needs them, and only missing closed days are fetched.
-export function createDataStore(config,bars){
+const syncTimePattern=/^(?:1[6-9]|2[0-3]):[0-5]\d$/
+const defaultSyncTime='16:30'
+function shanghaiClock(ms){
+  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Shanghai',weekday:'short',
+    hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(ms)).map(p=>[p.type,p.value]))
+  return {day:dayOf(ms),time:parts.hour+':'+parts.minute,weekend:parts.weekday==='Sat'||parts.weekday==='Sun'}
+}
+export function createDataStore(config,bars,{clock=Date.now}={}){
   const base=config.dataDirectory??(typeof config.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)
     ?join(config.receiptDirectory,'data'):undefined)
   const configured=typeof base==='string'&&isAbsolute(base)
@@ -237,10 +248,16 @@ export function createDataStore(config,bars){
     await writeFile(tmp,JSON.stringify(db),{flag:'wx',mode:0o600,flush:true})
     await rename(tmp,path)
   }
+  // Optional whole-market sync: off until the owner turns it on. It only warms
+  // the same per-symbol cache that on-demand reads use.
+  let running=false,stopSync
+  const settings=db=>({enabled:db.marketSync?.enabled===true,
+    time:typeof db.marketSync?.time==='string'&&syncTimePattern.test(db.marketSync.time)?db.marketSync.time:defaultSyncTime})
   function view(db){
     const snapshots=db.entries.map(({metadata})=>metadata).reverse()
     return {ok:true,configured,sourceConfigured,
       bars:{configured:!!bars?.configured(),source:bars?.source??null},
+      marketSync:{available:!!bars?.canSnapshot?.(),...settings(db),running,last:db.marketSyncLast??null},
       latest:snapshots[0]??null,snapshots,lastAttempt:db.lastAttempt,
       lastSuccess:snapshots[0]?.importedAt??null,lastFailure:db.lastFailure??null}
   }
@@ -269,6 +286,18 @@ export function createDataStore(config,bars){
       source='operator'
     }else if(value?.action==='import'&&Object.keys(value).sort().join()==='action,packet'){
       raw=value.packet;source='import'
+    }else if(value?.action==='market_schedule'&&Object.keys(value).sort().join()==='action,enabled,time'){
+      if(typeof value.enabled!=='boolean'||typeof value.time!=='string'||!syncTimePattern.test(value.time))
+        return {ok:false,code:'INVALID_INPUT'}
+      if(value.enabled&&!bars?.canSnapshot?.())return {ok:false,code:'MARKET_SYNC_UNAVAILABLE'}
+      db.marketSync={enabled:value.enabled,time:value.time}
+      await write(db)
+      return view(db)
+    }else if(value?.action==='market_sync'&&Object.keys(value).length===1){
+      if(!bars?.canSnapshot?.())return {ok:false,code:'MARKET_SYNC_UNAVAILABLE'}
+      if(running)return {ok:false,code:'MARKET_SYNC_RUNNING'}
+      startSync('manual')
+      return view(db)
     }else return {ok:false,code:'INVALID_INPUT'}
     const packet=packetFor(source==='operator'?operatorPacket(raw):raw,{strictChart:source==='import'})
     if(!packet||(raw.chart!=null&&!packet.chart))return fail('INVALID_PACKET')
@@ -287,8 +316,44 @@ export function createDataStore(config,bars){
     await write(db)
     return view(db)
   }
+  function startSync(trigger){
+    running=true
+    const controller=new AbortController()
+    stopSync=()=>controller.abort()
+    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(15*60_000)])
+    const done=(async()=>{
+      let result
+      try{result=await bars.syncMarket(signal)}catch{result={ok:false,code:'MARKET_SOURCE_UNAVAILABLE'}}
+      const {ok,...rest}=result
+      const last={at:new Date(clock()).toISOString(),trigger,status:ok?'done':'failed',...rest}
+      await queued(async()=>{const db=await read();db.marketSyncLast=last;await write(db)}).catch(()=>{})
+      return last
+    })().finally(()=>{running=false;stopSync=undefined})
+    return done
+  }
+  function queued(work){
+    const task=tail.then(work)
+    tail=task.catch(()=>{})
+    return task
+  }
   return {
     async view(){return view(await read())},
+    /**
+     * Called about once a minute. Runs the whole-market sync at most once a
+     * Shanghai day, on weekdays, at or after the configured time. The day is
+     * claimed before the work starts, so a crash never repeats it, and a
+     * missed day is not caught up later.
+     */
+    async tick(){
+      if(!configured||running||!bars?.canSnapshot?.())return
+      const db=await read()
+      const {enabled,time}=settings(db)
+      const now=shanghaiClock(clock())
+      if(!enabled||now.weekend||now.time<time||db.marketSyncDay===now.day)return
+      await queued(async()=>{const latest=await read();latest.marketSyncDay=now.day;await write(latest)})
+      return startSync('schedule')
+    },
+    stop(){stopSync?.()},
     async stockRows(){return (await read()).entries.map(({packet})=>({symbol:packet.symbol,asOf:packet.asOf}))},
     async packet(input){
       const entry=(await read()).entries.findLast(({packet})=>packet.symbol===input.symbol&&packet.asOf===input.asOf)
@@ -302,11 +367,7 @@ export function createDataStore(config,bars){
       if(!rows?.length)return null
       return {symbol,asOf:rows.at(-1).date,source:result.source,adjustment:result.adjustment,bars:rows}
     },
-    change(value){
-      const task=tail.then(()=>change(value))
-      tail=task.catch(()=>{})
-      return task
-    },
+    change(value){return queued(()=>change(value))},
   }
 }
 async function permittedNativeModel(ctx,config) {
@@ -463,6 +524,33 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
     const {chart,chartAcceptedAt,...packet}=evidence
     return {...packet,chart:await displayChart(input,{chart,chartAcceptedAt})}
   }
+  // What the working role agent has called so far, for the owner to follow.
+  // Best effort: a slow or unreadable log just shows no calls.
+  async function childTools(sessionId){
+    try{
+      const signal=AbortSignal.timeout(800)
+      const native=ctx.sessionController
+      const state=await native.state({sessionId},signal)
+      if(!Number.isSafeInteger(state?.cursor))return []
+      const page=await native.events({address:{kind:'session',sessionId},throughSeq:state.cursor,maxMessages:64},signal)
+      const calls=[],byId=new Map()
+      for(const {event} of page?.records??[]){
+        const data=event?.data
+        if(event?.type==='assistant/message'&&Array.isArray(data?.message?.content)){
+          for(const part of data.message.content){
+            if(part?.type!=='tool-call'||typeof part.name!=='string')continue
+            const call={name:clip(part.name,60),input:clip(typeof part.arguments==='string'?part.arguments:JSON.stringify(part.arguments??{}),200),done:false}
+            calls.push(call)
+            if(typeof part.id==='string')byId.set(part.id,call)
+          }
+        }else{
+          const ref=data?.toolCallId??data?.callId
+          if(typeof ref==='string'&&byId.has(ref))byId.get(ref).done=true
+        }
+      }
+      return calls.slice(-8)
+    }catch{return []}
+  }
   const active=new Set()
   const reconciling=new Map()
   const starting=new Map()
@@ -519,6 +607,8 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         rootSessionId:randomUUID(),evidenceVersion:run?.evidenceVersion??hash({symbol:evidence.symbol,asOf:evidence.asOf,version:evidence.version,items:evidence.items}),status:'starting',run,stageTasks:{},roleTasks:{},timeline:[],chart:evidence.chart,snapshotSha256:evidence.snapshotSha256}
       row.subjectFingerprint=hash(subjectFor(row))
       record(row,'reserved')
+      record(row,evidence.chart?'chart_ready':'chart_missing',evidence.chart?{
+        source:clip(evidence.chart.source,40),bars:evidence.chart.bars.length,through:evidence.chart.bars.at(-1).date}:{})
       if(!await store.reserve(runId,row))return replay(await store.read(runId),input)
       let settleStart,promptSent=false
       starting.set(runId,new Promise(resolve=>{settleStart=resolve}))
@@ -603,7 +693,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         })
         if(stageTask.status==='pending'){
           stageTask=await mutate(root,stageTask,'claim')
-          record(row,'stage_claimed',{stage:assignment.stage,taskId:stageId,revision:stageTask.revision})
+          record(row,'stage_claimed',{stage:assignment.stage,taskId:stageId,revision:stageTask.revision,round:assignment.revision})
         }
         if(stageTask.status!=='in_progress')throw Error('Native stage does not admit work')
         const roleTask=await ctx.agentTeams.createTask(root,{
@@ -635,18 +725,20 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
           const child=ctx.agents.get(childId)
           if(!child)throw Error('Native role unavailable for task claim')
           const claimed=await mutate(child,roleTask,'claim')
-          record(row,'role_claimed',{stage:assignment.stage,taskId:roleTask.id,role:assignment.role,revision:claimed.revision})
+          record(row,'role_claimed',{stage:assignment.stage,taskId:roleTask.id,role:assignment.role,revision:claimed.revision,round:assignment.revision})
           await store.write(runId,row)
           const settled=await activation.result
           const output=settled.output?.filter(block=>block.type==='text')
           if(settled.stopReason!=='completed'||output?.length!==1)throw Error('Missing native role receipt')
-          const updated=domain.acceptProduct(row.run,assignment,JSON.parse(output[0].text))
+          const product=JSON.parse(output[0].text)
+          const updated=domain.acceptProduct(row.run,assignment,product)
           // Review provenance is the actual managed child, not a claimed name
           // in its content. Persist accepted products before completing CAS.
           row.pendingChild.validatedReceipt=updated.receipts.at(-1)
           await store.write(runId,row)
           const completed=await mutate(root,claimed,'complete')
-          record(row,'role_published',{stage:assignment.stage,taskId:roleTask.id,role:assignment.role,revision:completed.revision})
+          record(row,'role_published',{stage:assignment.stage,taskId:roleTask.id,role:assignment.role,revision:completed.revision,
+            round:assignment.revision,excerpt:clip(product.text??product.proposal?.summary??'',120)})
           const next=domain.nextAssignments(updated)[0]
           // On a Trader revision the original Proposal group stays complete;
           // revision role tasks are their own native receipts.
@@ -779,7 +871,12 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         return {role,taskId:binding?.taskId,status:task?.status??(binding?'unavailable':'not_started'),revision:task?.revision}
       })
       const uncertain=((!subjectBound(row)&&row.status==='queued') || (row.pendingChild&&!active.has(runId)) || (row.status==='starting'&&!starting.has(runId)))
-      return {...receipt(row),status:row.status==='failed'?'failed':uncertain?'reconciliation_needed':settled?'completed':tasks.some(task=>task.status==='in_progress')?'running':row.status==='completed'?'unavailable':row.status,
+      const working=row.pendingChild?.childId&&active.has(runId)?{
+        role:row.pendingChild.role,
+        since:row.timeline?.findLast(e=>e.kind==='role_claimed'&&e.taskId===row.pendingChild.taskId)?.at,
+        tools:await childTools(row.pendingChild.childId),
+      }:null
+      return {...receipt(row),live:working,status:row.status==='failed'?'failed':uncertain?'reconciliation_needed':settled?'completed':tasks.some(task=>task.status==='in_progress')?'running':row.status==='completed'?'unavailable':row.status,
         tasks,stage:view?.stage,nativePhase,outcome:settled?view.status:undefined,pendingRoles:view?.pendingRoles,evidence:row.run?.evidence??[],
         products,report,analysts,snapshotSha256:row.snapshotSha256,timeline:row.timeline??[],evidencePlan:row.run?{status:'authorized',version:row.evidenceVersion,items:row.run.evidence}:undefined,researchQuestion:subjectBound(row)?row.researchQuestion:undefined,chart:row.chart??null}
 
@@ -842,6 +939,12 @@ async function body(req,max=8192) {
 export function mountResearchRoute(ctx,config,domain,bars) {
   const data=createDataStore(config??{},bars)
   const service=createResearchService(ctx,config,{domain,data})
+  // Only checks the owner's whole-market schedule; does nothing while it is off.
+  const tick=()=>void data.tick().catch(()=>{})
+  const timer=setInterval(tick,60_000)
+  timer.unref?.()
+  const first=setTimeout(tick,5_000)
+  first.unref?.()
   const disposeConversation=mountConversationRoute(ctx,config,service,{authorizeModel:permittedNativeModel,body,respond})
   const disposeData=ctx.webServer.register({kind:'exact',path:dataPath,auth:'required',async handler(req,res,peer){
     if(peer?.principal?.kind!=='owner')return respond(res,403,{ok:false,code:'OWNER_REQUIRED'})
@@ -917,5 +1020,6 @@ export function mountResearchRoute(ctx,config,domain,bars) {
       return respond(res,503,{ok:false,code:'HOST_STATE_UNAVAILABLE',retrySafe:false})
     }
   }})
-  return ()=>{disposeConversation?.();disposeData?.();disposeResolver?.();disposeRoute?.();disposeTool?.()}
+  return ()=>{clearInterval(timer);clearTimeout(first);data.stop()
+    disposeConversation?.();disposeData?.();disposeResolver?.();disposeRoute?.();disposeTool?.()}
 }

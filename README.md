@@ -36,8 +36,8 @@ npm pack --offline --ignore-scripts
 | Data | How it works |
 | --- | --- |
 | **Research evidence** | Import an authorized JSON packet for the stock and date, or read a configured local file. Prices alone do not start a study. |
-| **Daily price bars** | Read on demand through a local per-symbol cache: cached days are reused and only missing closed days are fetched. No sync step or timer. Today's bar arrives the next day; this is not a live feed. |
-| **Vendor data** | The [source checkout includes export adapters](https://github.com/KylinMountain/tradingagents-dsh/blob/main/providers/README.md) for BaoStock, AKShare and Tushare. BaoStock is also the [built-in on-demand source](docs/setup.md#data-management) for chart bars. AKShare and Tushare are not live-verified plugin feeds; Tushare needs its own data permission. |
+| **Daily price bars** | Work out of the box from Eastmoney's public endpoints, with no Python or account. Read on demand through a local per-symbol cache: cached days are reused and only missing closed days are fetched. An optional daily whole-market sync can warm the cache after the close. This is not a live feed. |
+| **Vendor data** | The [source checkout includes export adapters](https://github.com/KylinMountain/tradingagents-dsh/blob/main/providers/README.md) for BaoStock, AKShare and Tushare. BaoStock can be [selected instead of Eastmoney](docs/setup.md#optional-source-baostock) for chart bars. AKShare and Tushare are not live-verified plugin feeds; Tushare needs its own data permission. |
 
 TradingAgents does research only. It does not place orders.
 

@@ -93,22 +93,23 @@ Deterministic model adapters are not distributed in this repository or its tarba
 
 ### Data management
 
-Daily price bars are read on demand. There is no directory to configure, no
-sync button for prices and no timer. When a chart preview or a new research
-run needs bars for a symbol, the host reads its local cache first and asks the
-configured provider only for the date ranges that are still missing.
+Daily price bars work out of the box. Nothing needs to be installed or
+configured: when a chart preview or a new research run needs bars for a symbol,
+the host reads its local cache first and asks the provider only for the date
+ranges that are still missing.
 
 - **Where:** one JSON file per symbol under `bars/<source>/<SYMBOL>.json` in the
   private data directory (`dataDirectory`, or `receiptDirectory/data` by default).
   Keep it outside the agent workspace and use one DSH Web Host per directory.
-- **Only closed days:** the cache never stores a day later than yesterday in
-  Shanghai, so today's bar becomes available the next day. A range that the
-  provider returned is marked covered; the last three days stay open until a bar
-  for them arrives, so a late publication is picked up on the next read.
+- **Only closed days:** with the default source a day is stored once it is after
+  16:00 in Shanghai that day (the close is 15:00; STAR after-hours trading ends
+  at 15:30). With BaoStock, today's bar becomes available the next day. A range
+  the provider returned is marked covered; the last three days stay open until a
+  bar for them arrives, so a late publication is picked up on the next read.
 - **Only missing ranges:** requests are split into windows the provider accepts
-  (at most 300 calendar days for BaoStock) and run one at a time. A failed,
-  empty or invalid response keeps what is already cached and shows the chart as
-  unavailable or partial; no bar is synthesized or carried forward.
+  and run one at a time. A failed, empty or invalid response keeps what is
+  already cached and shows the chart as unavailable or partial; no bar is
+  synthesized or carried forward.
 - **Pinned per run:** a research run captures the chart it was admitted with into
   its receipt. Later cache updates never change an earlier run. The chart is
   shown to the owner and is not given to the models.
@@ -116,11 +117,39 @@ configured provider only for the date ranges that are still missing.
 **数据管理 → 查看日线** reads the chart for one symbol and date through the same
 cache, without creating a Session, using a model or launching a run.
 
-The built-in provider is BaoStock (Shanghai and Shenzhen A shares, unadjusted
-daily bars). It needs a dedicated Python environment with BaoStock 0.9.4: set
-`baoStockPython` on the `tradingagents-terminal` row of your DSH Web profile to
-that interpreter's absolute path and restart the host. Without it, charts come
-only from research materials that embed their own bars. The plugin does not
+#### Default source: Eastmoney
+
+The default provider uses Eastmoney's public quote endpoints (the ones its own
+web pages and AKShare use) from Node, with no account, token or Python.
+Shanghai and Shenzhen A shares (main boards, STAR and ChiNext) are supported;
+Beijing is not. Prices are unadjusted; volume is published in lots of 100
+shares and stored in shares. These endpoints are not a documented or
+contracted API: they may throttle, change shape or stop working. The host
+spaces requests at least 300 ms apart, validates every reply and treats
+anything unexpected as missing data. Data and redistribution permissions
+remain the operator's responsibility.
+
+#### Optional whole-market sync
+
+On-demand reads cover single stocks. Under **数据管理 → 全市场同步**, the owner
+can additionally turn on a daily sync and choose a time between 16:00 and 23:59
+Beijing time. It is off until turned on. On weekdays at or after that time it
+pulls the latest session for every listed Shanghai/Shenzhen stock from one paged
+list (about 55 requests, not one per stock) and adds that day to each symbol's
+cache file. Suspended stocks are skipped; one bad row does not affect others,
+and on-demand reads keep running between batches. It runs at most once a
+Shanghai day, claims the day before starting, and does not catch up missed
+days: a missing day is filled on demand when it is needed. **现在同步一次** runs
+it immediately. The timer only runs while the DSH Web Host is open. Only the
+latest session is available this way, so a session that has not closed yet is
+not stored.
+
+#### Optional source: BaoStock
+
+Set `barSource` to `"baostock"` and `baoStockPython` to the absolute path of a
+dedicated Python environment with BaoStock 0.9.4 on the `tradingagents-terminal`
+row of your DSH Web profile, then restart the host. BaoStock has no whole-market
+list, so the whole-market sync is unavailable with it. The plugin does not
 install Python or its libraries, and the browser cannot supply a program path.
 Only the selected symbol and date window are sent to BaoStock, without user
 credentials. The runner is managed through the default local DSH subprocess
@@ -131,15 +160,30 @@ python3 -m venv "$HOME/.local/share/tradingagents-dsh/baostock-venv"
 "$HOME/.local/share/tradingagents-dsh/baostock-venv/bin/python" -m pip install 'baostock==0.9.4'
 ```
 
-To add another source, give `barCache` (`src/host/bar-cache.mjs`) a provider
-with `source`, `adjustment`, `maxDays`, `configured()`, `supports(symbol)` and
-`fetch({symbol, start, end}, signal)` returning validated bars or `null`. Each
-source keeps its own cache folder, so sources are never mixed.
+#### Adding a source
+
+Give `barCache` (`src/host/bar-cache.mjs`) a provider with `source`,
+`adjustment`, `maxDays`, `configured()`, `supports(symbol)` and
+`fetch({symbol, start, end}, signal)` returning validated bars or `null`.
+Optionally add `sameDay: true` if its bars are final after the close, and
+`snapshot(signal)` returning `{date, items:[{symbol, bar}]}` to enable the
+whole-market sync. Each source keeps its own cache folder, so sources are never
+mixed.
 
 `dataDirectoryRoot` and the previous market-directory schedule are no longer
 used and are ignored if still present in a profile or saved catalog. The old
 owner API actions `schedule`, `fetch_baostock` and `set_directory` now return
 `INVALID_INPUT`.
+
+### Research progress
+
+While a study runs, its card shows each step as it happens: the daily bars that
+were read, each stage starting (including the round of the bull/bear debate),
+which role is working and for how long, the tools that role has called (one
+line each, expandable to show the call's input) and a short excerpt of what
+each role handed in. The list collapses into **研究过程** once the study ends.
+It is read from the run receipt and the working role's own session log; it is
+shown to the owner only and never sent to the models.
 
 ### Research materials
 

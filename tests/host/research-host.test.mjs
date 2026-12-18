@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { EventEmitter } from 'node:events'
-import { createResearchService, mountResearchRoute } from '../../src/host/research-host.mjs'
+import { createDataStore, createResearchService, mountResearchRoute } from '../../src/host/research-host.mjs'
 
 const chart={symbol:'600000.SH',asOf:'2026-01-05',source:'SYNTH only',adjustment:'unadjusted',
   bars:[{date:'2026-01-05',open:12,close:13,high:14,low:11,volume:1300}]}
@@ -63,7 +63,7 @@ test('one request reserves one native root, admits the prompt, preserves native 
   const view=await reopened.read(a.receipt.runId)
   assert.equal(view.report,null)
   assert.equal(view.researchQuestion,request.question)
-  assert.deepEqual(view.timeline.map(event=>event.kind),['reserved','native_root_ready','queued'])
+  assert.deepEqual(view.timeline.map(event=>event.kind),['reserved','chart_missing','native_root_ready','queued'])
   assert.ok(view.timeline.every(event=>new Date(event.at).toISOString()===event.at))
   assert.ok(!(await service.list()).some(item=>'researchQuestion' in item))
   assert.ok(!('researchQuestion' in await service.recover(request.requestId)))
@@ -211,7 +211,13 @@ test('root stops until a same-root, claim-bound native role delivers each typed 
     task.revision++
     return {...task}
   }
-  const started=[]
+  const started=[],during=[]
+  ctx.sessionController.state=async()=>({cursor:2})
+  ctx.sessionController.events=async({address})=>({records:[
+    {event:{type:'assistant/message',data:{message:{content:[{type:'text',text:'checking'},
+      {type:'tool-call',id:'c1',name:'team_task_get',arguments:'{"taskId":"task-5"}'}]}}}},
+    {event:{type:'tool/result',data:{toolCallId:'c1',sessionId:address.sessionId}}},
+  ]})
   let subject=request.question
   ctx.subagents={
     async startActivation(spec){
@@ -233,6 +239,7 @@ test('root stops until a same-root, claim-bound native role delivers each typed 
       }}:assignment.role==='risk_judge'?{kind:'judgment',verdict:assignment.revision===1?'revise':'reject',text:'Insufficient evidence. '+subject,evidenceIds,limitations:['No confirming event: '+subject]}:
         {kind:'report',text:'Report from '+assignment.role+' '+subject,evidenceIds}
       return {childId:child.id,get result(){
+        if(!during.length)during.push(service.read(assignment.runId))
         live.delete(child.id)
         return Promise.resolve({stopReason:'completed',output:[{type:'text',text:JSON.stringify(product)}]})
       },async dispose(){live.delete(child.id)}}
@@ -259,6 +266,15 @@ test('root stops until a same-root, claim-bound native role delivers each typed 
   assert.equal(view.report.synthesis.role,'research_manager')
   assert.ok(view.analysts.every(item=>item.status==='completed'&&item.taskId&&item.revision===3))
   assert.ok(view.timeline.filter(e=>e.kind==='role_published').every(item=>item.revision===3))
+  // While a role works, the owner sees who it is and what it has called.
+  const working=await during[0]
+  assert.equal(working.live.role,started[0].role)
+  assert.ok(working.live.since)
+  assert.deepEqual(working.live.tools,[{name:'team_task_get',input:'{"taskId":"task-5"}',done:true}])
+  assert.equal(view.live,null)
+  const published=view.timeline.filter(e=>e.kind==='role_published')
+  assert.ok(published.every(e=>e.excerpt.length>0&&e.excerpt.length<=120&&Number.isSafeInteger(e.round)))
+  assert.ok(view.timeline.filter(e=>e.kind==='stage_claimed').every(e=>Number.isSafeInteger(e.round)))
   assert.ok(view.timeline.filter(e=>e.kind==='role_claimed').every(item=>item.revision===2))
   assert.ok(view.products.every(product=>product.text.endsWith(subject)))
   assert.deepEqual(new Set(view.products.map(p=>p.stage)),new Set(['analyst','research','trader','risk']))
@@ -535,4 +551,52 @@ test('a reservation left by a crash ends only on an authoritative missing root',
   assert.deepEqual(await createResearchService(ctx,config).settleStopped(receipt.runId),{status:'failed',code:'NATIVE_START_FAILED'})
   assert.equal((await service.read(receipt.runId)).status,'failed')
   assert.ok(order.some(row=>row[0]==='resolve'))
+})
+
+test('whole-market sync stays off until the owner sets it, runs once a weekday after its time',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'ta-market-'))
+  t.after(async()=>{const fs=await import('node:fs/promises');await fs.rm(dir,{recursive:true,force:true})})
+  const runs=[]
+  let release
+  const bars={configured:()=>true,source:'Eastmoney',canSnapshot:()=>true,
+    async syncMarket(){runs.push(1);await new Promise(r=>{release=r});return {ok:true,date:'2026-03-09',listed:5,saved:4,skipped:1,failed:0,complete:true}}}
+  // Monday 2026-03-09, 16:10 Shanghai
+  let now=Date.parse('2026-03-09T08:10:00Z')
+  const data=createDataStore({dataDirectory:dir},bars,{clock:()=>now})
+  const view=await data.view()
+  assert.deepEqual(view.marketSync,{available:true,enabled:false,time:'16:30',running:false,last:null})
+  await data.tick()
+  assert.equal(runs.length,0)
+  assert.equal((await data.change({action:'market_schedule',enabled:true,time:'15:00'})).code,'INVALID_INPUT')
+  assert.equal((await data.change({action:'market_schedule',enabled:true,time:'16:20',extra:1})).code,'INVALID_INPUT')
+  const set=await data.change({action:'market_schedule',enabled:true,time:'16:20'})
+  assert.deepEqual([set.marketSync.enabled,set.marketSync.time],[true,'16:20'])
+  await data.tick()
+  assert.equal(runs.length,0,'before its time')
+  now=Date.parse('2026-03-09T08:25:00Z')
+  const done=data.tick()
+  await new Promise(r=>setTimeout(r,20))
+  assert.equal(runs.length,1)
+  assert.equal((await data.view()).marketSync.running,true)
+  assert.equal((await data.change({action:'market_sync'})).code,'MARKET_SYNC_RUNNING')
+  release()
+  const last=await done
+  assert.equal(last.status,'done')
+  const after=await data.view()
+  assert.equal(after.marketSync.running,false)
+  assert.deepEqual({...after.marketSync.last,at:undefined},
+    {at:undefined,trigger:'schedule',status:'done',date:'2026-03-09',listed:5,saved:4,skipped:1,failed:0,complete:true})
+  await data.tick()
+  assert.equal(runs.length,1,'once per day')
+  // Saturday: no scheduled run, manual run still allowed.
+  now=Date.parse('2026-03-14T09:00:00Z')
+  await data.tick()
+  assert.equal(runs.length,1)
+  const manual=await data.change({action:'market_sync'})
+  assert.equal(manual.marketSync.running,true)
+  await new Promise(r=>setTimeout(r,20));release()
+  const unavailable=createDataStore({dataDirectory:dir},{configured:()=>true,source:'BaoStock',canSnapshot:()=>false})
+  assert.equal((await unavailable.change({action:'market_sync'})).code,'MARKET_SYNC_UNAVAILABLE')
+  assert.equal((await unavailable.change({action:'market_schedule',enabled:true,time:'17:00'})).code,'MARKET_SYNC_UNAVAILABLE')
+  assert.equal((await unavailable.view()).marketSync.available,false)
 })

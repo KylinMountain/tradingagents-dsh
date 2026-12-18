@@ -2,7 +2,7 @@ import {Chart} from './Chart'
 import React,{useEffect,useRef,useState} from 'react'
 import {
   coverageRows, createDataClient, DataRefusal,
-  MAX_PACKET_BYTES, type DataAction, type DataView, type SavedChart,
+  MAX_PACKET_BYTES, type DataAction, type DataView, marketRunText, type SavedChart,
 } from './data-api'
 import {dataCss} from './data-css'
 const labels:Record<string,string>={market:'日线行情',fundamentals:'公司财报',news:'资讯',smart_money:'资金流',market_analyst:'日线行情',fundamentals_analyst:'公司财报',news_analyst:'资讯',smart_money_analyst:'资金流',social_media_analyst:'舆情',macro_analyst:'宏观与行业',volume_price_analyst:'量价关系'}
@@ -40,6 +40,15 @@ export function DataManager(){
     finally{if(mounted.current&&current.current===request)setLoading(false)}
   }
   useEffect(()=>{mounted.current=true;title.current?.focus();void refresh();return()=>{mounted.current=false;current.current++;readAbort.current?.abort()}},[])
+  const syncing=!!view?.marketSync.running
+  useEffect(()=>{
+    if(!syncing)return
+    const timer=setInterval(()=>{if(!lock.current)void refresh()},3000)
+    return ()=>clearInterval(timer)
+  },[syncing])
+  const [syncEnabled,setSyncEnabled]=useState(false),[syncAt,setSyncAt]=useState('16:30')
+  const syncSaved=view?.marketSync
+  useEffect(()=>{if(syncSaved){setSyncEnabled(syncSaved.enabled);setSyncAt(syncSaved.time)}},[syncSaved?.enabled,syncSaved?.time])
   async function inspectChart(){
     if(!mounted.current||lock.current||!chartSymbol.trim()||!chartDay)return
     lock.current=true;setBusy(true)
@@ -58,7 +67,7 @@ export function DataManager(){
       else setChartNotice(errorText(e))
     }finally{lock.current=false;if(mounted.current)setBusy(false)}
   }
-  async function run(make:()=>Promise<DataAction>|DataAction){
+  async function run(make:()=>Promise<DataAction>|DataAction,describe?:(view:DataView)=>string){
     if(!mounted.current||lock.current)return
     lock.current=true;setBusy(true);setNotice('')
     const request=++current.current;readAbort.current?.abort();setLoading(false)
@@ -70,7 +79,7 @@ export function DataManager(){
       const result=await client.act(input)
       if(!mounted.current||request!==current.current)return
       setView(result);setLoading(false);setError('')
-      setNotice(attemptNames[result.lastAttempt?.status??'']??'没有收到本次资料导入结果。')
+      setNotice(describe?describe(result):attemptNames[result.lastAttempt?.status??'']??'没有收到本次资料导入结果。')
     }catch(e){
       if(!mounted.current||request!==current.current)return
       if(e instanceof DataRefusal&&e.denied){clearDenied(e);return}
@@ -95,7 +104,7 @@ export function DataManager(){
   const ready=coverage.filter(([,status])=>status==='available').length
   const bars=view?.bars
   const barsText=!view?'':!view.configured?'DSH 尚未设置数据保存位置。'
-    :bars?.configured?'日线按需读取：先查本地缓存，缺的已收盘交易日再从 '+bars.source+' 获取并存下。不需要定时同步。'
+    :bars?.configured?'日线按需读取：先查本地缓存，缺的已收盘交易日再从 '+bars.source+' 获取并存下。打开就能用，不需要同步。'
     :'没有接入日线来源。只显示已缓存的日线和资料里自带的 K 线。'
   return <main className="data-manager" data-data-manager aria-busy={loading||busy}>
     <style>{dataCss}</style>
@@ -117,9 +126,23 @@ export function DataManager(){
         <label>截至日期<input type="date" required max={today} value={chartDay} onChange={e=>setChartDay(e.currentTarget.value)}/></label>
         <button disabled={!available} aria-describedby="ta-bars-scope">查看 K 线</button>
       </form>
-      <p className="data-meta">只用已收盘的交易日，最多约 8 个月。今天的日线要等明天才会取。</p>
+      <p className="data-meta">只用已收盘的交易日，最多约 8 个月。东方财富来源下，当天日线 16:00 后可取。</p>
       {chartNotice&&<p className="data-meta" role="status">{chartNotice}</p>}
       {savedChart&&<div data-directory-chart><Chart value={savedChart}/></div>}
+    </section>
+    <section className="data-group" data-market-sync>
+      <div className="data-heading"><h2>全市场同步（可选）</h2></div>
+      <p className="data-meta">每个交易日收盘后，一次拉取沪深全部股票当天的日线，存进同一套缓存。研究时读日线就不用再等。没开就不会运行；漏掉的日子在用到时按需补齐。</p>
+      {view&&!view.marketSync.available?<p className="data-meta">当前日线来源不支持一次拉取全市场。</p>:<>
+        <form className="data-schedule" onSubmit={e=>{e.preventDefault()
+          void run(()=>({action:'market_schedule',enabled:syncEnabled,time:syncAt}),v=>v.marketSync.enabled?'已设为每个交易日 '+v.marketSync.time+' 同步全市场。':'已关闭全市场定时同步。')}}>
+          <label className="data-checkbox"><input type="checkbox" checked={syncEnabled} onChange={e=>setSyncEnabled(e.currentTarget.checked)}/>每个交易日自动同步</label>
+          <label>时间（北京时间）<input type="time" min="16:00" max="23:59" required value={syncAt} onChange={e=>setSyncAt(e.currentTarget.value)}/></label>
+          <button disabled={!available}>保存</button>
+          <button type="button" disabled={!available||syncing} onClick={()=>void run(()=>({action:'market_sync'}),()=>'已开始同步全市场，完成后这里会显示结果。')}>现在同步一次</button>
+        </form>
+        <p className="data-meta" role="status">{syncing?'正在同步全市场…':view?.marketSync.last?marketRunText(view.marketSync.last):view?.marketSync.enabled?'还没有运行过。':''}</p>
+      </>}
     </section>
     <details className="data-group data-snapshots">
       <summary>投研资料</summary>

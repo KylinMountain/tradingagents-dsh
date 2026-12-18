@@ -1,0 +1,58 @@
+import type {TerminalRun} from './terminal-model'
+
+export type ActivityLine = Readonly<{
+  id:string; at?:string; text:string; excerpt?:string; live?:boolean;
+  tools?:readonly {name:string; input:string; done:boolean}[];
+}>
+
+const stageNames:Record<string,string>={analyst:'资料分析',research:'多空辩论',trader:'交易方案',risk:'风控裁决'}
+const toolNames:Record<string,string>={team_task_get:'查看任务',team_task_list:'查看任务列表',ta_research_step:'派出下一位分析师'}
+export const toolLabel=(name:string)=>Object.hasOwn(toolNames,name)?toolNames[name]+' · '+name:name
+
+function stageText(stage:string|undefined,round:number|undefined){
+  const name=stage&&Object.hasOwn(stageNames,stage)?stageNames[stage]:'下一阶段'
+  if(stage==='research'&&round)return round>1?'多空辩论第 '+round+' 轮':'多空辩论第 1 轮'
+  return round&&round>1?name+'（第 '+round+' 次修订）':name
+}
+
+/** Elapsed time as m:ss or h:mm:ss, never negative. */
+export function elapsed(since:string|undefined,now:number){
+  const ms=since?now-Date.parse(since):NaN
+  if(!Number.isFinite(ms)||ms<0)return ''
+  const s=Math.floor(ms/1000),h=Math.floor(s/3600),m=Math.floor(s%3600/60),r=String(s%60).padStart(2,'0')
+  return h?h+':'+String(m).padStart(2,'0')+':'+r:m+':'+r
+}
+
+/**
+ * The research as a list of plain steps, oldest first: what was read, which
+ * stage started, which role is working and what it called, and a short line
+ * of what each role handed in.
+ */
+export function activityLines(run:TerminalRun,label:(role:string)=>string,now=Date.now()):ActivityLine[]{
+  const lines:ActivityLine[]=[]
+  for(const e of run.timeline??[]){
+    const who=e.role?label(e.role):''
+    let text:string|undefined
+    switch(e.kind){
+      case 'reserved':text='已受理研究请求';break
+      case 'chart_ready':text='读取 '+(run.symbol??'')+' 日线 '+(e.bars??0)+' 根'+(e.through?'，截至 '+e.through:'')+(e.source?'（'+e.source+'）':'');break
+      case 'chart_missing':text='没有取到日线，只用投研资料继续';break
+      case 'native_root_ready':text='研究团队就绪';break
+      case 'queued':text='排队等待开始';break
+      case 'stage_claimed':text='开始'+stageText(e.stage,e.round);break
+      case 'role_claimed':text=who+' 开始工作';break
+      case 'role_published':text=who+' 已提交';break
+      case 'stage_completed':text=stageText(e.stage,e.round)+'完成';break
+      case 'completed':text='研究完成';break
+      case 'native_start_failed':text='研究没能启动';break
+      case 'native_ended_without_report':text='研究中途结束，没有报告';break
+    }
+    if(text)lines.push({id:e.id,at:e.at,text,excerpt:e.kind==='role_published'?e.excerpt:undefined})
+  }
+  if(run.live){
+    const time=elapsed(run.live.since,now)
+    lines.push({id:'live',at:run.live.since,live:true,tools:run.live.tools,
+      text:label(run.live.role)+' 正在工作'+(time?' · 已用 '+time:'')})
+  }
+  return lines
+}

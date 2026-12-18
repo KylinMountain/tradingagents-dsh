@@ -38,6 +38,7 @@ const isoDay=(value:unknown):value is string=>{
   return Number.isFinite(date.valueOf())&&date.toISOString().slice(0,10)===value
 }
 const revisionValue=(value:unknown)=>typeof value==='number'&&Number.isSafeInteger(value)&&value>0?value:undefined
+const shortText=(value:unknown,max:number)=>typeof value==='string'&&value.trim()?(value.length>max?value.slice(0,max-1)+'…':value):undefined
 export function parseChart(raw:unknown,symbol:unknown,asOf:unknown):TerminalChart|null{
   const chart=object(raw)
   if(!chart||!nonempty(symbol)||!isoDay(asOf)||chart.symbol!==symbol||chart.asOf!==asOf||
@@ -100,8 +101,17 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
   const timeline=Array.isArray(v.timeline)?v.timeline.flatMap(item=>{
     const row=object(item)
     return row&&nonempty(row.id)&&nonempty(row.kind)&&nonempty(row.at)&&Number.isFinite(Date.parse(row.at))
-      ?[{id:row.id,kind:row.kind,at:row.at,taskId:stringValue(row.taskId),stage:stringValue(row.stage),role:stringValue(row.role)}]:[]
+      ?[{id:row.id,kind:row.kind,at:row.at,taskId:stringValue(row.taskId),stage:stringValue(row.stage),role:stringValue(row.role),
+        round:revisionValue(row.round),excerpt:shortText(row.excerpt,120),source:shortText(row.source,40),
+        bars:revisionValue(row.bars),through:isoDay(row.through)?row.through:undefined}]:[]
   }):[]
+  const rawLive=object(v.live)
+  const live=rawLive&&nonempty(rawLive.role)?{role:rawLive.role,
+    since:typeof rawLive.since==='string'&&Number.isFinite(Date.parse(rawLive.since))?rawLive.since:undefined,
+    tools:(Array.isArray(rawLive.tools)?rawLive.tools:[]).slice(-8).flatMap(item=>{
+      const call=object(item)
+      return call&&nonempty(call.name)&&typeof call.input==='string'?[{name:shortText(call.name,60)!,input:shortText(call.input,200)??'',done:call.done===true}]:[]
+    })}:null
   const tasks=Array.isArray(v.tasks)?v.tasks.flatMap(item=>{
     const t=object(item)
     return t&&nonempty(t.id)&&typeof t.title==='string'&&typeof t.status==='string'&&typeof t.revision==='number'?
@@ -113,7 +123,7 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
     {stage:rawPhase.stage,taskId:phaseTask.id,status:phaseTask.status,revision:phaseTask.revision}:undefined
   return {runId,rootSessionId:stringValue(v.rootSessionId),symbol:stringValue(v.symbol),asOf:isoDay(v.asOf)?v.asOf:undefined,status:v.status,code:stringValue(v.code),outcome:stringValue(v.outcome),stage:stringValue(v.stage)??'unknown',
     evidenceVersion:stringValue(v.evidenceVersion),pendingRoles:strings(v.pendingRoles),evidence,products,tasks,nativePhase,
-    report, analysts, timeline, researchQuestion:stringValue(v.researchQuestion),chart:readRunChart(v.chart,v.symbol,v.asOf),
+    report, analysts, timeline, live, researchQuestion:stringValue(v.researchQuestion),chart:readRunChart(v.chart,v.symbol,v.asOf),
   }
 }
 

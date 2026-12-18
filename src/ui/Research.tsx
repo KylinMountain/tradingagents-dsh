@@ -5,6 +5,7 @@ import {historyDisplayState,researchPhaseIsRunning,researchRunIsSettled} from '.
 import type {TerminalHost, TerminalRun, TerminalProduct, TerminalRunSummary} from './terminal-model'
 import {useResearch} from './useResearch'
 import {unreadableStudy,unreadableStudyMessage} from './conversation'
+import {activityLines,toolLabel} from './research-activity'
 
 const stages = [
   { id: 'analyst', name: '资料分析' },
@@ -23,7 +24,6 @@ const statusNames: Record<string,string> = {
 }
 const statusLabel=(status:string)=>Object.hasOwn(statusNames,status)?statusNames[status]:'状态待确认'
 const stateDot=(status:string)=>status==='completed'?'done':status==='running'||status==='in_progress'?'live':'idle'
-const eventNames:Record<string,string>={reserved:'已登记',native_root_ready:'研究会话就绪',stage_claimed:'阶段已开始',role_claimed:'开始分析',role_published:'已提交分析',accepted:'已接收',queued:'已入队',started:'已开始',running:'进行中',completed:'已完成',failed:'失败',claimed:'已认领',delivered:'已交付',stage_started:'阶段已开始',stage_completed:'阶段已完成',run_started:'研究已开始',run_completed:'研究已完成',run_failed:'研究失败',task_completed:'任务已完成',task_claimed:'任务已认领',task_delivered:'任务已交付'}
 
 export type Detail = {kind:'history'} | {
   kind:'run'; runId:string; stage?:string; role?:string; evidenceId?:string; fromHistory?:boolean
@@ -67,6 +67,31 @@ function MarketPreview({run}:{run:TerminalRun}){
   return run.symbol&&run.asOf?<p className="chart-notice">本轮研究未附日线行情。</p>:null
 }
 
+const roleName=(role:string)=>Object.hasOwn(roleLabels,role)?roleLabels[role]:role
+
+/** Each step of the study as it happens, so nobody waits on a bare spinner. */
+function Progress({run,open}:{run:TerminalRun;open:boolean}){
+  const [now,setNow]=useState(()=>Date.now())
+  const live=!!run.live
+  useEffect(()=>{
+    if(!live)return
+    const timer=setInterval(()=>setNow(Date.now()),1000)
+    return ()=>clearInterval(timer)
+  },[live])
+  const lines=activityLines(run,roleName,now)
+  if(!lines.length)return null
+  const list=<ol className="activity">{lines.map(line=><li key={line.id} data-live={line.live||undefined}>
+    {line.at&&<time dateTime={line.at}>{new Date(line.at).toLocaleTimeString()}</time>}
+    <span>{line.text}</span>
+    {line.excerpt&&<q className="excerpt">{line.excerpt}</q>}
+    {!!line.tools?.length&&<ul className="tool-calls">{line.tools.map((call,i)=><li key={i}>
+      <details><summary>{call.done?'✓':'…'} 调用 {toolLabel(call.name)}</summary><pre>{call.input||'（无参数）'}</pre></details>
+    </li>)}</ul>}
+  </li>)}</ol>
+  return open?<section className="receipts activity-live" aria-label="研究过程"><p className="eyebrow">研究过程</p>{list}</section>
+    :<details className="receipts"><summary>研究过程</summary>{list}</details>
+}
+
 export function ResearchCard({host,runId,status,rail,open,fresh}:{
   host:TerminalHost;runId:string;status:string;rail:Detail|null;open:OpenDetail;fresh:boolean
 }){
@@ -77,7 +102,6 @@ export function ResearchCard({host,runId,status,rail,open,fresh}:{
   const roster=run.analysts??[]
   const done=roster.filter(r=>r.status==='completed').length
   const live=roster.filter(r=>stateDot(r.status)==='live').length
-  const events=run.timeline?.filter(e=>Object.hasOwn(eventNames,e.kind))??[]
   const active=rail?.kind==='run'&&rail.runId===runId?rail.stage:undefined
   const waiting=status==='reconciliation_needed'||run.status==='reconciliation_needed'
   const visibleStatus=waiting?'reconciliation_needed':run.status
@@ -108,9 +132,7 @@ export function ResearchCard({host,runId,status,rail,open,fresh}:{
         </button>
       })}
     </nav>
-    {!!events.length&&<details className="receipts"><summary>研究记录</summary><ol>{events.map(e=>
-      <li key={e.id}><time dateTime={e.at}>{new Date(e.at).toLocaleString()}</time> · {eventNames[e.kind]}
-        {e.role&&Object.hasOwn(roleLabels,e.role)?' · '+roleLabels[e.role]:''}</li>)}</ol></details>}
+    <Progress run={run} open={!waiting&&!researchRunIsSettled(status)&&['queued','running','in_progress'].includes(run.status)}/>
     <Report run={run} open={open}/>
     {run.status==='completed'&&!run.report&&<p className="muted">研究已结束，暂时没有可核实的报告。</p>}
   </>
