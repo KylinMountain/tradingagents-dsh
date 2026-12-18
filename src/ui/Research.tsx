@@ -4,6 +4,7 @@ import {RoleIcon,roleLabels} from './role-icons'
 import {historyDisplayState,researchPhaseIsRunning,researchRunIsSettled} from './client-api'
 import type {TerminalHost, TerminalRun, TerminalProduct, TerminalRunSummary} from './terminal-model'
 import {useResearch} from './useResearch'
+import {unreadableStudy,unreadableStudyMessage} from './conversation'
 
 const stages = [
   { id: 'analyst', name: '资料分析' },
@@ -72,17 +73,20 @@ export function ResearchCard({host,runId,status,rail,open,fresh}:{
   const {run,error,reload}=useResearch(host,runId,status)
   if(!run)return <p className="muted" role="status">{error?
     <>{error} <button type="button" onClick={reload}>重新读取</button></>:'正在读取研究进度…'}</p>
+  if(unreadableStudy(run))return <p className="muted" role="status">{unreadableStudyMessage}</p>
   const roster=run.analysts??[]
   const done=roster.filter(r=>r.status==='completed').length
   const live=roster.filter(r=>stateDot(r.status)==='live').length
   const events=run.timeline?.filter(e=>Object.hasOwn(eventNames,e.kind))??[]
   const active=rail?.kind==='run'&&rail.runId===runId?rail.stage:undefined
-  const running=fresh&&!error&&(run.status==='running'||run.status==='in_progress')&&status!=='reconciliation_needed'&&!researchRunIsSettled(status)
+  const waiting=status==='reconciliation_needed'||run.status==='reconciliation_needed'
+  const visibleStatus=waiting?'reconciliation_needed':run.status
+  const running=fresh&&!error&&!waiting&&(run.status==='running'||run.status==='in_progress')&&!researchRunIsSettled(status)
   return <>
     <div className="research-title" data-root-session-id={run.rootSessionId}>
       <strong>{run.symbol}</strong><ResearchDate value={run.asOf}/>
-      <span className="badge" role="status" data-status={run.status}>
-        {running?(runningPhrases[run.stage]??'正在研究'):statusLabel(run.outcome??run.status)}
+      <span className="badge" role="status" data-status={visibleStatus}>
+        {running?(runningPhrases[run.stage]??'正在研究'):statusLabel(waiting?visibleStatus:run.outcome??visibleStatus)}
       </span>
     </div>
     {error&&<p role="status" className="muted">{error}</p>}
@@ -91,13 +95,14 @@ export function ResearchCard({host,runId,status,rail,open,fresh}:{
       {stages.map((stage,i)=>{
         const native=run.nativePhase?.stage===stage.id?run.nativePhase:run.tasks?.find(t=>t.title===nativeTitles[stage.id])
         const current=run.stage===stage.id
-        const spinning=researchPhaseIsRunning(run.status,native?.status,current,running)
+        const taskStatus=waiting&&stateDot(native?.status??'pending')==='live'?'reconciliation_needed':native?.status
+        const spinning=researchPhaseIsRunning(run.status,taskStatus,current,running)
         return <button type="button" key={stage.id} data-stage={stage.id} data-native-current={current&&!!native}
           data-native-running={spinning} aria-pressed={active===stage.id}
           onClick={e=>open({kind:'run',runId,stage:stage.id},e.currentTarget)}>
           <span className="index">0{i+1}</span><strong>{stage.name}</strong>
-          <span className="phase-status"><i aria-hidden="true" className={stateDot(native?.status??'pending')}/>
-            {stage.id==='analyst'&&roster.length?'已完成 '+done+'/'+roster.length+' 席':native?statusLabel(native.status):'待确认'}</span>
+          <span className="phase-status"><i aria-hidden="true" className={stateDot(taskStatus??'pending')}/>
+            {stage.id==='analyst'&&roster.length?'已完成 '+done+'/'+roster.length+' 席':taskStatus?statusLabel(taskStatus):'待确认'}</span>
           <span className="phase-meta">{stage.id==='analyst'&&spinning&&live?live+' 席进行中':''}</span>
           <span aria-hidden="true">↗</span>
         </button>
@@ -126,7 +131,7 @@ function History({host,select}:{host:TerminalHost;select:(id:string)=>void}){
       !items.length?<p className="muted">这里还没有研究记录。</p>:
       items.map(item=><button type="button" className="history-row" key={item.runId} data-run-id={item.runId}
         onClick={()=>select(item.runId)}><strong>{item.symbol??'研究'}</strong>
-        <span>上次记录 · {statusLabel(historyDisplayState(item,null,false).status)}</span>
+        <span>{unreadableStudy(item)?'记录暂时读不到':'上次记录 · '+statusLabel(historyDisplayState(item,null,false).status)}</span>
         <ResearchDate value={item.asOf}/></button>)}
   </>
 }
@@ -136,6 +141,7 @@ function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Det
   const {run,error,reload}=useResearch(host,runId)
   if(error)return <p role="status">{error} <button type="button" onClick={reload}>重新读取</button></p>
   if(!run)return <p role="status">正在读取…</p>
+  if(unreadableStudy(run))return <p className="muted" role="status">{unreadableStudyMessage}</p>
   if(evidenceId)return <p className="report">{run.evidence?.find(item=>item.id===evidenceId)?.summary??'暂时无法读取此证据。'}</p>
   const open:OpenDetail=next=>{if(next.kind==='run')select({...panel,evidenceId:next.evidenceId})}
   if(!stage)return <>

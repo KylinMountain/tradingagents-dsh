@@ -111,7 +111,7 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
   const phaseTask=rawPhase&&tasks.find(task=>task.id===rawPhase.taskId&&task.status===rawPhase.status&&task.revision===rawPhase.revision)
   const nativePhase=phaseTask&&typeof rawPhase?.stage==='string'&&rawPhase.stage===v.stage?
     {stage:rawPhase.stage,taskId:phaseTask.id,status:phaseTask.status,revision:phaseTask.revision}:undefined
-  return {runId,rootSessionId:stringValue(v.rootSessionId),symbol:stringValue(v.symbol),asOf:isoDay(v.asOf)?v.asOf:undefined,status:v.status,outcome:stringValue(v.outcome),stage:stringValue(v.stage)??'unknown',
+  return {runId,rootSessionId:stringValue(v.rootSessionId),symbol:stringValue(v.symbol),asOf:isoDay(v.asOf)?v.asOf:undefined,status:v.status,code:stringValue(v.code),outcome:stringValue(v.outcome),stage:stringValue(v.stage)??'unknown',
     evidenceVersion:stringValue(v.evidenceVersion),pendingRoles:strings(v.pendingRoles),evidence,products,tasks,nativePhase,
     report, analysts, timeline, researchQuestion:stringValue(v.researchQuestion),chart:readRunChart(v.chart,v.symbol,v.asOf),
   }
@@ -172,7 +172,8 @@ export function createTerminalHost(
       return v.runs.flatMap(item=>{
         const row=object(item)
         if(!row||!nonempty(row.runId))return []
-        return [{runId:row.runId,rootSessionId:nonempty(row.rootSessionId)?row.rootSessionId:undefined,symbol:stringValue(row.symbol),asOf:stringValue(row.asOf),status:stringValue(row.status)??'unavailable'}]
+        return [{runId:row.runId,rootSessionId:nonempty(row.rootSessionId)?row.rootSessionId:undefined,symbol:stringValue(row.symbol),asOf:stringValue(row.asOf),status:stringValue(row.status)??'unavailable',
+          ...(typeof row.code==='string'&&{code:row.code})}]
       })
     },
     async recover(requestId:string){

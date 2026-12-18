@@ -1,6 +1,6 @@
 import type {ConversationPort} from './conversation'
 export type TerminalReceipt = Readonly<{runId:string; rootSessionId:string; messageId?:string; status?:string}>
-export type TerminalRunSummary = Readonly<{runId:string; rootSessionId?:string; symbol?:string; asOf?:string; status:string}>
+export type TerminalRunSummary = Readonly<{runId:string; rootSessionId?:string; symbol?:string; asOf?:string; status:string; code?:string}>
 export type TerminalEvidence = Readonly<{id:string; summary:string}>
 export type TerminalProduct = Readonly<{
   stage:'analyst'|'research'|'trader'|'risk'; title:string; text:string; id?:string; taskId?:string;

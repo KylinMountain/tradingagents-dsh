@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {createTerminalHost, TerminalRequestError} from '../../src/ui/client-api.ts'
-import {acknowledge, hydrate, parseTranscript, parseTurn, turnLabel, type Turn} from '../../src/ui/conversation.ts'
+import {acknowledge, hydrate, parseTranscript, parseTurn, pendingConfirmation, turnLabel, unreadableHistory, type Turn} from '../../src/ui/conversation.ts'
 
 const message={requestId:'owner-message-01',text:'刚才那份报告为什么缺现金流？不必重跑。'}
 const first={...message,status:'thinking'} as const
@@ -84,4 +84,28 @@ test('an HTTP access denial remains a denial even if the gateway returns HTML',a
   const forbidden=(e:unknown)=>e instanceof TerminalRequestError&&e.code==='FORBIDDEN'&&!e.retrySafe
   await assert.rejects(host.conversation(),forbidden)
   await assert.rejects(host.send(message),forbidden)
+})
+
+test('an unreadable archived receipt stays local while other messages and queue positions survive',async()=>{
+  const archive={text:'这条研究记录暂时读不出来。',requestId:'legacy:run-invalid',runId:'run-invalid',
+    status:'reconciliation_needed',code:'RESEARCH_RECEIPT_UNREADABLE'}
+  const linked={...held,status:'reconciliation_needed',code:'RESEARCH_RECEIPT_UNREADABLE'}
+  const knownEnded={...previous,code:'RESEARCH_RECEIPT_UNREADABLE'}
+  const host=createTerminalHost(async()=>ok({ok:true,turns:[knownEnded,archive,linked,reply,next]}))
+  const [finished,old,active,answer,waiting]=await host.conversation()
+  assert.equal(unreadableHistory(old),true)
+  assert.equal(unreadableHistory(active),false)
+  assert.equal(pendingConfirmation(old),false)
+  assert.equal(pendingConfirmation(active),true)
+  assert.equal(pendingConfirmation(finished),false)
+  assert.equal(turnLabel(finished),'这条研究记录暂时读不到。')
+  assert.match(turnLabel(active),/待确认.*不会重复发起/)
+  assert.equal(answer.reply,reply.reply)
+  assert.equal(waiting.position,1)
+})
+
+test('a finished native research without a final report is not a pending start or an ordinary send failure',()=>{
+  const failed=parseTurn({...held,status:'failed',code:'NATIVE_RESEARCH_ENDED_WITHOUT_REPORT'})
+  assert.equal(pendingConfirmation(failed),false)
+  assert.equal(turnLabel(failed),'研究已结束，但没有发布完整报告。')
 })

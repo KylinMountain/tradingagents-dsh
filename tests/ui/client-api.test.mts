@@ -185,3 +185,21 @@ test('reload prefers the persisted active run to a different old selected run',(
   assert.equal(initialResearchRunId(null,'older-selected'),'older-selected')
   assert.equal(initialResearchRunId(null,null),null)
 })
+
+test('reads a sanitized unreadable receipt in history and detail without breaking another report',async()=>{
+  const stub={runId:'kept-receipt',status:'reconciliation_needed',code:'RESEARCH_RECEIPT_UNREADABLE'}
+  const privateData={path:'/not-projected',raw:'not projected'}
+  const api=createTerminalHost(async(url)=>{
+    if(String(url).includes('runId'))return read({ok:true,view:{...stub,...privateData}})
+    return read({ok:true,runs:[stub,{...first,...privateData,status:'completed'}]})
+  })
+  const [broken,good]=await api.list()
+  assert.equal(broken.code,stub.code)
+  assert.equal(broken.rootSessionId,undefined)
+  assert.equal(good.status,'completed')
+  const run=await api.read(stub.runId)
+  assert.equal(run?.code,stub.code)
+  assert.equal(run?.report,null)
+  assert.equal(Object.hasOwn(run??{},'path'),false)
+  assert.equal(Object.hasOwn(run??{},'raw'),false)
+})

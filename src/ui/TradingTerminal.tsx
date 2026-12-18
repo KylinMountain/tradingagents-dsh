@@ -2,7 +2,7 @@ import React, {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {DataManager} from './DataManager'
 import {terminalCss} from './terminal-css'
 import {isResearchSendKey} from './client-api'
-import {turnLabel, type Turn} from './conversation'
+import {localTurn,pendingConfirmation,turnLabel,unreadableHistory,unreadableStudy,unreadableStudyMessage,type Turn} from './conversation'
 import {followAfterScroll,scrollPosition} from './conversation-scroll'
 import {liveReplyFor,type ReplyPreview} from './reply-stream'
 import {useConversation} from './useConversation'
@@ -19,17 +19,21 @@ function TurnView({host,turn,rail,open,fresh,onRetry,preview}:{
   const partial=liveReplyFor(turn,preview)
   const response=turn.reply??partial
   const label=partial?'':turnLabel(turn)
+  const unreadable=!localTurn(turn)&&unreadableStudy(turn)
+  if(unreadableHistory(turn))return <section className="thread-turn" data-request-id={turn.requestId} data-conversation-run-id={turn.runId}>
+    <p className="muted" role="status">{unreadableStudyMessage}</p>
+  </section>
   return <section className="thread-turn" data-request-id={turn.requestId} data-conversation-run-id={turn.runId}>
     <div className="question-bubble"><small>你</small><p className="report">{turn.text}</p></div>
     <section className="overview" data-run-id={turn.runId}>
       <div className="assistant"><b className="mark" aria-hidden="true">↗</b><div className="assistant-body">
         <div className="byline"><strong>TradingAgents</strong></div>
         {response&&<p className="report response" data-live-reply={partial!==undefined||undefined}>{response}</p>}
-        {label&&(!hasRun||status==='reconciliation_needed'||status==='failed')&&<p className="status-copy"
+        {label&&(!hasRun||unreadable||status==='reconciliation_needed'||status==='failed')&&<p className="status-copy"
           role="status" data-submission-state={status} data-thinking={fresh&&status==='thinking'}>
           {label}{status==='refused'&&<button type="button" className="inline-control" onClick={onRetry}>重试发送</button>}
         </p>}
-        {turn.runId&&<ResearchCard host={host} runId={turn.runId} status={status} rail={rail}
+        {turn.runId&&!unreadable&&<ResearchCard host={host} runId={turn.runId} status={status} rail={rail}
           open={open} fresh={fresh}/>}
       </div></div>
     </section>
@@ -143,9 +147,12 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     return ()=>window.clearTimeout(timer)
   },[completed])
 
-  const active=rows.some(row=>row.status==='running'||row.status==='starting')
+  const active=rows.some(row=>row.status==='running')
+  const starting=rows.some(row=>row.status==='starting')
   const queued=rows.filter(row=>row.status==='queued').length
-  const busy=active||queued>0
+  const waiting=rows.some(pendingConfirmation)||(queued>0&&rows.some(unreadableHistory))
+  const queueHint=waiting?'研究状态待确认 · 可以继续提问':active?'研究中 · 可以继续提问':
+    starting?'正在准备研究 · 可以继续提问':queued>0?'研究待启动':null
   return <div className="ta-terminal" ref={shell} data-theme={theme} data-narrow={narrow} onKeyDown={event=>{
     if(!showData||event.key!=='Escape'||event.defaultPrevented||event.nativeEvent.isComposing)return
     const target=event.target
@@ -198,7 +205,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
         <div className="composer"><div className="composer-inner">
           {completed&&!error&&<p className="research-complete" role="status">{completed.symbol?completed.symbol+' ':''}研究已结束。</p>}
           {error?<div role="alert" className="feedback">{error} <button type="button" onClick={refresh}>刷新</button></div>:
-            busy&&<div className="queue-note" role="status">{active?'研究中 · 可以继续提问':'研究待启动'}
+            queueHint&&<div className="queue-note" role="status">{queueHint}
               {queued>0&&<span>{queued} 项排队中</span>}</div>}
           <form onSubmit={submit}>
             <div className="send-line">

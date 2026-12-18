@@ -75,7 +75,23 @@ export function hydrate(rows:readonly Turn[], server:readonly ConversationTurn[]
   const seen=new Set(server.map(item=>item.requestId))
   return [...server,...rows.filter(item=>localTurn(item)&&!seen.has(item.requestId))]
 }
+export const unreadableStudyMessage='这条研究记录暂时读不到。'
+export function unreadableStudy(value:{code?:string}):boolean {
+  return value.code==='RESEARCH_RECEIPT_UNREADABLE'
+}
+export function unreadableHistory(turn:Turn):boolean {
+  return !localTurn(turn)&&!!turn.runId&&turn.requestId==='legacy:'+turn.runId&&unreadableStudy(turn)
+}
+export function pendingConfirmation(turn:Turn):boolean {
+  if(localTurn(turn)||turn.status!=='reconciliation_needed')return false
+  // A corrupt archived placeholder says nothing about whether a live study
+  // exists. Only a linked research request can make that claim.
+  return !unreadableHistory(turn)&&!!(turn.symbol||turn.runId)
+}
+
 export function turnLabel(turn:Turn):string {
+  if(!localTurn(turn)&&unreadableStudy(turn))return turn.status==='reconciliation_needed'?
+    unreadableStudyMessage+'研究状态待确认，不会重复发起。':unreadableStudyMessage
   switch(turn.status){
     case 'sending':return '正在发送…'
     case 'unknown':return '还没确认送达，正在核对。不会重复发送。'
@@ -87,7 +103,8 @@ export function turnLabel(turn:Turn):string {
     case 'running':return '研究进行中'
     case 'completed':return '本轮研究已结束。'
     case 'reconciliation_needed':return '正在确认进度，不会重复发起研究。'
-    case 'failed':return turn.reply?'':turn.code==='AUTHORIZED_MODEL_UNAVAILABLE'?
+    case 'failed':return turn.reply?'':turn.code==='NATIVE_RESEARCH_ENDED_WITHOUT_REPORT'?
+      '研究已结束，但没有发布完整报告。':turn.code==='AUTHORIZED_MODEL_UNAVAILABLE'?
       '请先在 DSH 中确认可用的模型，再发这条消息。':turn.runId?'研究未完成。':'这条消息未能处理，请稍后再试。'
   }
 }
