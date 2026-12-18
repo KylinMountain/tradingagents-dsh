@@ -26,9 +26,9 @@ async function fixture(t,{route=false}={}){
     allowedProvider:'fixture',allowedModel:'fixture',credentialRef:'TA_TEST_READY'}
   await writeFile(config.evidenceFile,JSON.stringify({...asset,name:'贵州茅台',aliases:['茅台'],
     version:'synthetic-lifecycle-fixture',items:[{id:'synthetic',summary:'Synthetic research only.'}]}))
-  const agents=new Map(), routes=new Map(),tools=new Map(),nativeStarts=[],front=[],listeners=new Map()
+  const agents=new Map(), routes=new Map(),tools=new Map(),nativeStarts=[],front=[],listeners=new Map(),roleStarts=[]
   const model=()=>({provider:'fixture',model:'fixture'})
-  let beforeHistory
+  let beforeHistory,beforeState
   function event(root,type,data){
     const entry={seq:root.events.length,type,data}
     root.events.push(entry)
@@ -51,13 +51,28 @@ async function fixture(t,{route=false}={}){
       async setEnabled(){},
       isEnabled:()=>true,
       listTasks:root=>root.tasks,
+      getTask:(root,id)=>root.tasks.find(task=>task.id===id),
+      async updateTask(actor,{taskId,action,expectedRevision}){
+        const task=(actor.parent??actor).tasks.find(item=>item.id===taskId)
+        assert.equal(task.revision,expectedRevision)
+        task.status=action==='claim'?'in_progress':'completed'
+        task.revision++
+        return {...task}
+      },
       async createTask(root,value){
         const task={...value,id:'task-'+(root.tasks.length+1),status:'pending',revision:1,writeScopes:[]}
         root.tasks.push(task);return task
       },
     },
     subagents:{rootOf:root=>root,capacityOf:root=>({running:root.activeChildren}),
-      listDescendants:async id=>agents.get(id).descendants},
+      listDescendants:async id=>agents.get(id).descendants,
+      async startActivation({parent,childId}){
+        roleStarts.push(childId)
+        agents.set(childId,{id:childId,parent})
+        return {childId,result:Promise.resolve({stopReason:'completed',output:[{type:'text',
+          text:JSON.stringify({kind:'report',text:'Synthetic analyst result.',evidenceIds:['synthetic']})}]}),
+        dispose:async()=>{agents.delete(childId)}}
+      }},
     sessionController:{
       async create({sessionId:id,agentPreset:preset}){
         const root={id,model:{current:model},events:[],tasks:[],queue:[],pendingInput:[],descendants:[],
@@ -80,6 +95,7 @@ async function fixture(t,{route=false}={}){
       },
       async state({sessionId}){
         const root=agents.get(sessionId)
+        await beforeState?.(root)
         return root&&{active:true,running:root.running,cursor:root.events.length-1,
           queue:[...root.queue],pendingInput:[...root.pendingInput]}
       },
@@ -130,8 +146,9 @@ async function fixture(t,{route=false}={}){
     nativeEnd(root)
     return read
   }
-  return {config,ctx,service,nativeStarts,nativeEnd,enqueue,answer,http,event,
+  return {config,ctx,service,nativeStarts,roleStarts,nativeEnd,enqueue,answer,http,event,
     setBeforeHistory:func=>{beforeHistory=func},
+    setBeforeState:func=>{beforeState=func},
     transcript:async()=>(await http(conversationPath)).body.turns,
     filename:id=>join(config.receiptDirectory,id+'.json')}
 }
@@ -235,7 +252,7 @@ test('foreign or old turn ends, queued native work, members and reopened tasks a
   assert.equal((await f.service.recover(receipt.requestId)).status,'queued')
 })
 
-test('a terminal verification and a role dispatch share the same native run gate',async t=>{
+test('a stale role waits for terminal verification and is refused only after the failed receipt commits',async t=>{
   const f=await fixture(t)
   const {receipt}=await f.service.start({...asset,requestId:'qa-single-commit-fence',question:question(1)})
   const {root}=f.nativeStarts.at(-1)
@@ -244,10 +261,37 @@ test('a terminal verification and a role dispatch share the same native run gate
   f.setBeforeHistory(async()=>{observed.resolve();await resume.promise})
   const settling=f.service.settleStopped(receipt.runId)
   await observed.promise
-  await assert.rejects(()=>f.service.step(receipt.runId,root,new AbortController().signal),/already in progress/)
+  const role=f.service.step(receipt.runId,root,new AbortController().signal)
+  const pending=role.then(()=>false,()=>false)
+  assert.equal(await Promise.race([pending,wait(25,true)]),true)
+  assert.equal(f.roleStarts.length,0)
   resume.resolve()
   assert.deepEqual(await settling,{status:'failed',code:ended})
-  await assert.rejects(()=>f.service.step(receipt.runId,root,new AbortController().signal),/Unavailable research root/)
+  await assert.rejects(role,/Unavailable research root/)
+  assert.equal(f.roleStarts.length,0)
+})
+
+test('a healthy role waits for passive inspection, then runs; a cancelled waiter starts nothing',async t=>{
+  const f=await fixture(t)
+  const {receipt}=await f.service.start({...asset,requestId:'qa-healthy-probe-gate',question:question(2)})
+  const {root}=f.nativeStarts.at(-1)
+  const observed=Promise.withResolvers(),resume=Promise.withResolvers()
+  f.setBeforeState(async()=>{observed.resolve();await resume.promise})
+  const settling=f.service.settleStopped(receipt.runId)
+  await observed.promise
+  const abort=new AbortController()
+  const cancelled=f.service.step(receipt.runId,root,abort.signal)
+  const valid=f.service.step(receipt.runId,root,new AbortController().signal)
+  const pending=valid.then(()=>false,()=>false)
+  assert.equal(await Promise.race([pending,wait(25,true)]),true)
+  abort.abort()
+  await assert.rejects(cancelled,{name:'AbortError'})
+  assert.equal(f.roleStarts.length,0)
+  resume.resolve()
+  assert.equal(await settling,undefined)
+  assert.deepEqual(await valid,{status:'accepted',role:'market_analyst'})
+  assert.equal(f.roleStarts.length,1)
+  assert.equal((await f.service.read(receipt.runId)).products.length,1)
 })
 
 test('an old valid receipt with a damaged timeline clock retains its as-of ordering',async t=>{

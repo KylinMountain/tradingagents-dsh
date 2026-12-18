@@ -544,6 +544,15 @@ function quiescent(state) {
   return state?.active===true&&state.running===false&&Number.isSafeInteger(state.cursor)&&
     Array.isArray(state.queue)&&state.queue.length===0&&Array.isArray(state.pendingInput)&&state.pendingInput.length===0
 }
+async function interruptible(work,signal) {
+  if(!signal)return work
+  const cancelled=Promise.withResolvers()
+  const abort=()=>cancelled.reject(signal.reason)
+  if(signal.aborted)abort()
+  else signal.addEventListener('abort',abort,{once:true})
+  try{return await Promise.race([cancelled.promise,work])}
+  finally{signal.removeEventListener('abort',abort)}
+}
 function settledBoard(row,tasks) {
   if(!Array.isArray(tasks)||!object(row.stageTasks)||!object(row.roleTasks)||!stages.every(s=>row.stageTasks[s]))return false
   const bootstrap=new Map(stages.map((s,i)=>[row.stageTasks[s],{subject:s,blockedBy:i?[row.stageTasks[stages[i-1]]]:[]}]))
@@ -592,7 +601,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
     return {...packet,chart:await displayChart(input,{chart,chartAcceptedAt})}
   }
   const active=new Set()
-  const reconciling=new Set()
+  const reconciling=new Map()
   const starting=new Map()
   const unreadableStart=input=>({ok:false,code:unreadableCode,retrySafe:false,
     receipt:{...unreadable(runFor(input.requestId)),requestId:input.requestId}})
@@ -682,8 +691,14 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
     async step(runId,root,signal) {
       if(!store||!domain||typeof runId!=='string'||!runPattern.test(runId)||!root||
         ctx.agents.get(root.id)!==root) throw Error('Unavailable research root')
-      await starting.get(runId)
-      if(active.has(runId)||reconciling.has(runId))throw Error('Research step is already in progress')
+      await interruptible(starting.get(runId),signal)
+      // Passive verification may briefly sample a root that is still healthy.
+      // Wait for that run's check, not a refusal the coordinator could treat
+      // as a reason to stop. The verifier never waits for a worker.
+      while(reconciling.has(runId))await interruptible(reconciling.get(runId),signal)
+      signal?.throwIfAborted()
+      if(ctx.agents.get(root.id)!==root)throw Error('Unavailable research root')
+      if(active.has(runId))throw Error('Research step is already in progress')
       active.add(runId)
       try{
         const row=await store.read(runId)
@@ -777,10 +792,13 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       if(!store||typeof runId!=='string'||!runPattern.test(runId)||active.has(runId)||starting.has(runId)||reconciling.has(runId))return
       // A worker cannot publish a role or start another child while we
       // verify and persist this run's terminal state.
-      reconciling.add(runId)
+      const fence=Promise.withResolvers()
+      reconciling.set(runId,fence.promise)
       const uncertain={status:'reconciliation_needed'}
+      const signal=AbortSignal.timeout(1500)
+      const inspect=work=>interruptible(work,signal)
       try{
-        const row=await store.read(runId)
+        const row=await inspect(store.read(runId))
         if(!row||row.code===unreadableCode)return {...uncertain,code:unreadableCode}
         if(row.status==='failed')return {status:'failed',code:stoppedCode}
         if(row.status==='completed')return // Its verified report is the only success authority.
@@ -792,27 +810,26 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         const native=ctx.sessionController
         if(session?.id!==row.rootSessionId||ctx.get('agentPresets')?.presetForSession(session)!==coordinator||
           ctx.subagents?.rootOf(root)!==root)return uncertain
-        const signal=AbortSignal.timeout(1500)
         const args={sessionId:root.id}
-        const state=await native.state(args,signal)
+        const state=await inspect(native.state(args,signal))
         if(state?.active===true&&(state.running||state.queue?.length||state.pendingInput?.length))return
         if(!quiescent(state)||!ctx.agentTeams.isEnabled(root))return uncertain
-        const page=await native.events({address:{kind:'session',...args},throughSeq:state.cursor,maxMessages:128},signal)
+        const page=await inspect(native.events({address:{kind:'session',...args},throughSeq:state.cursor,maxMessages:128},signal))
         const ending=page?.cursor===state.cursor&&exactOwnerEnd(page.records,row.requestId,session.firstLiveSeq)
         if(!ending)return uncertain
-        const children=await ctx.subagents.listDescendants(root.id,signal)
+        const children=await inspect(ctx.subagents.listDescendants(root.id,signal))
         const known=new Set(Object.values(row.roleTasks??{}).map(task=>task.childId))
         if(!Array.isArray(children)||children.length!==known.size||
           children.some(child=>child.kind!=='child'||child.parentId!==root.id||child.activity!=='inactive'||
             !known.delete(child.id)||child.hasChildren||ctx.agents.get(child.id)))return uncertain
         for(const child of children){
-          const projection=await native.projections({sessionId:child.id},signal)
+          const projection=await inspect(native.projections({sessionId:child.id},signal))
           const inbox=projection?.values?.inbox
           if(projection?.kind!=='sequenced'||!Array.isArray(inbox?.['next-turn'])||inbox['next-turn'].length||
             !Array.isArray(inbox?.['next-step'])||inbox['next-step'].length)return uncertain
         }
-        const latest=await store.read(runId)
-        const checked=await native.state(args,signal)
+        const latest=await inspect(store.read(runId))
+        const checked=await inspect(native.state(args,signal))
         signal.throwIfAborted()
         if(hash(latest??null)!==hash(row)||ctx.agents.get(root.id)!==root||root.session!==session||
           !quiescent(checked)||checked.cursor!==state.cursor||session.seq-1!==state.cursor||
@@ -821,10 +838,12 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         row.status='failed'
         row.terminal={code:stoppedCode,...ending}
         record(row,'native_ended_without_report',{nativeSeq:ending.seq,nativeReason:ending.reason})
+        // Once the commit starts, keep the fence until the write settles.
+        // A timeout may abandon reads, never detach a receipt mutation.
         await store.write(runId,row)
         return {status:'failed',code:stoppedCode}
       }catch{return uncertain}
-      finally{reconciling.delete(runId)}
+      finally{reconciling.delete(runId);fence.resolve()}
     },
     async read(runId) {
       if(!store || typeof runId!=='string' || !runPattern.test(runId))return undefined
