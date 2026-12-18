@@ -479,6 +479,11 @@ function readableReceipt(row,id) {
       Array.isArray(row.run.receipts)&&row.run.receipts.every(r=>object(r?.assignment)&&object(r.product))&&
       Array.isArray(row.run.evidence)&&Array.isArray(row.run.selected))
 }
+function historyTime(row) {
+  const at=row.timeline?.[0]?.at
+  const atMs=typeof at==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(at)?Date.parse(at):NaN
+  return Number.isFinite(atMs)&&new Date(atMs).toISOString()===at?at:row.asOf+'T00:00:00.000Z'
+}
 function makeStore(dir) {
   const path=id=>join(dir,id+'.json')
   return {
@@ -895,7 +900,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         requestId:row.requestId,runId:row.runId,status:row.status,symbol:row.symbol,asOf:row.asOf,
         ...(row.status==='failed'&&{code:stoppedCode}),
         ...(subjectBound(row)&&{researchQuestion:row.researchQuestion}),
-        createdAt:typeof row.timeline?.[0]?.at==='string'?row.timeline[0].at:row.asOf+'T00:00:00.000Z',
+        createdAt:historyTime(row),
       })).sort((a,b)=>(a.createdAt??'').localeCompare(b.createdAt??'')||a.runId.localeCompare(b.runId))
     },
   }

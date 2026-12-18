@@ -249,3 +249,18 @@ test('a terminal verification and a role dispatch share the same native run gate
   assert.deepEqual(await settling,{status:'failed',code:ended})
   await assert.rejects(()=>f.service.step(receipt.runId,root,new AbortController().signal),/Unavailable research root/)
 })
+
+test('an old valid receipt with a damaged timeline clock retains its as-of ordering',async t=>{
+  const f=await fixture(t)
+  const {receipt}=await f.service.start({...asset,requestId:'qa-damaged-timeline',question:question(1)})
+  const file=f.filename(receipt.runId)
+  const row=JSON.parse(await readFile(file,'utf8'))
+  for(const bad of [17,'1970','2026-02-30T12:34:56.000Z']){
+    row.timeline[0].at=bad
+    await writeFile(file,JSON.stringify(row))
+    const [record]=await f.service.historyForConversation()
+    assert.equal(record.runId,receipt.runId)
+    assert.equal(record.createdAt,asset.asOf+'T00:00:00.000Z')
+    assert.equal(record.code,undefined)
+  }
+})
