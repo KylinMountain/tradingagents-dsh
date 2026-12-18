@@ -7,11 +7,11 @@ export type MarketSyncRun={at:string;trigger:'schedule'|'manual';status:'done'|'
 export type MarketSync={available:boolean;enabled:boolean;time:string;running:boolean;last:MarketSyncRun|null}
 export type AnalystChoice={selected:readonly string[];all:readonly string[];saved:boolean}
 export type CloudAccount={plan?:string;limit?:number;remaining?:number;resetAt?:string;expiresAt?:string}
-export type CloudState={enabled:boolean;keyed:boolean;state:'unused'|'ok'|'error'|'off';code?:string;at?:string;resetAt?:string;limit?:number;remaining?:number;
+export type CloudState={enabled:boolean;keyed:boolean;email?:string;state:'unused'|'ok'|'error'|'off';code?:string;at?:string;resetAt?:string;limit?:number;remaining?:number;
   account?:CloudAccount;upgradeUrl?:string}
 export type DataView={configured:boolean;sourceConfigured:boolean;bars:{configured:boolean;source:string|null};marketSync:MarketSync;analysts:AnalystChoice;cloud:CloudState;latest:Snapshot|null;snapshots:readonly Snapshot[];lastAttempt:null|{at:string;status:string;code?:string;activeSnapshot?:Pick<Snapshot,'symbol'|'asOf'|'version'>}}
-export type DataAction={action:'sync'}|{action:'import';packet:unknown}|{action:'market_schedule';enabled:boolean;time:string}|{action:'market_sync'}|{action:'analysts';selected:readonly string[]}|{action:'cloud_key';key:string|null}
-const messages:Record<string,string>={EVIDENCE_UNAVAILABLE:'缺少匹配同一标的和截至日期的授权证据。',MARKET_INVALID_INPUT:'请检查股票代码和截至日期。',DATA_NOT_CONFIGURED:'请先在 DSH 设置数据保存位置。',SOURCE_NOT_CONFIGURED:'请先在 DSH 设置本地投研资料文件。',INVALID_PACKET:'快照未通过校验，请检查授权 JSON 格式。',SOURCE_UNAVAILABLE:'配置的本地源无法读取。',INVALID_INPUT:'提交内容无效。',DATA_CAPACITY:'快照库已满（128 份），本次未写入；已有快照保留。',FORBIDDEN:'当前会话无权访问数据管理。',DATA_UNAVAILABLE:'暂时无法读取 DSH 的数据目录。',OWNER_REQUIRED:'当前会话无权访问数据管理。',UNAUTHORIZED:'当前会话无权访问数据管理。',MARKET_SYNC_UNAVAILABLE:'当前日线来源不支持全市场同步。',MARKET_SYNC_RUNNING:'全市场同步正在进行，请稍后。',MARKET_SOURCE_UNAVAILABLE:'行情源暂时读不到，已有缓存不受影响。',INVALID_ANALYSTS:'至少保留一位分析师。',CLOUD_PLAN_REQUIRED:'全市场同步需要付费 key。在 DSH 的 TradingAgents 插件设置里填写 cloudKey 后可用。',CLOUD_QUOTA_EXHAUSTED:'今天的免费数据额度已用完。',CLOUD_AUTH_FAILED:'云端没有接受设置里的 cloudKey。',CLOUD_UNAVAILABLE:'云端数据服务暂时不可用。',CLOUD_NOT_CONFIGURED:'云端数据服务还没有开通。',CLOUD_KEY_INVALID:'key 格式不对，请检查是否完整复制。',MARKET_NOT_CLOSED:'行情源给的是还没收盘的数据，本次没有存。16:00 以后再同步。'}
+export type DataAction={action:'sync'}|{action:'import';packet:unknown}|{action:'market_schedule';enabled:boolean;time:string}|{action:'market_sync'}|{action:'analysts';selected:readonly string[]}|{action:'login_code';email:string}|{action:'login';email:string;code:string}|{action:'logout'}
+const messages:Record<string,string>={EVIDENCE_UNAVAILABLE:'这只股票这一天的资料没取到。',MARKET_INVALID_INPUT:'请检查股票代码和截至日期。',DATA_NOT_CONFIGURED:'DSH 还没有设置数据保存位置，请联系部署的人。',SOURCE_NOT_CONFIGURED:'请先在 DSH 设置本地投研资料文件。',INVALID_PACKET:'快照未通过校验，请检查授权 JSON 格式。',SOURCE_UNAVAILABLE:'配置的本地源无法读取。',INVALID_INPUT:'提交内容无效。',DATA_CAPACITY:'快照库已满（128 份），本次未写入；已有快照保留。',FORBIDDEN:'当前会话无权打开设置。',DATA_UNAVAILABLE:'暂时无法读取 DSH 的数据目录。',OWNER_REQUIRED:'当前会话无权打开设置。',UNAUTHORIZED:'当前会话无权打开设置。',MARKET_SYNC_UNAVAILABLE:'云端数据服务开通后才能同步全市场。',MARKET_SYNC_RUNNING:'全市场同步正在进行，请稍后。',MARKET_SOURCE_UNAVAILABLE:'云端数据服务暂时读不到，已有缓存不受影响。',INVALID_ANALYSTS:'至少保留一位分析师。',CLOUD_PLAN_REQUIRED:'这项功能需要升级套餐。',CLOUD_QUOTA_EXHAUSTED:'今天的免费数据额度已用完。',CLOUD_AUTH_FAILED:'登录已失效，请重新登录。',CLOUD_UNAVAILABLE:'云端数据服务暂时不可用。',CLOUD_NOT_CONFIGURED:'云端数据服务还没有开通。',CLOUD_EMAIL_INVALID:'邮箱格式不对，请检查一下。',CLOUD_CODE_INVALID:'验证码不对，请检查邮件里的 6 位数字。',CLOUD_CODE_EXPIRED:'验证码过期了，请重新获取。',CLOUD_RATE_LIMITED:'获取验证码太频繁了，请过一会儿再试。',MARKET_NOT_CLOSED:'云端给的是还没收盘的数据，这次没有存。16:00 以后再同步。'}
 export class DataRefusal extends Error {readonly code:string
   constructor(code:string){super(Object.hasOwn(messages,code)?messages[code]:'DSH 未确认这次操作。');this.code=code}
   get denied(){return ['UNAUTHORIZED','OWNER_REQUIRED','FORBIDDEN'].includes(this.code)}
@@ -46,7 +46,8 @@ export function parseCloud(raw:unknown):CloudState{
   if(c?.enabled!==true)return {enabled:false,keyed:false,state:'off'}
   const state=c.state==='ok'||c.state==='error'||c.state==='unused'?c.state:'unused'
   const time=(v:unknown)=>str(v)&&Number.isFinite(Date.parse(v))?v:undefined
-  return {enabled:true,keyed:c.keyed===true,state,code:str(c.code)&&/^CLOUD_[A-Z_]{1,40}$/.test(c.code)?c.code:undefined,
+  const email=str(c.email)&&c.email.length<=254&&/^[^\s@<>"]+@[^\s@<>"]+$/.test(c.email)?c.email:undefined
+  return {enabled:true,keyed:c.keyed===true,...(email?{email}:{}),state,code:str(c.code)&&/^CLOUD_[A-Z_]{1,40}$/.test(c.code)?c.code:undefined,
     at:time(c.at),resetAt:time(c.resetAt),limit:count(c.limit),remaining:count(c.remaining),
     account:obj(c.account)?{plan:str(obj(c.account)!.plan)&&/^[a-z0-9_-]{1,40}$/.test(obj(c.account)!.plan as string)?obj(c.account)!.plan as string:undefined,
       limit:count(obj(c.account)!.limit),remaining:count(obj(c.account)!.remaining),resetAt:time(obj(c.account)!.resetAt),expiresAt:time(obj(c.account)!.expiresAt)}:undefined,
@@ -57,16 +58,16 @@ export function cloudText(cloud:CloudState){
   if(!cloud.enabled)return ''
   const reset=cloud.resetAt?'，'+new Date(cloud.resetAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})+' 恢复':''
   switch(cloud.code){
-    case 'CLOUD_QUOTA_EXHAUSTED':return '今天的免费数据额度已用完'+reset+'。在 DSH 的 TradingAgents 插件设置里填写 cloudKey 可以提升额度。'
-    case 'CLOUD_AUTH_FAILED':return '云端没有接受设置里的 cloudKey，请检查是否填对。'
-    case 'CLOUD_UNAVAILABLE':return '云端数据服务暂时不可用，稍后会自动再试。'
-    case 'CLOUD_NOT_CONFIGURED':return '云端数据服务还没有开通，暂时取不到数据。'
-    case 'CLOUD_PLAN_REQUIRED':return '这项数据需要付费 key。在 DSH 的 TradingAgents 插件设置里填写 cloudKey 后可用。'
+    case 'CLOUD_QUOTA_EXHAUSTED':return '今天的'+(cloud.keyed?'':'免费')+'额度用完了'+reset+'。升级套餐可以多研究几只。'
+    case 'CLOUD_AUTH_FAILED':return cloud.email?'登录已失效，请退出后重新登录。':'云端没有接受部署时设置的 key，请联系部署的人。'
+    case 'CLOUD_UNAVAILABLE':return '云端数据服务暂时连不上，稍后会自动再试。'
+    case 'CLOUD_NOT_CONFIGURED':return '云端数据服务还没开通，暂时取不到数据。'
+    case 'CLOUD_PLAN_REQUIRED':return '有的功能需要升级套餐才能用。'
   }
   const limit=cloud.account?.limit??cloud.limit, remaining=cloud.account?.remaining??cloud.remaining
   const left=remaining!==undefined&&limit!==undefined?'今天还能取 '+remaining+'/'+limit+' 只股票。':''
   const plan=cloud.account?.plan?'当前套餐：'+planName(cloud.account.plan)+'。':''
-  return '数据由 TradingAgents 云端提供，'+(cloud.keyed?'使用你的 key 的额度。':'使用免费额度。')+plan+left
+  return '数据由 TradingAgents 云端提供，'+(cloud.email?'用的是 '+cloud.email+' 的套餐额度。':cloud.keyed?'用的是部署时设置的额度。':'现在用的是免费额度，不用登录。')+plan+left
 }
 export function parseAnalysts(raw:unknown):AnalystChoice{
   const a=obj(raw)

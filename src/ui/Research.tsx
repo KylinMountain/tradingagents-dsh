@@ -5,22 +5,22 @@ import {historyDisplayState,researchPhaseIsRunning,researchRunIsSettled} from '.
 import type {TerminalHost, TerminalRun, TerminalProduct, TerminalRunSummary} from './terminal-model'
 import {useResearch} from './useResearch'
 import {unreadableStudy,unreadableStudyMessage} from './conversation'
-import {activityLines,disclaimer,missingKinds,stanceNames,toolLabel} from './research-activity'
+import {activityLines,disclaimer,missingKinds,reportMarkdown,stanceNames,toolLabel} from './research-activity'
 
 const stages = [
   { id: 'analyst', name: '资料分析' },
   { id: 'research', name: '多空辩论' },
-  { id: 'trader', name: '交易方案' },
+  { id: 'trader', name: '形成观点' },
   { id: 'risk', name: '风控裁决' },
 ] as const
 const stageIndex = (stage: string) => stage === 'complete' ? stages.length : stages.findIndex(s => s.id === stage)
 const stageNames = Object.fromEntries(stages.map(s => [s.id, s.name]))
-const runningPhrases:Record<string,string>={analyst:'正在分析资料',research:'正在比较多空论点',trader:'正在拟订研究方案',risk:'正在复核风险'}
+const runningPhrases:Record<string,string>={analyst:'分析师在看资料',research:'多空双方在辩论',trader:'正在形成研究观点',risk:'风控在复核'}
 const nativeTitles:Record<string,string>={analyst:'Analysis',research:'Research',trader:'Proposal',risk:'Risk review'}
 const statusNames: Record<string,string> = {
-  accepted:'已接收', queued:'已受理 · 等待执行', starting:'提交待核实', completed:'已完成', pending:'待执行', not_started:'未开始', waiting:'等待任务', running:'进行中', unavailable:'状态待核实', in_progress:'进行中', revision_required:'待修订', approved_for_research:'研究复核通过',
-  revision_exhausted:'修订次数已用尽', rejected:'研究复核未通过', failed:'运行失败', cancelled:'已取消',
-  timed_out:'运行超时', interrupted:'运行中断', reconciliation_needed:'正在确认进度',
+  accepted:'已收到', queued:'排队中', starting:'正在启动', completed:'已完成', pending:'等待中', not_started:'还没开始', waiting:'等待中', running:'进行中', unavailable:'状态待确认', in_progress:'进行中', revision_required:'需要修订', approved_for_research:'风控复核通过',
+  revision_exhausted:'修订次数用完', rejected:'风控复核未通过', failed:'没能完成', cancelled:'已取消',
+  timed_out:'超时了', interrupted:'中断了', reconciliation_needed:'正在确认进度',
 }
 const statusLabel=(status:string)=>Object.hasOwn(statusNames,status)?statusNames[status]:'状态待确认'
 const stateDot=(status:string)=>status==='completed'?'done':status==='running'||status==='in_progress'?'live':'idle'
@@ -47,21 +47,50 @@ function Publication({item,run,open}:{item:TerminalProduct;run:TerminalRun;open:
   </article>
 }
 
-function Stance({item}:{item:TerminalProduct}){
+function Stance({item,hero=false}:{item:TerminalProduct;hero?:boolean}){
   if(!item.stance)return null
-  return <section className="stance" data-stance={item.stance}>
-    <p><span className="eyebrow">研究结论</span> <strong>{stanceNames[item.stance]}</strong></p>
-    {!!item.basis?.length&&<><p className="eyebrow">主要依据</p><ul>{item.basis.map((text,i)=><li key={i}>{text}</li>)}</ul></>}
-    {!!item.risks?.length&&<><p className="eyebrow">风险点</p><ul>{item.risks.map((text,i)=><li key={i}>{text}</li>)}</ul></>}
+  return <section className="stance" data-stance={item.stance} data-hero={hero||undefined}>
+    <p className="stance-head"><span className="eyebrow">研究结论</span><b className="stance-pill">{stanceNames[item.stance]}</b></p>
+    {hero&&<p className="report stance-summary">{item.text}</p>}
+    <div className="stance-grid">
+      {!!item.basis?.length&&<div><p className="eyebrow">主要依据</p><ul>{item.basis.map((text,i)=><li key={i}>{text}</li>)}</ul></div>}
+      {!!item.risks?.length&&<div><p className="eyebrow">风险点</p><ul>{item.risks.map((text,i)=><li key={i}>{text}</li>)}</ul></div>}
+    </div>
   </section>
+}
+
+function ReportActions({run}:{run:TerminalRun}){
+  const [note,setNote]=useState('')
+  const markdown=()=>reportMarkdown(run,roleName,statusLabel)
+  async function copy(){
+    const text=markdown()
+    if(!text)return
+    try{await navigator.clipboard.writeText(text);setNote('已复制')}catch{setNote('复制没成功，可以改用“下载”')}
+  }
+  function download(){
+    const text=markdown()
+    if(!text)return
+    const url=URL.createObjectURL(new Blob([text],{type:'text/markdown;charset=utf-8'}))
+    const a=document.createElement('a')
+    a.href=url;a.download=(run.symbol??'研究')+'-'+(run.asOf??'')+'.md'
+    document.body.append(a);a.click();a.remove()
+    setTimeout(()=>URL.revokeObjectURL(url),1000)
+    setNote('已下载')
+  }
+  useEffect(()=>{if(!note)return;const t=setTimeout(()=>setNote(''),2500);return ()=>clearTimeout(t)},[note])
+  return <div className="report-actions">
+    <button type="button" onClick={()=>void copy()}>复制报告</button>
+    <button type="button" onClick={download}>下载 Markdown</button>
+    {note&&<span className="muted" role="status">{note}</span>}
+  </div>
 }
 
 function Report({run,open}:{run:TerminalRun;open:OpenDetail}){
   const report=run.report
   if(!report||run.stage!=='complete'||run.status!=='completed')return null
   return <section className="finished" data-published-report>
-    <p className="eyebrow">已发布 · {statusLabel(report.outcome)}</p><h2>研究报告</h2>
-    {report.proposal&&<Stance item={report.proposal}/>}
+    <div className="report-head"><h2>研究报告</h2><span className="badge">{statusLabel(report.outcome)}</span><ReportActions run={run}/></div>
+    {report.proposal&&<Stance item={report.proposal} hero/>}
     <Publication item={report.synthesis} run={run} open={open}/>
     <Publication item={report.risk} run={run} open={open}/>
     <p className="disclaimer" data-disclaimer>{disclaimer}</p>
@@ -90,26 +119,33 @@ function Progress({run,open}:{run:TerminalRun;open:boolean}){
     const timer=setInterval(()=>setNow(Date.now()),1000)
     return ()=>clearInterval(timer)
   },[live])
+  const [all,setAll]=useState(false)
   const lines=activityLines(run,roleName,now)
   if(!lines.length)return null
-  const list=<ol className="activity">{lines.map(line=><li key={line.id} data-live={line.live||undefined}>
-    {line.at&&<time dateTime={line.at}>{new Date(line.at).toLocaleTimeString()}</time>}
+  // While it runs, keep the newest steps in view; the rest is one tap away.
+  const shown=open&&!all&&lines.length>6?lines.slice(-6):lines
+  const list=<ol className="activity">{shown.map(line=><li key={line.id} data-live={line.live||undefined}>
+    {line.at&&<time dateTime={line.at}>{new Date(line.at).toLocaleTimeString('zh-CN',{hour12:false})}</time>}
     <span>{line.text}</span>
     {line.excerpt&&<q className="excerpt">{line.excerpt}</q>}
     {!!line.tools?.length&&<ul className="tool-calls">{line.tools.map((call,i)=><li key={i}>
-      <details><summary>{call.done?'✓':'…'} 调用 {toolLabel(call.name)}</summary><pre>{call.input||'（无参数）'}</pre></details>
+      <details><summary><i aria-hidden="true" data-done={call.done||undefined}/>调用 {toolLabel(call.name)}</summary><pre>{call.input||'（无参数）'}</pre></details>
     </li>)}</ul>}
   </li>)}</ol>
-  return open?<section className="receipts activity-live" aria-label="研究过程"><p className="eyebrow">研究过程</p>{list}</section>
-    :<details className="receipts"><summary>研究过程</summary>{list}</details>
+  return open?<section className="receipts activity-live" aria-label="研究过程">
+      <p className="activity-head"><span className="eyebrow">研究过程</span><span className="muted">{lines.length} 步</span>
+        {lines.length>6&&<button type="button" className="link-button" onClick={()=>setAll(v=>!v)}>{all?'只看最新':'展开全部'}</button>}</p>
+      {list}
+    </section>
+    :<details className="receipts"><summary>研究过程 · {lines.length} 步</summary>{list}</details>
 }
 
 export function ResearchCard({host,runId,status,rail,open,fresh}:{
   host:TerminalHost;runId:string;status:string;rail:Detail|null;open:OpenDetail;fresh:boolean
 }){
   const {run,error,reload}=useResearch(host,runId,status)
-  if(!run)return <p className="muted" role="status">{error?
-    <>{error} <button type="button" onClick={reload}>重新读取</button></>:'正在读取研究进度…'}</p>
+  if(!run)return error?<p className="muted" role="status">{error} <button type="button" onClick={reload}>重新读取</button></p>
+    :<div className="skeleton" role="status" aria-label="正在读取研究进度"><i/><i/><i/></div>
   if(unreadableStudy(run))return <p className="muted" role="status">{unreadableStudyMessage}</p>
   const roster=run.analysts??[]
   const done=roster.filter(r=>r.status==='completed').length
@@ -229,7 +265,7 @@ export function DetailRail({host,detail,close,narrow}:{host:TerminalHost;detail:
     return ()=>document.removeEventListener('keydown',keyboard)
   },[narrow,close])
   const select=(next:Detail)=>setPath(old=>[...old,next])
-  const title=panel.kind==='history'?'运行历史':panel.evidenceId?'证据 '+panel.evidenceId:panel.role?roleLabels[panel.role]??panel.role:
+  const title=panel.kind==='history'?'历史研究':panel.evidenceId?'证据 '+panel.evidenceId:panel.role?roleLabels[panel.role]??panel.role:
     panel.stage?stageNames[panel.stage]:'研究详情'
   return <>
     <div className="sheet-shade" aria-hidden="true" onClick={close}/>

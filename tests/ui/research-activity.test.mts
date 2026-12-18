@@ -58,3 +58,22 @@ test('a cloud problem during gathering is one plain line',async()=>{
   assert.deepEqual(stanceNames,{bullish:'偏多',neutral:'中性',bearish:'偏空'})
   assert.equal(disclaimer,'仅为研究参考，不构成投资建议。')
 })
+
+test('the report copies as Markdown with the stance first and the disclaimer last',async()=>{
+  const {reportMarkdown}=await import('../../src/ui/research-activity.ts')
+  const product=(role:string,stage:'research'|'risk'|'trader',text:string)=>({role,stage,title:role,text,evidenceIds:['E1']})
+  const finished=run({status:'completed',stage:'complete',asOf:'2026-03-09',researchQuestion:'现金流\n怎么样',coverage:{news:'missing'},report:{kind:'published',outcome:'rejected',
+    synthesis:product('research_manager','research','综合判断'),risk:{...product('risk_judge','risk','风险评估'),limitations:['缺少行业数据']},
+    proposal:{...product('trader','trader','偏空的理由'),stance:'bearish',basis:['毛利率下降'],risks:['回购可能托底']}}})
+  const md=reportMarkdown(finished,label,s=>s==='rejected'?'复核未通过':s)!
+  assert.equal(md.split('\n')[0],'# 600000.SH · 研究截至 2026-03-09')
+  assert.match(md,/> 现金流 怎么样/)
+  assert.match(md,/## 研究结论：偏空\n\n偏空的理由\n\n\*\*主要依据\*\*\n\n- 毛利率下降/)
+  assert.match(md,/\*\*风险点\*\*\n\n- 回购可能托底/)
+  assert.match(md,/## 风控 · 复核未通过\n\n风险评估/)
+  assert.match(md,/- 缺少行业数据/)
+  assert.match(md,/本次研究缺少：新闻。/)
+  assert.ok(md.endsWith('仅为研究参考，不构成投资建议。'))
+  assert.ok(!/买入|卖出|目标价|止损/.test(md))
+  assert.equal(reportMarkdown(run(),label,s=>s),null)
+})

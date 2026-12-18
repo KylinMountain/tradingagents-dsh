@@ -10,7 +10,7 @@ export const stanceNames:Record<string,string>={bullish:'偏多',neutral:'中性
 export const disclaimer='仅为研究参考，不构成投资建议。'
 const cloudNotes:Record<string,string>={
   CLOUD_QUOTA_EXHAUSTED:'今天的免费数据额度已用完，部分资料没取到',
-  CLOUD_AUTH_FAILED:'云端没有接受设置里的 cloudKey，部分资料没取到',
+  CLOUD_AUTH_FAILED:'登录已失效，部分资料没取到',
   CLOUD_UNAVAILABLE:'云端数据服务暂时不可用，部分资料没取到，研究照常进行',
   CLOUD_NOT_CONFIGURED:'云端数据服务还没开通',
 }
@@ -73,4 +73,25 @@ export function activityLines(run:TerminalRun,label:(role:string)=>string,now=Da
       text:label(run.live.role)+' 正在工作'+(time?' · 已用 '+time:'')})
   }
   return lines
+}
+
+/** The finished report as Markdown, for copying or saving. */
+export function reportMarkdown(run:TerminalRun,label:(role:string)=>string,outcome:(status:string)=>string):string|null{
+  const report=run.report
+  if(!report)return null
+  const lines=['# '+(run.symbol??'研究报告')+(run.asOf?' · 研究截至 '+run.asOf:''),'']
+  if(run.researchQuestion)lines.push('> '+run.researchQuestion.replace(/\n+/g,' '),'')
+  const proposal=report.proposal
+  if(proposal?.stance){
+    lines.push('## 研究结论：'+stanceNames[proposal.stance],'',proposal.text,'')
+    if(proposal.basis?.length)lines.push('**主要依据**','',...proposal.basis.map(t=>'- '+t),'')
+    if(proposal.risks?.length)lines.push('**风险点**','',...proposal.risks.map(t=>'- '+t),'')
+  }
+  lines.push('## 研究总监 · 综合','',report.synthesis.text,'')
+  lines.push('## 风控 · '+outcome(report.outcome),'',report.risk.text,'')
+  if(report.risk.limitations?.length)lines.push('**未确认 / 反证**','',...report.risk.limitations.map(t=>'- '+t),'')
+  const gaps=missingKinds(run)
+  if(gaps.length)lines.push('本次研究缺少：'+gaps.join('、')+'。','')
+  lines.push('---','',disclaimer)
+  return lines.join('\n')
 }

@@ -5,6 +5,14 @@ export const dataCss=`
   h1{font-size:clamp(25px,3vw,34px);margin-block:2px 20px}
   h2{font-size:17px}
   p{overflow-wrap:anywhere}
+  .data-manager .link-button{background:none;border:0;padding:0 4px;color:var(--accent);cursor:pointer;font:inherit}
+  .data-manager .link-button:disabled{color:var(--muted);cursor:default}
+  [data-signed-in] p{margin:0}
+  .data-lede{color:var(--muted);margin:-4px 0 18px;max-width:62ch}
+  .data-notice{color:var(--accent);margin:0 0 12px}
+  .quota{height:6px;border-radius:999px;background:color-mix(in srgb,var(--line) 70%,transparent);overflow:hidden;margin:4px 0 10px;max-width:360px}
+  .quota span{display:block;height:100%;border-radius:inherit;background:var(--accent);transition:width .3s}
+  .quota[data-low] span{background:var(--warning)}
   .data-summary{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
     border:1px solid color-mix(in srgb,var(--accent) 22%,var(--line));border-radius:14px;
     background:color-mix(in srgb,var(--picked) 42%,var(--surface));padding:18px 20px;margin-bottom:12px}

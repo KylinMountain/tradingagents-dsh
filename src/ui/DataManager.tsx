@@ -46,7 +46,10 @@ export function DataManager(){
     const timer=setInterval(()=>{if(!lock.current)void refresh()},3000)
     return ()=>clearInterval(timer)
   },[syncing])
-  const [cloudKey,setCloudKey]=useState('')
+  const [email,setEmail]=useState(''),[code,setCode]=useState(''),[codeTo,setCodeTo]=useState(''),[resendAt,setResendAt]=useState(0),[now,setNow]=useState(Date.now())
+  useEffect(()=>{if(resendAt<=now)return;const t=setTimeout(()=>setNow(Date.now()),1000);return ()=>clearTimeout(t)},[resendAt,now])
+  const wait=Math.max(0,Math.ceil((resendAt-now)/1000))
+  function sendCode(to:string){void run(()=>({action:'login_code',email:to}),()=>{setCodeTo(to);setCode('');setResendAt(Date.now()+60_000);setNow(Date.now());return '验证码已发到 '+to+'，10 分钟内有效。没收到可以看看垃圾邮件。'})}
   const [seats,setSeats]=useState<readonly string[]>([])
   const savedSeats=view?.analysts.selected.join()
   useEffect(()=>{if(view)setSeats(view.analysts.selected)},[savedSeats])
@@ -64,7 +67,7 @@ export function DataManager(){
       const chart=await client.chart(symbol,chartDay,controller.signal)
       if(!mounted.current||current.current!==request)return
       if(chart){setSavedChart(chart);setChartSymbol(symbol)}
-      else setChartNotice('该标的在这个日期之前没有可用日线。')
+      else setChartNotice('这只股票在这个日期之前没有日线。')
     }catch(e){
       if(!mounted.current||current.current!==request)return
       if(e instanceof DataRefusal&&e.denied)clearDenied(e)
@@ -107,47 +110,44 @@ export function DataManager(){
   const missing=coverage.filter(([,status])=>status==='missing').map(([key])=>coverageLabel(key))
   const ready=coverage.filter(([,status])=>status==='available').length
   const bars=view?.bars
-  const barsText=!view?'':!view.configured?'DSH 尚未设置数据保存位置。'
-    :'行情、财务、公告和新闻在研究时按需取，先查本地缓存，缺的再向云端要。不需要你管理数据。'
+  const barsText=!view?'':!view.configured?'DSH 还没有设置数据保存位置，请联系部署的人。'
+    :'研究时会自动取行情、财报、公告和新闻，取过的存在本地，下次直接用。一般不用改这里。'
+  const quotaLimit=view?.cloud.account?.limit??view?.cloud.limit, quotaLeft=view?.cloud.account?.remaining??view?.cloud.remaining
+  const quota=quotaLimit&&quotaLeft!==undefined?{limit:quotaLimit,remaining:Math.max(0,Math.min(quotaLeft,quotaLimit))}:null
   return <main className="data-manager" data-data-manager aria-busy={loading||busy}>
     <style>{dataCss}</style>
-    <h1 tabIndex={-1} ref={title}>数据管理</h1>
-    {error&&<p role="alert" className="data-error">{error}{view?' 以下为上次确认的状态。':''} <button onClick={()=>void refresh()} disabled={loading||busy}>重新读取</button></p>}
-    {!error&&loading&&!view&&<p role="status">正在读取数据目录…</p>}
-    <section className="data-summary" aria-label="数据状态">
-      <div>
-        <small>投研资料</small>
-        <p><strong>{latest?latest.symbol+' · 数据截至 '+latest.asOf:view?'暂无已验收资料':'待确认'}</strong>{latest?' · '+timeText(latest.importedAt)+' 验收':''}</p>
-        <p id="ta-bars-scope">{barsText}</p>
-
-        {!!(busy||notice)&&<p role="status">{busy?'正在处理…':notice}</p>}
-      </div>
-    </section>
-    <section className="data-group" data-bars>
-      <div className="data-heading"><h2>查看日线</h2></div>
-      <form className="data-schedule" onSubmit={e=>{e.preventDefault();void inspectChart()}}>
-        <label>股票代码<input required placeholder="600000.SH" value={chartSymbol} onChange={e=>setChartSymbol(e.currentTarget.value)}/></label>
-        <label>截至日期<input type="date" required max={today} value={chartDay} onChange={e=>setChartDay(e.currentTarget.value)}/></label>
-        <button disabled={!available} aria-describedby="ta-bars-scope">查看 K 线</button>
-      </form>
-      <p className="data-meta">只用已收盘的交易日，最多约 8 个月。当天日线 16:00 后可取。</p>
-      {chartNotice&&<p className="data-meta" role="status">{chartNotice}</p>}
-      {savedChart&&<div data-directory-chart><Chart value={savedChart}/></div>}
-    </section>
+    <h1 tabIndex={-1} ref={title}>设置</h1>
+    <p className="data-lede" id="ta-bars-scope">{barsText}</p>
+    {error&&<p role="alert" className="data-error">{error}{view?' 下面是上次读到的状态。':''} <button onClick={()=>void refresh()} disabled={loading||busy}>重新读取</button></p>}
+    {!error&&loading&&!view&&<p role="status" className="data-meta">正在读取设置…</p>}
+    {!!(busy||notice)&&<p role="status" className="data-notice">{busy?'正在处理…':notice}</p>}
+    {view&&!view.cloud.enabled&&<section className="data-group" data-cloud>
+      <div className="data-heading"><h2>数据服务</h2></div>
+      <p>云端数据服务还没开通，暂时取不到行情和资料。开通后这里会显示额度和升级入口。</p>
+    </section>}
     {view?.cloud.enabled&&<section className="data-group" data-cloud>
       <div className="data-heading"><h2>数据服务</h2>
-        {view.cloud.upgradeUrl&&<a className="data-upgrade" href={view.cloud.upgradeUrl} target="_blank" rel="noopener noreferrer">升级套餐</a>}</div>
+        {view.cloud.upgradeUrl&&<a className="data-upgrade" href={view.cloud.upgradeUrl} target="_blank" rel="noopener noreferrer">{view.cloud.email?'续费或换套餐':'升级套餐'}</a>}</div>
       <p data-cloud-state={view.cloud.code??view.cloud.state}>{cloudText(view.cloud)}</p>
-      {view.cloud.account?.expiresAt&&<p className="data-meta">key 有效期至 {timeText(view.cloud.account.expiresAt)}</p>}
-      <p className="data-meta">付款在云端的购买页面完成，插件里不收付款信息。买好后把收到的 key 填在下面。</p>
-      <form className="data-schedule" onSubmit={e=>{e.preventDefault();const key=cloudKey.trim();if(!key)return
-        void run(()=>({action:'cloud_key',key}),v=>{setCloudKey('');return v.cloud.keyed?'key 已保存并绑定到这台设备。':'key 没有生效。'})}}>
-        <label>key<input type="password" autoComplete="off" spellCheck={false} value={cloudKey}
-          placeholder={view.cloud.keyed?'已填写，可以换一个':'粘贴购买后收到的 key'} onChange={e=>setCloudKey(e.currentTarget.value)}/></label>
-        <button disabled={!available||!cloudKey.trim()}>保存 key</button>
-        {view.cloud.keyed&&<button type="button" disabled={!available}
-          onClick={()=>void run(()=>({action:'cloud_key',key:null}),()=>'已移除这台设备上的 key。')}>移除 key</button>}
-      </form>
+      {quota&&<div className="quota" role="meter" aria-label="今天剩余额度" aria-valuemin={0} aria-valuemax={quota.limit} aria-valuenow={quota.remaining}
+        data-low={quota.remaining/quota.limit<=0.2||undefined}><span style={{width:Math.round(100*quota.remaining/quota.limit)+'%'}}/></div>}
+      {view.cloud.account?.expiresAt&&<p className="data-meta">套餐有效期至 {timeText(view.cloud.account.expiresAt)}</p>}
+      <p className="data-meta">不登录也能用，每台设备每天有免费额度。升级套餐要先用邮箱登录，套餐跟着账号走，换电脑或重装插件后登录同一个邮箱就能恢复。付款在 TradingAgents 的购买页面用支付宝完成，插件里不经手付款信息。</p>
+      {view.cloud.email?<div className="data-schedule" data-signed-in>
+        <p>已登录：<strong>{view.cloud.email}</strong></p>
+        <button type="button" disabled={!available} onClick={()=>void run(()=>({action:'logout'}),()=>'已退出登录，这台设备回到免费额度。')}>退出登录</button>
+      </div>:!codeTo?<form className="data-schedule" data-login onSubmit={e=>{e.preventDefault();const to=email.trim();if(to)sendCode(to)}}>
+        <label>邮箱<input type="email" autoComplete="email" inputMode="email" required placeholder="you@example.com" value={email} onChange={e=>setEmail(e.currentTarget.value)}/></label>
+        <button disabled={!available||!email.trim()}>获取验证码</button>
+        <span className="data-meta">登录或恢复已购套餐</span>
+      </form>:<form className="data-schedule" data-login onSubmit={e=>{e.preventDefault()
+        void run(()=>({action:'login',email:codeTo,code:code.trim()}),v=>{setCodeTo('');setCode('');return v.cloud.email?'已登录 '+v.cloud.email+'。':'没有登录成功，请再试一次。'})}}>
+        <label>验证码<input autoComplete="one-time-code" inputMode="numeric" pattern="\d{6}" maxLength={6} required placeholder="6 位数字" value={code}
+          onChange={e=>setCode(e.currentTarget.value.replace(/\D/g,''))}/></label>
+        <button disabled={!available||code.length!==6}>登录</button>
+        <button type="button" className="link-button" disabled={!available||wait>0} onClick={()=>sendCode(codeTo)}>{wait>0?wait+' 秒后可重发':'重新发送'}</button>
+        <button type="button" className="link-button" onClick={()=>{setCodeTo('');setCode('')}}>换个邮箱</button>
+      </form>}
     </section>}
     <section className="data-group" data-analysts>
       <div className="data-heading"><h2>分析师</h2></div>
@@ -180,8 +180,19 @@ export function DataManager(){
         <p className="data-meta" role="status">{syncing?'正在同步全市场…':view?.marketSync.last?marketRunText(view.marketSync.last):view?.marketSync.enabled?'还没有运行过。':''}</p>
       </>}
     </section>
+    <details className="data-group data-snapshots" data-bars>
+      <summary>查看日线</summary>
+      <form className="data-schedule" onSubmit={e=>{e.preventDefault();void inspectChart()}}>
+        <label>股票代码<input required placeholder="600000.SH" value={chartSymbol} onChange={e=>setChartSymbol(e.currentTarget.value)}/></label>
+        <label>截至日期<input type="date" required max={today} value={chartDay} onChange={e=>setChartDay(e.currentTarget.value)}/></label>
+        <button disabled={!available} aria-describedby="ta-bars-scope">查看 K 线</button>
+      </form>
+      <p className="data-meta">只用已收盘的交易日，最多约 8 个月。当天日线 16:00 后可取。</p>
+      {chartNotice&&<p className="data-meta" role="status">{chartNotice}</p>}
+      {savedChart&&<div data-directory-chart><Chart value={savedChart}/></div>}
+    </details>
     <details className="data-group data-snapshots">
-      <summary>投研资料</summary>
+      <summary>导入投研资料（可选）</summary>
       <p>可选。不导入也能研究：研究开始时会自动从云端取行情、财务、公告和新闻。导入了同一股票同一日期的资料，就优先用导入的。这里不会发起研究。</p>
       {view&&!view.configured&&<p>请先在 DSH 的 TradingAgents 插件配置中设置可写的 <code>receiptDirectory</code>。</p>}
       <div className="data-heading">

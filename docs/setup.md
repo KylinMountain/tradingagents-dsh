@@ -100,19 +100,22 @@ follows Tushare's field names and units; its contract is in
 [cloud-api.md](cloud-api.md). It is the only automatic source. When it cannot
 answer, the plugin says why instead of switching to another source.
 
-- **Free without a key:** each installation gets a small daily free quota,
-  counted per stock per day against a random device id that the plugin makes
-  on first run. A key from the service's purchase page raises the quota.
-- **Data Management → 数据服务** shows the plan and what is left today, has an
-  **升级套餐** link to the service's purchase page, and a field for pasting a
-  key. Payment happens only on that page. A key is checked with the service and
-  bound to the device before it is saved in the private data directory. It is
-  never shown again and can be removed. An operator may also set `cloudKey` on
-  the `tradingagents-terminal` row; a key saved by the owner takes precedence.
+- **Free without signing in:** each installation gets a small daily free
+  quota, counted per stock per day against a random device id that the plugin
+  makes on first run.
+- **Paid plans belong to an email account.** **设置 → 数据服务** shows the plan
+  and what is left today, has an **升级套餐** link to the service's purchase
+  page, and a sign-in form: the owner types an email, gets a six-digit code by
+  mail and enters it. The service returns a session token for this device,
+  kept in the private data directory and never shown. Signing in with the same
+  email on another computer, or after reinstalling, restores the plan. Payment
+  happens only on the purchase page (Alipay). **退出登录** removes the token and
+  the device goes back to the free quota. An operator may also set `cloudKey`
+  on the `tradingagents-terminal` row; it is used only when nobody is signed in.
 - **Until the service is live:** `defaultCloudUrl` in `src/host/cloud.mjs` is
   unset, so studies without an imported packet are refused with "云端数据服务还没有开通".
   For development, set `cloudUrl` to a test service (HTTPS, or `http://127.0.0.1`).
-- **When it cannot answer:** a spent quota or a refused key stops the study with
+- **When it cannot answer:** a spent quota or an expired sign-in stops the study with
   that reason and the upgrade hint. An outage stops a study that got nothing.
   If only part failed, the study runs and the progress list says what is missing.
 

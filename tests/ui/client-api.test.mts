@@ -38,7 +38,7 @@ test('explicit refusal is retryable only with host flag; mismatched read is reje
   const api=createTerminalHost(async(_url,init)=>init?.method==='POST'?read({ok:false,code:'NO_MODEL',retrySafe:true})
     :read({ok:true,view:{runId:'different',status:'in_progress'}}))
   await assert.rejects(api.submit(req),(err:unknown)=>err instanceof TerminalRequestError&&err.retrySafe)
-  await assert.rejects(api.read('run-one'),/无法核实/)
+  await assert.rejects(api.read('run-one'),/对不上/)
 })
 
 test('shows only explicitly published phase products with known authorized evidence IDs',async()=>{

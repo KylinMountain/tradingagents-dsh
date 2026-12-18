@@ -287,7 +287,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
       bars:{configured:!!bars?.configured(),source:bars?.source??null},
       marketSync:{available:!!bars?.canSnapshot?.(),...settings(db),running,last:db.marketSyncLast??null},
       analysts:{selected:chosenAnalysts(db),all:analystIds,saved:validAnalysts(db.analysts)},
-      cloud:cloud?{enabled:true,keyed:cloud.keyed,...cloud.status(),account:cloud.account?.()??null,
+      cloud:cloud?{enabled:true,keyed:cloud.keyed,...(cloud.email?{email:cloud.email}:{}),...cloud.status(),account:cloud.account?.()??null,
         ...(upgradeUrl?{upgradeUrl}:{})}:{enabled:false},
       latest:snapshots[0]??null,snapshots,lastAttempt:db.lastAttempt,
       lastSuccess:snapshots[0]?.importedAt??null,lastFailure:db.lastFailure??null}
@@ -324,11 +324,15 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
       db.marketSync={enabled:value.enabled,time:value.time}
       await write(db)
       return view(db)
-    }else if(value?.action==='cloud_key'&&Object.keys(value).sort().join()==='action,key'){
+    }else if(['login_code','login','logout'].includes(value?.action)
+      &&Object.keys(value).sort().join()===({login_code:'action,email',login:'action,code,email',logout:'action'})[value.action]){
       if(!cloud?.configured?.())return {ok:false,code:'CLOUD_NOT_CONFIGURED'}
-      if(value.key===null){await cloud.clearKey();accountRead=0;await refreshCloud();return view(db)}
-      try{await cloud.activate(value.key,AbortSignal.timeout(15_000))}
-      catch(error){return {ok:false,code:/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'CLOUD_UNAVAILABLE'}}
+      const signal=AbortSignal.timeout(15_000)
+      try{
+        if(value.action==='logout'){await cloud.logout(signal);accountRead=0;await refreshCloud();return view(db)}
+        if(value.action==='login_code'){await cloud.sendCode(value.email,signal);return {...view(db),codeSent:true}}
+        await cloud.login(value.email,value.code,signal)
+      }catch(error){return {ok:false,code:/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'CLOUD_UNAVAILABLE'}}
       accountRead=clock()
       return view(db)
     }else if(value?.action==='analysts'&&Object.keys(value).sort().join()==='action,selected'){
@@ -380,7 +384,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
     return task
   }
   return {
-    async view(){await refreshCloud();return view(await read())},
+    async view(){await cloud?.signedIn?.();await refreshCloud();return view(await read())},
     /**
      * Called about once a minute. Runs the whole-market sync at most once a
      * Shanghai day, on weekdays, at or after the configured time. The day is

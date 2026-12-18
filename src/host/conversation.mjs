@@ -18,10 +18,10 @@ const notAdmitted='START_NOT_ADMITTED'
 const abandoned='ABANDONED_BY_OWNER'
 // The host's own words when the cloud data service cannot supply a study.
 const cloudReplies={
-  CLOUD_QUOTA_EXHAUSTED:'今天的免费数据额度已用完，未发起研究。在 DSH 的 TradingAgents 插件设置里填写 cloudKey 可以提升额度，也可以明天再试。',
-  CLOUD_AUTH_FAILED:'TradingAgents 云端数据服务没有接受设置里的 cloudKey，未发起研究。请检查 cloudKey 是否填对。',
-  CLOUD_UNAVAILABLE:'TradingAgents 云端数据服务暂时连不上，没能取到数据，未发起研究。请稍后再试。',
-  CLOUD_NOT_CONFIGURED:'TradingAgents 云端数据服务还没有开通，暂时取不到数据，未发起研究。',
+  CLOUD_QUOTA_EXHAUSTED:'今天的数据额度用完了，这次没有开始研究。可以在右上角“设置 → 数据服务”升级套餐，或明天再试。',
+  CLOUD_AUTH_FAILED:'登录已失效，这次没有开始研究。请到右上角“设置 → 数据服务”退出后重新登录。',
+  CLOUD_UNAVAILABLE:'云端数据服务暂时连不上，没取到数据，这次没有开始研究。请稍后再试。',
+  CLOUD_NOT_CONFIGURED:'云端数据服务还没开通，暂时取不到数据，这次没有开始研究。',
 }
 
 // rc.2's PTC registry uses this exact source for a host-inserted notice.
@@ -417,7 +417,7 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
           if(pin.code==='EVIDENCE_UNAVAILABLE'||Object.hasOwn(cloudReplies,pin.code)){
             const match=matches?.find(m=>m.symbol===symbol)
             const reply=(match?.name??symbol)+'：研究日期 '+asOf+'（北京时间）。'+(Object.hasOwn(cloudReplies,pin.code)?cloudReplies[pin.code]:
-              '没有导入这一天的投研资料，自动取数也没取到行情、财务、公告或新闻，未发起研究。'+
+              '这一天的行情、财报、公告和新闻都没取到，这次没有开始研究。'+
               (match?.asOf&&match.asOf<asOf?'现有资料截至 '+match.asOf+'，没有用它替代。':''))
             if(!store.endTurn(rpcId,'answered',reply))throw Error('Conversation message already handled')
             exec.concludeTurn()

@@ -84,7 +84,7 @@ test('whole-market sync state is read strictly and its last run reads as one lin
   assert.equal(view.time,'17:05')
   assert.equal(marketRunText(view.last!),'2026/3/9 17:05:00 · 定时同步完成：2026-03-09 收盘数据，存入 5100 只（行情源列出 5300 只，停牌或无效的跳过）。')
   const failed=parseMarketSync({last:{at:'2026-03-09T09:05:00Z',trigger:'manual',status:'failed',code:'MARKET_SOURCE_UNAVAILABLE'}})
-  assert.match(marketRunText(failed.last!),/手动同步没有完成：行情源暂时读不到/)
+  assert.match(marketRunText(failed.last!),/手动同步没有完成：云端数据服务暂时读不到/)
   assert.equal(parseMarketSync({last:{at:'x',trigger:'manual',status:'done'}}).last,null)
 })
 
@@ -104,20 +104,21 @@ test('the data service state reads as one plain line',async()=>{
   assert.deepEqual(parseCloud(undefined),{enabled:false,keyed:false,state:'off'})
   assert.equal(cloudText(parseCloud(undefined)),'')
   const ok=parseCloud({enabled:true,keyed:false,state:'ok',limit:5,remaining:3,at:'2026-03-09T08:00:00Z'})
-  assert.equal(cloudText(ok),'数据由 TradingAgents 云端提供，使用免费额度。今天还能取 3/5 只股票。')
+  assert.equal(cloudText(ok),'数据由 TradingAgents 云端提供，现在用的是免费额度，不用登录。今天还能取 3/5 只股票。')
   const spent=parseCloud({enabled:true,state:'error',code:'CLOUD_QUOTA_EXHAUSTED',resetAt:'2026-03-09T16:00:00Z'})
-  assert.equal(cloudText(spent),'今天的免费数据额度已用完，2026/3/10 00:00:00 恢复。在 DSH 的 TradingAgents 插件设置里填写 cloudKey 可以提升额度。')
-  assert.match(cloudText(parseCloud({enabled:true,state:'error',code:'CLOUD_NOT_CONFIGURED'})),/还没有开通/)
-  assert.match(cloudText(parseCloud({enabled:true,keyed:true,state:'error',code:'CLOUD_AUTH_FAILED'})),/cloudKey/)
+  assert.equal(cloudText(spent),'今天的免费额度用完了，2026/3/10 00:00:00 恢复。升级套餐可以多研究几只。')
+  assert.match(cloudText(parseCloud({enabled:true,state:'error',code:'CLOUD_NOT_CONFIGURED'})),/还没开通/)
+  assert.match(cloudText(parseCloud({enabled:true,keyed:true,state:'error',code:'CLOUD_AUTH_FAILED',email:'a@b.cn'})),/登录已失效/)
   assert.equal(parseCloud({enabled:true,state:'error',code:'rm -rf'}).code,undefined)
 })
 
 test('plan, quota and the purchase page come from the service; other pages are not opened',async()=>{
   const {parseCloud,cloudText}=await import('../../src/ui/data-api.ts')
-  const state=parseCloud({enabled:true,keyed:true,state:'ok',account:{plan:'pro',limit:200,remaining:180,expiresAt:'2027-03-09T00:00:00Z'},
+  const state=parseCloud({enabled:true,keyed:true,email:'me@example.com',state:'ok',account:{plan:'pro',limit:200,remaining:180,expiresAt:'2027-03-09T00:00:00Z'},
     upgradeUrl:'https://data.example.com/upgrade?device=d1'})
-  assert.equal(cloudText(state),'数据由 TradingAgents 云端提供，使用你的 key 的额度。当前套餐：专业版。今天还能取 180/200 只股票。')
+  assert.equal(cloudText(state),'数据由 TradingAgents 云端提供，用的是 me@example.com 的套餐额度。当前套餐：专业版。今天还能取 180/200 只股票。')
   assert.equal(state.upgradeUrl,'https://data.example.com/upgrade?device=d1')
+  assert.equal(parseCloud({enabled:true,email:'<b>@x'}).email,undefined)
   for(const bad of ['javascript:alert(1)','http://data.example.com/upgrade','https://u:p@data.example.com/upgrade','https://data.example.com/pay'])
     assert.equal(parseCloud({enabled:true,upgradeUrl:bad}).upgradeUrl,undefined)
 })

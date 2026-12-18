@@ -5,24 +5,24 @@ import type { TerminalHost, TerminalSubject, TerminalReceipt, TerminalRun, Termi
 const conversationEndpoint = '/api/tradingagents/conversation'
 const endpoint = '/api/tradingagents/research'
 const messages: Record<string,string> = {
-  BAD_REQUEST:'提交内容未通过校验，请检查标的、日期和问题。',
-  INVALID_INPUT:'请核对 A 股代码、数据日期和研究问题。',
-  OWNER_REQUIRED:'只有获授权的宿主会话可以发起或读取投研。',
-  RECEIPT_STORE_UNCONFIGURED:'当前宿主未启用投研运行存储。',
-  EVIDENCE_UNAVAILABLE:'宿主没有这只标的、这一日期的已授权证据。',
-  AUTHORIZED_MODEL_UNAVAILABLE:'宿主未准备好已授权的研究模型，未发起运行。',
-  START_RECONCILIATION_NEEDED:'宿主已保留提交记录，但还不能确认运行是否进入队列。',
-  UNAUTHORIZED:'当前宿主会话未获访问授权。',
-  FORBIDDEN:'当前宿主会话未获访问授权。',
-  NO_MODEL:'宿主尚无已授权的研究模型路线。',
-  UNAVAILABLE:'宿主投研服务暂不可用。',
-  NOT_FOUND:'宿主没有可读取的此运行。',
+  BAD_REQUEST:'提交的内容不完整，请检查股票、日期和问题。',
+  INVALID_INPUT:'请检查 A 股代码、日期和问题。',
+  OWNER_REQUIRED:'当前会话没有权限发起或查看研究。',
+  RECEIPT_STORE_UNCONFIGURED:'DSH 还没有设置研究记录的保存位置，请联系部署的人。',
+  EVIDENCE_UNAVAILABLE:'这只股票这一天的资料没取到。',
+  AUTHORIZED_MODEL_UNAVAILABLE:'DSH 还没有可用的研究模型，这次没有开始研究。',
+  START_RECONCILIATION_NEEDED:'已经收到这次提交，但还不能确认是否开始排队，稍后会自动再看。',
+  UNAUTHORIZED:'当前会话没有权限。',
+  FORBIDDEN:'当前会话没有权限。',
+  NO_MODEL:'DSH 还没有可用的研究模型。',
+  UNAVAILABLE:'研究服务暂时不可用，请稍后再试。',
+  NOT_FOUND:'找不到这次研究的记录。',
 }
 export class TerminalRequestError extends Error {
   readonly code:string
   readonly retrySafe:boolean
   constructor(code:string,retrySafe:boolean) {
-    super(messages[code]||'未收到可确认的宿主回执。')
+    super(messages[code]||'DSH 没有给出明确的结果，请稍后再试。')
     this.code=code;this.retrySafe=retrySafe
   }
 }
@@ -63,7 +63,7 @@ function readRunChart(raw:unknown,symbol:unknown,asOf:unknown):TerminalChart|nul
 }
 function parseRun(raw: unknown, runId:string):TerminalRun{
   const v=object(raw)
-  if(!v||v.runId!==runId||typeof v.status!=='string')throw Error('宿主返回了无法核实的运行信息。')
+  if(!v||v.runId!==runId||typeof v.status!=='string')throw Error('DSH 返回的研究信息对不上，请稍后再试。')
   const evidence=Array.isArray(v.evidence)?v.evidence.flatMap(item=>{
     const e=object(item)
     return e&&nonempty(e.id)&&typeof e.summary==='string'?[{id:e.id,summary:e.summary}]:[]

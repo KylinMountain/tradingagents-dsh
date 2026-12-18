@@ -12,10 +12,13 @@ import { cloudBarProvider, cloudClient, cloudEvidence, cloudSource, cloudUrl, da
 const table=(fields,items)=>({code:0,msg:'',data:{fields,items}})
 async function fakeCloud(t,handler,headers={}) {
   const seen=[]
-  const server=createServer((req,res)=>{
+  const server=createServer(async(req,res)=>{
     const url=new URL(req.url,'http://x')
-    seen.push({path:url.pathname,params:Object.fromEntries(url.searchParams),auth:req.headers.authorization,device:req.headers['x-ta-device']})
-    const [status,body]=handler(url,req)
+    let text=''
+    for await(const chunk of req)text+=chunk
+    const json=text?JSON.parse(text):undefined
+    seen.push({path:url.pathname,params:Object.fromEntries(url.searchParams),auth:req.headers.authorization,device:req.headers['x-ta-device'],json})
+    const [status,body]=handler(url,req,json)
     res.writeHead(status,{'content-type':'application/json',...headers});res.end(JSON.stringify(body))
   })
   await new Promise(r=>server.listen(0,'127.0.0.1',r))
@@ -134,36 +137,52 @@ test('cloud evidence follows Tushare fields and never looks past the research da
   assert.deepEqual(await source.stocks(),[{symbol:'600519.SH',name:'贵州茅台'}])
 })
 
-test('a key is checked and bound before it is kept; plan and quota are read; payment stays on the service',async t=>{
-  const good='paid-key-0123456789abcd'
-  const f=await fakeCloud(t,(url,req)=>{
-    if(url.pathname==='/v1/activate')return req.headers.authorization==='Bearer '+good&&req.method==='POST'
-      ?[200,{code:0,data:{plan:'pro',limit:200,remaining:200,reset_at:'2026-03-10T00:00:00+08:00',expires_at:'2027-03-09T00:00:00+08:00'}}]
-      :[401,{code:'AUTH_FAILED'}]
+test('paid plans need an emailed-code sign-in; the session is kept, restored after a restart and dropped on sign-out',async t=>{
+  const token='tas_0123456789abcdef0123'
+  const f=await fakeCloud(t,(url,req,json)=>{
+    if(url.pathname==='/v1/auth/code')return json?.email==='me@example.com'?[200,{code:0,msg:'',data:{expires_in:600,resend_after:60}}]:[429,{code:'RATE_LIMITED'}]
+    if(url.pathname==='/v1/auth/login'){
+      if(json?.code==='000000')return [400,{code:'CODE_EXPIRED'}]
+      return json?.email==='me@example.com'&&json?.code==='123456'
+        ?[200,{code:0,data:{token,email:'me@example.com',plan:'pro',limit:200,remaining:200,expires_at:'2027-03-09T00:00:00+08:00'}}]
+        :[400,{code:'CODE_INVALID'}]
+    }
+    if(url.pathname==='/v1/auth/logout')return [200,{code:0}]
     if(url.pathname==='/v1/account')return [200,{code:0,data:req.headers.authorization?{plan:'pro',limit:200,remaining:180}:{plan:'free',limit:5,remaining:4}}]
     return [200,table(['ts_code','name'],[])]
   })
   const client=cloudClient({url:f.url,directory:f.dir})
   assert.equal(client.keyed,false)
   assert.deepEqual({...await client.refreshAccount(),at:undefined},{plan:'free',limit:5,remaining:4,resetAt:undefined,expiresAt:undefined,at:undefined})
-  await assert.rejects(client.activate('short'),{code:'CLOUD_KEY_INVALID'})
-  await assert.rejects(client.activate('wrong-key-0123456789abcd'),{code:'CLOUD_AUTH_FAILED'})
-  await assert.rejects(readFile(join(f.dir,'cloud-key.json')),'a refused key is not kept')
-  const bound=await client.activate(good)
-  assert.equal(bound.plan,'pro')
-  assert.equal(bound.expiresAt,'2027-03-09T00:00:00+08:00')
+  await assert.rejects(client.sendCode('not-an-email'),{code:'CLOUD_EMAIL_INVALID'})
+  await assert.rejects(client.sendCode('other@example.com'),{code:'CLOUD_RATE_LIMITED'})
+  await client.sendCode(' Me@Example.com ')
+  const sent=f.seen.findLast(s=>s.path==='/v1/auth/code')
+  assert.deepEqual(sent.json,{email:'me@example.com'})
+  assert.equal(sent.auth,undefined,'asking for a code carries no credential')
+  await assert.rejects(client.login('me@example.com','12345'),{code:'CLOUD_CODE_INVALID'})
+  await assert.rejects(client.login('me@example.com','654321'),{code:'CLOUD_CODE_INVALID'})
+  await assert.rejects(client.login('me@example.com','000000'),{code:'CLOUD_CODE_EXPIRED'})
+  assert.equal(client.status().state,'ok','a wrong code is not a data outage')
+  await assert.rejects(readFile(join(f.dir,'cloud-session.json')),'nothing is kept before a sign-in succeeds')
+  const signed=await client.login('me@example.com','123456')
+  assert.equal(signed.plan,'pro')
+  assert.equal(client.email,'me@example.com')
   assert.equal(client.keyed,true)
   const device=JSON.parse(await readFile(join(f.dir,'cloud-device.json'),'utf8')).deviceId
-  assert.ok(f.seen.filter(s=>s.path==='/v1/activate').every(s=>s.device===device))
-  // A restart picks the saved key up, and it wins over an operator key.
+  assert.ok(f.seen.filter(s=>s.path.startsWith('/v1/auth/')).every(s=>s.device===device))
+  // A restart picks the session up, and it wins over an operator key.
   const later=cloudClient({url:f.url,directory:f.dir,key:'operator-key-0123456789'})
   await later.get('/v1/stock_basic',{})
-  assert.equal(f.seen.at(-1).auth,'Bearer '+good)
+  assert.equal(f.seen.at(-1).auth,'Bearer '+token)
+  assert.equal(later.email,'me@example.com')
   assert.equal((await later.refreshAccount()).remaining,180)
   assert.equal(await later.upgradeUrl(),f.url+'/upgrade?device='+device)
-  await later.clearKey()
+  await later.logout()
+  assert.equal(f.seen.findLast(s=>s.path==='/v1/auth/logout').auth,'Bearer '+token)
+  assert.equal(later.email,undefined)
   await later.get('/v1/stock_basic',{})
   assert.equal(f.seen.at(-1).auth,'Bearer operator-key-0123456789')
-  await assert.rejects(readFile(join(f.dir,'cloud-key.json')))
+  await assert.rejects(readFile(join(f.dir,'cloud-session.json')))
   assert.equal(await cloudClient({url:undefined}).upgradeUrl(),undefined)
 })

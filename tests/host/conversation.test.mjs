@@ -231,8 +231,8 @@ test('tool date drift and ambiguous, invalid or future cutoffs produce one durab
   f.rows.delete(B)
   f.service.pin=async()=>assert.fail('Bookkeeping must not substitute a data date')
   const cases=[
-    ['用 2026-01-05 的资料研究五粮液','today','DATE_CONFLICT',/指定.*2026-01-05.*未发起/],
-    ['按 2026-01-05 研究五粮液','2026-01-02','DATE_CONFLICT',/指定.*2026-01-05.*未发起/],
+    ['用 2026-01-05 的资料研究五粮液','today','DATE_CONFLICT',/指定.*2026-01-05.*没有开始研究/],
+    ['按 2026-01-05 研究五粮液','2026-01-02','DATE_CONFLICT',/指定.*2026-01-05.*没有开始研究/],
     ['请比较 2026-01-05、2026-01-06 的资料研究五粮液',undefined,'DATE_NEEDS_CLARIFICATION',/截至哪一天/],
     ['研究截止到前一交易日',undefined,'DATE_NEEDS_CLARIFICATION',/截至哪一天/],
     ['截至 2026-02-29 研究五粮液',undefined,'INVALID_RESEARCH_DATE',/日期无效/],
@@ -284,8 +284,8 @@ test('the default and an explicit today are not replaced by a local packet or a 
 
 test('when the cloud cannot supply a study, the host says why and how to go on',async t=>{
   const f=await fixture(t)
-  const cases=[['CLOUD_QUOTA_EXHAUSTED',/免费数据额度已用完.*cloudKey/],['CLOUD_AUTH_FAILED',/没有接受设置里的 cloudKey/],
-    ['CLOUD_UNAVAILABLE',/暂时连不上.*请稍后再试/],['CLOUD_NOT_CONFIGURED',/还没有开通/]]
+  const cases=[['CLOUD_QUOTA_EXHAUSTED',/额度用完了.*设置 → 数据服务.*升级套餐/],['CLOUD_AUTH_FAILED',/登录已失效.*设置 → 数据服务/],
+    ['CLOUD_UNAVAILABLE',/暂时连不上.*请稍后再试/],['CLOUD_NOT_CONFIGURED',/还没开通/]]
   for(const [index,[code,reply]] of cases.entries()){
     f.service.pin=async()=>({ok:false,code})
     const owner={requestId:'cloud-refusal-'+index,text:'研究五粮液'}
@@ -296,7 +296,7 @@ test('when the cloud cannot supply a study, the host says why and how to go on',
     const result=(await f.send(owner)).turn
     assert.equal(result.status,'answered')
     assert.match(result.reply,reply)
-    assert.match(result.reply,/未发起研究/)
+    assert.match(result.reply,/没有开始研究/)
   }
   assert.equal(f.starts.length,0)
 })

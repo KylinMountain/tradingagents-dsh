@@ -710,29 +710,34 @@ test('the cloud is the only source: a spent quota or refused key stops the study
   assert.deepEqual((await createDataStore(plain).view()).cloud,{enabled:false})
 })
 
-test('the owner can save or remove a key and see the plan; the key itself is never shown',async t=>{
+test('the owner signs in with an emailed code to use a paid plan; the session token is never shown',async t=>{
   const {config}=await fixture(t)
   const calls=[]
-  let keyed=false
-  const cloud={configured:()=>true,get keyed(){return keyed},status:()=>({state:'ok'}),
-    account:()=>calls.includes('account')?{plan:keyed?'pro':'free',limit:keyed?200:5,remaining:3}:undefined,
+  let email
+  const cloud={configured:()=>true,get keyed(){return !!email},get email(){return email},async signedIn(){return !!email},status:()=>({state:'ok'}),
+    account:()=>calls.includes('account')?{plan:email?'pro':'free',limit:email?200:5,remaining:3}:undefined,
     async refreshAccount(){calls.push('account')},
     async upgradeUrl(){return 'https://data.example.com/upgrade?device=d1'},
-    async activate(key){calls.push('activate');if(key!=='good-key-0123456789abc')throw Object.assign(Error(),{code:'CLOUD_AUTH_FAILED'});keyed=true},
-    async clearKey(){calls.push('clear');keyed=false}}
+    async sendCode(to){calls.push('code:'+to);if(to!=='me@example.com')throw Object.assign(Error(),{code:'CLOUD_RATE_LIMITED'})},
+    async login(to,code){calls.push('login');if(code!=='123456')throw Object.assign(Error(),{code:'CLOUD_CODE_INVALID'});email=to},
+    async logout(){calls.push('logout');email=undefined}}
   const data=createDataStore(config,undefined,{cloud})
   const first=await data.view()
   assert.deepEqual(first.cloud,{enabled:true,keyed:false,state:'ok',account:{plan:'free',limit:5,remaining:3},
     upgradeUrl:'https://data.example.com/upgrade?device=d1'})
   await data.view()
   assert.equal(calls.filter(c=>c==='account').length,1,'read at most once a minute')
-  assert.equal((await data.change({action:'cloud_key',key:'bad-key-0123456789abcd'})).code,'CLOUD_AUTH_FAILED')
-  const saved=await data.change({action:'cloud_key',key:'good-key-0123456789abc'})
-  assert.equal(saved.cloud.keyed,true)
-  assert.ok(!JSON.stringify(saved).includes('good-key-0123456789abc'))
-  assert.ok(!(await readFile(join(config.receiptDirectory,'data','catalog.json'),'utf8').catch(()=>'')).includes('good-key'))
-  const removed=await data.change({action:'cloud_key',key:null})
-  assert.equal(removed.cloud.keyed,false)
-  assert.equal((await data.change({action:'cloud_key',key:'x',extra:1})).code,'INVALID_INPUT')
-  assert.equal((await createDataStore(config).change({action:'cloud_key',key:'good-key-0123456789abc'})).code,'CLOUD_NOT_CONFIGURED')
+  assert.equal((await data.change({action:'login_code',email:'x@example.com'})).code,'CLOUD_RATE_LIMITED')
+  assert.equal((await data.change({action:'login_code',email:'me@example.com'})).codeSent,true)
+  assert.equal((await data.change({action:'login',email:'me@example.com',code:'000000'})).code,'CLOUD_CODE_INVALID')
+  const signed=await data.change({action:'login',email:'me@example.com',code:'123456'})
+  assert.equal(signed.cloud.email,'me@example.com')
+  assert.equal(signed.cloud.keyed,true)
+  assert.ok(!(await readFile(join(config.receiptDirectory,'data','catalog.json'),'utf8').catch(()=>'')).includes('123456'))
+  const out=await data.change({action:'logout'})
+  assert.equal(out.cloud.email,undefined)
+  assert.equal(out.cloud.keyed,false)
+  assert.equal((await data.change({action:'login',email:'me@example.com',code:'123456',extra:1})).code,'INVALID_INPUT')
+  assert.equal((await data.change({action:'cloud_key',key:'good-key-0123456789abc'})).code,'INVALID_INPUT')
+  assert.equal((await createDataStore(config).change({action:'logout'})).code,'CLOUD_NOT_CONFIGURED')
 })

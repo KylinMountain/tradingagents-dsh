@@ -5,8 +5,10 @@ import { dayOf, validBaoSymbol, validDay } from './market-days.mjs'
 
 // TradingAgents cloud data service. The contract (docs/cloud-api.md) mirrors
 // Tushare's field names so the service can cache Tushare and answer as is.
-// Without a key the service grants a small free quota per device; a key
-// raises it. It is the default and only automatic source: when it cannot
+// Without signing in the service grants a small free quota per device. A
+// paid plan belongs to an email account: signing in on a device with an
+// emailed code lets that device use it, and signing in again restores it
+// on a new device. It is the default and only automatic source: when it cannot
 // answer, the study says why. Nothing switches to another source by itself.
 
 /** Set to the service address once it is live; the cloud then becomes the default source. */
@@ -49,16 +51,22 @@ export function dailyBar(row) {
 
 const keyPattern=/^[A-Za-z0-9_-]{16,128}$/
 export const validKey=value=>typeof value==='string'&&keyPattern.test(value)
+export const validEmail=value=>typeof value==='string'&&value.length<=254&&/^[^\s@<>"]{1,64}@[^\s@<>"]+\.[A-Za-z]{2,}$/.test(value)
+export const validCode=value=>typeof value==='string'&&/^\d{6}$/.test(value)
+const normalEmail=value=>typeof value==='string'?value.trim().toLowerCase():value
+// The service's sign-in refusals, as ours. None of them is a data outage.
+const signInCodes={EMAIL_INVALID:'CLOUD_EMAIL_INVALID',CODE_INVALID:'CLOUD_CODE_INVALID',CODE_EXPIRED:'CLOUD_CODE_EXPIRED',RATE_LIMITED:'CLOUD_RATE_LIMITED'}
 
 /**
  * One client per host. The device id is made on first use and kept in the
- * private data directory; the anonymous free quota is counted against it. A
- * key the owner saves (kept beside it, never shown again) takes precedence
- * over an operator's cloudKey.
+ * private data directory; the anonymous free quota is counted against it.
+ * After the owner signs in, the session token (kept beside it, never shown)
+ * is sent instead and the account's plan applies. An operator's cloudKey is
+ * used only when nobody is signed in.
  */
 export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date.now,timeoutMs=20_000,cooldownMs=10*60_000}={}) {
   const usable=typeof directory==='string'&&isAbsolute(directory)
-  let device,savedKey,keyLoaded=false,account,status=url?{state:'unused'}:{state:'error',code:'CLOUD_NOT_CONFIGURED'}
+  let device,session,sessionLoaded=false,account,status=url?{state:'unused'}:{state:'error',code:'CLOUD_NOT_CONFIGURED'}
   async function readJson(name) {
     if(!usable)return undefined
     try{return JSON.parse(await readFile(join(directory,name),'utf8'))}catch{return undefined}
@@ -80,13 +88,16 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
     await writeJson('cloud-device.json',{deviceId:device}).catch(()=>{})
     return device
   }
-  async function currentKey() {
-    if(!keyLoaded){
-      const saved=await readJson('cloud-key.json')
-      savedKey=validKey(saved?.key)?saved.key:undefined
-      keyLoaded=true
+  async function loadSession() {
+    if(!sessionLoaded){
+      const saved=await readJson('cloud-session.json')
+      session=validKey(saved?.token)&&validEmail(saved?.email)?{token:saved.token,email:saved.email}:undefined
+      sessionLoaded=true
     }
-    return savedKey??(validKey(key)?key:undefined)
+    return session
+  }
+  async function currentKey() {
+    return (await loadSession())?.token??(validKey(key)?key:undefined)
   }
   function fail(code,extra={}) {
     status={state:'error',code,at:new Date(clock()).toISOString(),...extra}
@@ -94,7 +105,7 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
   }
   const resting=()=>(status.code==='CLOUD_QUOTA_EXHAUSTED'||status.code==='CLOUD_AUTH_FAILED')&&clock()-Date.parse(status.at)<cooldownMs
   /** One call: the service's error codes become ours; quota headers are kept. */
-  async function call(method,path,{params={},bearer,signal,rest=true}={}) {
+  async function call(method,path,{params={},json,bearer,signal,rest=true,signIn=false}={}) {
     if(!url)throw Object.assign(Error('CLOUD_NOT_CONFIGURED'),{code:'CLOUD_NOT_CONFIGURED'})
     // After a refused key or a spent quota, do not ask again for a while.
     if(rest&&resting())throw Object.assign(Error(status.code),{code:status.code})
@@ -103,10 +114,18 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
     try{
       const query=new URLSearchParams(params).toString()
       response=await fetch(url+path+(query?'?'+query:''),{method,
-        headers:{Accept:'application/json','X-TA-Device':await deviceId(),...(auth?{Authorization:'Bearer '+auth}:{})},
+        headers:{Accept:'application/json','X-TA-Device':await deviceId(),...(auth?{Authorization:'Bearer '+auth}:{}),
+          ...(json?{'Content-Type':'application/json'}:{})},
+        ...(json?{body:JSON.stringify(json)}:{}),
         signal:AbortSignal.any([signal??new AbortController().signal,AbortSignal.timeout(timeoutMs)])})
-    }catch{throw fail('CLOUD_UNAVAILABLE')}
+    }catch{throw signIn?Object.assign(Error('CLOUD_UNAVAILABLE'),{code:'CLOUD_UNAVAILABLE'}):fail('CLOUD_UNAVAILABLE')}
     const body=await response.json().catch(()=>null)
+    // A wrong or late code says nothing about the data service.
+    if(signIn){
+      if(!response.ok||body?.code!==0)
+        throw Object.assign(Error('Sign-in refused'),{code:Object.hasOwn(signInCodes,body?.code)?signInCodes[body.code]:'CLOUD_UNAVAILABLE'})
+      return {body}
+    }
     const quota={}
     for(const [name,field] of [['x-ta-quota-limit','limit'],['x-ta-quota-remaining','remaining']]){
       const value=Number(response.headers.get(name))
@@ -132,7 +151,10 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
   }
   return {
     configured:()=>!!url&&typeof fetch==='function',
-    get keyed(){return keyLoaded?!!(savedKey??(validKey(key)?key:undefined)):validKey(key)},
+    /** Whether an account or an operator key is in use rather than the free device quota. */
+    get keyed(){return sessionLoaded?!!(session??validKey(key)):validKey(key)},
+    get email(){return session?.email},
+    async signedIn(){return !!(await loadSession())},
     status:()=>status,
     account:()=>account,
     async get(path,params,signal) {
@@ -146,19 +168,33 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
       account={...plan(result.body?.data),at:new Date(clock()).toISOString()}
       return account
     },
-    /** Check a key with the service, bind it to this device, then keep it. */
-    async activate(newKey,signal) {
-      if(!validKey(newKey))throw Object.assign(Error('CLOUD_KEY_INVALID'),{code:'CLOUD_KEY_INVALID'})
-      const result=await call('POST','/v1/activate',{bearer:newKey,signal,rest:false})
-      await writeJson('cloud-key.json',{key:newKey})
-      savedKey=newKey;keyLoaded=true
-      account={...plan(result.body?.data),at:new Date(clock()).toISOString()}
+    /** Ask the service to email a six-digit sign-in code. Nothing is kept here. */
+    async sendCode(email,signal) {
+      email=normalEmail(email)
+      if(!validEmail(email))throw Object.assign(Error('CLOUD_EMAIL_INVALID'),{code:'CLOUD_EMAIL_INVALID'})
+      await call('POST','/v1/auth/code',{json:{email},bearer:'',signal,rest:false,signIn:true})
+    },
+    /** Trade the emailed code for a session on this device, then keep it. */
+    async login(email,code,signal) {
+      email=normalEmail(email)
+      if(!validEmail(email))throw Object.assign(Error('CLOUD_EMAIL_INVALID'),{code:'CLOUD_EMAIL_INVALID'})
+      if(!validCode(code))throw Object.assign(Error('CLOUD_CODE_INVALID'),{code:'CLOUD_CODE_INVALID'})
+      const result=await call('POST','/v1/auth/login',{json:{email,code},bearer:'',signal,rest:false,signIn:true})
+      const data=result.body?.data
+      if(!validKey(data?.token))throw Object.assign(Error('Unexpected sign-in reply'),{code:'CLOUD_UNAVAILABLE'})
+      const signed={token:data.token,email:validEmail(normalEmail(data.email))?normalEmail(data.email):email}
+      await writeJson('cloud-session.json',signed)
+      session=signed;sessionLoaded=true
+      account={...plan(data),at:new Date(clock()).toISOString()}
+      if(status.code==='CLOUD_AUTH_FAILED'||status.code==='CLOUD_QUOTA_EXHAUSTED')status={state:'unused'}
       return account
     },
-    /** Forget the saved key on this device; an operator cloudKey, if any, applies again. */
-    async clearKey() {
-      if(usable)await unlink(join(directory,'cloud-key.json')).catch(()=>{})
-      savedKey=undefined;keyLoaded=true;account=undefined
+    /** Sign this device out. The service is told when it can be reached; the local session goes either way. */
+    async logout(signal) {
+      const token=(await loadSession())?.token
+      if(token)await call('POST','/v1/auth/logout',{bearer:token,signal,rest:false,signIn:true}).catch(()=>{})
+      if(usable)await unlink(join(directory,'cloud-session.json')).catch(()=>{})
+      session=undefined;sessionLoaded=true;account=undefined
       if(status.code==='CLOUD_AUTH_FAILED'||status.code==='CLOUD_QUOTA_EXHAUSTED')status={state:'unused'}
     },
     /** The service's purchase page for this device. Payment happens there, never in the plugin. */

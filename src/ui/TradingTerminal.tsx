@@ -11,6 +11,8 @@ import type {TerminalHost} from './terminal-model'
 
 export type * from './terminal-model'
 
+const examples=['分析一下贵州茅台 600519','宁德时代 300750 的基本面怎么样','平安银行 000001 最近有什么风险']
+
 function TurnView({host,turn,rail,open,fresh,onRetry,onAbandon,preview}:{
   host:TerminalHost;turn:Turn;rail:Detail|null;open:OpenDetail;fresh:boolean;onRetry:()=>void;onAbandon:()=>void;preview:ReplyPreview|null
 }){
@@ -154,8 +156,8 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
   const starting=rows.some(row=>row.status==='starting')
   const queued=rows.filter(row=>row.status==='queued').length
   const waiting=rows.some(pendingConfirmation)||(queued>0&&rows.some(unreadableHistory))
-  const queueHint=waiting?'研究状态待确认 · 可以继续提问':active?'研究中 · 可以继续提问':
-    starting?'正在准备研究 · 可以继续提问':queued>0?'研究待启动':null
+  const queueHint=waiting?'正在确认研究进度，可以继续提问':active?'研究进行中，可以继续提问':
+    starting?'正在准备研究，可以继续提问':queued>0?'等前一项研究结束后开始':null
   return <div className="ta-terminal" ref={shell} data-theme={theme} data-narrow={narrow} onKeyDown={event=>{
     if(!showData||event.key!=='Escape'||event.defaultPrevented||event.nativeEvent.isComposing)return
     const target=event.target
@@ -166,11 +168,11 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     <style>{terminalCss}</style>
     <header className="command-bar" inert={!showData&&narrow&&!!rail}>
       <b className="mark" aria-hidden="true">↗</b><strong>TradingAgents</strong>
-      <span className="muted">{showData?'数据管理':'投研对话'}</span>
-      {showData?<button type="button" ref={dataReturn} className="history-toggle" onClick={closeData}>‹ 返回投研</button>:<>
-        <button type="button" ref={dataHeader} className="history-toggle" onClick={e=>openData(e.currentTarget)}>数据管理</button>
-        <button type="button" disabled={!host||forbidden} aria-expanded={rail?.kind==='history'}
-          onClick={e=>rail?.kind==='history'?closeRail():open({kind:'history'},e.currentTarget)}>运行历史</button>
+      <span className="muted">{showData?'设置':'投研对话'}</span>
+      {showData?<button type="button" ref={dataReturn} className="history-toggle" onClick={closeData}>‹ 返回对话</button>:<>
+        <button type="button" disabled={!host||forbidden} className="history-toggle" aria-expanded={rail?.kind==='history'}
+          onClick={e=>rail?.kind==='history'?closeRail():open({kind:'history'},e.currentTarget)}>历史研究</button>
+        <button type="button" ref={dataHeader} onClick={e=>openData(e.currentTarget)}>设置</button>
       </>}
     </header>
     {showData&&<DataManager/>}
@@ -201,15 +203,25 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
             {!displayed.length&&<div className="overview welcome">
               <b className="mark" aria-hidden="true">↗</b>
               <h1>想研究哪只股票？</h1>
-              <p className="muted">{!ready&&host&&!error?'正在恢复上次对话…':'说说你关心的问题，或接着聊之前的分析。'}</p>
+              <p className="muted">{!ready&&host&&!error?'正在恢复上次对话…':'说个股票名或代码就能开始，行情、财报、公告和新闻会自动准备好。'}</p>
+              {ready&&host&&!forbidden&&<div className="examples" aria-label="试试这些">
+                {examples.map(text=><button type="button" key={text} onClick={()=>{
+                  if(send(text)&&transcript.current)setFollowing(transcript.current,true)
+                }}>{text}</button>)}
+              </div>}
+              <ol className="how" aria-label="研究怎么进行">
+                <li><b>1</b>说出股票和关心的问题</li>
+                <li><b>2</b>几位分析师分头研究、多空辩论</li>
+                <li><b>3</b>给出偏多、中性或偏空的结论和依据</li>
+              </ol>
             </div>}
           </div>
         </div>
         <div className="composer"><div className="composer-inner">
-          {completed&&!error&&<p className="research-complete" role="status">{completed.symbol?completed.symbol+' ':''}研究已结束。</p>}
+          {completed&&!error&&<p className="research-complete" role="status">{completed.symbol?completed.symbol+' ':''}的研究完成了，报告在上面。</p>}
           {error?<div role="alert" className="feedback">{error} <button type="button" onClick={refresh}>刷新</button></div>:
             queueHint&&<div className="queue-note" role="status">{queueHint}
-              {queued>0&&<span>{queued} 项排队中</span>}</div>}
+              {queued>0&&<span>还有 {queued} 项在排队</span>}</div>}
           <form onSubmit={submit}>
             <div className="send-line">
               <label className="question-input"><span className="sr-only">研究问题</span>
@@ -225,7 +237,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
             </div>
             <p className="muted">{host?'Enter 发送 · Shift+Enter 换行':'请打开 DSH 后重新连接。'}</p>
           </form>
-          <p className="footer">仅供研究，不执行交易。</p>
+          <p className="footer">仅为研究参考，不构成投资建议，也不会替你下单。</p>
         </div></div>
       </main>
       {host&&rail&&!forbidden&&!showData&&<DetailRail key={JSON.stringify(rail)} host={host} detail={rail} close={closeRail} narrow={narrow}/>}

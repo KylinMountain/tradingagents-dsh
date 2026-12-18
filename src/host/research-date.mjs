@@ -89,8 +89,8 @@ export function studyDateReply(policy,code) {
     const listed=policy.stated.slice(0,5).join('、')
     return (policy.stated.length>1?'你提到了 '+listed+'。':'')+'这次研究要截至哪一天？请给一个明确的年月日。'
   }
-  if(code==='DATE_IN_FUTURE')return '你指定的 '+policy.selected+'（北京时间）还没到，未发起研究。'
-  if(policy.code==='INVALID_RESEARCH_DATE')return '你输入的日期无效。请给出有效的年月日；这次未发起研究。'
-  if(policy.selected)return '你指定的研究日期是 '+policy.selected+'，提交时日期未能对上。这次未发起研究。'
-  return '你没有指定其他日期，本次应按北京时间 '+policy.today+'。提交时日期未能对上，未发起研究。'
+  if(code==='DATE_IN_FUTURE')return '你指定的 '+policy.selected+'（北京时间）还没到，没有开始研究。'
+  if(policy.code==='INVALID_RESEARCH_DATE')return '你输入的日期无效。请给出有效的年月日；这次没有开始研究。'
+  if(policy.selected)return '你指定的研究日期是 '+policy.selected+'，提交时日期未能对上。这次没有开始研究。'
+  return '你没有指定其他日期，本次应按北京时间 '+policy.today+'。提交时日期未能对上，没有开始研究。'
 }
