@@ -103,7 +103,7 @@ export function turnLabel(turn:Turn):string {
     case 'running':return '研究进行中'
     case 'completed':return '本轮研究已结束。'
     case 'reconciliation_needed':return '正在确认进度，不会重复发起研究。'
-    case 'failed':return turn.reply?'':turn.code==='NATIVE_RESEARCH_ENDED_WITHOUT_REPORT'?
+    case 'failed':return turn.reply?'':turn.code==='CONVERSATION_ENDED_NO_CONFIRMED_REPLY'?'这条消息已结束，没有可确认的回复。':turn.code==='NATIVE_RESEARCH_ENDED_WITHOUT_REPORT'?
       '研究已结束，但没有发布完整报告。':turn.code==='AUTHORIZED_MODEL_UNAVAILABLE'?
       '请先在 DSH 中确认可用的模型，再发这条消息。':turn.runId?'研究未完成。':'这条消息未能处理，请稍后再试。'
   }

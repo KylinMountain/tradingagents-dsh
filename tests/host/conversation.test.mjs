@@ -13,6 +13,7 @@ const model=()=>({provider:'local-fixture',model:'fixture'})
 const A='ta-'+'a'.repeat(32),B='ta-'+'b'.repeat(32),C='ta-'+'c'.repeat(32)
 const old={symbol:'600519.SH',asOf:'2026-01-02'}
 const target={symbol:'000858.SZ',asOf:'2026-01-02'}
+const noReply='CONVERSATION_ENDED_NO_CONFIRMED_REPLY'
 const follow={requestId:'followup-0001',text:'A 上一份为什么没有现金流？不要重跑。'}
 const future={requestId:'research-0001',text:'按 2026-01-02 再研究五粮液'}
 const nowPublished={kind:'published',text:'某项证据不足',limitations:['缺现金流'],evidenceIds:['e1']}
@@ -45,10 +46,11 @@ async function fixture(t) {
       return {ok:true,receipt}
     },
   }
-  let currentAgent,dispose,turn=0,step=0,header,masked=false
+  let currentAgent,dispose,turn=0,step=0,header,masked=false,running=false
+  const inspections={state:0,history:0,projections:0}
   const listeners=new Map(),routes=new Map()
-  function event(type,data,notify=true){
-    const row={type,data}
+  function event(type,data,notify=true,metadata={}){
+    const row={seq:events.length,type,data,...metadata}
     events.push(row)
     if(notify)listeners.get('session/event')?.(currentAgent.session,row)
   }
@@ -67,18 +69,37 @@ async function fixture(t) {
     sessionController:{
       async create({sessionId:id,agentPreset}){
         creates.push(id)
-        currentAgent={id,model:{current:model},session:{id,preset:agentPreset,snapshotEvents:()=>[...events],requestHeader:()=>header},
+        currentAgent={id,model:{current:model},session:{id,preset:agentPreset,get seq(){return events.length},
+          snapshotEvents:()=>[...events],requestHeader:()=>header},
           ctx:{tools:{restrict(rule){assert.deepEqual(rule,{allow:[]});masked=true;return ()=>{masked=false}}}}}
         return {sessionId:id,agentPreset}
       },
       async resolveAgent(){throw Error('Must reuse the live native foreground')},
       async prompt(req){
         prompts.push(req)
+        running=true
         event('turn/start',{turn:++turn})
         event('user/message',{source:{kind:'user',rpcId:req.requestId}})
         event('user/message',{source:{kind:'runtime-context'}})
         request()
         return {accepted:true}
+      },
+      async state({sessionId}){
+        inspections.state++
+        assert.equal(sessionId,currentAgent.id)
+        const active=!!ctx.agents.get(sessionId)
+        return {cursor:events.length-1,active,running:active&&running,queue:active?[]:null,pendingInput:[]}
+      },
+      async events({address,throughSeq}){
+        inspections.history++
+        assert.deepEqual(address,{kind:'session',sessionId:currentAgent.id})
+        return {cursor:throughSeq,records:events.slice(0,throughSeq+1).map(event=>({type:'event',event}))}
+      },
+      async projections({sessionId}){
+        inspections.projections++
+        assert.equal(sessionId,currentAgent.id)
+        return {kind:'sequenced',asOfSeq:events.length-1,
+          values:{agentPreset:currentAgent.session.preset,inbox:{'next-turn':[],'next-step':[]}}}
       },
     },
   }
@@ -101,6 +122,11 @@ async function fixture(t) {
   function finish(reason='completed',parts=[],notify=true){
     if(parts.length)committed(parts,{},notify)
     event('turn/end',{turn,reason:{kind:reason}},notify)
+    running=false
+  }
+  function ptc(source={kind:'ptc-mode'},metadata={surfaceOp:'append'}){
+    event('user/message',{role:'user',id:'fixture-native-ptc-notice',source,
+      content:[{type:'text',text:'PRIVATE_PTC_NOTICE'}]},true,metadata)
   }
   async function arm(prelude=[]){
     const call={type:'tool-call',name:'ta_respond',id:'public-reply',arguments:'{}'}
@@ -120,7 +146,7 @@ async function fixture(t) {
     const result=routes.get(replyStreamPath).handler({method:'GET'},res,{principal:{kind},signal})
     return {values,res,result}
   }
-  return {dir,ctx,rows,starts,prompts,creates,events,service,send,turns,exec,finish,mount,
+  return {dir,ctx,rows,starts,prompts,creates,events,service,send,turns,exec,finish,mount,ptc,inspections,
     arm,frame,subscribe,committed,event,request,
     get agent(){return currentAgent},get position(){return {turn,step}},get masked(){return masked}}
 }
@@ -342,20 +368,134 @@ test('a lost foreground turn/end is reconciled from passive history; missing his
   await f.arm()
   const original=f.ctx.agents.get
   f.ctx.agents.get=()=>undefined
-  f.ctx.sessionController.events=async({address})=>{
-    assert.equal(address.sessionId,f.prompts[0].sessionId)
-    return {records:f.events.map(event=>({type:'event',event}))}
-  }
   f.mount()
-  await until(async()=>(await f.turns()).at(-1).status==='reconciliation_needed')
-  assert.equal((await f.send(follow)).turn.status,'reconciliation_needed')
+  await until(()=>f.inspections.history===1&&f.inspections.state===2)
+  assert.equal((await f.send(follow)).turn.status,'thinking')
   f.finish('completed',[{type:'text',text:'已恢复的回复'}],false)
   f.mount()
   await until(async()=>(await f.turns()).at(-1).status==='answered')
   assert.equal((await f.turns()).at(-1).reply,'已恢复的回复')
+  assert.equal(f.inspections.projections,4)
   assert.equal(f.prompts.length,1)
   assert.equal(f.starts.length,0)
   f.ctx.agents.get=original
+})
+
+test('a completed owner turn with an exact native PTC notice but no grant resolves without revealing its draft',async t=>{
+  const f=await fixture(t)
+  await f.send(follow)
+  await until(()=>f.prompts.length===1)
+  f.ptc()
+  f.finish('completed',[{type:'text',text:'PRIVATE_PTC_DRAFT'}],false)
+  f.mount()
+  await until(async()=>(await f.turns()).at(-1).status==='failed')
+  const row=(await f.turns()).at(-1)
+  assert.deepEqual([row.text,row.code,row.reply,row.runId],[follow.text,noReply,undefined,undefined])
+  assert.doesNotMatch(JSON.stringify(row),/PRIVATE_PTC/)
+  assert.equal(f.inspections.state,2)
+  assert.equal(f.inspections.history,1)
+  assert.equal(f.prompts.length,1)
+  assert.equal(f.starts.length,0)
+})
+
+test('an exact host PTC notice does not refuse a live owner tool, but a mixed public step stays private',async t=>{
+  const f=await fixture(t)
+  const sub=f.subscribe()
+  await f.send(follow)
+  await until(()=>f.prompts.length===1)
+  f.ptc()
+  assert.equal((await f.exec('ta_read_research',{runId:A})).report.kind,'published')
+  await f.arm()
+  f.finish('completed',[{type:'text',text:'照常发出经授权的答复'}])
+  assert.equal((await f.turns()).at(-1).reply,'照常发出经授权的答复')
+  await f.send({...follow,requestId:'followup-mixed-002'})
+  await until(()=>f.prompts.length===2)
+  await f.arm()
+  f.frame({type:'start',...f.position,attemptId:'mixed-step',revision:1})
+  f.ptc()
+  f.frame({type:'chunk',attemptId:'mixed-step',revision:2,index:0,chunk:{type:'text-delta',text:'PRIVATE_MIXED'}})
+  f.finish('completed',[{type:'text',text:'PRIVATE_MIXED'}])
+  assert.deepEqual([(await f.turns()).at(-1).code,(await f.turns()).at(-1).reply],[noReply,undefined])
+  assert.doesNotMatch(JSON.stringify(sub.values),/PRIVATE_/)
+
+  await f.send(future)
+  await until(()=>f.prompts.length===3)
+  f.ptc()
+  assert.equal((await f.exec('ta_enqueue_research',target)).queued,true)
+  f.finish()
+  assert.equal((await f.turns()).at(-1).status,'queued')
+  assert.equal(f.starts.length,0)
+})
+
+test('a genuine second owner input or a forged PTC marker does not acquire or settle the original RPC',async t=>{
+  const f=await fixture(t)
+  const extra=[
+    ()=>f.event('user/message',{role:'user',source:{kind:'user',rpcId:'second-native-owner'}}),
+    ()=>f.ptc({kind:'ptc-mode',rpcId:'pretended-rpc'}),
+    ()=>f.ptc({kind:'ptc-mode',principal:{kind:'owner'}}),
+    ()=>f.ptc({kind:'ptc-mode'},{surfaceOp:'replace'}),
+  ]
+  for(let n=0;n<extra.length;n++){
+    const post={...follow,requestId:'foreign-second-'+n}
+    await f.send(post)
+    await until(()=>f.prompts.length===n+1)
+    extra[n]()
+    await assert.rejects(f.exec('ta_read_research',{runId:A}),/No open owner message/)
+    f.finish('completed',[{type:'text',text:'PRIVATE_DRAFT'}],false)
+    const before=f.inspections.state
+    f.mount()
+    await until(()=>f.inspections.state===before+2)
+    assert.equal((await f.send(post)).turn.status,'thinking')
+  }
+  assert.equal(f.prompts.length,4)
+  assert.equal(f.starts.length,0)
+})
+
+test('unconfirmed, pending, changing, and unbound native states leave original rows untouched',async t=>{
+  const f=await fixture(t)
+  await f.send(follow)
+  await until(()=>f.prompts.length===1)
+  f.ptc()
+  f.finish('completed',[{type:'text',text:'PRIVATE_DRAFT'}],false)
+  const realState=f.ctx.sessionController.state
+  const realProjections=f.ctx.sessionController.projections
+  for(const alter of [
+    state=>({...state,running:true}),
+    state=>({...state,queue:[{rpcId:'pending-owner'}]}),
+    state=>({...state,pendingInput:['approval']}),
+    (state,index)=>({...state,cursor:state.cursor+index}),
+  ]){
+    let samples=0
+    f.ctx.sessionController.state=async req=>alter(await realState(req),samples++)
+    f.mount()
+    await until(()=>samples>0)
+    await wait(12)
+    assert.equal((await f.send(follow)).turn.status,'thinking')
+  }
+  f.ctx.sessionController.state=realState
+  f.ctx.agents.get=()=>undefined
+  for(const alter of [
+    projection=>({...projection,asOfSeq:projection.asOfSeq-1}),
+    projection=>({...projection,values:{...projection.values,inbox:{'next-turn':[{id:'parked'}],'next-step':[]}}}),
+  ]){
+    const before=f.inspections.projections
+    f.ctx.sessionController.projections=async req=>alter(await realProjections(req))
+    f.mount()
+    await until(()=>f.inspections.projections>before)
+    assert.equal((await f.send(follow)).turn.status,'thinking')
+  }
+  assert.equal(f.prompts.length,1)
+  assert.equal(f.starts.length,0)
+  const unbound=await fixture(t)
+  const store=conversationStore(unbound.dir)
+  store.reserveSession()
+  store.submit(follow)
+  store.close()
+  unbound.mount()
+  await wait(15)
+  assert.equal(unbound.inspections.state,0)
+  assert.equal((await unbound.send(follow)).turn.status,'thinking')
+  assert.equal(unbound.prompts.length,0)
 })
 
 test('recover an unbound native id after an early create error, but never replace a bound session',async t=>{

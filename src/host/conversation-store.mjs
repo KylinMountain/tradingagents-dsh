@@ -42,6 +42,9 @@ export function conversationStore(dir) {
     session(){
       return open()?.prepare('SELECT nativeId FROM ownerSession WHERE id=1').get()?.nativeId
     },
+    boundSession(){
+      return open()?.prepare('SELECT nativeId FROM ownerSession WHERE id=1 AND bound=1').get()?.nativeId
+    },
     reserveSession(){
       const proposed=randomUUID()
       const result=open(true).prepare('INSERT OR IGNORE INTO ownerSession VALUES(1,?,0)').run(proposed)

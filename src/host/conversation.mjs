@@ -13,48 +13,92 @@ const statusOf=view=>view?.status==='completed'&&view.report?.kind==='published'
   view?.status==='failed'?'failed':['running','queued'].includes(view?.status)?'running':'reconciliation_needed'
 const terminal=status=>status==='completed'||status==='failed'
 const unreadableCode='RESEARCH_RECEIPT_UNREADABLE'
+const noConfirmedReply='CONVERSATION_ENDED_NO_CONFIRMED_REPLY'
+
+// rc.2's PTC registry uses this exact source for a host-inserted notice.
+// Do not count it as a second owner request. It cannot authorize a tool
+// without the real bound owner RPC, nor open a public stream.
+function hostPtcNotice(event) {
+  const {data}=event
+  return event.surfaceOp==='append'&&data.role==='user'&&typeof data.id==='string'&&!!data.id&&
+    Array.isArray(data.content)&&data.content.length>0&&!Object.hasOwn(data,'rpcId')&&
+    exact(data.source,['kind'])&&data.source.kind==='ptc-mode'
+}
 
 // Binding is derived from the *current* native turn, never from model supplied ids.
 // In DSH rc.2 followup().source.rpcId is carried into user/message; an extra
 // steer or a foreign turn must not be able to consume another message's ticket.
-function nativeTurn(events,ended=false,last=events.length-1) {
-  let rpcId,reason,step
+function nativeTurn(events,ended=false,last=events.length-1,passive=false) {
+  let rpcId,reason,step,stepTurn,endTurn,ptc=false
   for(let i=last;i>=0;i--){
     const {type,data}=events[i]
     if(type==='turn/end'){
       if(!ended||reason)return
       reason=data.reason?.kind
+      endTurn=data.turn
     }else if(type==='step/start'&&step===undefined){
       step=data.step
-    }else if(type==='user/message'&&data.source?.kind!=='runtime-context'){
+      stepTurn=data.turn
+    }else if(type==='user/message'){
+      if(data.source?.kind==='runtime-context'&&(!passive||!Object.hasOwn(data.source,'rpcId')))continue
+      if(hostPtcNotice(events[i])){ptc=true;continue}
       if(rpcId||data.source?.kind!=='user'||!data.source.rpcId||
         (data.source.principal&&data.source.principal.kind!=='owner'))return
       rpcId=data.source.rpcId
     }else if(type==='turn/start'){
-      if(rpcId&&(!ended||reason))return {rpcId,turn:data.turn,step,reason,start:i,last}
+      if(passive&&(!Number.isSafeInteger(data.turn)||data.turn!==endTurn||
+        (stepTurn!==undefined&&stepTurn!==data.turn)))return
+      if(rpcId&&(!ended||reason))return {rpcId,turn:data.turn,step,reason,start:i,last,ptc}
       return
     }
   }
 }
 
-function settle(store,events,turn) {
+function settle(store,events,turn,passive=false) {
   const {rpcId,reason}=turn
   const grant=store.replyGrant(rpcId)
   if(reason==='completed'&&grant&&grant.turn===turn.turn&&grant.step===turn.step){
     const records=events.slice(turn.start,turn.last+1)
     const at=records.findLastIndex(event=>event.type==='assistant/message')
     const data=records[at]?.data
+    const publicStep=records.findIndex(e=>e.type==='step/start'&&e.data.turn===grant.turn&&e.data.step===grant.step)
+    // Live streaming already clears on any such input in the public step.
+    // Accepting the host notice for RPC binding must not let a mixed public
+    // request become the durable answer, including during a cold recovery.
+    const mixedPublic=turn.ptc&&(publicStep<0||records.slice(publicStep)
+      .some(e=>e.type==='user/message'&&hostPtcNotice(e)))
     // Even cold recovery checks the recorded request's tool-free header and
     // exact native step. Never use an unapproved earlier assistant message.
     const header=records.slice(0,at).findLast(e=>e.type==='request/header')?.data.header
-    if(data?.turn===grant.turn&&data.step===grant.step&&!data.interrupted&&toolFreeHeader(header)&&
+    if(!mixedPublic&&data?.turn===grant.turn&&data.step===grant.step&&!data.interrupted&&toolFreeHeader(header)&&
       Array.isArray(data.message?.content)&&!data.message.content.some(part=>part.type==='tool-call')){
       const answer=data.message.content.filter(part=>part.type==='text').map(part=>part.text).join('\n').trim()
       if(message(answer,maxReplyLength))return store.endTurn(rpcId,'answered',answer)
     }
   }
-  store.endTurn(rpcId,'failed',null,'CONVERSATION_NO_REPLY')
+  store.endTurn(rpcId,'failed',null,passive||reason==='completed'&&turn.ptc?noConfirmedReply:'CONVERSATION_NO_REPLY')
   return false
+}
+
+async function idleCut(ctx,sessionId,signal) {
+  const native=ctx.sessionController
+  const state=await native.state({sessionId},signal)
+  if(state?.running!==false||!Number.isSafeInteger(state.cursor)||state.cursor<0||
+    !Array.isArray(state.pendingInput)||state.pendingInput.length)return
+  const agent=ctx.agents.get(sessionId)
+  if(state.active===true){
+    if(!owned(ctx,agent,sessionId)||agent.session.seq-1!==state.cursor||
+      !Array.isArray(state.queue)||state.queue.length)return
+  }else if(state.active===false&&state.queue===null&&!agent){
+    // A cold state's null queue is unknown, not an empty inbox. Prove it
+    // from the native projection at the very same log offset, without wake.
+    const snap=await native.projections({sessionId},signal),inbox=snap?.values?.inbox
+    if(snap?.kind!=='sequenced'||snap.asOfSeq!==state.cursor||snap.values?.agentPreset!==preset||
+      !Array.isArray(inbox?.['next-turn'])||inbox['next-turn'].length||
+      !Array.isArray(inbox?.['next-step'])||inbox['next-step'].length)return
+  }else return
+  signal.throwIfAborted()
+  return {cursor:state.cursor,agent}
 }
 
 // Read passive history only. Never resume a cold agent or resend an ambiguous
@@ -62,21 +106,23 @@ function settle(store,events,turn) {
 async function restorePrompts(ctx,store,signal) {
   const pending=new Set(store.openPrompts().map(row=>row.rpcId))
   if(!pending.size)return
-  const sessionId=store.session()
-  try{
-    if(!sessionId)return
-    const live=ctx.agents.get(sessionId)
-    const events=live?.session.snapshotEvents()??(await ctx.sessionController.events({
-      address:{kind:'session',sessionId},maxMessages:128,
-    },signal)).records.map(record=>record.event)
-    for(let i=events.length-1;i>=0&&pending.size;i--){
-      if(events[i].type!=='turn/end')continue
-      const result=nativeTurn(events,true,i)
-      if(result&&pending.delete(result.rpcId))settle(store,events,result)
-    }
-  }finally{
-    if(!signal.aborted)for(const id of pending)
-      store.endTurn(id,'reconciliation_needed',null,'PROMPT_RECONCILIATION_NEEDED')
+  const sessionId=store.boundSession()
+  if(!sessionId)return
+  const readSignal=AbortSignal.any([signal,AbortSignal.timeout(1500)])
+  const before=await idleCut(ctx,sessionId,readSignal)
+  if(!before)return
+  const page=await ctx.sessionController.events({
+    address:{kind:'session',sessionId},throughSeq:before.cursor,maxMessages:128,
+  },readSignal)
+  if(page?.cursor!==before.cursor||!Array.isArray(page.records))return
+  const events=page.records.map(record=>record.event)
+  if(events.at(-1)?.seq!==before.cursor)return
+  const after=await idleCut(ctx,sessionId,readSignal)
+  if(!after||after.cursor!==before.cursor||after.agent!==before.agent||store.boundSession()!==sessionId)return
+  for(let i=events.length-1;i>=0&&pending.size;i--){
+    if(events[i].type!=='turn/end')continue
+    const result=nativeTurn(events,true,i,true)
+    if(result?.reason==='completed'&&pending.delete(result.rpcId))settle(store,events,result,true)
   }
 }
 
