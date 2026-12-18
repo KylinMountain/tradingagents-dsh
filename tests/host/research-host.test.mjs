@@ -600,3 +600,40 @@ test('whole-market sync stays off until the owner sets it, runs once a weekday a
   assert.equal((await unavailable.change({action:'market_schedule',enabled:true,time:'17:00'})).code,'MARKET_SYNC_UNAVAILABLE')
   assert.equal((await unavailable.view()).marketSync.available,false)
 })
+
+test('with nothing imported, a study gathers its own evidence and records what was missing',async t=>{
+  const {ctx,config}=await fixture(t)
+  const {evidenceFile,...plain}=config
+  const asked=[]
+  const evidence={configured:()=>true,stockRows:async()=>[{symbol:'600519.SH',name:'贵州茅台'}],
+    async collect(input){
+      asked.push(input)
+      return {symbol:input.symbol,asOf:input.asOf,version:'auto-'+'0'.repeat(32),
+        items:[{id:'fin-2025-09-30',publishedOn:'2025-10-30',summary:'2025 年三季报：营业总收入 50 亿元。'},
+          {id:'gap-'+input.asOf,summary:'自动取证说明：本次没有新闻（来源暂时取不到）。'}],
+        coverage:{market:'missing',fundamentals:'available',announcements:'missing',news:'missing'},
+        collection:[{kind:'market',status:'missing',count:0},{kind:'fundamentals',status:'ok',count:1,source:'Eastmoney'},
+          {kind:'announcements',status:'none',count:0,source:'Eastmoney'},{kind:'news',status:'unavailable',count:0,source:'Eastmoney'}]}
+    }}
+  const data=createDataStore(plain,undefined,{evidence})
+  const service=createResearchService(ctx,plain,{data})
+  assert.deepEqual((await service.resolve('帮我看看 600000 和贵州茅台')).map(m=>m.symbol),['600000.SH','600519.SH'])
+  const pinned=await service.pin(request)
+  assert.equal(pinned.ok,true)
+  assert.deepEqual(asked,[{symbol:request.symbol,asOf:request.asOf,chart:null}])
+  const started=await service.start(request,{expectedEvidenceVersion:pinned.evidenceVersion,pinnedEvidence:pinned.pinnedEvidence})
+  assert.equal(started.ok,true)
+  const view=await service.read(started.receipt.runId)
+  assert.deepEqual(view.coverage,{market:'missing',fundamentals:'available',announcements:'missing',news:'missing'})
+  assert.deepEqual(view.timeline.filter(e=>e.kind==='evidence_collected').map(e=>[e.category,e.status,e.count]),
+    [['fundamentals','ok',1],['announcements','none',0],['news','unavailable',0]])
+  assert.deepEqual(pinned.pinnedEvidence.items.map(e=>e.id),['fin-2025-09-30','gap-'+request.asOf])
+  // An imported packet still wins over gathering.
+  const imported=createResearchService(ctx,config,{data:createDataStore(config,undefined,{evidence})})
+  asked.length=0
+  assert.equal((await imported.pin({...request,requestId:'test-research-0002'})).ok,true)
+  assert.equal(asked.length,0)
+  // Turned off or unavailable: the old refusal stands.
+  const off=createResearchService(ctx,plain,{data:createDataStore(plain)})
+  assert.equal((await off.pin({...request,requestId:'test-research-0003'})).code,'EVIDENCE_UNAVAILABLE')
+})

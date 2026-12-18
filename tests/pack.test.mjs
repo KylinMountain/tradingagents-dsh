@@ -14,7 +14,7 @@ try {
   const archive=join(scratch,pack.filename)
   const expected=[
     'LICENSE','PROVENANCE.md','README.md','package.json','docs/licenses/LUCIDE-LICENSE.txt',
-    'docs/setup.md','docs/research-roles.md','src/host/host.mjs','src/host/research-host.mjs','src/host/baostock.mjs','src/host/bar-cache.mjs','src/host/eastmoney.mjs','src/host/market-days.mjs',
+    'docs/setup.md','docs/research-roles.md','src/host/host.mjs','src/host/research-host.mjs','src/host/baostock.mjs','src/host/auto-evidence.mjs','src/host/bar-cache.mjs','src/host/eastmoney.mjs','src/host/market-days.mjs',
     'providers/baostock_runner.py','providers/baostock_daily.py','providers/provider_contract.py',
     'src/host/research-scope.mjs','src/host/conversation.mjs','src/host/conversation-store.mjs','src/host/reply-stream.mjs','src/host/research-date.mjs','bundle/cordis.patch.yml',
     'bundle/lib/client.js','bundle/lib/cordis.patch.yml','bundle/lib/run-products.mjs',

@@ -78,6 +78,19 @@ test('reads only run-scoped authorized market series, selected seats and native 
   assert.equal(run?.researchQuestion,view.researchQuestion)
   assert.deepEqual(run?.analysts,view.analysts)
   assert.equal(run?.timeline?.length,1)
+  const richer=await get({...view,
+    coverage:{news:'missing',market:'available',bad:'x','Bad-Key':'missing'},
+    live:{role:'news_analyst',since:'2026-01-05T00:00:00Z',tools:[{name:'team_task_get',input:'{}',done:true},{name:5}]},
+    timeline:[{id:'1',kind:'evidence_collected',at:'2026-01-05T00:00:00Z',category:'news',status:'unavailable',count:0},
+      {id:'2',kind:'role_published',at:'2026-01-05T00:00:00Z',role:'news_analyst',excerpt:'x'.repeat(300),round:2}]})
+  assert.deepEqual(richer?.coverage,{news:'missing',market:'available'})
+  assert.deepEqual(richer?.live,{role:'news_analyst',since:'2026-01-05T00:00:00Z',tools:[{name:'team_task_get',input:'{}',done:true}]})
+  assert.equal(richer?.timeline?.[0].outcome,'unavailable')
+  assert.equal(richer?.timeline?.[0].count,0)
+  assert.equal(richer?.timeline?.[1].excerpt?.length,120)
+  assert.equal(richer?.timeline?.[1].round,2)
+  assert.equal(run?.live,null)
+  assert.equal(run?.coverage,null)
   assert.equal((await get({...view,chart:{...view.chart,asOf:'2026-01-04'}}))?.chart,null)
   assert.equal((await get({...view,chart:{...view.chart,bars:[{...view.chart.bars[0],date:'2026-01-06'}]}}))?.chart,null)
 })

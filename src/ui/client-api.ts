@@ -103,8 +103,13 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
     return row&&nonempty(row.id)&&nonempty(row.kind)&&nonempty(row.at)&&Number.isFinite(Date.parse(row.at))
       ?[{id:row.id,kind:row.kind,at:row.at,taskId:stringValue(row.taskId),stage:stringValue(row.stage),role:stringValue(row.role),
         round:revisionValue(row.round),excerpt:shortText(row.excerpt,120),source:shortText(row.source,40),
-        bars:revisionValue(row.bars),through:isoDay(row.through)?row.through:undefined}]:[]
+        bars:revisionValue(row.bars),through:isoDay(row.through)?row.through:undefined,
+        category:shortText(row.category,20),outcome:['ok','none','unavailable'].includes(row.status as string)?row.status as string:undefined,
+        count:typeof row.count==='number'&&Number.isSafeInteger(row.count)&&row.count>=0?row.count:undefined}]:[]
   }):[]
+  const rawCoverage=object(v.coverage)
+  const coverage=rawCoverage?Object.fromEntries(Object.entries(rawCoverage).filter(
+    (entry):entry is [string,'available'|'missing']=>/^[a-z_]{1,40}$/.test(entry[0])&&(entry[1]==='available'||entry[1]==='missing'))):null
   const rawLive=object(v.live)
   const live=rawLive&&nonempty(rawLive.role)?{role:rawLive.role,
     since:typeof rawLive.since==='string'&&Number.isFinite(Date.parse(rawLive.since))?rawLive.since:undefined,
@@ -123,7 +128,7 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
     {stage:rawPhase.stage,taskId:phaseTask.id,status:phaseTask.status,revision:phaseTask.revision}:undefined
   return {runId,rootSessionId:stringValue(v.rootSessionId),symbol:stringValue(v.symbol),asOf:isoDay(v.asOf)?v.asOf:undefined,status:v.status,code:stringValue(v.code),outcome:stringValue(v.outcome),stage:stringValue(v.stage)??'unknown',
     evidenceVersion:stringValue(v.evidenceVersion),pendingRoles:strings(v.pendingRoles),evidence,products,tasks,nativePhase,
-    report, analysts, timeline, live, researchQuestion:stringValue(v.researchQuestion),chart:readRunChart(v.chart,v.symbol,v.asOf),
+    report, analysts, timeline, live, coverage, researchQuestion:stringValue(v.researchQuestion),chart:readRunChart(v.chart,v.symbol,v.asOf),
   }
 }
 

@@ -13,6 +13,7 @@
   "files": [
     "src/host/host.mjs",
     "src/host/baostock.mjs",
+    "src/host/auto-evidence.mjs",
     "src/host/bar-cache.mjs",
     "src/host/eastmoney.mjs",
     "src/host/market-days.mjs",

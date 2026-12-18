@@ -5,7 +5,7 @@ import {historyDisplayState,researchPhaseIsRunning,researchRunIsSettled} from '.
 import type {TerminalHost, TerminalRun, TerminalProduct, TerminalRunSummary} from './terminal-model'
 import {useResearch} from './useResearch'
 import {unreadableStudy,unreadableStudyMessage} from './conversation'
-import {activityLines,toolLabel} from './research-activity'
+import {activityLines,missingKinds,toolLabel} from './research-activity'
 
 const stages = [
   { id: 'analyst', name: '资料分析' },
@@ -133,6 +133,7 @@ export function ResearchCard({host,runId,status,rail,open,fresh}:{
       })}
     </nav>
     <Progress run={run} open={!waiting&&!researchRunIsSettled(status)&&['queued','running','in_progress'].includes(run.status)}/>
+    {!!missingKinds(run).length&&<p className="muted" data-evidence-gaps>本次研究缺少：{missingKinds(run).join('、')}。分析师已被告知，结论里会说明。</p>}
     <Report run={run} open={open}/>
     {run.status==='completed'&&!run.report&&<p className="muted">研究已结束，暂时没有可核实的报告。</p>}
   </>
@@ -171,6 +172,7 @@ function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Det
     {run.researchQuestion&&<p className="report">{run.researchQuestion}</p>}
     <nav className="archived-phases" aria-label="研究阶段">{stages.map(s=>
       <button type="button" key={s.id} onClick={()=>select({...panel,stage:s.id})}>{s.name}</button>)}</nav>
+    {!!missingKinds(run).length&&<p className="muted" data-evidence-gaps>本次研究缺少：{missingKinds(run).join('、')}。分析师已被告知，结论里会说明。</p>}
     <Report run={run} open={open}/>
     {!run.report&&<p className="muted">还没有已发布的报告。</p>}
   </>

@@ -29,13 +29,13 @@ npm run build
 npm pack --offline --ignore-scripts
 ```
 
-[Load the tarball in a disposable DSH Web profile](docs/setup.md#build-and-try-locally), then open **TradingAgents** from the sidebar. You can verify the panel without model credentials. Research uses your existing authorized DSH model route and local evidence; there is no separate service or model selector to configure.
+[Load the tarball in a disposable DSH Web profile](docs/setup.md#build-and-try-locally), then open **TradingAgents** from the sidebar. You can verify the panel without model credentials. Research uses your existing authorized DSH model route and evidence gathered on demand; there is no separate service or model selector to configure.
 
 ## Where the data comes from
 
 | Data | How it works |
 | --- | --- |
-| **Research evidence** | Import an authorized JSON packet for the stock and date, or read a configured local file. Prices alone do not start a study. |
+| **Research evidence** | Gathered when a study starts: a price summary from the daily bars, reported results, recent announcements and news, from Eastmoney's public endpoints. A kind that cannot be fetched is named in the study instead of stopping it. An imported JSON packet or configured local file for the same stock and date takes precedence. |
 | **Daily price bars** | Work out of the box from Eastmoney's public endpoints, with no Python or account. Read on demand through a local per-symbol cache: cached days are reused and only missing closed days are fetched. An optional daily whole-market sync can warm the cache after the close. This is not a live feed. |
 | **Vendor data** | The [source checkout includes export adapters](https://github.com/KylinMountain/tradingagents-dsh/blob/main/providers/README.md) for BaoStock, AKShare and Tushare. BaoStock can be [selected instead of Eastmoney](docs/setup.md#optional-source-baostock) for chart bars. AKShare and Tushare are not live-verified plugin feeds; Tushare needs its own data permission. |
 

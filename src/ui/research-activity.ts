@@ -5,6 +5,12 @@ export type ActivityLine = Readonly<{
   tools?:readonly {name:string; input:string; done:boolean}[];
 }>
 
+const kindNames:Record<string,string>={market:'日线行情',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
+export const kindName=(kind:string)=>Object.hasOwn(kindNames,kind)?kindNames[kind]:kind
+/** The kinds of evidence a gathered study went without, in plain names. */
+export function missingKinds(run:TerminalRun){
+  return Object.entries(run.coverage??{}).filter(([,state])=>state==='missing').map(([kind])=>kindName(kind))
+}
 const stageNames:Record<string,string>={analyst:'资料分析',research:'多空辩论',trader:'交易方案',risk:'风控裁决'}
 const toolNames:Record<string,string>={team_task_get:'查看任务',team_task_list:'查看任务列表',ta_research_step:'派出下一位分析师'}
 export const toolLabel=(name:string)=>Object.hasOwn(toolNames,name)?toolNames[name]+' · '+name:name
@@ -37,6 +43,8 @@ export function activityLines(run:TerminalRun,label:(role:string)=>string,now=Da
       case 'reserved':text='已受理研究请求';break
       case 'chart_ready':text='读取 '+(run.symbol??'')+' 日线 '+(e.bars??0)+' 根'+(e.through?'，截至 '+e.through:'')+(e.source?'（'+e.source+'）':'');break
       case 'chart_missing':text='没有取到日线，只用投研资料继续';break
+      case 'evidence_collected':text='取'+kindName(e.category??'')+'：'+(e.outcome==='ok'?(e.count??0)+' 条'+(e.source?'（'+e.source+'）':'')
+        :e.outcome==='none'?'这段时间没有':'来源暂时取不到，研究照常进行');break
       case 'native_root_ready':text='研究团队就绪';break
       case 'queued':text='排队等待开始';break
       case 'stage_claimed':text='开始'+stageText(e.stage,e.round);break

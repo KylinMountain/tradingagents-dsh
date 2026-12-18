@@ -175,10 +175,39 @@ used and are ignored if still present in a profile or saved catalog. The old
 owner API actions `schedule`, `fetch_baostock` and `set_directory` now return
 `INVALID_INPUT`.
 
+### Evidence gathered on demand
+
+Naming a stock is enough to start a study. When no packet was imported for
+that stock and research date, the host gathers evidence as the study is
+admitted, caches it under `evidence/<SYMBOL>/<date>.json` in the private data
+directory, and pins it to the run like an imported packet:
+
+| Kind | What becomes evidence | Given to |
+| --- | --- | --- |
+| Daily bars | One factual summary of the pinned chart (closes, 5/20/60-day change, moving averages, range, volume) | market, volume-price, smart-money and macro analysts |
+| Reported results | Up to four periodic reports disclosed on or before the research date (revenue, net profit and their year-on-year change, EPS, ROE, gross margin) | fundamentals and macro analysts |
+| Announcements | Up to ten titles from the 90 days before the research date | fundamentals, news and sentiment analysts |
+| News | Up to eight items from the 30 days before the research date | news, sentiment and macro analysts |
+
+The bull and bear researchers, research manager, trader and risk roles see all
+of it. Nothing dated after the research date is used. If a kind cannot be
+fetched or has nothing in that window, the study still runs: an evidence item
+tells every role what is missing, the card shows it, and the progress list
+shows each kind as it was gathered. If nothing at all can be gathered, no
+study starts. A cached result for a past date is reused once every kind was
+fetched; otherwise it is fetched again after an hour.
+
+These come from Eastmoney's public data-centre, announcement and news search
+endpoints, which are not a documented API; replies are validated and anything
+unexpected counts as unavailable. Stock names for matching questions come
+from the same source's listing and are refreshed in the background weekly; a
+bare six-digit code always works. Set `autoEvidence` to `false` on the
+`tradingagents-terminal` row to require imported packets as before.
+
 ### Research progress
 
-While a study runs, its card shows each step as it happens: the daily bars that
-were read, each stage starting (including the round of the bull/bear debate),
+While a study runs, its card shows each step as it happens: the daily bars and
+each kind of evidence that were gathered, each stage starting (including the round of the bull/bear debate),
 which role is working and for how long, the tools that role has called (one
 line each, expandable to show the call's input) and a short excerpt of what
 each role handed in. The list collapses into **研究过程** once the study ends.

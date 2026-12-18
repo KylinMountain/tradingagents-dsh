@@ -37,3 +37,15 @@ test('the working role shows elapsed time and its tool calls',()=>{
   assert.equal(elapsed(at,Date.parse(at)+3_723_000),'1:02:03')
   assert.equal(elapsed(at,Date.parse(at)-1),'')
 })
+
+test('gathered evidence steps and gaps read plainly',async()=>{
+  const {missingKinds}=await import('../../src/ui/research-activity.ts')
+  const lines=activityLines(run({timeline:[
+    {id:'1',kind:'evidence_collected',at,category:'fundamentals',outcome:'ok',count:3,source:'Eastmoney'},
+    {id:'2',kind:'evidence_collected',at,category:'announcements',outcome:'none',count:0},
+    {id:'3',kind:'evidence_collected',at,category:'news',outcome:'unavailable',count:0},
+  ]}),label)
+  assert.deepEqual(lines.map(l=>l.text),['取财务业绩：3 条（Eastmoney）','取公司公告：这段时间没有','取新闻：来源暂时取不到，研究照常进行'])
+  assert.deepEqual(missingKinds(run({coverage:{market:'available',news:'missing',announcements:'missing'}})),['新闻','公司公告'])
+  assert.deepEqual(missingKinds(run()),[])
+})

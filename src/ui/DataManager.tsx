@@ -146,7 +146,7 @@ export function DataManager(){
     </section>
     <details className="data-group data-snapshots">
       <summary>投研资料</summary>
-      <p>这里更新本地的研究依据，不会发起研究。</p>
+      <p>可选。不导入也能研究：研究开始时会自动取行情、财务、公告和新闻。导入了同一股票同一日期的资料，就优先用导入的。这里不会发起研究。</p>
       {view&&!view.configured&&<p>请先在 DSH 的 TradingAgents 插件配置中设置可写的 <code>receiptDirectory</code>。</p>}
       <div className="data-heading">
         <button onClick={()=>file.current?.click()} disabled={!available}>导入资料文件</button>

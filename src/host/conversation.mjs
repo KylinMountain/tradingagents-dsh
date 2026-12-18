@@ -407,7 +407,7 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
         if(!pin.ok){
           if(pin.code==='EVIDENCE_UNAVAILABLE'){
             const match=matches?.find(m=>m.symbol===symbol)
-            const reply=(match?.name??symbol)+'：研究日期 '+asOf+'（北京时间）。目前没有这一天的已授权投研资料，未发起研究。'+
+            const reply=(match?.name??symbol)+'：研究日期 '+asOf+'（北京时间）。没有导入这一天的投研资料，自动取数也没取到行情、财务、公告或新闻，未发起研究。'+
               (match?.asOf&&match.asOf<asOf?'现有资料截至 '+match.asOf+'，没有用它替代。':'')
             if(!store.endTurn(rpcId,'answered',reply))throw Error('Conversation message already handled')
             exec.concludeTurn()

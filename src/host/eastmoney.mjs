@@ -101,3 +101,113 @@ export function eastMoneyProvider({fetch=globalThis.fetch,minGapMs=300,timeoutMs
     },
   }
 }
+
+// ---- Research evidence: reported results, announcements and news ----------
+// Same caveats as above: public pages' endpoints, no account, validated
+// defensively, and anything unexpected becomes "not available".
+const resultsUrl='https://datacenter-web.eastmoney.com/api/data/v1/get'
+const noticesUrl='https://np-anotice-stock.eastmoney.com/api/security/ann'
+const newsUrl='https://search-api-web.eastmoney.com/search/jsonp'
+const dayPart=value=>typeof value==='string'&&/^\d{4}-\d\d-\d\d/.test(value)?value.slice(0,10):undefined
+const plain=value=>typeof value==='string'?value.replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim():''
+const number=value=>typeof value==='number'&&Number.isFinite(value)?value:undefined
+
+/** Reported periodic results, newest first: only what was published by asOf. */
+export function parseResults(data,asOf) {
+  const rows=data?.result?.data
+  if(data?.result===null)return []
+  if(!Array.isArray(rows))throw Error('Unexpected Eastmoney results')
+  return rows.flatMap(row=>{
+    const period=dayPart(row?.REPORTDATE), published=dayPart(row?.NOTICE_DATE)??dayPart(row?.UPDATE_DATE)
+    if(!period||!published||published>asOf)return []
+    return [{period,published,name:plain(row.SECURITY_NAME_ABBR)||undefined,industry:plain(row.PUBLISHNAME)||undefined,
+      revenue:number(row.TOTAL_OPERATE_INCOME),revenueYoY:number(row.YSTZ),profit:number(row.PARENT_NETPROFIT),
+      profitYoY:number(row.SJLTZ),eps:number(row.BASIC_EPS),roe:number(row.WEIGHTAVG_ROE),grossMargin:number(row.XSMLL),
+      bps:number(row.BPS),cashPerShare:number(row.MGJYXJJE)}]
+  }).sort((a,b)=>b.period.localeCompare(a.period))
+}
+
+/** Announcements published on or before asOf, newest first. */
+export function parseNotices(data,asOf) {
+  const list=data?.data?.list
+  if(data?.data===null)return []
+  if(!Array.isArray(list))throw Error('Unexpected Eastmoney notices')
+  return list.flatMap(item=>{
+    const date=dayPart(item?.notice_date), title=plain(item?.title)
+    if(!date||!title||date>asOf||typeof item.art_code!=='string')return []
+    return [{id:item.art_code,date,title,kind:plain(item.columns?.[0]?.column_name)||undefined}]
+  }).sort((a,b)=>b.date.localeCompare(a.date))
+}
+
+/** News search results (JSONP) on or before asOf, newest first. */
+export function parseNews(text,asOf) {
+  const start=typeof text==='string'?text.indexOf('('):-1, end=typeof text==='string'?text.lastIndexOf(')'):-1
+  if(start<0||end<=start)throw Error('Unexpected Eastmoney news')
+  const data=JSON.parse(text.slice(start+1,end))
+  const rows=data?.result?.cmsArticleWebOld
+  if(rows==null)return []
+  if(!Array.isArray(rows))throw Error('Unexpected Eastmoney news')
+  return rows.flatMap(row=>{
+    const date=dayPart(row?.date), title=plain(row?.title)
+    if(!date||!title||date>asOf||typeof row.code!=='string')return []
+    return [{id:row.code,date,title,source:plain(row.mediaName)||undefined,text:plain(row.content)}]
+  }).sort((a,b)=>b.date.localeCompare(a.date))
+}
+
+export function eastMoneyEvidence({fetch=globalThis.fetch,minGapMs=300,timeoutMs=15_000}={}) {
+  let last=0
+  async function get(url,params,signal,{text=false,referer}={}) {
+    const wait=last+minGapMs-Date.now()
+    if(wait>0)await sleep(wait,signal)
+    last=Date.now()
+    const response=await fetch(url+'?'+new URLSearchParams(params).toString(),{
+      headers:{...headers,...(referer?{Referer:referer}:{})},
+      signal:AbortSignal.any([signal??new AbortController().signal,AbortSignal.timeout(timeoutMs)])})
+    if(!response.ok)throw Error('Eastmoney HTTP '+response.status)
+    return text?response.text():response.json()
+  }
+  return {
+    source:'Eastmoney',
+    configured:()=>typeof fetch==='function',
+    supports:validBaoSymbol,
+    async results({symbol,asOf},signal) {
+      return parseResults(await get(resultsUrl,{
+        sortColumns:'REPORTDATE',sortTypes:'-1',pageSize:'12',pageNumber:'1',
+        reportName:'RPT_LICO_FN_CPD',columns:'ALL',filter:'(SECURITY_CODE="'+symbol.slice(0,6)+'")',
+      },signal),asOf)
+    },
+    async notices({symbol,asOf,days=90},signal) {
+      const begin=new Date(Date.parse(asOf)-days*86_400_000).toISOString().slice(0,10)
+      return parseNotices(await get(noticesUrl,{
+        sr:'-1',page_size:'30',page_index:'1',ann_type:'A',client_source:'web',f_node:'0',s_node:'0',
+        stock_list:symbol.slice(0,6),begin_time:begin,end_time:asOf,
+      },signal),asOf)
+    },
+    async news({symbol,asOf},signal) {
+      const callback='jQuery_ta'
+      const param={uid:'',keyword:symbol.slice(0,6),type:['cmsArticleWebOld'],client:'web',clientType:'web',clientVersion:'curr',
+        param:{cmsArticleWebOld:{searchScope:'default',sort:'time',pageIndex:1,pageSize:20,preTag:'',postTag:''}}}
+      return parseNews(await get(newsUrl,{cb:callback,param:JSON.stringify(param)},signal,
+        {text:true,referer:'https://so.eastmoney.com/'}),asOf)
+    },
+    /** Code and short name of every listed SH/SZ stock, for matching names in questions. */
+    async stocks(signal) {
+      const rows=[]
+      let total
+      for(let page=1;page<=maxPages;page++){
+        const data=await get(listUrl,{pn:String(page),pz:String(pageSize),po:'1',np:'1',fltt:'2',invt:'2',fid:'f12',
+          fs:marketFilter,fields:'f12,f13,f14',ut:'bd1d9ddb04089700cf9c27f6f7426281'},signal)
+        const diff=data?.data?.diff
+        if(!Number.isSafeInteger(data?.data?.total)||!Array.isArray(diff))throw Error('Unexpected Eastmoney list')
+        total??=data.data.total
+        rows.push(...diff)
+        if(!diff.length||rows.length>=total)break
+      }
+      return rows.flatMap(row=>{
+        const symbol=typeof row?.f12==='string'?row.f12+(row.f13===1?'.SH':row.f13===0?'.SZ':''):''
+        const name=plain(row?.f14)
+        return validBaoSymbol(symbol)&&name&&name.length<=20?[{symbol,name}]:[]
+      })
+    },
+  }
+}

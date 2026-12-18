@@ -62,3 +62,46 @@ test('market snapshot: pages through the list once and keeps traded SH/SZ stocks
   const bad=eastMoneyProvider({minGapMs:0,fetch:async()=>reply({data:{diff:[]}})})
   await assert.rejects(bad.snapshot())
 })
+
+test('results, announcements and news are parsed defensively and cut at the research date',async()=>{
+  const {eastMoneyEvidence,parseResults,parseNotices,parseNews}=await import('../../src/host/eastmoney.mjs')
+  const results=parseResults({result:{data:[
+    {REPORTDATE:'2025-09-30 00:00:00',NOTICE_DATE:'2025-10-30 00:00:00',SECURITY_NAME_ABBR:'浦发银行',PUBLISHNAME:'银行',
+      TOTAL_OPERATE_INCOME:5e9,YSTZ:12.5,PARENT_NETPROFIT:8e8,SJLTZ:-3.2,BASIC_EPS:0.42,WEIGHTAVG_ROE:6.1,XSMLL:null},
+    {REPORTDATE:'2025-12-31 00:00:00',NOTICE_DATE:'2026-04-20 00:00:00',TOTAL_OPERATE_INCOME:1},
+    {REPORTDATE:'bad'},
+  ]}},'2026-03-09')
+  assert.equal(results.length,1)
+  assert.deepEqual({...results[0]},{period:'2025-09-30',published:'2025-10-30',name:'浦发银行',industry:'银行',revenue:5e9,revenueYoY:12.5,
+    profit:8e8,profitYoY:-3.2,eps:0.42,roe:6.1,grossMargin:undefined,bps:undefined,cashPerShare:undefined})
+  assert.deepEqual(parseResults({result:null},'2026-03-09'),[])
+  assert.throws(()=>parseResults({},'2026-03-09'))
+
+  const notices=parseNotices({data:{list:[
+    {art_code:'AN2',notice_date:'2026-03-02 00:00:00',title:'关于<em>回购</em>的公告',columns:[{column_name:'重大事项'}]},
+    {art_code:'AN3',notice_date:'2026-03-12 00:00:00',title:'晚于研究日期'},
+  ]}},'2026-03-09')
+  assert.deepEqual(notices,[{id:'AN2',date:'2026-03-02',title:'关于回购的公告',kind:'重大事项'}])
+
+  const news=parseNews('jQuery_ta({"result":{"cmsArticleWebOld":[{"code":"202603081","date":"2026-03-08 10:00:00","title":"<em>600000</em>获大单","mediaName":"某报","content":"正文"},{"code":"x","date":"2026-03-11 10:00:00","title":"未来"}]}})','2026-03-09')
+  assert.deepEqual(news,[{id:'202603081',date:'2026-03-08',title:'600000获大单',source:'某报',text:'正文'}])
+  assert.throws(()=>parseNews('not jsonp','2026-03-09'))
+
+  const urls=[]
+  const source=eastMoneyEvidence({minGapMs:0,fetch:async url=>{
+    urls.push(new URL(url))
+    const host=urls.at(-1).hostname
+    if(host.startsWith('search-api'))return {ok:true,text:async()=>'cb({"result":{"cmsArticleWebOld":[]}})'}
+    if(host.startsWith('np-anotice'))return reply({data:{list:[]}})
+    if(host.startsWith('push2'))return reply({data:{total:2,diff:[{f12:'600519',f13:1,f14:'贵州茅台'},{f12:'000001',f13:0,f14:'平安银行'}]}})
+    return reply({result:{data:[]}})
+  }})
+  assert.deepEqual(await source.results({symbol:'600519.SH',asOf:'2026-03-09'}),[])
+  assert.equal(urls[0].searchParams.get('filter'),'(SECURITY_CODE="600519")')
+  assert.deepEqual(await source.notices({symbol:'600519.SH',asOf:'2026-03-09'}),[])
+  assert.equal(urls[1].searchParams.get('stock_list'),'600519')
+  assert.equal(urls[1].searchParams.get('end_time'),'2026-03-09')
+  assert.deepEqual(await source.news({symbol:'600519.SH',asOf:'2026-03-09'}),[])
+  assert.equal(JSON.parse(urls[2].searchParams.get('param')).keyword,'600519')
+  assert.deepEqual(await source.stocks(),[{symbol:'600519.SH',name:'贵州茅台'},{symbol:'000001.SZ',name:'平安银行'}])
+})
