@@ -234,21 +234,24 @@ test('tool date drift and ambiguous, invalid or future cutoffs produce one durab
   assert.equal(f.starts.length,0)
 })
 
-test('without a date, an older catalog date is reported but never substituted',async t=>{
+test('the default and an explicit today are not replaced by a local packet or a news date',async t=>{
   const f=await fixture(t)
   const pins=[]
   f.service.pin=async input=>{pins.push(input);return {ok:false,code:'EVIDENCE_UNAVAILABLE'}}
-  const owner={requestId:'exact-date-gap-1',text:'研究五粮液'}
-  await f.send(owner)
-  await until(()=>f.prompts.length===1)
-  const date=JSON.parse(f.prompts[0].content[0].text.split('\n').at(-1)).researchDate.today
-  assert.deepEqual(await f.exec('ta_enqueue_research',{symbol:target.symbol}),
-    {queued:false,asOf:date,code:'EVIDENCE_UNAVAILABLE'})
-  assert.equal(pins[0].asOf,date)
-  f.finish()
-  const result=(await f.send(owner)).turn
-  assert.equal(result.status,'answered')
-  assert.match(result.reply,/现有资料截至 2026-01-02，没有用它替代/)
+  const requests=['研究五粮液','看了 2026-01-05 发布的新闻，帮我按今天研究五粮液']
+  for(const [index,text] of requests.entries()){
+    const owner={requestId:'exact-date-gap-'+index,text}
+    await f.send(owner)
+    await until(()=>f.prompts.length===index+1)
+    const date=JSON.parse(f.prompts[index].content[0].text.split('\n').at(-1)).researchDate.today
+    assert.deepEqual(await f.exec('ta_enqueue_research',{symbol:target.symbol}),
+      {queued:false,asOf:date,code:'EVIDENCE_UNAVAILABLE'})
+    assert.equal(pins[index].asOf,date)
+    f.finish()
+    const result=(await f.send(owner)).turn
+    assert.equal(result.status,'answered')
+    assert.match(result.reply,/现有资料截至 2026-01-02，没有用它替代/)
+  }
   assert.equal(f.starts.length,0)
 })
 

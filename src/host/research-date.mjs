@@ -17,6 +17,10 @@ const offsets=new Map([
 // These mention time but not one unambiguous calendar date in this contract.
 const unresolved=/(?<!\d)\d{4}\s*(?:年\s*\d+\s*月|[-./]\s*\d+(?!\d))|(?<!\d)\d{1,2}\s*月\s*\d{1,2}\s*[日号]|(?:上|前|最近(?:的|一个)?|下个|上一|前一|下一个|当前)交易日|(?:上|这|本|下)(?:周|星期)(?:[一二三四五六日天]|末)?|\b(?:previous|last|next)\s+trading\s+day\b/giu
 const cutoffBefore=/(?:截至(?:到|至|于)?|截止(?:到|至|于)?(?:日期|日)?|\b(?:as\s+of|cutoff(?:\s+date)?|through))\s*[:：]?\s*(?:北京时间\s*)?[`"'「『“（(]?\s*$/iu
+const studyDateBefore=/(?:按|按照)\s*$/u
+const studyDateAfter=/^\s*(?:(?:再|重新|继续)\s*)?(?:研究|分析|复盘)/u
+const sourceDateBefore=/(?:看了|读了|看到|参考)\s*$/u
+const sourceDateAfter=/^\s*(?:发布|发表|披露|公布)的(?:新闻|报道|公告|财报|报告)/u
 const cutoffAfter=/^\s*[`"'」』”）)]?\s*(?:为|作为)\s*(?:截止(?:日期|日)?|研究日期)/u
 const alternative=/^\s*(?:或(?:者)?|还是|至|到|及|和|与|、|\/|\b(?:or|and|to|through)\b)\s*$/iu
 
@@ -44,14 +48,20 @@ export function studyDatePolicy(text,createdAt) {
 
   // A direct cutoff wins over background references. Adjacent alternative
   // values belong to that same cutoff, not to a new context.
-  const cutoffs=[]
-  for(let i=0;i<mentions.length;i++){
-    const mention=mentions[i], prior=mentions[i-1]
-    if(cutoffBefore.test(normalized.slice(0,mention.index))||cutoffAfter.test(normalized.slice(mention.end))||
-      (cutoffs.at(-1)===prior&&prior&&alternative.test(normalized.slice(prior.end,mention.index))))
-      cutoffs.push(mention)
+  function boundDates(isBound){
+    const dates=[]
+    for(let i=0;i<mentions.length;i++){
+      const mention=mentions[i],prior=mentions[i-1]
+      if(isBound(normalized.slice(0,mention.index),normalized.slice(mention.end))||
+        (prior&&dates.at(-1)===prior&&alternative.test(normalized.slice(prior.end,mention.index))))
+        dates.push(mention)
+    }
+    return dates
   }
-  const candidates=cutoffs.length?cutoffs:mentions
+  const cutoffs=boundDates((before,after)=>cutoffBefore.test(before)||cutoffAfter.test(after))
+  const studyDays=boundDates((before,after)=>studyDateBefore.test(before)&&studyDateAfter.test(after))
+  const incidental=mention=>sourceDateBefore.test(normalized.slice(0,mention.index))&&sourceDateAfter.test(normalized.slice(mention.end))
+  const candidates=cutoffs.length?cutoffs:studyDays.length?studyDays:mentions.filter(mention=>!incidental(mention))
   const stated=[...new Set(candidates.flatMap(({date})=>date?[date]:[]))].sort()
   const invalid=candidates.some(({date,format})=>!date&&format==='absolute')
   const unknown=candidates.some(({format})=>format==='unresolved')

@@ -36,6 +36,21 @@ test('an explicit cutoff binds missing arguments and rejects today or another da
   }
 })
 
+test('a news publication date does not shift the requested study day',()=>{
+  const accepted='2026-12-17T16:00:00Z', today='2026-12-18'
+  for(const text of [
+    '看了 2026-01-05 发布的新闻，帮我按今天研究茅台',
+    '看了 2026-01-05 发布的新闻，帮我研究茅台',
+    '截至今天研究茅台，参考 2026-01-05 的报道',
+  ]){
+    const policy=studyDatePolicy(text,accepted)
+    assert.equal(resolveStudyDate(policy).asOf,today)
+    assert.equal(resolveStudyDate(policy,'2026-01-05').ok,false)
+  }
+  const policy=studyDatePolicy('截至 2026-01-05，按 2026-01-03 分析所需资料',accepted)
+  assert.equal(resolveStudyDate(policy).asOf,'2026-01-05')
+})
+
 test('ambiguous, invalid and future user dates block admission even when the tool omits asOf',()=>{
   const accepted='2026-12-17T16:00:00Z'
   const cases=[
