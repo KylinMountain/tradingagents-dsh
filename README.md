@@ -21,7 +21,7 @@ Ask in plain language and follow DSH’s native agent teams from evidence to a r
 
 ## Try from source
 
-Use **Node 24** and a local DSH installation. Tested with **DSH Web 0.3.0-rc.2**. There is no published release package yet.
+Use **Node 24** and a local DSH installation. Tested with **DSH Web 0.3.0-rc.2**.
 
 ```sh
 npm ci --ignore-scripts
@@ -42,3 +42,25 @@ npm pack --offline --ignore-scripts
 TradingAgents does research only. It does not place orders. Conclusions are given as 偏多, 中性 or 偏空 with their basis and risks; reports are for reference only and are not investment advice.
 
 Based on [TradingAgents-AShare](https://github.com/KylinMountain/TradingAgents-AShare/tree/b212fc12d66a72fbbc3a51ee0ae6b6a42ead8345). [License](LICENSE) · [Icon notices](docs/licenses/LUCIDE-LICENSE.txt)
+
+## Install a release
+
+Each GitHub Release has the plugin as an npm tarball, `tradingagents-dsh-terminal-<version>.tgz`, and its `.sha256`. DSH installs plugins through pnpm, so the tarball's address works directly:
+
+```sh
+dsh plugin --profile web add https://github.com/KylinMountain/tradingagents-dsh/releases/download/v0.1.0/tradingagents-dsh-terminal-0.1.0.tgz
+```
+
+DSH finds a plugin by being added to the profile like this, not by a GitHub topic or npm keyword. The `keywords` in `package.json` (`dsh`, `dsh-plugin`, `deepseek-harness`) only help people find it on npm and in community lists.
+
+## Releasing
+
+CI (`.github/workflows/ci.yml`) builds, tests and checks the package on every push and pull request. Releases come from tags (`.github/workflows/release.yml`):
+
+1. Set the new version in `package.json`, for example `npm version 0.2.0 --no-git-tag-version`, and commit it.
+2. Tag that commit with the same version and push the tag:
+   ```sh
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+3. The release workflow checks that the tag matches `package.json`, runs the build, tests and package check, packs the tarball, and creates the GitHub Release with the tarball and its SHA-256. A version with a suffix such as `0.2.0-rc.1` becomes a pre-release.

@@ -3,6 +3,14 @@
   "version": "0.1.0",
   "license": "SEE LICENSE IN LICENSE",
   "description": "China A-shares research terminal for DeepSeek Harness Web",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "tradingagents",
+    "a-shares",
+    "stock-research"
+  ],
   "type": "module",
   "exports": {
     ".": "./src/host/host.mjs",
