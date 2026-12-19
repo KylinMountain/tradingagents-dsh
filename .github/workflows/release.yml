@@ -1,18 +1,25 @@
 name: Release
-# Either push a tag like v0.1.0 (matching "version" in package.json), or
-# publish a release for that tag on GitHub's Releases page. This builds,
-# tests and packs the plugin, then attaches the npm tarball that
+# Push a tag like v0.1.0, or publish a release for a new tag on GitHub's
+# Releases page. The tag sets the version: the workflow builds, tests and
+# packs the plugin as that version and attaches the npm tarball that
 # `dsh plugin add` installs, and its SHA-256, to the release (creating the
 # release when there is none yet). Running twice for one tag is safe.
+# "Run workflow" with a tag rebuilds an existing release with this
+# workflow, for a tag made before a fix here.
 on:
   push:
     tags: ['v*']
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build, such as v0.1.0
+        required: true
 permissions:
   contents: read
 concurrency:
-  group: release-${{ github.ref_name }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 jobs:
   release:
@@ -24,19 +31,26 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           persist-credentials: false
+          ref: ${{ inputs.tag || github.ref }}
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version-file: .node-version
           cache: npm
-      - name: Tag must match package.json
+      - name: Version from the tag
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          version="$(node -p 'require("./package.json").version')"
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
+          tag="${INPUT_TAG:-$GITHUB_REF_NAME}"
+          version="${tag#v}"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || [ "v$version" != "$tag" ]; then
+            echo "::error::Tag $tag is not v followed by a version such as v0.1.0 or v0.2.0-rc.1"
             exit 1
           fi
+          echo "TAG=$tag" >> "$GITHUB_ENV"
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Set the package version
+        run: npm version "$VERSION" --no-git-tag-version --allow-same-version
       - run: npm run build
       - run: npm test
       - run: npm run pack:check
@@ -54,13 +68,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           file="dist/tradingagents-dsh-terminal-$VERSION.tgz"
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$file" "$file.sha256" --repo "$GITHUB_REPOSITORY" --clobber
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$file" "$file.sha256" --repo "$GITHUB_REPOSITORY" --clobber
             exit 0
           fi
           prerelease=""
           case "$VERSION" in *-*) prerelease="--prerelease" ;; esac
-          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/tradingagents-dsh-terminal-$VERSION.tgz"
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/tradingagents-dsh-terminal-$VERSION.tgz"
           {
             echo "Install into a DSH Web profile:"
             echo
@@ -70,6 +84,6 @@ jobs:
             echo
             echo "SHA-256: \`$(cut -d' ' -f1 "$file.sha256")\`"
           } > dist/notes.md
-          gh release create "$GITHUB_REF_NAME" "$file" "$file.sha256" \
-            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --verify-tag $prerelease \
+          gh release create "$TAG" "$file" "$file.sha256" \
+            --repo "$GITHUB_REPOSITORY" --title "$TAG" --verify-tag $prerelease \
             --notes-file dist/notes.md
