@@ -1,5 +1,5 @@
 {
-  "name": "@tradingagents/dsh-terminal",
+  "name": "tradingagents-dsh",
   "version": "0.1.0",
   "license": "SEE LICENSE IN LICENSE",
   "description": "China A-shares research terminal for DeepSeek Harness Web",
@@ -11,6 +11,11 @@
     "a-shares",
     "stock-research"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KylinMountain/tradingagents-dsh.git"
+  },
+  "homepage": "https://github.com/KylinMountain/tradingagents-dsh#readme",
   "type": "module",
   "exports": {
     ".": "./src/host/host.mjs",

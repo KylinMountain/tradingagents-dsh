@@ -43,12 +43,18 @@ TradingAgents does research only. It does not place orders. Conclusions are give
 
 Based on [TradingAgents-AShare](https://github.com/KylinMountain/TradingAgents-AShare/tree/b212fc12d66a72fbbc3a51ee0ae6b6a42ead8345). [License](LICENSE) · [Icon notices](docs/licenses/LUCIDE-LICENSE.txt)
 
-## Install a release
+## Install
 
-Each GitHub Release has the plugin as an npm tarball, `tradingagents-dsh-terminal-<version>.tgz`, and its `.sha256`. DSH installs plugins through pnpm, so the tarball's address works directly:
+The plugin is on npm as `tradingagents-dsh`. DSH installs plugins through pnpm:
 
 ```sh
-dsh plugin --profile web add https://github.com/KylinMountain/tradingagents-dsh/releases/download/v0.1.0/tradingagents-dsh-terminal-0.1.0.tgz
+dsh plugin --profile web add tradingagents-dsh
+```
+
+Each GitHub Release also has the npm tarball, `tradingagents-dsh-<version>.tgz`, and its `.sha256`, which installs the same way by its address:
+
+```sh
+dsh plugin --profile web add https://github.com/KylinMountain/tradingagents-dsh/releases/download/v0.1.0/tradingagents-dsh-0.1.0.tgz
 ```
 
 DSH finds a plugin by being added to the profile like this, not by a GitHub topic or npm keyword. The `keywords` in `package.json` (`dsh`, `dsh-plugin`, `deepseek-harness`) only help people find it on npm and in community lists.
@@ -63,3 +69,4 @@ CI (`.github/workflows/ci.yml`) builds, tests and checks the package on every pu
    - or, without a computer, on GitHub's **Releases → Draft a new release**, type the new tag `v0.2.0`, target `main`, and press **Publish release**.
 3. The release workflow checks that the tag reads `v` and a version (`v0.2.0`, `v0.2.0-rc.1`), sets that version, runs the build, tests and package check, packs the tarball, and attaches the tarball and its SHA-256 to the release (it creates the release when the tag was pushed without one). A version with a suffix such as `0.2.0-rc.1` becomes a pre-release when the workflow creates it.
 4. To rebuild a release whose tag was made before a fix to the workflow, run **Actions → Release → Run workflow** with that tag.
+5. Publishing to npm needs the repository secret `NPM_TOKEN` (an npm automation or granular access token that can publish `tradingagents-dsh`). With it, each release also publishes its version to npm with provenance (a version with a suffix goes to the `next` tag); without it that step is skipped.

@@ -22,7 +22,7 @@ try {
   const actual=execFileSync('tar',['-tzf',archive],{encoding:'utf8'}).trim().split('\n').sort()
   assert.deepEqual(actual,expected.map(path=>'package/'+path),'Archive differs from package inventory')
   const manifest=JSON.parse(readFileSync('package.json','utf8'))
-  assert.equal(manifest.name,'@tradingagents/dsh-terminal')
+  assert.equal(manifest.name,'tradingagents-dsh')
   assert.match(manifest.version,/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/,'version must be plain semver so tag v<version> matches')
   assert.deepEqual(Object.keys(manifest.exports).sort(),['.','./client','./package.json','./research-scope'])
   assert.equal(manifest.dsh.client.platform,'web')
