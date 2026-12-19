@@ -6,7 +6,7 @@
 .npm/
 .npmrc
 .private/
-integrations/dsh/trading-terminal/lib/
 local-data/
 node_modules/
 research-receipts/
+dist/

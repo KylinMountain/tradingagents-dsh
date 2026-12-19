@@ -1,0 +1,230 @@
+# TradingAgents for DeepSeek Harness Web
+
+A native DSH Web client module. DSH owns the page, navigation, profile and client loader; the TradingAgents module provides the `TradingAgents` sidebar entry and the panel rendered in the host's main slot. This integration is separate from the legacy TradingAgents website and its API.
+
+## Build and try locally
+
+From the repository root. Requirements: Node 24 and an existing local DeepSeek Harness CLI (Web profile). The root npm lockfile supplies esbuild 0.25.12. Use a disposable checkout and a fresh DSH profile directory. No model account, real market data or existing DSH profile is needed to verify the sidebar and the unconfigured refusal path. An actual research run requires the authorized evidence and current DSH model route described below.
+
+```sh
+npm ci --ignore-scripts
+npm run build
+npm run pack:check
+bundle_dir="$(mktemp -d)"
+npm --cache "$bundle_dir/npm-cache" pack --offline --ignore-scripts --pack-destination "$bundle_dir"
+bundle="$bundle_dir/tradingagents-dsh-terminal-0.1.0.tgz"
+
+# Keep the same fresh home for add and launch. Do not point this at a real profile.
+test_home="$(mktemp -d)"
+export HOME="$test_home" DSH_HOME="$test_home" ZDOTDIR="$test_home"
+export XDG_CONFIG_HOME="$test_home" XDG_DATA_HOME="$test_home"
+dsh plugin --profile web add "file:$bundle" --offline
+dsh --profile web --no-open --host 127.0.0.1 --port 0
+```
+
+The build produces `bundle/lib/client.js`, the conversation and native Team presets, and the compiled Host domain logic. The host provides React. Open the owner login URL printed by DSH using a fresh browser session. Keep the transient URL private. If DSH shows its first-use model setting, use **关闭** or **稍后配置**, without signing in to a model account or adding a key for the mount test. This does not bypass Web authentication. Select **TradingAgents** and submit only a synthetic test request; an unconfigured Host rejects it without creating a Session. Stop the isolated Host after testing.
+
+## Verification boundary
+
+- `npm test` from the repository root checks the domain, admission/deduplication, accepted role products and client boundaries.
+- Installed DSH Web 0.3.0-rc.2 was used in disposable, loopback-only profiles. The real sidebar and authenticated endpoint were exercised; a configured isolated run reached the native Risk Judge with a deterministic local test adapter. This does not test an external model, live market data or investment quality.
+- Desktop installation was not exercised. The legacy website, scheduler, and API were not changed. No model credential, evidence file, fixture provider, or local receipt record is distributed in the tarball.
+
+## One conversation, separate research runs
+
+The owner panel sends text to `POST /api/tradingagents/conversation` with a request ID and reads the thread through `GET`. A persistent native DSH session interprets each turn. Its tools can read published research, reply, or queue a new study. It neither runs a research Team inside the chat turn nor uses a stock-name parser to decide intent. Ask a question about published work while a Team is still running. A clear request for another study joins the queue without interrupting the current one.
+
+Foreground replies stream into the same message when DSH reaches the dedicated public answer step. The owner-only stream carries only visible assistant text, never reasoning or tool input. Reconnecting can restore the current public prefix without sending the message again; the committed answer replaces that prefix. Queue notices and missing-data notices are immediate, and a Team's final report still appears only after its native tasks and evidence checks settle.
+
+A new study uses the Shanghai calendar date when the message is accepted unless the user specifies another date. A clear cutoff in the user message is binding even when the agent omits the date; a conflicting tool date cannot start a study. If several dates could be the cutoff, the conversation asks for one date rather than guessing. An explicit cutoff such as \`as of 2026-01-05\` wins over separately referenced dates, such as when a news item was published. Relative calendar dates, such as “yesterday” or “上周五”, use the Shanghai date of message acceptance. A trading-day reference without an exact date needs clarification. The model does not pick a cutoff from the evidence catalog. Research still requires an authorized packet for the requested stock and date. When it is absent, the conversation says so instead of quietly running an older packet as today's research. Questions about an existing report use that report's own date. For point-in-time studies, the source must have been public by the cutoff. An optional ISO `publishedOn` on an evidence item is checked against the packet date; legacy items without it rely on the authorized provider's declared cutoff, not inferred dates from the summary.
+
+Market prices are separate from research evidence. The chart labels its own last available bar, never the study date as a substitute. If today's market has not closed, or there is no accepted bar for that date, the panel can show earlier accepted local coverage for the same stock or no chart. Local file coverage does not prove an exchange trading calendar or that the feed is up to date.
+
+The owner-only conversation database lives in `receiptDirectory/conversation.sqlite`. Preserve it together with the native DSH profile and research receipts if you move the setup. Exact duplicates reuse their receipt. The queue pins authorized evidence when it accepts a study and admits at most one active study for this conversation. It progresses while the Host runs. On restart, the Host matches native receipts before advancing; an uncertain start never triggers an automatic rerun. Existing studies remain visible. `GET /api/tradingagents/research?runId=…` reads the report; the previous direct research POST no longer starts work.
+
+On an isolated or intended deployment profile, configure this existing row via an operator-owned patch (all paths are absolute). Keep the receipt directory private and outside the agents’ workspace. The allowlist pins the **existing DSH-selected route**; it does not select an alternate model, add a second settings surface, or change DSH credentials. The profile patch contains the name of the existing credential reference, never its value.
+
+```yaml
+- id: tradingagents-terminal
+  config:
+    evidenceFile: /absolute/private/versioned-evidence.json
+    receiptDirectory: /absolute/private/research-receipts
+    workspaceRoot: /absolute/dedicated/research-workspace
+    allowedProvider: exact-current-dsh-route
+    allowedModel: exact-current-dsh-model
+    credentialRef: EXISTING_DSH_CREDENTIAL_REFERENCE
+```
+
+The packet matches the requested `symbol` and `asOf`: `{"symbol":"600000.SH","asOf":"2026-01-05","version":"operator-pack-0001","items":[{"id":"public-ref-1","summary":"Authorized source summary."}]}`. Existing credential presence is checked through DSH, not by contacting a model vendor. The Host supplies the evidence to a Team only after an explicit new-study request is accepted. Keep the same message ID when checking uncertain delivery; a new message is not a retry of the old one.
+
+### Company names and evidence cutoffs
+
+The owner-only `POST /api/tradingagents/research/resolve` takes `{"query":"…"}` in the request body and uses authorized catalog symbols and the configured evidence
+packet. For matching company names and aliases, the Host can also set an absolute
+`stockIndexFile` in the TradingAgents row (private, operator-maintained JSON):
+`[{"symbol":"600000.SH","name":"浦发银行","aliases":["浦发"]}]`.
+Alternatively the trusted operator evidence file may include optional top-level
+`name` and `aliases`. These are used only for lookup and are not model evidence.
+Browser evidence import remains strict. The conversation Agent receives these matches as lookup hints, not commands. It can use the current conversation and ask a clarifying question; the Host still validates the symbol, cutoff and authorized evidence before opening a study. The resolver itself neither calls a model nor creates a run.
+
+### Data and read receipts
+
+The optional chart is included in the same operator packet, for example:
+
+```json
+{
+  "chart": {
+    "symbol": "600000.SH",
+    "asOf": "2026-01-05",
+    "source": "Authorized source name",
+    "adjustment": "unadjusted",
+    "bars": [{"date":"2026-01-05","open":12,"high":14,"low":11,"close":13,"volume":1300}]
+  }
+}
+```
+
+Use `unadjusted`, `qfq`, or `hfq`. Bars have strictly increasing dates no later than `asOf` or the current Shanghai date and valid OHLCV values. Missing or invalid chart data appears as unavailable, never as synthetic prices. Owner-authenticated `GET ?symbol=…&asOf=…` reads the applicable chart without creating a Session, using a model or launching a run. The run captures its own admitted chart for later reference. The chart is not injected into model prompts. Data and redistribution permissions remain the operator's responsibility.
+
+The submitted question is stored in the private run receipt and bound to the native root and evidence fingerprint. Every native child, including revisits, receives it as an opaque user research subject, not a grant of permission. The same frozen evidence can be used for distinct questions without merging their identities or products. Its owner-only detail projection is not part of the receipt list, timeline or task board. Old runs have no reconstructed question; previously queued rows without one require reconciliation.
+
+The root uses DSH’s configured model and native Team board. A role receipt is validated against its admitted assignment and evidence, then completed with native CAS; plain chat text does not publish a result. Detail includes observed persisted events and confirmed task revisions, the configured analyst roster, frozen evidence references and accepted role summaries, not raw agent messages, model settings or drafts. The final report shows the validated synthesis and last Risk Judge verdict only once native tasks and validated receipts have settled. A declined verdict is not approval. Interrupted or unconfirmed state does not authorize automatic retries, and admission is not execution.
+
+Deterministic model adapters are not distributed in this repository or its tarball. Browser activation on installed Web is not a Desktop installation claim.
+
+### Data management
+
+Users do not manage data. Daily bars, reported results, announcements and
+news come from the **TradingAgents cloud data service** when a study or a chart
+needs them. Nothing is installed, and no Python is involved. The service
+follows Tushare's field names and units; its contract is in
+[cloud-api.md](cloud-api.md). It is the only automatic source. When it cannot
+answer, the plugin says why instead of switching to another source.
+
+- **Free without signing in:** each installation gets a small daily free
+  quota, counted per stock per day against a random device id that the plugin
+  makes on first run.
+- **Paid plans belong to an email account.** **设置 → 数据服务** shows the plan
+  and what is left today, and an **升级套餐** link to the service's purchase page
+  (hidden while a free period is on). Payment happens only on that page
+  (Alipay). To use a plan on this computer, the owner uses **登录 / 恢复购买**:
+  types the purchase email, gets a six-digit code by mail and enters it. The
+  service returns a key of the account bound to this computer, kept in the
+  private data directory and never shown. The same works on a new computer or
+  after reinstalling. A key from the purchase result page can also be pasted.
+  **退出登录** forgets the key here, and the computer goes back to the free
+  quota. An operator may also set `cloudKey` on the `tradingagents-terminal`
+  row; it is used only when the owner has no key on that computer.
+- **Until the service is live:** `defaultCloudUrl` in `src/host/cloud.mjs` is
+  unset, so studies without an imported packet are refused with "云端数据服务还没有开通".
+  For development, set `cloudUrl` to a test service (HTTPS, or `http://127.0.0.1`).
+- **When it cannot answer:** a spent quota or an expired sign-in stops the study with
+  that reason and the upgrade hint. An outage stops a study that got nothing.
+  If only part failed, the study runs and the progress list says what is missing.
+
+Daily bars are cached per stock:
+
+- **Where:** one JSON file per symbol under `bars/tradingagents-cloud/<SYMBOL>.json`
+  in the private data directory (`dataDirectory`, or `receiptDirectory/data` by
+  default). Keep it outside the agent workspace and use one DSH Web Host per
+  directory.
+- **Only closed days:** a day is stored once it is after 16:00 in Shanghai that
+  day (the close is 15:00; STAR after-hours trading ends at 15:30). The last
+  three days stay open until a bar for them arrives.
+- **Only missing ranges:** only the uncached part of a range is requested. A
+  failed or invalid response keeps what is cached; no bar is synthesized or
+  carried forward.
+- **Pinned per run:** a research run captures the chart it was admitted with
+  into its receipt. Later cache updates never change an earlier run. The chart
+  is shown to the owner; the models get a factual summary of it (see below).
+
+**数据管理 → 查看日线** reads the chart for one symbol and date through the same
+cache, without creating a Session, using a model or launching a run.
+
+#### Optional whole-market sync
+
+Under **数据管理 → 全市场同步** the owner can turn on a daily sync and choose a
+time between 16:00 and 23:59 Beijing time. It is off until turned on and needs
+a plan that includes the whole-market list. On weekdays at or after that time
+it pulls the latest closed session for every listed Shanghai and Shenzhen stock
+in one request, and adds that day to each stock's cache file. Suspended stocks
+are skipped, one bad row does not affect the others, and on-demand reads keep
+running between batches. It runs at most once a Shanghai day, claims the day
+before starting, and does not catch up missed days; a missing day is filled on
+demand. **现在同步一次** runs it immediately. The timer runs only while the DSH
+Web Host is open.
+
+`dataDirectoryRoot`, `baoStockPython`, `barSource` and the previous
+market-directory schedule are no longer used and are ignored if still present.
+The old owner API actions `schedule`, `fetch_baostock` and `set_directory`
+return `INVALID_INPUT`.
+
+### Evidence gathered on demand
+
+Naming a stock is enough to start a study. When no packet was imported for
+that stock and research date, the host gathers evidence as the study is
+admitted, caches it under `evidence/<SYMBOL>/<date>.json` in the private data
+directory, and pins it to the run like an imported packet:
+
+| Kind | What becomes evidence | Given to |
+| --- | --- | --- |
+| Daily bars | One factual summary of the pinned chart (closes, 5/20/60-day change, moving averages, range, volume) | market, volume-price, smart-money and macro analysts |
+| Reported results | Up to four periodic reports disclosed on or before the research date (revenue, net profit and their year-on-year change, EPS, ROE, gross margin) | fundamentals and macro analysts |
+| Announcements | Up to ten titles from the 90 days before the research date | fundamentals, news and sentiment analysts |
+| News | Up to eight items from the 30 days before the research date | news, sentiment and macro analysts |
+
+The bull and bear researchers, research manager, trader and risk roles see all
+of it. Nothing dated after the research date is used. If a kind cannot be
+fetched or has nothing in that window, the study still runs: an evidence item
+tells every role what is missing, the card shows it, and the progress list
+shows each kind as it was gathered. If nothing at all can be gathered, no
+study starts. A cached result for a past date is reused once every kind was
+fetched; otherwise it is fetched again after an hour.
+
+They come from the cloud service's `/v1/fina_indicator`, `/v1/anns` and
+`/v1/news` endpoints. Stock names for matching questions come from its
+`/v1/stock_basic` list and are refreshed in the background weekly; a bare
+six-digit code always works. Set `autoEvidence` to `false` on the
+`tradingagents-terminal` row to require imported packets as before.
+
+### Conclusions and wording
+
+The trader's conclusion is a research view, not an instruction: 偏多 (bullish),
+中性 (neutral) or 偏空 (bearish), with its main basis and its main risks. Every
+role is told never to give buy, sell or hold calls, price targets, position
+sizes or stop-loss levels, and the trader's output schema has no field for them.
+The bull and bear debate and the risk review are unchanged. Every published
+report ends with "仅为研究参考，不构成投资建议。" Earlier studies, from before
+stances existed, keep their original summary.
+
+### Research progress
+
+While a study runs, its card shows each step as it happens: the daily bars and
+each kind of evidence that were gathered, each stage starting (including the round of the bull/bear debate),
+which role is working and for how long, the tools that role has called (one
+line each, expandable to show the call's input) and a short excerpt of what
+each role handed in. The list collapses into **研究过程** once the study ends.
+It is read from the run receipt and the working role's own session log; it is
+shown to the owner only and never sent to the models.
+
+### Choosing analysts
+
+Under **数据管理 → 分析师** the owner ticks which of the seven analyst seats the
+next study uses: 市场走势, 量价关系, 基本面, 新闻, 舆情, 资金动向 and 宏观与行业.
+All are on by default and at least one must stay on. Each seat shows which kinds
+of automatic evidence it receives. 资金动向 (no fund-flow source), 舆情 (no
+forum or social-media source) and 宏观与行业 (no dedicated macro or industry
+data) are greyed with the reason but can still be ticked; their conclusions
+rest more on inference. The choice is saved in the private data catalog and
+fixes the roster when a study is admitted; studies already admitted keep
+theirs. An operator may set a default with `selectedAnalysts` (an array of seat
+ids) on the `tradingagents-terminal` row; the owner's saved choice wins over
+it. The bull and bear researchers, research manager, trader and risk roles
+always take part.
+
+### Research materials
+
+Under **数据管理 → 投研资料**, the authenticated DSH owner can import an explicitly selected JSON packet (maximum 48,000 bytes), or read the operator-configured `evidenceFile`. For coverage, optionally add a flat `coverage` map such as `{"news":"available","fundamentals":"missing"}`. Absent coverage is undeclared, not measured. Import and sync never start a run. No brokerage or data-vendor credentials are accepted.
+
+The private catalog is saved in the same data directory. The catalog is written atomically and bounded at 128 snapshots. Invalid packets preserve good entries. Duplicate content does not add a snapshot even if its label is changed. A historical duplicate does not change the active snapshot. An operator-configured legacy file can carry extra envelope and item metadata; only the documented fields are projected. Browser imports reject extra fields. New admission and saved packets cannot use a cutoff later than today in Shanghai. A packet that embeds a chart for the requested symbol and date is used as is; otherwise the chart is read through the bar cache. A chart alone never qualifies a run for research.
+
+For an operator who already has a locally authorized daily CSV, configure `legacyChartCsvFile` to its absolute path and put the explicit chart `symbol`, `asOf`, `source` and `adjustment` in `evidenceFile` (omit `chart.bars` in this mode). The CSV uses the old project's `Date,Open,High,Low,Close,Volume` fields; this standalone reader handles plain numeric CSV, not arbitrary legacy output. It sorts by date, rejects duplicate/invalid/out-of-window rows in the normal validator, and does not treat chart bars as research evidence. The browser cannot supply a CSV path.

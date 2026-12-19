@@ -1,36 +1,66 @@
 # TradingAgents DSH
 
-Ask an A-share research question, follow the native agent team, and inspect the evidence behind its conclusions, all inside DeepSeek Harness Web.
+**An A-share research desk inside DeepSeek Harness Web.**
 
-![TradingAgents inside DeepSeek Harness Web, with the research conversation, four workflow stages, and an analyst detail panel](docs/images/dsh-web-research.png)
+Ask in plain language and follow DSH’s native agent teams from evidence to a reviewed report. Keep asking in the same conversation while another study runs; new studies join the queue.
 
-*Actual DSH Web interface, shown with synthetic evidence and deterministic test replies.*
+*DSH Web recording of a completed synthetic study. [View the still image](docs/images/dsh-web-research.png).*
 
-[Build and try it](#build-and-try-it) · [Prepare local data](integrations/dsh/trading-terminal/README.md#data-management) · [Configure research](integrations/dsh/trading-terminal/README.md#authenticated-research-runs)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/dsh-web-research.png">
+  <img src="docs/images/dsh-web-demo.gif" alt="A completed TradingAgents study in DSH Web: open the analyst roster, trace an individual result to its evidence, and return to the report." width="790">
+</picture>
 
-## How it works
+[Try from source](#try-from-source) · [Configure research](docs/setup.md#one-conversation-separate-research-runs) · [Connect data](docs/setup.md#data-management) · [Research roles](docs/research-roles.md)
 
-**Start with evidence.** Import an authorized JSON snapshot or sync a configured local source, then check what it covers.
+## One conversation, a team behind it
 
-**Follow the team.** Track analysis, bull/bear debate, Trader proposal, and risk review, and open completed stages to see what each agent published.
+- **Ask or follow up.** Replies stream in place. Open evidence from a published report without stopping the team’s current study.
+- **See which stage is working.** Analysis, bull/bear debate, proposal and risk review use DSH’s native Team board. The final report appears once the results have been checked.
+- **Keep the dates straight.** New studies default to today in Shanghai. The chart shows its own last available trading day. Without authorized research evidence for the requested stock and date, the plugin explains what’s missing instead of using older data silently.
 
-**Read the result.** Review the research synthesis, independent risk decision, and supporting evidence summaries in the same conversation.
+## Try from source
 
-## Build and try it
-
-No release is published. Build the plugin with Node 24, then add the tarball to a fresh DSH Web profile:
+Use **Node 24** and a local DSH installation. Tested with **DSH Web 0.3.0-rc.2**.
 
 ```sh
 npm ci --ignore-scripts
 npm run build
-npm pack --offline --ignore-scripts \
-  --workspace @tradingagents/dsh-terminal
+npm pack --offline --ignore-scripts
 ```
 
-Follow the [local setup guide](integrations/dsh/trading-terminal/README.md#build-and-try-locally) to load the tarball and open **TradingAgents** in the DSH sidebar. You can verify the panel without model credentials. Running research requires authorized local evidence and the model route already configured in DSH.
+[Load the tarball in a disposable DSH Web profile](docs/setup.md#build-and-try-locally), then open **TradingAgents** from the sidebar. You can verify the panel without model credentials. Research uses your existing authorized DSH model route and evidence gathered on demand; there is no separate service or model selector to configure.
 
-Tested with **DSH Web 0.3.0-rc.2**. Desktop installation, live market data, and external model output were not verified in the packaged test. The plugin does not connect directly to market-data vendors, run scheduled collection, or place orders.
+## Where the data comes from
 
-## Source and license
+| Data | How it works |
+| --- | --- |
+| **Research evidence** | Gathered from the TradingAgents cloud data service when a study starts: a price summary from the daily bars, reported results, recent announcements and news. A kind that cannot be fetched is named in the study. An imported JSON packet or configured local file for the same stock and date takes precedence. |
+| **Daily price bars** | From the same service, read on demand through a local per-stock cache: cached days are reused and only missing closed days are fetched. Nothing to install. A free daily quota works without signing in; a paid plan, bought on the service's page and tied to an email sign-in, raises it. This is not a live feed. |
+| **Cloud contract** | The service follows Tushare's fields and units. Its full API, quota rules and Alipay payment flow are in [docs/cloud-api.md](docs/cloud-api.md). The service is not live yet. |
 
-Extracted from [TradingAgents-AShare at `b212fc12`](https://github.com/KylinMountain/TradingAgents-AShare/tree/b212fc12d66a72fbbc3a51ee0ae6b6a42ead8345). The original Python runtime, frontend, API, and scheduler are not required. See the [original license terms](LICENSE) and [Lucide notices](integrations/dsh/trading-terminal/LUCIDE-LICENSE.txt).
+TradingAgents does research only. It does not place orders. Conclusions are given as 偏多, 中性 or 偏空 with their basis and risks; reports are for reference only and are not investment advice.
+
+Based on [TradingAgents-AShare](https://github.com/KylinMountain/TradingAgents-AShare/tree/b212fc12d66a72fbbc3a51ee0ae6b6a42ead8345). [License](LICENSE) · [Icon notices](docs/licenses/LUCIDE-LICENSE.txt)
+
+## Install a release
+
+Each GitHub Release has the plugin as an npm tarball, `tradingagents-dsh-terminal-<version>.tgz`, and its `.sha256`. DSH installs plugins through pnpm, so the tarball's address works directly:
+
+```sh
+dsh plugin --profile web add https://github.com/KylinMountain/tradingagents-dsh/releases/download/v0.1.0/tradingagents-dsh-terminal-0.1.0.tgz
+```
+
+DSH finds a plugin by being added to the profile like this, not by a GitHub topic or npm keyword. The `keywords` in `package.json` (`dsh`, `dsh-plugin`, `deepseek-harness`) only help people find it on npm and in community lists.
+
+## Releasing
+
+CI (`.github/workflows/ci.yml`) builds, tests and checks the package on every push and pull request. Releases come from tags (`.github/workflows/release.yml`):
+
+1. Set the new version in `package.json`, for example `npm version 0.2.0 --no-git-tag-version`, and commit it.
+2. Tag that commit with the same version and push the tag:
+   ```sh
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+3. The release workflow checks that the tag matches `package.json`, runs the build, tests and package check, packs the tarball, and creates the GitHub Release with the tarball and its SHA-256. A version with a suffix such as `0.2.0-rc.1` becomes a pre-release.

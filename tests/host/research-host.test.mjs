@@ -1,0 +1,754 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { EventEmitter } from 'node:events'
+import { analystIds, createDataStore, createResearchService, mountResearchRoute } from '../../src/host/research-host.mjs'
+
+const chart={symbol:'600000.SH',asOf:'2026-01-05',source:'SYNTH only',adjustment:'unadjusted',
+  bars:[{date:'2026-01-05',open:12,close:13,high:14,low:11,volume:1300}]}
+const servicePreview=(ctx,config)=>createResearchService(ctx,config).chart('600000.SH','2026-01-05')
+const request={requestId:'test-research-0001',symbol:'600000.SH',asOf:'2026-01-05',question:'What is actually observed?'}
+async function fixture(t, flags={}) {
+  const dir=await mkdtemp(join(tmpdir(),'ta-host-test-'))
+  t.after(async()=>{const fs=await import('node:fs/promises');await fs.rm(dir,{recursive:true,force:true})})
+  const evidenceFile=join(dir,'pack.json')
+  await writeFile(evidenceFile,JSON.stringify({symbol:request.symbol,asOf:request.asOf,version:'immutable-pack-1',
+    items:[{id:'source1',summary:'Synthetic fixture; not real market data.'}],chart:flags.chart}))
+  const order=[], tasks=[]
+  const root={model:{current:()=>({provider:'local-fixed',model:'fixture'})}}
+  const ctx={
+    agentDefaultModel:{currentSelection:root.model.current},llm:{listProviders:()=>[{id:'local-fixed'}]},
+    get:()=>({describe:async()=>({configured:!flags.missingCredential})}),
+    sessionController:{
+      async create(p){order.push(['create',p]);if(flags.createFails)throw Error('create failed');return {sessionId:p.sessionId,agentPreset:p.agentPreset}},
+      async resolveAgent(id){order.push(['resolve',id]);return flags.resolved??{error:{code:'session/not-found'}}},
+      async prompt(p){order.push(['prompt',p]);if(flags.promptUnconfirmed)throw Error('lost receipt');return {accepted:true}},
+    },
+    agents:{get:id=>flags.coldRoots?undefined:root},
+    agentTeams:{
+      async setEnabled(actor,on){assert.equal(actor,root);assert.equal(on,true);order.push(['enable'])},
+      async createTask(actor,task){
+        assert.equal(actor,root);order.push(['task',task]);const row={...task,id:'task-'+(tasks.length+1),status:'pending',revision:1}
+        tasks.push(row);return row
+      },
+      isEnabled:()=>true,listTasks:()=>tasks,
+    },
+  }
+  const config={evidenceFile,receiptDirectory:join(dir,'receipts'),allowedProvider:'local-fixed',allowedModel:'fixture',credentialRef:'TA_LOCAL_READY'}
+  return {ctx,config,order,service:createResearchService(ctx,config)}
+}
+test('gates model and evidence before native side effects',async t=>{
+  const {service,order}=await fixture(t,{missingCredential:true})
+  assert.equal((await service.start(request)).code,'AUTHORIZED_MODEL_UNAVAILABLE')
+  assert.equal((await service.start({...request,symbol:'600001.SH'})).code,'EVIDENCE_UNAVAILABLE')
+  assert.equal((await service.start({...request,ownerId:'forged'})).code,'INVALID_INPUT')
+  assert.deepEqual(order,[])
+})
+test('one request reserves one native root, admits the prompt, preserves native dependencies',async t=>{
+  const {service,order,ctx,config}=await fixture(t)
+  const a=await service.start(request)
+  assert.equal(a.ok,true)
+  assert.equal(a.receipt.status,'queued')
+  assert.match(a.receipt.evidenceVersion,/^[a-f0-9]{64}$/)
+  assert.deepEqual(order.map(row=>row[0]),['create','enable','task','task','task','task','prompt'])
+  assert.equal(order[0][1].agentPreset,'ta-coordinator')
+  assert.equal(order[6][1].sessionId,a.receipt.rootSessionId)
+  assert.equal(order[6][1].requestId,request.requestId)
+  assert.deepEqual(order.slice(2,6).map(row=>row[1].blockedBy),[[],['task-1'],['task-2'],['task-3']])
+  const reopened=createResearchService(ctx,config)
+  assert.deepEqual(await reopened.start(request),a)
+  assert.equal((await reopened.start({...request,question:'different'})).code,'REQUEST_ID_CONFLICT')
+  const view=await reopened.read(a.receipt.runId)
+  assert.equal(view.report,null)
+  assert.equal(view.researchQuestion,request.question)
+  assert.deepEqual(view.timeline.map(event=>event.kind),['reserved','chart_missing','native_root_ready','queued'])
+  assert.ok(view.timeline.every(event=>new Date(event.at).toISOString()===event.at))
+  assert.ok(!(await service.list()).some(item=>'researchQuestion' in item))
+  assert.ok(!('researchQuestion' in await service.recover(request.requestId)))
+  assert.ok(view.tasks.every(task=>!('description' in task)&&!('owner' in task)))
+  assert.equal(order.length,7)
+})
+test('acceptance pins immutable evidence; a later import cannot rewrite queued research',async t=>{
+  const {service,config,order}=await fixture(t,{chart})
+  const pin=await service.pin(request)
+  assert.equal(pin.ok,true)
+  assert.deepEqual(pin.pinnedEvidence.chart,chart)
+  assert.deepEqual(order,[])
+  await writeFile(config.evidenceFile,JSON.stringify({...pin.pinnedEvidence,version:'other-packet-1',
+    items:[{id:'source1',summary:'Later version'}]}))
+  const invalid=await service.start(request,{expectedEvidenceVersion:pin.evidenceVersion,
+    pinnedEvidence:{...pin.pinnedEvidence,version:'other-packet-1'}})
+  assert.equal(invalid.code,'EVIDENCE_CHANGED')
+  assert.deepEqual(order,[])
+  const result=await service.start(request,{expectedEvidenceVersion:pin.evidenceVersion,pinnedEvidence:pin.pinnedEvidence})
+  assert.equal(result.ok,true)
+  const prompt=order.find(([kind])=>kind==='prompt')[1].content[0].text
+  assert.match(prompt,/Synthetic fixture; not real market data/)
+  assert.doesNotMatch(prompt,/Later version|"bars"/)
+  const [old]=await service.historyForConversation()
+  assert.equal(old.runId,result.receipt.runId)
+  assert.equal(old.researchQuestion,request.question)
+  assert.equal('rootSessionId' in old,false)
+})
+
+test('declared source dates cannot look ahead of a historical research cutoff',async t=>{
+  const {service,config,order}=await fixture(t)
+  const packet=JSON.parse(await readFile(config.evidenceFile,'utf8'))
+  const set=publishedOn=>writeFile(config.evidenceFile,JSON.stringify({...packet,
+    items:[{...packet.items[0],publishedOn}]}))
+  await set('2026-01-06')
+  assert.equal((await service.pin(request)).code,'EVIDENCE_UNAVAILABLE')
+  assert.equal((await service.start(request)).code,'EVIDENCE_UNAVAILABLE')
+  await set('2026-01-99')
+  assert.equal((await service.pin(request)).code,'EVIDENCE_UNAVAILABLE')
+  assert.deepEqual(order,[])
+  await set(request.asOf)
+  const pin=await service.pin(request)
+  assert.equal(pin.ok,true)
+  assert.equal(pin.pinnedEvidence.items[0].publishedOn,request.asOf)
+  assert.equal((await service.start(request,{expectedEvidenceVersion:pin.evidenceVersion,pinnedEvidence:pin.pinnedEvidence})).ok,true)
+  const prompt=order.find(([kind])=>kind==='prompt')[1].content[0].text
+  assert.doesNotMatch(prompt,/publishedOn/)
+})
+
+test('legacy queued rows with no subject require reconciliation and no replay',async t=>{
+  const {service,order,config}=await fixture(t)
+  const {receipt}=await service.start(request)
+  const path=join(config.receiptDirectory,receipt.runId+'.json')
+  const row=JSON.parse(await readFile(path,'utf8'))
+  delete row.researchQuestion;delete row.subjectFingerprint;delete row.timeline
+  await writeFile(path,JSON.stringify(row))
+  const view=await service.read(receipt.runId)
+  assert.equal(view.status,'reconciliation_needed')
+  assert.equal(view.researchQuestion,undefined)
+  assert.deepEqual(view.timeline,[])
+  assert.equal((await service.start(request)).code,'START_RECONCILIATION_NEEDED')
+  assert.equal(order.filter(item=>item[0]==='prompt').length,1)
+})
+test('uncertain native enqueue never auto-replays after reopening',async t=>{
+  const {service,order,ctx,config}=await fixture(t,{promptUnconfirmed:true})
+  const a=await service.start(request)
+  assert.equal(a.code,'START_RECONCILIATION_NEEDED')
+  assert.equal(a.retrySafe,false)
+  assert.deepEqual(await createResearchService(ctx,config).start(request),a)
+  assert.equal(order.filter(row=>row[0]==='prompt').length,1)
+})
+test('chart preview is side-effect free and rejects other symbols, future dates and non-owner reads',async t=>{
+  const {ctx,config,service,order}=await fixture(t,{chart,missingCredential:true})
+  assert.deepEqual(await service.chart(request.symbol,request.asOf),chart)
+  assert.equal(await service.chart(request.symbol,'2026-01-06'),null)
+  assert.equal(await service.chart(request.symbol,'2026-02-30'),undefined)
+  let route;ctx.webServer={register(r){route=r}}
+  mountResearchRoute(ctx,config)
+  const res={writeHead(status){this.status=status},end(body){this.body=JSON.parse(body)}}
+  const req={method:'GET',url:'/api/tradingagents/research?symbol=600000.SH&asOf=2026-01-05'}
+  await route.handler(req,res,{principal:{kind:'guest'}})
+  assert.equal(res.status,403)
+  await route.handler(req,res,{principal:{kind:'owner'}})
+  assert.equal(res.status,200);assert.deepEqual(res.body,{ok:true,chart})
+  for(const bars of [[{...chart.bars[0],date:'2026-01-06'}],
+    [{...chart.bars[0],low:100}], [...chart.bars,...chart.bars]]){
+    await writeFile(config.evidenceFile,JSON.stringify({symbol:request.symbol,asOf:request.asOf,version:'immutable-pack-1',
+      items:[{id:'source1',summary:'Test'}],chart:{...chart,bars}}))
+    await route.handler(req,res,{principal:{kind:'owner'}})
+    assert.deepEqual(res.body,{ok:true,chart:null})
+  }
+  assert.deepEqual(order,[])
+})
+test('native HTTP route demands an admitted owner peer before parsing input',async ()=>{
+  let route
+  mountResearchRoute({webServer:{register(r){route=r;return ()=>{}}}},{})
+  assert.equal(route.auth,'required')
+  const res={writeHead(status){this.status=status},end(body){this.body=JSON.parse(body)}}
+  await route.handler({method:'POST'},res,{principal:{kind:'guest'}})
+  assert.equal(res.status,403);assert.equal(res.body.code,'OWNER_REQUIRED')
+})
+
+test('limitations are optional, immutable, and bounded role output',async()=>{
+  const domain=await import('../../src/research/run-products.mts')
+  const run=await domain.openRun('test-owner',{runId:'run-limits',symbol:request.symbol,asOf:request.asOf},{
+    read:async()=>({version:'fixture',items:[{id:'source1',summary:'Known evidence'}]}),
+  })
+  const assignment=domain.nextAssignments(run)[0]
+  const input={kind:'report',text:'Observation',evidenceIds:['source1']}
+  assert.ok(!('limitations' in domain.acceptProduct(run,assignment,input).receipts[0].product))
+  const limitations=['No second source']
+  const product=domain.acceptProduct(run,assignment,{...input,limitations}).receipts[0].product
+  limitations[0]='changed'
+  assert.deepEqual(product.limitations,['No second source'])
+  assert.ok(Object.isFrozen(product.limitations))
+  for(const bad of [null,'text',[''],[42],['x'.repeat(257)],['a','b','c','d']])
+    assert.throws(()=>domain.acceptProduct(run,assignment,{...input,limitations:bad}),/Invalid role limitations/)
+})
+
+test('root stops until a same-root, claim-bound native role delivers each typed product',async t=>{
+  const domain=await import('../../src/research/run-products.mts')
+  const {ctx,config}=await fixture(t)
+  const tasks=ctx.agentTeams.listTasks()
+  const live=new Map()
+  const create=ctx.sessionController.create
+  const root=ctx.agents.get()
+  ctx.agents.get=id=>live.get(id)
+  ctx.sessionController.create=async p=>{root.id=p.sessionId;live.set(root.id,root);return create(p)}
+  ctx.agentTeams.getTask=(_actor,id)=>tasks.find(task=>task.id===id)
+  ctx.agentTeams.updateTask=async (actor,{taskId,expectedRevision,action})=>{
+    assert.equal(live.get(actor.id),actor)
+    const task=tasks.find(item=>item.id===taskId)
+    assert.equal(task.revision,expectedRevision)
+    if(action==='claim'){
+      assert.ok(task.blockedBy.every(id=>tasks.find(other=>other.id===id).status==='completed'))
+      assert.equal(task.status,'pending')
+      task.status='in_progress'
+      task.ownerId=actor.id
+    }else{
+      assert.equal(action,'complete')
+      assert.equal(actor,root)
+      assert.equal(task.status,'in_progress')
+      task.status='completed'
+    }
+    task.revision++
+    return {...task}
+  }
+  const started=[],during=[]
+  ctx.sessionController.state=async()=>({cursor:2})
+  ctx.sessionController.events=async({address})=>({records:[
+    {event:{type:'assistant/message',data:{message:{content:[{type:'text',text:'checking'},
+      {type:'tool-call',id:'c1',name:'team_task_get',arguments:'{"taskId":"task-5"}'}]}}}},
+    {event:{type:'tool/result',data:{toolCallId:'c1',sessionId:address.sessionId}}},
+  ]})
+  let subject=request.question
+  ctx.subagents={
+    async startActivation(spec){
+      assert.equal(spec.parent,root);assert.equal(spec.provider,'spawn');assert.equal(spec.delivery,'caller')
+      const packet=JSON.parse(spec.prompt[0].text.split('\n').at(-1))
+      const {assignment,symbol}=packet
+      assert.equal(spec.agentPreset,'ta-'+assignment.role)
+      assert.match(spec.prompt[0].text,/only as bullish, neutral or bearish\. Never give buy, sell or hold calls, price targets, position sizes or stop-loss levels/)
+      assert.deepEqual(packet.subject,{kind:'user_research_subject',researchQuestion:subject,
+        runId:assignment.runId,rootSessionId:spec.parent.id,evidenceVersion:assignment.evidenceVersion})
+      assert.deepEqual(packet.evidence,[{id:'source1',summary:'Synthetic fixture; not real market data.'}])
+      assert.ok(!('chart' in packet))
+      started.push({...assignment,subject})
+      const child={id:spec.childId}
+      live.set(child.id,child)
+      const evidenceIds=['source1']
+      const product=assignment.role==='trader'?{kind:'proposal',proposal:{
+        ref:{runId:assignment.runId,evidenceVersion:assignment.evidenceVersion,revision:assignment.revision},symbol,evidenceIds,
+        stance:'neutral',summary:'No conclusion. '+subject,basis:['Thin evidence'],risks:['Unconfirmed: '+subject],
+      }}:assignment.role==='risk_judge'?{kind:'judgment',verdict:assignment.revision===1?'revise':'reject',text:'Insufficient evidence. '+subject,evidenceIds,limitations:['No confirming event: '+subject]}:
+        {kind:'report',text:'Report from '+assignment.role+' '+subject,evidenceIds}
+      return {childId:child.id,get result(){
+        if(!during.length)during.push(service.read(assignment.runId))
+        live.delete(child.id)
+        return Promise.resolve({stopReason:'completed',output:[{type:'text',text:JSON.stringify(product)}]})
+      },async dispose(){live.delete(child.id)}}
+    },
+  }
+  const service=createResearchService(ctx,config,{domain})
+  const {receipt}=await service.start(request)
+  await assert.rejects(service.step(receipt.runId,{id:root.id},new AbortController().signal),/Unavailable research root/)
+  const queued=await service.read(receipt.runId)
+  assert.equal(queued.status,'queued')
+  assert.deepEqual(queued.nativePhase,{stage:'analyst',taskId:'task-1',status:'pending',revision:1})
+  let next
+  do{next=await service.step(receipt.runId,root,new AbortController().signal)}while(next.status==='accepted')
+  const view=await service.read(receipt.runId)
+  assert.equal(view.status,'completed')
+  assert.equal(view.outcome,'rejected')
+  assert.equal(view.report.kind,'published')
+  assert.equal(view.nativePhase,null)
+  assert.equal(new Set(view.products.map(product=>product.id)).size,view.products.length)
+  assert.ok(view.products.every(product=>view.tasks.some(task=>task.id===product.taskId&&task.status==='completed')))
+  assert.equal(view.report.risk.revision,2)
+  assert.deepEqual(view.report.risk.limitations,['No confirming event: '+subject])
+  assert.ok(!('limitations' in view.report.synthesis))
+  assert.equal(view.report.synthesis.role,'research_manager')
+  assert.equal(view.report.disclaimer,'仅为研究参考，不构成投资建议。')
+  assert.equal(view.report.proposal.role,'trader')
+  assert.equal(view.report.proposal.stance,'neutral')
+  assert.deepEqual(view.report.proposal.basis,['Thin evidence'])
+  assert.equal(view.report.proposal.revision,2)
+  assert.ok(view.analysts.every(item=>item.status==='completed'&&item.taskId&&item.revision===3))
+  assert.ok(view.timeline.filter(e=>e.kind==='role_published').every(item=>item.revision===3))
+  // While a role works, the owner sees who it is and what it has called.
+  const working=await during[0]
+  assert.equal(working.live.role,started[0].role)
+  assert.ok(working.live.since)
+  assert.deepEqual(working.live.tools,[{name:'team_task_get',input:'{"taskId":"task-5"}',done:true}])
+  assert.equal(view.live,null)
+  const published=view.timeline.filter(e=>e.kind==='role_published')
+  assert.ok(published.every(e=>e.excerpt.length>0&&e.excerpt.length<=120&&Number.isSafeInteger(e.round)))
+  assert.ok(view.timeline.filter(e=>e.kind==='stage_claimed').every(e=>Number.isSafeInteger(e.round)))
+  assert.ok(view.timeline.filter(e=>e.kind==='role_claimed').every(item=>item.revision===2))
+  assert.ok(view.products.every(product=>product.text.endsWith(subject)))
+  assert.deepEqual(new Set(view.products.map(p=>p.stage)),new Set(['analyst','research','trader','risk']))
+  assert.equal(view.products.length,started.length)
+  assert.ok(view.tasks.every(task=>task.status==='completed'))
+  assert.ok(view.products.every(item=>item.kind==='published'&&item.evidenceIds[0]==='source1'))
+  const judge=tasks.find(item=>item.id===view.report.risk.taskId)
+  judge.status='in_progress'
+  const unconfirmed=await service.read(receipt.runId)
+  assert.notEqual(unconfirmed.status,'completed')
+  assert.equal(unconfirmed.report,null)
+  assert.ok(!unconfirmed.products.some(item=>item.id===view.report.risk.id))
+  judge.status='completed'
+  assert.deepEqual(await createResearchService(ctx,config,{domain}).recover(request.requestId),
+    {...receipt,status:'completed'})
+  subject='  Second question, verbatim  '
+  const another=await service.start({...request,requestId:'test-research-0002',question:subject})
+  assert.notEqual(another.receipt.runId,receipt.runId)
+  assert.notEqual(another.receipt.rootSessionId,receipt.rootSessionId)
+  assert.equal(another.receipt.evidenceVersion,receipt.evidenceVersion)
+  do{next=await service.step(another.receipt.runId,root,new AbortController().signal)}while(next.status==='accepted')
+  const second=await service.read(another.receipt.runId)
+  assert.equal(second.researchQuestion,subject)
+  assert.equal(second.products.length,view.products.length)
+  assert.ok(second.report.products.every(product=>product.text.endsWith(subject)&&!product.text.includes(request.question)))
+  assert.ok(started.filter(item=>item.runId===another.receipt.runId).every(item=>item.subject===subject))
+})
+
+test('owner data catalog survives cold reopen and never changes admitted run evidence',async t=>{
+  const {ctx,config,order}=await fixture(t,{chart})
+  const calls=[]
+  function mount(){
+    let route
+    ctx.webServer={register(r){if(r.path.endsWith('/data'))route=r}}
+    mountResearchRoute(ctx,config)
+    return async (payload,kind='owner')=>{
+      const req={method:payload?'POST':'GET',headers:{'content-type':'application/json'},
+        async *[Symbol.asyncIterator](){yield JSON.stringify(payload)}}
+      const res={writeHead(status){this.status=status},end(str){this.body=JSON.parse(str)}}
+      await route.handler(req,res,{principal:{kind}})
+      calls.push(res.status);return res.body
+    }
+  }
+  const api=mount()
+  assert.equal((await api(null,'guest')).code,'OWNER_REQUIRED')
+  assert.deepEqual((await api()).bars,{configured:false,source:null})
+  assert.equal((await api({action:'schedule',enabled:false,days:'daily',time:'18:00',timezone:'Asia/Shanghai'})).code,'INVALID_INPUT')
+  assert.equal((await api({action:'fetch_baostock',symbol:request.symbol,start:'2026-01-01',asOf:request.asOf})).code,'INVALID_INPUT')
+  const admittedPacket={symbol:request.symbol,asOf:request.asOf,version:'immutable-pack-1',
+    items:[{id:'source1',summary:'Synthetic fixture; not real market data.'}],chart}
+  const extended={...admittedPacket,archiveLabel:'operator notes',
+    items:admittedPacket.items.map(item=>({...item,originalLabel:'private metadata'}))}
+  await writeFile(config.evidenceFile,JSON.stringify(extended))
+  assert.deepEqual(await servicePreview(ctx,config),chart)
+  assert.equal((await api({action:'import',packet:extended})).code,'INVALID_PACKET')
+  assert.equal((await api({action:'import',packet:{...admittedPacket,asOf:'2099-01-05',chart:null}})).code,'INVALID_PACKET')
+  assert.equal((await createResearchService(ctx,config).start({...request,asOf:'2099-01-05'})).code,'INVALID_INPUT')
+  const first=await api({action:'sync'})
+  assert.equal(first.snapshots.length,1)
+  assert.equal(first.latest.source,'operator')
+  assert.deepEqual(first.latest.coverage,{})
+  assert.equal((await api({action:'sync'})).lastAttempt.status,'unchanged')
+  assert.deepEqual(order,[])
+  const service=createResearchService(ctx,config)
+  const a=await service.start(request)
+  const packet={symbol:request.symbol,asOf:request.asOf,version:'authorized-next',items:[{id:'new',summary:'Approved update'}],
+    chart:{...chart,bars:[{date:chart.asOf,open:20,high:25,low:19,close:21,volume:90}]},
+    coverage:{news:'missing'}}
+  const changed=await api({action:'import',packet})
+  assert.deepEqual(changed.latest.coverage,{news:'missing'})
+  const historical=await api({action:'sync'})
+  assert.deepEqual(historical.lastAttempt,{at:historical.lastAttempt.at,status:'historical_duplicate',
+    matchedSha256:first.latest.sha256,activeSha256:changed.latest.sha256})
+  assert.equal(historical.snapshots.length,2)
+  assert.deepEqual(await service.chart(request.symbol,request.asOf),packet.chart)
+  assert.equal((await api({action:'import',packet:{...packet,version:'renamed-pack'}})).lastAttempt.status,'unchanged')
+  assert.equal((await api({action:'import',packet:{...packet,chart:{...packet.chart,bars:[]}}})).code,'INVALID_PACKET')
+  const other={...packet,symbol:'000001.SZ',chart:null}
+  await api({action:'import',packet:other})
+  assert.equal((await api()).snapshots.length,3)
+  const cold=await mount()()
+  assert.equal(cold.lastFailure.code,'INVALID_PACKET')
+  assert.equal(cold.snapshots.length,3)
+  assert.ok(!('schedule' in cold))
+  assert.ok(!JSON.stringify(cold).includes(config.evidenceFile))
+  assert.deepEqual(await service.chart(request.symbol,request.asOf),packet.chart)
+  assert.deepEqual((await service.read(a.receipt.runId)).chart,chart)
+  const b=await service.start({...request,requestId:'another-request-1'})
+  assert.notEqual(a.receipt.evidenceVersion,b.receipt.evidenceVersion)
+  assert.equal(order.filter(row=>row[0]==='prompt').length,2)
+  const file=join(config.receiptDirectory,'data','catalog.json')
+  const db=JSON.parse(await readFile(file,'utf8'))
+  // A catalog saved by an older version with a schedule still opens; the schedule is ignored.
+  await writeFile(file,JSON.stringify({...db,schedule:{enabled:true,days:'daily',time:'21:00',timezone:'Asia/Shanghai',scope:'market'}}))
+  const reopened=await mount()()
+  assert.ok(!('schedule' in reopened))
+  assert.equal(reopened.latest.sha256,cold.latest.sha256)
+  await writeFile(file,JSON.stringify({...db,entries:Array.from({length:128},(_,i)=>({
+    ...db.entries[0],metadata:{...db.entries[0].metadata,sha256:String(i).padStart(64,'0')},
+  }))}))
+  assert.equal((await api({action:'import',packet:{...packet,items:[{id:'extra',summary:'Capacity fixture'}]}})).code,'DATA_CAPACITY')
+  assert.equal((await mount()()).snapshots.length,128)
+})
+
+test('manual sync independently accepts only the configured local daily export',async t=>{
+  const {ctx,config,order}=await fixture(t)
+  const metadata={...chart};delete metadata.bars
+  const packet={symbol:request.symbol,asOf:request.asOf,version:'legacy-local-01',
+    items:[{id:'source1',summary:'Synthetic authorized local copy'}],chart:metadata}
+  const path=join(config.receiptDirectory,'..','daily.csv')
+  config.legacyChartCsvFile=path
+  await writeFile(config.evidenceFile,JSON.stringify(packet))
+  const header='Date,Open,High,Low,Close,Volume'
+  const good=header+'\n2026-01-05,12,14,11,13,1300'
+  await writeFile(path,good)
+  let route
+  ctx.webServer={register(r){if(r.path.endsWith('/data'))route=r}}
+  mountResearchRoute(ctx,config)
+  async function send(payload){
+    const req={method:payload?'POST':'GET',headers:{'content-type':'application/json'},
+      async *[Symbol.asyncIterator](){yield JSON.stringify(payload)}}
+    const res={writeHead(){},end(str){this.body=JSON.parse(str)}}
+    await route.handler(req,res,{principal:{kind:'owner'}})
+    return res.body
+  }
+  const first=await send({action:'sync'})
+  assert.ok(first.latest.hasChart)
+  assert.equal(first.snapshots.length,1)
+  const service=createResearchService(ctx,config)
+  assert.deepEqual(await service.chart(request.symbol,request.asOf),chart)
+  assert.equal((await send({action:'sync',path:'/somewhere/else'})).code,'INVALID_INPUT')
+  for(const wrong of [good+'\n2026-01-05,12,14,11,13,1300',
+    header+'\n2026-01-06,12,14,11,13,1300',
+    header+'\n2026-01-05,12,10,11,13,1300']){
+    await writeFile(path,wrong)
+    assert.equal((await send({action:'sync'})).code,'INVALID_PACKET')
+    assert.equal((await send()).latest.sha256,first.latest.sha256)
+    assert.deepEqual(await service.chart(request.symbol,request.asOf),chart)
+  }
+  assert.deepEqual(order,[])
+})
+
+test('charts read daily bars through the cache; a pinned study keeps its own bars',async t=>{
+  const {ctx,config,order}=await fixture(t)
+  const {barCache}=await import('../../src/host/bar-cache.mjs')
+  const calls=[]
+  let supply=[{date:'2026-01-02',open:10,high:11,low:9,close:10.5,volume:100},{date:'2026-01-05',open:12,high:14,low:11,close:13,volume:1300}]
+  const provider={source:'Fixture',adjustment:'unadjusted',maxDays:300,configured:()=>true,supports:()=>true,
+    async fetch(input){calls.push(input);if(supply instanceof Error)throw supply;return supply.filter(bar=>bar.date>=input.start&&bar.date<=input.end)}}
+  const now=Date.parse('2026-01-08T02:00:00Z')
+  const bars=barCache({directory:join(config.receiptDirectory,'data','bars'),provider,clock:()=>now})
+  let route
+  ctx.webServer={register(r){if(r.path.endsWith('/data'))route=r}}
+  mountResearchRoute(ctx,config,undefined,bars)
+  async function get(query){
+    const req={method:'GET',url:'/api/tradingagents/data'+(query?'?'+new URLSearchParams(query):''),headers:{}}
+    const res={writeHead(status){this.status=status},end(str){this.body=JSON.parse(str)}}
+    await route.handler(req,res,{principal:{kind:'owner'}})
+    return res.body
+  }
+  assert.deepEqual((await get()).bars,{configured:true,source:'Fixture'})
+  const shown=await get({symbol:request.symbol,asOf:request.asOf})
+  assert.equal(shown.chart.asOf,request.asOf)
+  assert.equal(shown.chart.source,'Fixture')
+  assert.deepEqual(shown.chart.bars.map(bar=>bar.date),['2026-01-02','2026-01-05'])
+  assert.equal(calls.length,1)
+  assert.equal(calls[0].end,request.asOf)
+  // Covered days are not requested again, even when the provider is down.
+  supply=new Error('down')
+  assert.deepEqual((await get({symbol:request.symbol,asOf:request.asOf})).chart.bars,shown.chart.bars)
+  assert.equal(calls.length,1)
+  supply=[{date:'2026-01-05',open:99,high:99,low:99,close:99,volume:1}]
+  const service=createResearchService(ctx,config,{data:{async packet(){return undefined},
+    recentChart:(input,signal)=>bars.read({symbol:input.symbol,start:'2025-06-01',end:input.asOf},signal)
+      .then(r=>r?.bars.length?{symbol:input.symbol,asOf:r.bars.at(-1).date,source:r.source,adjustment:r.adjustment,bars:r.bars}:null)}})
+  const pin=await service.pin(request)
+  assert.equal(pin.pinnedEvidence.chart.bars.at(-1).close,13)
+  const admitted=await service.start(request,{expectedEvidenceVersion:pin.evidenceVersion,pinnedEvidence:pin.pinnedEvidence})
+  assert.equal(admitted.ok,true)
+  assert.equal((await service.read(admitted.receipt.runId)).chart.bars.at(-1).close,13)
+  const prompt=JSON.stringify(order.find(x=>x[0]==='prompt'))
+  assert.ok(!prompt.includes('"open"'))
+  assert.equal((await get({symbol:'830799.BJ',asOf:request.asOf})).code,'MARKET_INVALID_INPUT')
+})
+
+test('preview and claim keep local charts and research evidence on separate date boundaries',async t=>{
+  const {ctx,config,order}=await fixture(t)
+  // January 6, 14:59 Beijing. Today's research still needs January 6
+  // evidence, while the display gets today's most recent *possible* close.
+  let now=Date.parse('2026-01-06T06:59:00Z')
+  const today={...request,asOf:'2026-01-06'}
+  let latest={...chart,source:'Accepted directory history'}
+  let pack
+  const seen=[], data={async packet(){return pack},async recentChart(input){seen.push(input);return latest}}
+  const service=createResearchService(ctx,config,{data,clock:()=>now})
+  assert.deepEqual(await service.chart(today.symbol,today.asOf),latest)
+  assert.deepEqual(seen.at(-1),{symbol:today.symbol,asOf:request.asOf})
+  assert.equal(await service.chart('600001.SH',today.asOf),null)
+  assert.equal((await service.pin(today)).code,'EVIDENCE_UNAVAILABLE')
+  assert.equal((await service.start(today)).code,'EVIDENCE_UNAVAILABLE')
+  assert.deepEqual(order,[])
+  pack={symbol:today.symbol,asOf:today.asOf,version:'today-pack-1',items:[{id:'v1',summary:'today evidence'}]}
+  const pin=await service.pin(today)
+  assert.equal(pin.ok,true)
+  assert.deepEqual(pin.pinnedEvidence.chart,latest)
+  const pinned=latest
+  latest={...chart,source:'Newer authorization after pin'}
+  const result=await service.start(today,{expectedEvidenceVersion:pin.evidenceVersion,pinnedEvidence:pin.pinnedEvidence})
+  assert.equal(result.ok,true)
+  const view=await service.read(result.receipt.runId)
+  assert.equal(view.asOf,today.asOf)
+  assert.deepEqual(view.chart,pinned)
+  assert.equal(await service.chart(today.symbol,'2026-01-04'),null)
+  const prompt=order.find(([op])=>op==='prompt')[1].content[0].text
+  assert.doesNotMatch(prompt,/Accepted directory history|"open"/)
+  latest={...chart,asOf:today.asOf,bars:[{...chart.bars[0],date:today.asOf}]}
+  assert.equal(await service.chart(today.symbol,today.asOf),null)
+  now+=60_000  // 15:00 Beijing, allowed only if the directory receipt also proves it.
+  assert.deepEqual(await service.chart(today.symbol,today.asOf),latest)
+  assert.deepEqual(seen.at(-1),{symbol:today.symbol,asOf:today.asOf})
+  assert.deepEqual((await service.read(view.runId)).chart,pinned)
+})
+
+test('embedded charts do not promote same-day bars by waiting for the wall clock',async t=>{
+  const {ctx,config}=await fixture(t)
+  const today={...request,asOf:'2026-01-06'}
+  const direct={...chart,asOf:today.asOf,bars:[{...chart.bars[0],date:today.asOf}]}
+  let clock=Date.parse('2026-01-06T06:55:00Z')
+  let chartAcceptedAt
+  const data={async packet(){return {...today,items:[{id:'e1',summary:'fixture'}],chart:direct,chartAcceptedAt}}}
+  const service=createResearchService(ctx,config,{data,clock:()=>clock})
+  assert.equal(await service.chart(today.symbol,today.asOf),null)
+  chartAcceptedAt='2026-01-06T06:58:00Z'
+  clock=Date.parse('2026-01-06T07:02:00Z')
+  assert.equal(await service.chart(today.symbol,today.asOf),null)
+  chartAcceptedAt=undefined
+  assert.equal(await service.chart(today.symbol,today.asOf),null)
+  chartAcceptedAt='2026-01-06T07:00:00Z'
+  const pin=await service.pin(today)
+  assert.deepEqual(pin.pinnedEvidence.chart,direct)
+  assert.equal(Object.hasOwn(pin.pinnedEvidence,'chartAcceptedAt'),false)
+})
+
+test('a start that fails before the coordinator prompt ends its receipt and never relaunches',async t=>{
+  const {service,order,ctx,config}=await fixture(t,{createFails:true})
+  const a=await service.start(request)
+  assert.equal(a.code,'NATIVE_START_FAILED')
+  assert.equal(a.retrySafe,false)
+  assert.equal(a.receipt.status,'failed')
+  assert.equal((await service.recover(request.requestId)).status,'failed')
+  assert.equal((await createResearchService(ctx,config).start(request)).receipt.status,'failed')
+  assert.deepEqual(order.map(row=>row[0]),['create'])
+  assert.deepEqual(await service.settleStopped(a.receipt.runId),{status:'failed',code:'NATIVE_START_FAILED'})
+})
+test('concurrent writers reserve one receipt and create one native root',async t=>{
+  const {ctx,config,order}=await fixture(t)
+  const results=await Promise.all([createResearchService(ctx,config),createResearchService(ctx,config)].map(s=>s.start(request)))
+  assert.equal(order.filter(row=>row[0]==='create').length,1)
+  assert.equal(results.filter(row=>row.ok).length>=1,true)
+  const {readdir}=await import('node:fs/promises')
+  assert.deepEqual((await readdir(config.receiptDirectory)).filter(name=>name.endsWith('.tmp')),[])
+})
+test('a reservation left by a crash ends only on an authoritative missing root',async t=>{
+  const {ctx,config,order}=await fixture(t,{coldRoots:true})
+  const service=createResearchService(ctx,config)
+  const {receipt}=await service.start(request)
+  const path=join(config.receiptDirectory,receipt.runId+'.json')
+  const row=JSON.parse(await readFile(path,'utf8'))
+  await writeFile(path,JSON.stringify({...row,status:'starting'}))
+  const live=await fixture(t,{coldRoots:true,resolved:{agent:{}}})
+  const probe=createResearchService({...ctx,sessionController:live.ctx.sessionController},config)
+  assert.equal((await probe.settleStopped(receipt.runId)).status,'reconciliation_needed')
+  assert.equal(await probe.rootActive(receipt.runId),false)
+  assert.deepEqual(await createResearchService(ctx,config).settleStopped(receipt.runId),{status:'failed',code:'NATIVE_START_FAILED'})
+  assert.equal((await service.read(receipt.runId)).status,'failed')
+  assert.ok(order.some(row=>row[0]==='resolve'))
+})
+
+test('whole-market sync stays off until the owner sets it, runs once a weekday after its time',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'ta-market-'))
+  t.after(async()=>{const fs=await import('node:fs/promises');await fs.rm(dir,{recursive:true,force:true})})
+  const runs=[]
+  let release
+  const bars={configured:()=>true,source:'TradingAgents Cloud',canSnapshot:()=>true,
+    async syncMarket(){runs.push(1);await new Promise(r=>{release=r});return {ok:true,date:'2026-03-09',listed:5,saved:4,skipped:1,failed:0,complete:true}}}
+  // Monday 2026-03-09, 16:10 Shanghai
+  let now=Date.parse('2026-03-09T08:10:00Z')
+  const data=createDataStore({dataDirectory:dir},bars,{clock:()=>now})
+  const view=await data.view()
+  assert.deepEqual(view.marketSync,{available:true,enabled:false,time:'16:30',running:false,last:null})
+  await data.tick()
+  assert.equal(runs.length,0)
+  assert.equal((await data.change({action:'market_schedule',enabled:true,time:'15:00'})).code,'INVALID_INPUT')
+  assert.equal((await data.change({action:'market_schedule',enabled:true,time:'16:20',extra:1})).code,'INVALID_INPUT')
+  const set=await data.change({action:'market_schedule',enabled:true,time:'16:20'})
+  assert.deepEqual([set.marketSync.enabled,set.marketSync.time],[true,'16:20'])
+  await data.tick()
+  assert.equal(runs.length,0,'before its time')
+  now=Date.parse('2026-03-09T08:25:00Z')
+  const done=data.tick()
+  await new Promise(r=>setTimeout(r,20))
+  assert.equal(runs.length,1)
+  assert.equal((await data.view()).marketSync.running,true)
+  assert.equal((await data.change({action:'market_sync'})).code,'MARKET_SYNC_RUNNING')
+  release()
+  const last=await done
+  assert.equal(last.status,'done')
+  const after=await data.view()
+  assert.equal(after.marketSync.running,false)
+  assert.deepEqual({...after.marketSync.last,at:undefined},
+    {at:undefined,trigger:'schedule',status:'done',date:'2026-03-09',listed:5,saved:4,skipped:1,failed:0,complete:true})
+  await data.tick()
+  assert.equal(runs.length,1,'once per day')
+  // Saturday: no scheduled run, manual run still allowed.
+  now=Date.parse('2026-03-14T09:00:00Z')
+  await data.tick()
+  assert.equal(runs.length,1)
+  const manual=await data.change({action:'market_sync'})
+  assert.equal(manual.marketSync.running,true)
+  await new Promise(r=>setTimeout(r,20));release()
+  // Let the manual run write its result before the directory is removed.
+  for(let i=0;i<100&&(await data.view()).marketSync.running;i++)await new Promise(r=>setTimeout(r,10))
+  assert.equal((await data.view()).marketSync.last.trigger,'manual')
+  const unavailable=createDataStore({dataDirectory:dir},{configured:()=>true,source:'Imported',canSnapshot:()=>false})
+  assert.equal((await unavailable.change({action:'market_sync'})).code,'MARKET_SYNC_UNAVAILABLE')
+  assert.equal((await unavailable.change({action:'market_schedule',enabled:true,time:'17:00'})).code,'MARKET_SYNC_UNAVAILABLE')
+  assert.equal((await unavailable.view()).marketSync.available,false)
+})
+
+test('with nothing imported, a study gathers its own evidence and records what was missing',async t=>{
+  const {ctx,config}=await fixture(t)
+  const {evidenceFile,...plain}=config
+  const asked=[]
+  const evidence={configured:()=>true,stockRows:async()=>[{symbol:'600519.SH',name:'贵州茅台'}],
+    async collect(input){
+      asked.push(input)
+      return {symbol:input.symbol,asOf:input.asOf,version:'auto-'+'0'.repeat(32),
+        items:[{id:'fin-2025-09-30',publishedOn:'2025-10-30',summary:'2025 年三季报：营业总收入 50 亿元。'},
+          {id:'gap-'+input.asOf,summary:'自动取证说明：本次没有新闻（来源暂时取不到）。'}],
+        coverage:{market:'missing',fundamentals:'available',announcements:'missing',news:'missing'},
+        collection:[{kind:'market',status:'missing',count:0},{kind:'fundamentals',status:'ok',count:1,source:'TradingAgents Cloud'},
+          {kind:'announcements',status:'none',count:0,source:'TradingAgents Cloud'},{kind:'news',status:'unavailable',count:0,source:'TradingAgents Cloud'}]}
+    }}
+  const data=createDataStore(plain,undefined,{evidence})
+  const service=createResearchService(ctx,plain,{data})
+  assert.deepEqual((await service.resolve('帮我看看 600000 和贵州茅台')).map(m=>m.symbol),['600000.SH','600519.SH'])
+  const pinned=await service.pin(request)
+  assert.equal(pinned.ok,true)
+  assert.deepEqual(asked,[{symbol:request.symbol,asOf:request.asOf,chart:null}])
+  const started=await service.start(request,{expectedEvidenceVersion:pinned.evidenceVersion,pinnedEvidence:pinned.pinnedEvidence})
+  assert.equal(started.ok,true)
+  const view=await service.read(started.receipt.runId)
+  assert.deepEqual(view.coverage,{market:'missing',fundamentals:'available',announcements:'missing',news:'missing'})
+  assert.deepEqual(view.timeline.filter(e=>e.kind==='evidence_collected').map(e=>[e.category,e.status,e.count]),
+    [['fundamentals','ok',1],['announcements','none',0],['news','unavailable',0]])
+  assert.deepEqual(pinned.pinnedEvidence.items.map(e=>e.id),['fin-2025-09-30','gap-'+request.asOf])
+  // An imported packet still wins over gathering.
+  const imported=createResearchService(ctx,config,{data:createDataStore(config,undefined,{evidence})})
+  asked.length=0
+  assert.equal((await imported.pin({...request,requestId:'test-research-0002'})).ok,true)
+  assert.equal(asked.length,0)
+  // Turned off or unavailable: the old refusal stands.
+  const off=createResearchService(ctx,plain,{data:createDataStore(plain)})
+  assert.equal((await off.pin({...request,requestId:'test-research-0003'})).code,'EVIDENCE_UNAVAILABLE')
+})
+
+test('the owner picks the analyst seats for the next study; at least one stays',async t=>{
+  const domain=await import('../../src/research/run-products.mts')
+  const {defaultAnalystIds}=await import('../../src/research/catalog.mts')
+  assert.deepEqual(analystIds,defaultAnalystIds)
+  const {ctx,config}=await fixture(t)
+  const data=createDataStore(config)
+  assert.deepEqual((await data.view()).analysts,{selected:analystIds,all:analystIds,saved:false})
+  assert.deepEqual((await createDataStore({...config,selectedAnalysts:['news_analyst','market_analyst']}).view()).analysts.selected,
+    ['market_analyst','news_analyst'])
+  for(const selected of [[],['trader'],['news_analyst','news_analyst'],'news_analyst'])
+    assert.equal((await data.change({action:'analysts',selected})).code,'INVALID_ANALYSTS')
+  const saved=await data.change({action:'analysts',selected:['volume_price_analyst','fundamentals_analyst']})
+  assert.deepEqual(saved.analysts,{selected:['fundamentals_analyst','volume_price_analyst'],all:analystIds,saved:true})
+  assert.deepEqual(await createDataStore(config).selectedAnalysts(),['fundamentals_analyst','volume_price_analyst'])
+  // The owner's choice wins over the operator default, and fixes the study's roster.
+  const service=createResearchService(ctx,{...config,selectedAnalysts:analystIds},{domain,data})
+  const {receipt}=await service.start(request)
+  const view=await service.read(receipt.runId)
+  assert.deepEqual(view.analysts.map(a=>a.role),['fundamentals_analyst','volume_price_analyst'])
+  await data.change({action:'analysts',selected:['news_analyst']})
+  assert.deepEqual((await service.read(receipt.runId)).analysts.map(a=>a.role),['fundamentals_analyst','volume_price_analyst'])
+  const one=await createResearchService(ctx,config,{domain,data}).start({...request,requestId:'test-research-0009'})
+  assert.equal(one.ok,true)
+  await assert.rejects(domain.openRun('o',{runId:'ta-x',symbol:'600000.SH',asOf:'2026-01-05',selected:[]},{read:async()=>({version:'v',items:[{id:'a',summary:'b'}]})}),
+    /one to seven/)
+})
+
+test('the cloud is the only source: a spent quota or refused key stops the study with that reason',async t=>{
+  const {ctx,config}=await fixture(t)
+  const {evidenceFile,...plain}=config
+  let status={state:'unused'},fail
+  const cloud={keyed:false,status:()=>status}
+  const evidence={configured:()=>true,stockRows:async()=>[],async collect(input){
+    if(fail)status={state:'error',code:fail,at:new Date().toISOString()}
+    if(fail==='CLOUD_UNAVAILABLE_ALL')return undefined
+    return {symbol:input.symbol,asOf:input.asOf,version:'auto-'+'1'.repeat(32),items:[{id:'fin-2025-09-30',summary:'x'}],
+      coverage:{fundamentals:'available',news:'missing'},collection:[{kind:'fundamentals',status:'ok',count:1,source:'TradingAgents Cloud'},
+        {kind:'news',status:'unavailable',count:0,source:'TradingAgents Cloud'}]}
+  }}
+  const data=createDataStore(plain,undefined,{evidence,cloud})
+  assert.deepEqual((await data.view()).cloud,{enabled:true,keyed:false,state:'unused',account:null})
+  const service=createResearchService(ctx,plain,{data})
+  for(const code of ['CLOUD_QUOTA_EXHAUSTED','CLOUD_AUTH_FAILED']){
+    fail=code
+    assert.deepEqual(await service.pin({...request,requestId:'test-cloud-'+code}),{ok:false,code,retrySafe:true})
+  }
+  fail='CLOUD_UNAVAILABLE_ALL'
+  status={state:'unused'}
+  const down=createResearchService(ctx,plain,{data:createDataStore(plain,undefined,{evidence:{...evidence,
+    async collect(){status={state:'error',code:'CLOUD_UNAVAILABLE',at:new Date().toISOString()};return undefined}},cloud})})
+  assert.equal((await down.pin({...request,requestId:'test-cloud-down-0001'})).code,'CLOUD_UNAVAILABLE')
+  // Part of it failed: the study runs and says so.
+  fail='CLOUD_UNAVAILABLE'
+  const pinned=await service.pin(request)
+  assert.equal(pinned.ok,true)
+  const {receipt}=await service.start(request,{expectedEvidenceVersion:pinned.evidenceVersion,pinnedEvidence:pinned.pinnedEvidence})
+  const view=await service.read(receipt.runId)
+  assert.deepEqual(view.timeline.filter(e=>e.kind==='cloud_error').map(e=>e.code),['CLOUD_UNAVAILABLE'])
+  assert.equal((await data.view()).cloud.code,'CLOUD_UNAVAILABLE')
+  // Not set up yet: no study, a clear reason.
+  const unset={keyed:false,status:()=>({state:'error',code:'CLOUD_NOT_CONFIGURED'})}
+  const idle=createResearchService(ctx,plain,{data:createDataStore(plain,undefined,{cloud:unset})})
+  assert.equal((await idle.pin({...request,requestId:'test-cloud-unset-01'})).code,'CLOUD_NOT_CONFIGURED')
+  assert.deepEqual((await createDataStore(plain).view()).cloud,{enabled:false})
+})
+
+test('the owner restores a paid plan with an emailed code or a pasted key; the key is never shown',async t=>{
+  const {config}=await fixture(t)
+  const calls=[]
+  let email
+  let own=false
+  const cloud={configured:()=>true,get keyed(){return own},get ownKey(){return own},get email(){return email},async signedIn(){return own},status:()=>({state:'ok'}),
+    account:()=>calls.includes('account')?{plan:email?'pro':'free',limit:email?200:5,remaining:3}:undefined,
+    async refreshAccount(){calls.push('account')},
+    async upgradeUrl(){return 'https://data.example.com/upgrade?device=d1'},
+    async sendCode(to){calls.push('code:'+to);if(to!=='me@example.com')throw Object.assign(Error(),{code:'CLOUD_RATE_LIMITED'})},
+    async login(to,code){calls.push('login');if(code!=='123456')throw Object.assign(Error(),{code:'CLOUD_CODE_INVALID'});email='m****@example.com';own=true},
+    async activate(key){calls.push('activate');if(key!=='ta_live_good0123456789abcdef')throw Object.assign(Error(),{code:'CLOUD_AUTH_FAILED'});own=true},
+    async logout(){calls.push('logout');email=undefined;own=false}}
+  const data=createDataStore(config,undefined,{cloud})
+  const first=await data.view()
+  assert.deepEqual(first.cloud,{enabled:true,keyed:false,state:'ok',account:{plan:'free',limit:5,remaining:3},
+    upgradeUrl:'https://data.example.com/upgrade?device=d1'})
+  await data.view()
+  assert.equal(calls.filter(c=>c==='account').length,1,'read at most once a minute')
+  assert.equal((await data.change({action:'login_code',email:'x@example.com'})).code,'CLOUD_RATE_LIMITED')
+  assert.equal((await data.change({action:'login_code',email:'me@example.com'})).codeSent,true)
+  assert.equal((await data.change({action:'login',email:'me@example.com',code:'000000'})).code,'CLOUD_CODE_INVALID')
+  const signed=await data.change({action:'login',email:'me@example.com',code:'123456'})
+  assert.equal(signed.cloud.email,'m****@example.com')
+  assert.equal(signed.cloud.ownKey,true)
+  assert.equal(signed.cloud.keyed,true)
+  assert.ok(!(await readFile(join(config.receiptDirectory,'data','catalog.json'),'utf8').catch(()=>'')).includes('123456'))
+  const out=await data.change({action:'logout'})
+  assert.equal(out.cloud.email,undefined)
+  assert.equal(out.cloud.keyed,false)
+  assert.equal(out.cloud.ownKey,undefined)
+  assert.equal((await data.change({action:'cloud_key',key:'ta_live_bad0123456789abcdefg'})).code,'CLOUD_AUTH_FAILED')
+  const pasted=await data.change({action:'cloud_key',key:'ta_live_good0123456789abcdef'})
+  assert.equal(pasted.cloud.ownKey,true)
+  assert.ok(!JSON.stringify(pasted).includes('ta_live_good'))
+  assert.equal((await data.change({action:'login',email:'me@example.com',code:'123456',extra:1})).code,'INVALID_INPUT')
+  assert.equal((await data.change({action:'cloud_key',key:null,extra:1})).code,'INVALID_INPUT')
+  assert.equal((await createDataStore(config).change({action:'logout'})).code,'CLOUD_NOT_CONFIGURED')
+})

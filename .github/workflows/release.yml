@@ -1,0 +1,64 @@
+name: Release
+# Push a tag like v0.1.0 (matching "version" in package.json). This builds,
+# tests and packs the plugin, then creates a GitHub Release with the npm
+# tarball that `dsh plugin add` installs, and its SHA-256.
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Tag must match package.json
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      - run: npm test
+      - run: npm run pack:check
+      - name: Pack
+        run: |
+          mkdir -p dist
+          npm pack --offline --ignore-scripts --pack-destination dist
+          cd dist
+          file="tradingagents-dsh-terminal-$VERSION.tgz"
+          test -f "$file"
+          sha256sum "$file" > "$file.sha256"
+          cat "$file.sha256"
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          file="dist/tradingagents-dsh-terminal-$VERSION.tgz"
+          prerelease=""
+          case "$VERSION" in *-*) prerelease="--prerelease" ;; esac
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/tradingagents-dsh-terminal-$VERSION.tgz"
+          {
+            echo "Install into a DSH Web profile:"
+            echo
+            echo '```sh'
+            echo "dsh plugin --profile web add $url"
+            echo '```'
+            echo
+            echo "SHA-256: \`$(cut -d' ' -f1 "$file.sha256")\`"
+          } > dist/notes.md
+          gh release create "$GITHUB_REF_NAME" "$file" "$file.sha256" \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --verify-tag $prerelease \
+            --notes-file dist/notes.md

@@ -1,0 +1,341 @@
+import React, {useEffect,useRef,useState} from 'react'
+import {Chart} from './Chart'
+import {RoleIcon,roleLabels} from './role-icons'
+import {historyDisplayState,researchPhaseIsRunning,researchRunIsSettled} from './client-api'
+import type {TerminalHost, TerminalRun, TerminalProduct, TerminalRunSummary} from './terminal-model'
+import {useResearch} from './useResearch'
+import {unreadableStudy,unreadableStudyMessage} from './conversation'
+import {activityLines,disclaimer,elapsed,missingKinds,relayOf,reportMarkdown,stanceNames,toolLabel} from './research-activity'
+
+const stages = [
+  { id: 'analyst', name: '资料分析' },
+  { id: 'research', name: '多空辩论' },
+  { id: 'trader', name: '形成观点' },
+  { id: 'risk', name: '风控裁决' },
+] as const
+const stageIndex = (stage: string) => stage === 'complete' ? stages.length : stages.findIndex(s => s.id === stage)
+const stageNames = Object.fromEntries(stages.map(s => [s.id, s.name]))
+const runningPhrases:Record<string,string>={analyst:'分析师在看资料',research:'多空双方在辩论',trader:'正在形成研究观点',risk:'风控在复核'}
+const nativeTitles:Record<string,string>={analyst:'Analysis',research:'Research',trader:'Proposal',risk:'Risk review'}
+const statusNames: Record<string,string> = {
+  accepted:'已收到', queued:'排队中', starting:'正在启动', completed:'已完成', pending:'等待中', not_started:'还没开始', waiting:'等待中', running:'进行中', unavailable:'状态待确认', in_progress:'进行中', revision_required:'需要修订', approved_for_research:'风控复核通过',
+  revision_exhausted:'修订次数用完', rejected:'风控复核未通过', failed:'没能完成', cancelled:'已取消',
+  timed_out:'超时了', interrupted:'中断了', reconciliation_needed:'正在确认进度',
+}
+const statusLabel=(status:string)=>Object.hasOwn(statusNames,status)?statusNames[status]:'状态待确认'
+const stateDot=(status:string)=>status==='completed'?'done':status==='running'||status==='in_progress'?'live':'idle'
+
+export type Detail = {kind:'history'} | {
+  kind:'run'; runId:string; stage?:string; role?:string; evidenceId?:string; fromHistory?:boolean
+}
+export type OpenDetail=(next:Detail,trigger:HTMLButtonElement)=>void
+
+function Publication({item,run,open}:{item:TerminalProduct;run:TerminalRun;open:OpenDetail}){
+  const title=item.role==='research_manager'?'研究总监 · 阶段综合':item.role==='risk_judge'?'独立风控 · 最终裁决':
+    item.role&&Object.hasOwn(roleLabels,item.role)?roleLabels[item.role]:item.title
+  return <article className="publication">
+    <h3>{title}</h3><p className="report">{item.text}</p>
+    {item.revision!==undefined&&<small>修订 {item.revision}</small>}
+    {!!item.evidenceIds.length&&<div className="evidence-links">
+      {item.evidenceIds.filter(id=>run.evidence?.some(e=>e.id===id)).map(id=>
+        <button type="button" key={id} data-evidence-id={id}
+          onClick={e=>open({kind:'run',runId:run.runId,stage:item.stage,evidenceId:id},e.currentTarget)}>证据 {id}</button>)}
+    </div>}
+    {item.stance&&<Stance item={item}/>}
+    {!!item.limitations?.length&&<section className="publication-limits"><p className="eyebrow">未确认 / 反证</p>
+      <ul>{item.limitations.map((text,i)=><li key={i}>{text}</li>)}</ul></section>}
+  </article>
+}
+
+function Stance({item,hero=false}:{item:TerminalProduct;hero?:boolean}){
+  if(!item.stance)return null
+  return <section className="stance" data-stance={item.stance} data-hero={hero||undefined}>
+    <p className="stance-head"><span className="eyebrow">研究结论</span><b className="stance-pill">{stanceNames[item.stance]}</b></p>
+    {hero&&<p className="report stance-summary">{item.text}</p>}
+    <div className="stance-grid">
+      {!!item.basis?.length&&<div><p className="eyebrow">主要依据</p><ul>{item.basis.map((text,i)=><li key={i}>{text}</li>)}</ul></div>}
+      {!!item.risks?.length&&<div><p className="eyebrow">风险点</p><ul>{item.risks.map((text,i)=><li key={i}>{text}</li>)}</ul></div>}
+    </div>
+  </section>
+}
+
+function ReportActions({run}:{run:TerminalRun}){
+  const [note,setNote]=useState('')
+  const markdown=()=>reportMarkdown(run,roleName,statusLabel)
+  async function copy(){
+    const text=markdown()
+    if(!text)return
+    try{await navigator.clipboard.writeText(text);setNote('已复制')}catch{setNote('复制没成功，可以改用“下载”')}
+  }
+  function download(){
+    const text=markdown()
+    if(!text)return
+    const url=URL.createObjectURL(new Blob([text],{type:'text/markdown;charset=utf-8'}))
+    const a=document.createElement('a')
+    a.href=url;a.download=(run.symbol??'研究')+'-'+(run.asOf??'')+'.md'
+    document.body.append(a);a.click();a.remove()
+    setTimeout(()=>URL.revokeObjectURL(url),1000)
+    setNote('已下载')
+  }
+  useEffect(()=>{if(!note)return;const t=setTimeout(()=>setNote(''),2500);return ()=>clearTimeout(t)},[note])
+  return <div className="report-actions">
+    <button type="button" onClick={()=>void copy()}>复制报告</button>
+    <button type="button" onClick={download}>下载 Markdown</button>
+    {note&&<span className="muted" role="status">{note}</span>}
+  </div>
+}
+
+function Report({run,open}:{run:TerminalRun;open:OpenDetail}){
+  const report=run.report
+  if(!report||run.stage!=='complete'||run.status!=='completed')return null
+  return <section className="finished" data-published-report>
+    <div className="report-head"><h2>研究报告</h2><span className="badge">{statusLabel(report.outcome)}</span><ReportActions run={run}/></div>
+    {report.proposal&&<Stance item={report.proposal} hero/>}
+    <Publication item={report.synthesis} run={run} open={open}/>
+    <Publication item={report.risk} run={run} open={open}/>
+    <p className="disclaimer" data-disclaimer>{disclaimer}</p>
+  </section>
+}
+
+function ResearchDate({value}:{value?:string}){
+  return value?<small className="research-date">研究截至 <time dateTime={value}>{value}</time></small>:null
+}
+
+function MarketPreview({run}:{run:TerminalRun}){
+  // Use only the server-accepted chart frozen into this study. A later data
+  // sync can make data available to the next study, never change this record.
+  if(run.chart)return <Chart value={run.chart}/>
+  return run.symbol&&run.asOf?<p className="chart-notice">本轮研究未附日线行情。</p>:null
+}
+
+const roleName=(role:string)=>Object.hasOwn(roleLabels,role)?roleLabels[role]:role
+
+/** Each step of the study as it happens, so nobody waits on a bare spinner. */
+function Progress({run,open}:{run:TerminalRun;open:boolean}){
+  const [now,setNow]=useState(()=>Date.now())
+  const live=!!run.live
+  useEffect(()=>{
+    if(!live)return
+    const timer=setInterval(()=>setNow(Date.now()),1000)
+    return ()=>clearInterval(timer)
+  },[live])
+  const [all,setAll]=useState(false)
+  const lines=activityLines(run,roleName,now)
+  if(!lines.length)return null
+  // While it runs, keep the newest steps in view; the rest is one tap away.
+  const shown=open&&!all&&lines.length>6?lines.slice(-6):lines
+  const list=<ol className="activity">{shown.map(line=><li key={line.id} data-live={line.live||undefined}>
+    {line.at&&<time dateTime={line.at}>{new Date(line.at).toLocaleTimeString('zh-CN',{hour12:false})}</time>}
+    <span>{line.text}</span>
+    {line.excerpt&&<q className="excerpt">{line.excerpt}</q>}
+    {!!line.tools?.length&&<ul className="tool-calls">{line.tools.map((call,i)=><li key={i}>
+      <details><summary><i aria-hidden="true" data-done={call.done||undefined}/>调用 {toolLabel(call.name)}</summary><pre>{call.input||'（无参数）'}</pre></details>
+    </li>)}</ul>}
+  </li>)}</ol>
+  return open?<section className="receipts activity-live" aria-label="研究过程">
+      <p className="activity-head"><span className="eyebrow">研究过程</span><span className="muted">{lines.length} 步</span>
+        {lines.length>6&&<button type="button" className="link-button" onClick={()=>setAll(v=>!v)}>{all?'只看最新':'展开全部'}</button>}</p>
+      {list}
+    </section>
+    :<details className="receipts"><summary>研究过程 · {lines.length} 步</summary>{list}</details>
+}
+
+
+/**
+ * The study as a relay in the conversation: which seat holds the baton, what
+ * it is doing now, and a short hand-off when it passes to the next seat.
+ * Motion is CSS only and stops under prefers-reduced-motion.
+ */
+function RelayStrip({run,running}:{run:TerminalRun;running:boolean}){
+  const relay=relayOf(run,roleName)
+  const key=relay.gathering?'gathering':relay.current?.role??(relay.finished?'report':'')
+  const previous=useRef(key)
+  const [handoff,setHandoff]=useState<{from:string;to:string;n:number}|null>(null)
+  useEffect(()=>{
+    const from=previous.current
+    previous.current=key
+    if(!key||from===key||!from)return
+    const name=(k:string)=>k==='gathering'?'取资料':k==='report'?'报告':relay.seats.find(s=>s.role===k)?.label??k
+    setHandoff(h=>({from:name(from),to:name(key),n:(h?.n??0)+1}))
+    const timer=setTimeout(()=>setHandoff(null),2400)
+    return ()=>clearTimeout(timer)
+  },[key])
+  const [now,setNow]=useState(()=>Date.now())
+  useEffect(()=>{
+    if(!running)return
+    const timer=setInterval(()=>setNow(Date.now()),1000)
+    return ()=>clearInterval(timer)
+  },[running])
+  if(!relay.seats.length||!running&&!relay.finished)return null
+  const doneCount=relay.seats.filter(s=>s.state==='done').length
+  const time=elapsed(relay.since,now)
+  return <section className="relay" aria-label="研究接力" data-finished={relay.finished||undefined}>
+    <ol className="relay-track" style={{'--relay-done':doneCount/relay.seats.length} as React.CSSProperties}>
+      <li className="relay-seat" data-state={relay.gathering?'live':'done'} title="取资料">
+        <span className="relay-dot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Zm0 0v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" fill="none" stroke="currentColor" strokeWidth="1.7"/></svg></span>
+        <span className="sr-only">取资料{relay.gathering?'（进行中）':'（完成）'}</span>
+      </li>
+      {relay.seats.map(seat=><li key={seat.role} className="relay-seat" data-state={seat.state} title={seat.label}>
+        <span className="relay-dot"><RoleIcon role={seat.role}/></span>
+        <span className="sr-only">{seat.label}{seat.state==='done'?'（完成）':seat.state==='live'?'（进行中）':'（等待）'}</span>
+      </li>)}
+      <li className="relay-seat relay-goal" data-state={relay.finished?'done':'wait'} title="研究报告">
+        <span className="relay-dot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/></svg></span>
+        <span className="sr-only">研究报告</span>
+      </li>
+    </ol>
+    <div className="relay-now" role="status" aria-live="polite">
+      {handoff&&<p className="relay-handoff" key={handoff.n}><span>{handoff.from}</span><i aria-hidden="true"/><span>{handoff.to}</span></p>}
+      {relay.finished?<p className="relay-line" key="done"><strong>研究完成</strong>，各位的结论已汇成下面的报告。</p>
+        :relay.gathering?<p className="relay-line" key="gathering"><span className="relay-live-dot" aria-hidden="true"/><strong>正在取资料</strong>：行情、财报、估值、资金流向、公告和新闻</p>
+        :relay.current?<p className="relay-line" key={relay.current.role}><span className="relay-live-dot" aria-hidden="true"/><strong>{relay.current.label}</strong>正在研究{time?<span className="muted"> · 已用 {time}</span>:'…'}</p>
+        :<p className="relay-line" key="between"><span className="relay-live-dot" aria-hidden="true"/>正在交给下一位…</p>}
+      {!relay.finished&&!!relay.lines.length&&<ul className="relay-steps">{relay.lines.map(line=><li key={line.id}>{line.text}</li>)}</ul>}
+    </div>
+  </section>
+}
+
+export function ResearchCard({host,runId,status,rail,open,fresh}:{
+  host:TerminalHost;runId:string;status:string;rail:Detail|null;open:OpenDetail;fresh:boolean
+}){
+  const {run,error,reload}=useResearch(host,runId,status)
+  if(!run)return error?<p className="muted" role="status">{error} <button type="button" onClick={reload}>重新读取</button></p>
+    :<div className="skeleton" role="status" aria-label="正在读取研究进度"><i/><i/><i/></div>
+  if(unreadableStudy(run))return <p className="muted" role="status">{unreadableStudyMessage}</p>
+  const roster=run.analysts??[]
+  const done=roster.filter(r=>r.status==='completed').length
+  const live=roster.filter(r=>stateDot(r.status)==='live').length
+  const active=rail?.kind==='run'&&rail.runId===runId?rail.stage:undefined
+  const waiting=status==='reconciliation_needed'||run.status==='reconciliation_needed'
+  const visibleStatus=waiting?'reconciliation_needed':run.status
+  const running=fresh&&!error&&!waiting&&(run.status==='running'||run.status==='in_progress')&&!researchRunIsSettled(status)
+  return <>
+    <div className="research-title" data-root-session-id={run.rootSessionId}>
+      <strong>{run.symbol}</strong><ResearchDate value={run.asOf}/>
+      <span className="badge" role="status" data-status={visibleStatus}>
+        {running?(runningPhrases[run.stage]??'正在研究'):statusLabel(waiting?visibleStatus:run.outcome??visibleStatus)}
+      </span>
+    </div>
+    {error&&<p role="status" className="muted">{error}</p>}
+    <RelayStrip run={run} running={running}/>
+    <MarketPreview run={run}/>
+    <nav className="phases" aria-label="研究阶段">
+      {stages.map((stage,i)=>{
+        const native=run.nativePhase?.stage===stage.id?run.nativePhase:run.tasks?.find(t=>t.title===nativeTitles[stage.id])
+        const current=run.stage===stage.id
+        const taskStatus=waiting&&stateDot(native?.status??'pending')==='live'?'reconciliation_needed':native?.status
+        const spinning=researchPhaseIsRunning(run.status,taskStatus,current,running)
+        return <button type="button" key={stage.id} data-stage={stage.id} data-native-current={current&&!!native}
+          data-native-running={spinning} aria-pressed={active===stage.id}
+          onClick={e=>open({kind:'run',runId,stage:stage.id},e.currentTarget)}>
+          <span className="index">0{i+1}</span><strong>{stage.name}</strong>
+          <span className="phase-status"><i aria-hidden="true" className={stateDot(taskStatus??'pending')}/>
+            {stage.id==='analyst'&&roster.length?'已完成 '+done+'/'+roster.length+' 席':taskStatus?statusLabel(taskStatus):'待确认'}</span>
+          <span className="phase-meta">{stage.id==='analyst'&&spinning&&live?live+' 席进行中':''}</span>
+          <span aria-hidden="true">↗</span>
+        </button>
+      })}
+    </nav>
+    <Progress run={run} open={!waiting&&!researchRunIsSettled(status)&&['queued','running','in_progress'].includes(run.status)}/>
+    {!!missingKinds(run).length&&<p className="muted" data-evidence-gaps>本次研究缺少：{missingKinds(run).join('、')}。分析师已被告知，结论里会说明。</p>}
+    <Report run={run} open={open}/>
+    {run.status==='completed'&&!run.report&&<p className="muted">研究已结束，暂时没有可核实的报告。</p>}
+  </>
+}
+
+function History({host,select}:{host:TerminalHost;select:(id:string)=>void}){
+  const [items,setItems]=useState<readonly TerminalRunSummary[]>()
+  const [failed,setFailed]=useState(false),[epoch,setEpoch]=useState(0)
+  useEffect(()=>{
+    let active=true
+    void host.list().then(value=>{if(active){setItems(value);setFailed(false)}})
+      .catch(()=>{if(active){setFailed(true);setItems(undefined)}})
+    return ()=>{active=false}
+  },[host,epoch])
+  return <>
+    <button type="button" className="subtle" onClick={()=>setEpoch(x=>x+1)}>刷新历史</button>
+    {failed?<p role="status">暂时读不到历史，请稍后重试。</p>:!items?<p role="status">正在读取历史…</p>:
+      !items.length?<p className="muted">这里还没有研究记录。</p>:
+      items.map(item=><button type="button" className="history-row" key={item.runId} data-run-id={item.runId}
+        onClick={()=>select(item.runId)}><strong>{item.symbol??'研究'}</strong>
+        <span>{unreadableStudy(item)?'记录暂时读不到':'上次记录 · '+statusLabel(historyDisplayState(item,null,false).status)}</span>
+        <ResearchDate value={item.asOf}/></button>)}
+  </>
+}
+
+function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Detail,{kind:'run'}>;select:(next:Detail)=>void}){
+  const {runId,stage,role,evidenceId}=panel
+  const {run,error,reload}=useResearch(host,runId)
+  if(error)return <p role="status">{error} <button type="button" onClick={reload}>重新读取</button></p>
+  if(!run)return <p role="status">正在读取…</p>
+  if(unreadableStudy(run))return <p className="muted" role="status">{unreadableStudyMessage}</p>
+  if(evidenceId)return <p className="report">{run.evidence?.find(item=>item.id===evidenceId)?.summary??'暂时无法读取此证据。'}</p>
+  const open:OpenDetail=next=>{if(next.kind==='run')select({...panel,evidenceId:next.evidenceId})}
+  if(!stage)return <>
+    <div className="research-title"><p className="badge">{statusLabel(run.outcome??run.status)}</p><ResearchDate value={run.asOf}/></div>
+    {run.researchQuestion&&<p className="report">{run.researchQuestion}</p>}
+    <nav className="archived-phases" aria-label="研究阶段">{stages.map(s=>
+      <button type="button" key={s.id} onClick={()=>select({...panel,stage:s.id})}>{s.name}</button>)}</nav>
+    {!!missingKinds(run).length&&<p className="muted" data-evidence-gaps>本次研究缺少：{missingKinds(run).join('、')}。分析师已被告知，结论里会说明。</p>}
+    <Report run={run} open={open}/>
+    {!run.report&&<p className="muted">还没有已发布的报告。</p>}
+  </>
+  const seats=run.analysts??[]
+  if(stage==='analyst'&&!role&&seats.length){
+    return <>
+      <p className="badge">已完成 {seats.filter(s=>s.status==='completed').length}/{seats.length} 席</p>
+      <div className="role-list">{seats.map(seat=>{
+        const product=seat.status==='completed'&&seat.taskId?run.products?.filter(p=>p.stage===stage&&p.role===seat.role&&p.taskId===seat.taskId).at(-1):undefined
+        return <button type="button" key={seat.role} data-role={seat.role} onClick={()=>select({...panel,role:seat.role})}>
+          <RoleIcon role={seat.role}/><span className="role-copy"><strong>{roleLabels[seat.role]??seat.role}</strong>
+            {product&&<small className="seat-excerpt">{product.text.slice(0,96)}</small>}</span>
+          <small className="phase-status"><i aria-hidden="true" className={stateDot(seat.status)}/>{statusLabel(seat.status)}</small><span aria-hidden="true">›</span>
+        </button>
+      })}</div>
+    </>
+  }
+  const products=run.products?.filter(p=>p.stage===stage&&(!role||p.role===role))??[]
+  return products.length?<> {products.map((item,i)=><Publication key={item.id??i} item={item} run={run} open={open}/>)}</>:
+    <p className="muted">暂时没有已发布的材料。</p>
+}
+
+export function DetailRail({host,detail,close,narrow}:{host:TerminalHost;detail:Detail;close:()=>void;narrow:boolean}){
+  const [path,setPath]=useState<Detail[]>([detail])
+  const root=useRef<HTMLElement>(null)
+  const back=useRef<HTMLButtonElement>(null), exit=useRef<HTMLButtonElement>(null)
+  const panel=path[path.length-1]
+  useEffect(()=>{(back.current??exit.current)?.focus()},[panel])
+  useEffect(()=>{
+    function keyboard(e:KeyboardEvent){
+      if(e.key==='Escape'&&(narrow||root.current?.contains(document.activeElement))){e.preventDefault();close();return}
+      if(e.key!=='Tab'||!narrow)return
+      const tabs=Array.from(root.current?.querySelectorAll<HTMLElement>('button:not([disabled]),a[href],summary')??[]).filter(el=>el.getClientRects().length)
+      const first=tabs[0],last=tabs.at(-1)
+      if(!first||!last)return
+      const contains=root.current?.contains(document.activeElement)
+      if(!contains||(e.shiftKey&&document.activeElement===first)||(!e.shiftKey&&document.activeElement===last)){
+        e.preventDefault();(e.shiftKey?last:first).focus()
+      }
+    }
+    document.addEventListener('keydown',keyboard)
+    return ()=>document.removeEventListener('keydown',keyboard)
+  },[narrow,close])
+  const select=(next:Detail)=>setPath(old=>[...old,next])
+  const title=panel.kind==='history'?'历史研究':panel.evidenceId?'证据 '+panel.evidenceId:panel.role?roleLabels[panel.role]??panel.role:
+    panel.stage?stageNames[panel.stage]:'研究详情'
+  return <>
+    <div className="sheet-shade" aria-hidden="true" onClick={close}/>
+    <aside className="detail-rail" ref={root} role={narrow?'dialog':undefined} aria-modal={narrow||undefined} aria-label={title}>
+      <div className="rail-top">
+        {path.length>1?<button type="button" ref={back} className="subtle" onClick={()=>setPath(old=>old.slice(0,-1))}>‹ 返回</button>:
+          <small className="eyebrow">{panel.kind==='run'&&panel.stage?'阶段详情 / 0'+(stageIndex(panel.stage)+1):'投研对话'}</small>}
+        <button type="button" ref={exit} aria-label="关闭详情" onClick={close}>×</button>
+      </div>
+      <div className="detail-content" key={title}>
+        <h2>{panel.kind==='run'&&panel.role&&!panel.evidenceId&&<RoleIcon role={panel.role}/>}{title}</h2>
+        {panel.kind==='history'?<History host={host} select={runId=>select({kind:'run',runId,fromHistory:true})}/>:
+          <ResearchDetail host={host} panel={panel} select={select}/>}
+      </div>
+    </aside>
+  </>
+}

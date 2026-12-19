@@ -1,0 +1,75 @@
+import type {Turn} from './conversation.ts'
+
+export type ReplyPreview=Readonly<{requestId:string;text:string}>
+export type ReplyUpdate={kind:'reset'}|{kind:'preview';reply:ReplyPreview}|{kind:'settled';requestId:string}
+export type ReplyStreamEnd='closed'|'unavailable'|'denied'
+const endpoint='/api/tradingagents/conversation/reply-stream'
+// The host's 8000 UTF-16 units can each be escaped as six JSON characters.
+const maxFrame=64_000
+
+export function parseReplyUpdate(data:string):ReplyUpdate|null {
+  if(data.length>maxFrame)return null
+  try{
+    const value:unknown=JSON.parse(data)
+    if(!value||typeof value!=='object'||Array.isArray(value))return null
+    const {requestId,text,settled}=value as Record<string,unknown>, count=Object.keys(value).length
+    if(count===0)return {kind:'reset'}
+    if(count!==2||typeof requestId!=='string'||!/^[a-zA-Z0-9_-]{12,128}$/.test(requestId))return null
+    if(typeof text==='string'&&text.length>0&&text.length<=8000)return {kind:'preview',reply:{requestId,text}}
+    return settled===true?{kind:'settled',requestId}:null
+  }catch{return null}
+}
+
+/** Native Web and dsh-app://app share fetch credentials and streaming Response bodies. */
+export async function readReplyStream(
+  request:typeof fetch,emit:(event:ReplyUpdate)=>void,signal:AbortSignal,
+):Promise<ReplyStreamEnd>{
+  const res=await request(endpoint,{headers:{Accept:'text/event-stream'},signal,
+    cache:'no-store',credentials:'same-origin',redirect:'error'})
+  const mime=res.headers.get('Content-Type')?.split(';',1)[0].trim().toLowerCase()
+  if(!res.ok||mime!=='text/event-stream'||!res.body){
+    await res.body?.cancel().catch(()=>{})
+    if(res.status===401||res.status===403)return 'denied'
+    return res.status>=500||res.status===429?'closed':'unavailable'
+  }
+  const reader=res.body.getReader()
+  const decoder=new TextDecoder()
+  let buffer='',data='',eventType=''
+  try{
+    while(!signal.aborted){
+      const {done,value}=await reader.read()
+      if(done||signal.aborted)break
+      buffer+=decoder.decode(value,{stream:true})
+      let offset=0,end:number
+      while((end=buffer.indexOf('\n',offset))>=0){
+        if(end-offset>maxFrame)return 'unavailable'
+        const line=buffer.slice(offset,end).replace(/\r$/,'')
+        offset=end+1
+        if(line===''){
+          if(data&&(!eventType||eventType==='message')){
+            const update=parseReplyUpdate(data)
+            if(update&&!signal.aborted)emit(update)
+          }
+          data='';eventType=''
+        }else if(line.startsWith('data:')){
+          data+=(data?'\n':'')+line.slice(5).replace(/^ /,'')
+          if(data.length>maxFrame)return 'unavailable'
+        }else if(line.startsWith('event:'))eventType=line.slice(6).replace(/^ /,'')
+      }
+      buffer=buffer.slice(offset)
+      if(buffer.length>maxFrame)return 'unavailable'
+    }
+    return 'closed'
+  }finally{
+    // No resuming an aborted counterparty or retaining its partial frame.
+    await reader.cancel().catch(()=>{})
+    reader.releaseLock()
+  }
+}
+
+/** The native durable answer always wins; no preview ever creates a transcript row. */
+export function liveReplyFor(turn:Turn,reply:ReplyPreview|null):string|undefined{
+  if(turn.reply||turn.runId||!reply||reply.requestId!==turn.requestId||
+    !['sending','thinking'].includes(turn.status)||!reply.text.trim())return
+  return reply.text
+}

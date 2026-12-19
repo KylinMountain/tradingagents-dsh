@@ -1,0 +1,671 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { mkdtemp, rm, stat } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { setTimeout as wait } from 'node:timers/promises'
+import { EventEmitter } from 'node:events'
+import { conversationPath, mountConversationRoute } from '../../src/host/conversation.mjs'
+import { conversationStore } from '../../src/host/conversation-store.mjs'
+import { replyStreamPath } from '../../src/host/reply-stream.mjs'
+
+const model=()=>({provider:'local-fixture',model:'fixture'})
+const A='ta-'+'a'.repeat(32),B='ta-'+'b'.repeat(32),C='ta-'+'c'.repeat(32)
+const old={symbol:'600519.SH',asOf:'2026-01-02'}
+const target={symbol:'000858.SZ',asOf:'2026-01-02'}
+const noReply='CONVERSATION_ENDED_NO_CONFIRMED_REPLY'
+const follow={requestId:'followup-0001',text:'A 上一份为什么没有现金流？不要重跑。'}
+const future={requestId:'research-0001',text:'按 2026-01-02 再研究五粮液'}
+const nowPublished={kind:'published',text:'某项证据不足',limitations:['缺现金流'],evidenceIds:['e1']}
+const done={status:'completed',report:{kind:'published',synthesis:nowPublished,risk:nowPublished}}
+async function until(predicate) {
+  for(let step=0;step<200;step++){
+    if(await predicate())return
+    await wait(5)
+  }
+  assert.fail('Expected a state change before the deadline')
+}
+async function fixture(t) {
+  const dir=await mkdtemp(join(tmpdir(),'ta-conversation-'))
+  const prompts=[],starts=[],creates=[],events=[],tools=new Map()
+  const rows=new Map([
+    [A,{runId:A,...old,...done,requestId:'old-request-A',researchQuestion:'之前那份',rootSessionId:'secret-session',
+      evidence:[{id:'e1',summary:'事实',path:'hidden-path'}],products:[nowPublished,{kind:'draft',text:'hidden-draft'}]}],
+    [B,{runId:B,...old,status:'running',requestId:'old-request-B',researchQuestion:'这次继续'}],
+  ])
+  const service={
+    historyForConversation:async()=>[...rows.values()],
+    recover:async jobId=>[...rows.values()].find(r=>r.requestId===jobId),
+    read:async id=>rows.get(id),
+    resolve:async()=>[target],
+    pin:async()=>({ok:true,evidenceVersion:'pinned-v1',pinnedEvidence:{items:['snapshot-only']}}),
+    rootActive:async id=>!['completed','failed'].includes(rows.get(id)?.status),
+    start:async(input,options)=>{
+      starts.push({input,options})
+      const receipt={...input,runId:C,status:'queued'}
+      rows.set(C,receipt)
+      return {ok:true,receipt}
+    },
+  }
+  let currentAgent,dispose,turn=0,step=0,header,masked=false,running=false
+  const inspections={state:0,history:0,projections:0}
+  const listeners=new Map(),routes=new Map()
+  function event(type,data,notify=true,metadata={}){
+    const row={seq:events.length,type,data,...metadata}
+    events.push(row)
+    if(notify)listeners.get('session/event')?.(currentAgent.session,row)
+  }
+  function request(){
+    event('step/start',{turn,step:++step})
+    header=masked?{}:{tools:[{name:'ta_respond'}]}
+    event('request/header',{header})
+  }
+  const ctx={
+    webServer:{register(row){routes.set(row.path,row)}},
+    tools:{register(tool){tools.set(tool.name,tool)}},
+    on(name,cb){listeners.set(name,cb);return ()=>listeners.delete(name)},
+    get(name){assert.equal(name,'agentPresets');return {presetForSession:session=>session.preset}},
+    agentDefaultModel:{currentSelection:model},
+    agents:{get:id=>currentAgent?.id===id?currentAgent:undefined},
+    sessionController:{
+      async create({sessionId:id,agentPreset}){
+        creates.push(id)
+        currentAgent={id,model:{current:model},session:{id,preset:agentPreset,get seq(){return events.length},
+          snapshotEvents:()=>[...events],requestHeader:()=>header},
+          ctx:{tools:{restrict(rule){assert.deepEqual(rule,{allow:[]});masked=true;return ()=>{masked=false}}}}}
+        return {sessionId:id,agentPreset}
+      },
+      async resolveAgent(){throw Error('Must reuse the live native foreground')},
+      async prompt(req){
+        prompts.push(req)
+        running=true
+        event('turn/start',{turn:++turn})
+        event('user/message',{source:{kind:'user',rpcId:req.requestId}})
+        event('user/message',{source:{kind:'runtime-context'}})
+        request()
+        return {accepted:true}
+      },
+      async state({sessionId}){
+        inspections.state++
+        assert.equal(sessionId,currentAgent.id)
+        const active=!!ctx.agents.get(sessionId)
+        return {cursor:events.length-1,active,running:active&&running,queue:active?[]:null,pendingInput:[]}
+      },
+      async events({address,throughSeq}){
+        inspections.history++
+        assert.deepEqual(address,{kind:'session',sessionId:currentAgent.id})
+        return {cursor:throughSeq,records:events.slice(0,throughSeq+1).map(event=>({type:'event',event}))}
+      },
+      async projections({sessionId}){
+        inspections.projections++
+        assert.equal(sessionId,currentAgent.id)
+        return {kind:'sequenced',asOfSeq:events.length-1,
+          values:{agentPreset:currentAgent.session.preset,inbox:{'next-turn':[],'next-step':[]}}}
+      },
+    },
+  }
+  function mount(){
+    dispose?.()
+    dispose=mountConversationRoute(ctx,{receiptDirectory:dir},service,{
+      interval:8,authorizeModel:async()=>true,body:async req=>req.value,respond:(_,status,data)=>({status,...data}),
+    })
+    assert.equal(routes.get(conversationPath).auth,'required')
+    assert.equal(routes.get(replyStreamPath).auth,'required')
+  }
+  mount()
+  t.after(async()=>{dispose();await rm(dir,{recursive:true,force:true})})
+  const send=(value,kind='owner')=>routes.get(conversationPath).handler({method:value?'POST':'GET',value},{},{principal:{kind}})
+  const turns=async()=>(await send()).turns
+  const exec=(name,args,override={})=>tools.get(name).execute(args,{agent:currentAgent,concludeTurn(){},...override})
+  function committed(parts,extra={},notify=true) {
+    event('assistant/message',{turn,step,message:{content:parts},...extra},notify)
+  }
+  function finish(reason='completed',parts=[],notify=true){
+    if(parts.length)committed(parts,{},notify)
+    event('turn/end',{turn,reason:{kind:reason}},notify)
+    running=false
+  }
+  function ptc(source={kind:'ptc-mode'},metadata={surfaceOp:'append'}){
+    event('user/message',{role:'user',id:'fixture-native-ptc-notice',source,
+      content:[{type:'text',text:'PRIVATE_PTC_NOTICE'}]},true,metadata)
+  }
+  async function arm(prelude=[]){
+    const call={type:'tool-call',name:'ta_respond',id:'public-reply',arguments:'{}'}
+    committed([...prelude,call])
+    await exec('ta_respond',{},{callId:call.id})
+    assert.equal(masked,true)
+    request()
+  }
+  function frame(value,agent=currentAgent){
+    listeners.get('agent/assistant-stream')({agent,frame:value})
+  }
+  function subscribe(kind='owner',signal){
+    const values=[],res=new EventEmitter()
+    res.writeHead=(status,headers)=>{res.status=status;assert.match(headers['Content-Type'],/^text\/event-stream/)}
+    res.write=raw=>{values.push(JSON.parse(raw.slice(6)));return true}
+    res.end=()=>res.emit('close')
+    const result=routes.get(replyStreamPath).handler({method:'GET'},res,{principal:{kind},signal})
+    return {values,res,result}
+  }
+  return {dir,ctx,rows,starts,prompts,creates,events,service,send,turns,exec,finish,mount,ptc,inspections,
+    arm,frame,subscribe,committed,event,request,
+    get agent(){return currentAgent},get position(){return {turn,step}},get masked(){return masked}}
+}
+
+test('owner stream: A remains readable during B; one new study waits, survives restart and is published once',async t=>{
+  const f=await fixture(t)
+  assert.deepEqual((await f.turns()).map(row=>row.runId),[A,B])
+  assert.equal((await f.send(follow)).turn.status,'thinking')
+  await until(()=>f.prompts.length===1)
+  const prompt=f.prompts[0]
+  assert.equal(prompt.mode,'queue')
+  assert.notEqual(prompt.requestId,follow.requestId)
+  const input=JSON.parse(prompt.content[0].text.split('\n').at(-1))
+  assert.equal(input.text,follow.text)
+  assert.deepEqual(input.history.map(row=>row.runId),[A,B])
+  const published=await f.exec('ta_read_research',{runId:A})
+  assert.equal(published.products.length,1)
+  assert.deepEqual(published,JSON.parse(JSON.stringify(published)))
+  assert.notEqual(published.report.synthesis.evidenceIds,published.products[0].evidenceIds)
+  assert.equal(published.report.synthesis.text,nowPublished.text)
+  assert.doesNotMatch(JSON.stringify(published),/hidden-|secret-session/)
+  await f.arm()
+  f.finish('completed',[{type:'text',text:'原有资料缺现金流'}])
+  assert.equal((await f.turns()).at(-1).reply,'原有资料缺现金流')
+  assert.equal(f.rows.get(B).status,'running')
+  assert.equal(f.starts.length,0)
+  await Promise.all([f.send(future),f.send(future)])
+  await until(()=>f.prompts.length===2)
+  assert.equal(f.prompts[1].sessionId,prompt.sessionId)
+  const attempts=await Promise.allSettled([f.exec('ta_enqueue_research',target),f.exec('ta_enqueue_research',target)])
+  assert.equal(attempts.filter(x=>x.status==='fulfilled').length,1)
+  f.finish()
+  f.mount()
+  assert.equal((await f.send(future)).turn.status,'queued')
+  assert.equal((await f.send({...future,text:'另一个请求'})).status,409)
+  await wait(25)
+  assert.equal((await f.turns()).at(-1).position,1)
+  assert.doesNotMatch(JSON.stringify(await f.turns()),/snapshot-only|hidden-|secret-session/)
+  assert.equal(f.starts.length,0)
+  Object.assign(f.rows.get(B),done)
+  await until(()=>f.starts.length===1)
+  const start=f.starts[0]
+  assert.equal(start.input.question,future.text)
+  assert.notEqual(start.input.requestId,future.requestId)
+  assert.deepEqual(start.options,{expectedEvidenceVersion:'pinned-v1',pinnedEvidence:{items:['snapshot-only']}})
+  f.mount()
+  Object.assign(f.rows.get(C),done)
+  await until(async()=>(await f.turns()).at(-1).status==='completed')
+  assert.deepEqual((await f.turns()).flatMap(row=>row.runId?[row.runId]:[]),[A,B,C])
+  assert.equal(f.starts.length,1)
+  assert.equal(f.creates.length,1)
+  assert.equal(f.prompts.length,2)
+  if(process.platform!=='win32')assert.equal((await stat(join(f.dir,'conversation.sqlite'))).mode&0o077,0)
+})
+
+test('a new turn binds an explicit user date without relying on the model argument',async t=>{
+  const f=await fixture(t)
+  f.rows.delete(B)
+  const pins=[]
+  f.service.pin=async input=>{
+    pins.push(input)
+    return {ok:true,evidenceVersion:'historic-evidence',pinnedEvidence:{symbol:input.symbol,asOf:input.asOf}}
+  }
+  const text='截至 2026-01-05 研究五粮液，参考 2026-01-02 公告'
+  await f.send({requestId:'explicit-date-0001',text})
+  await until(()=>f.prompts.length===1)
+  const prompt=JSON.parse(f.prompts[0].content[0].text.split('\n').at(-1))
+  assert.equal(prompt.researchDate.selected,'2026-01-05')
+  const queued=await f.exec('ta_enqueue_research',{symbol:target.symbol})
+  assert.equal(queued.asOf,'2026-01-05')
+  f.finish()
+  await until(()=>f.starts.length===1)
+  assert.equal(pins.length,1)
+  assert.equal(pins[0].asOf,'2026-01-05')
+  assert.equal(f.starts[0].input.asOf,'2026-01-05')
+  assert.equal(f.starts[0].options.pinnedEvidence.asOf,'2026-01-05')
+})
+
+test('tool date drift and ambiguous, invalid or future cutoffs produce one durable reply and no research',async t=>{
+  const f=await fixture(t)
+  f.rows.delete(B)
+  f.service.pin=async()=>assert.fail('Bookkeeping must not substitute a data date')
+  const cases=[
+    ['用 2026-01-05 的资料研究五粮液','today','DATE_CONFLICT',/指定.*2026-01-05.*没有开始研究/],
+    ['按 2026-01-05 研究五粮液','2026-01-02','DATE_CONFLICT',/指定.*2026-01-05.*没有开始研究/],
+    ['请比较 2026-01-05、2026-01-06 的资料研究五粮液',undefined,'DATE_NEEDS_CLARIFICATION',/截至哪一天/],
+    ['研究截止到前一交易日',undefined,'DATE_NEEDS_CLARIFICATION',/截至哪一天/],
+    ['截至 2026-02-29 研究五粮液',undefined,'INVALID_RESEARCH_DATE',/日期无效/],
+    ['研究 2099-01-05 的五粮液',undefined,'DATE_IN_FUTURE',/还没到/],
+    ['研究五粮液','2026-01-02','DATE_NOT_REQUESTED',/没有指定其他日期/],
+  ]
+  for(const [index,[text,asOf,code,reply]] of cases.entries()){
+    const input={requestId:'date-refusal-'+index.toString().padStart(4,'0'),text}
+    await f.send(input)
+    await until(()=>f.prompts.length===index+1)
+    const clock=JSON.parse(f.prompts[index].content[0].text.split('\n').at(-1)).researchDate.today
+    const args={symbol:target.symbol,...(asOf&&{asOf:asOf==='today'?clock:asOf})}
+    let concluded=0
+    assert.deepEqual(await f.exec('ta_enqueue_research',args,{concludeTurn(){concluded++}}),{queued:false,code})
+    assert.equal(concluded,1)
+    await assert.rejects(f.exec('ta_enqueue_research',{symbol:target.symbol}))
+    f.finish()
+    const duplicate=await f.send(input)
+    assert.equal(duplicate.turn.status,'answered')
+    assert.match(duplicate.turn.reply,reply)
+    const rows=(await f.turns()).filter(row=>row.requestId===input.requestId)
+    assert.equal(rows.length,1)
+    assert.equal(rows[0].runId,undefined)
+    assert.equal(rows[0].asOf,undefined)
+  }
+  assert.equal(f.starts.length,0)
+})
+
+test('the default and an explicit today are not replaced by a local packet or a news date',async t=>{
+  const f=await fixture(t)
+  const pins=[]
+  f.service.pin=async input=>{pins.push(input);return {ok:false,code:'EVIDENCE_UNAVAILABLE'}}
+  const requests=['研究五粮液','看了 2026-01-05 发布的新闻，帮我按今天研究五粮液']
+  for(const [index,text] of requests.entries()){
+    const owner={requestId:'exact-date-gap-'+index,text}
+    await f.send(owner)
+    await until(()=>f.prompts.length===index+1)
+    const date=JSON.parse(f.prompts[index].content[0].text.split('\n').at(-1)).researchDate.today
+    assert.deepEqual(await f.exec('ta_enqueue_research',{symbol:target.symbol}),
+      {queued:false,asOf:date,code:'EVIDENCE_UNAVAILABLE'})
+    assert.equal(pins[index].asOf,date)
+    f.finish()
+    const result=(await f.send(owner)).turn
+    assert.equal(result.status,'answered')
+    assert.match(result.reply,/现有资料截至 2026-01-02，没有用它替代/)
+  }
+  assert.equal(f.starts.length,0)
+})
+
+test('when the cloud cannot supply a study, the host says why and how to go on',async t=>{
+  const f=await fixture(t)
+  const cases=[['CLOUD_QUOTA_EXHAUSTED',/额度用完了.*设置 → 数据服务.*升级套餐/],['CLOUD_AUTH_FAILED',/登录已失效.*设置 → 数据服务/],
+    ['CLOUD_UNAVAILABLE',/暂时连不上.*请稍后再试/],['CLOUD_NOT_CONFIGURED',/还没开通/]]
+  for(const [index,[code,reply]] of cases.entries()){
+    f.service.pin=async()=>({ok:false,code})
+    const owner={requestId:'cloud-refusal-'+index,text:'研究五粮液'}
+    await f.send(owner)
+    await until(()=>f.prompts.length===index+1)
+    assert.equal((await f.exec('ta_enqueue_research',{symbol:target.symbol})).code,code)
+    f.finish()
+    const result=(await f.send(owner)).turn
+    assert.equal(result.status,'answered')
+    assert.match(result.reply,reply)
+    assert.match(result.reply,/没有开始研究/)
+  }
+  assert.equal(f.starts.length,0)
+})
+
+test('a dated follow-up reads the existing report during another run without requesting new evidence',async t=>{
+  const f=await fixture(t)
+  f.service.pin=async()=>assert.fail('A dated follow-up must not reserve a study')
+  await f.send({requestId:'dated-followup-001',text:'2026-01-02 那份茅台报告为什么没分析现金流？'})
+  await until(()=>f.prompts.length===1)
+  const published=await f.exec('ta_read_research',{runId:A})
+  assert.equal(published.asOf,'2026-01-02')
+  await f.arm()
+  f.finish('completed',[{type:'text',text:'这份报告的已授权资料缺现金流。'}])
+  assert.equal((await f.turns()).at(-1).reply,'这份报告的已授权资料缺现金流。')
+  assert.equal(f.rows.get(B).status,'running')
+  assert.equal(f.starts.length,0)
+})
+
+test('reject untrusted owner, foreign and stale calls; only direct native public text is projected',async t=>{
+  const f=await fixture(t)
+  assert.equal((await f.send(future,'guest')).status,403)
+  assert.equal((await f.send({...future,sessionId:'forged'})).status,422)
+  assert.equal((await f.send({...future,text:' '.repeat(30)})).status,422)
+  assert.equal((await f.send({...future,text:'x'.repeat(1001)})).status,422)
+  await f.send(follow)
+  await until(()=>f.prompts.length===1)
+  await assert.rejects(f.exec('ta_enqueue_research',target,{agent:{...f.agent}}))
+  await assert.rejects(f.exec('ta_enqueue_research',target,{parent:{}}))
+  await assert.rejects(f.exec('ta_enqueue_research',{...target,sessionId:'arbitrary'}))
+  await assert.rejects(f.exec('ta_read_research',{runId:C}))
+  assert.equal((await f.exec('ta_enqueue_research',old)).queued,false)
+  await f.arm([{type:'text',text:'do not publish private draft'}])
+  await assert.rejects(f.exec('ta_enqueue_research',target))
+  f.finish('completed',[{type:'thinking',text:'private'},{type:'text',text:'无需重跑。'}])
+  await assert.rejects(f.exec('ta_enqueue_research',target))
+  assert.equal((await f.turns()).at(-1).reply,'无需重跑。')
+  await f.send(future)
+  await until(()=>f.prompts.length===2)
+  f.events.push({type:'user/message',data:{source:{kind:'user',rpcId:'another-owner'}}})
+  await assert.rejects(f.exec('ta_enqueue_research',target))
+  assert.equal(f.starts.length,0)
+})
+
+test('after lost start acknowledgement do not replay; reconcile only from confirmed matching receipt',async t=>{
+  const f=await fixture(t)
+  f.rows.delete(B)
+  // Research reserves the receipt before any native work, so a lost
+  // acknowledgement still leaves one to reconcile from.
+  f.service.start=async input=>{f.starts.push(input);f.rows.set(C,{...input,runId:C,status:'starting'});throw Error('lost receipt')}
+  await f.send(future)
+  await until(()=>f.prompts.length===1)
+  await f.exec('ta_enqueue_research',target)
+  f.finish()
+  await until(async()=>(await f.turns()).at(-1).status==='reconciliation_needed')
+  f.mount()
+  await wait(30)
+  assert.equal(f.starts.length,1)
+  const [input]=f.starts
+  f.rows.set(C,{...input,runId:C,status:'completed',report:null})
+  await wait(30)
+  assert.equal((await f.turns()).at(-1).status,'reconciliation_needed')
+  Object.assign(f.rows.get(C),done)
+  await until(async()=>(await f.turns()).at(-1).status==='completed')
+  assert.equal(f.starts.length,1)
+})
+
+test('two SQLite writers cannot claim the same or different jobs while one is active',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'ta-conversation-'))
+  const a=conversationStore(dir),b=conversationStore(dir)
+  t.after(async()=>{a.close();b.close();await rm(dir,{recursive:true,force:true})})
+  for(const input of [follow,future]){
+    const {rpcId}=a.submit(input)
+    assert.equal(b.submit(input),undefined)
+    assert.equal(a.enqueue(rpcId,target,{evidenceVersion:'v1',pinnedEvidence:{}}),true)
+    assert.equal(b.enqueue(rpcId,target,{evidenceVersion:'v1',pinnedEvidence:{}}),false)
+  }
+  const first=a.claim()
+  assert.equal(first.requestId,follow.requestId)
+  assert.equal(b.claim(),undefined)
+  assert.equal(b.move(first,'running',{runId:B}),true)
+  assert.equal(a.move(first,'completed',{runId:B}),false)
+  assert.equal(a.claim(),undefined)
+  assert.equal(b.move(b.active(),'completed',{runId:B}),true)
+  assert.equal(a.claim().requestId,future.requestId)
+})
+
+test('a lost foreground turn/end is reconciled from passive history; missing history is never re-prompted',async t=>{
+  const f=await fixture(t)
+  await f.send(follow)
+  await until(()=>f.prompts.length===1)
+  await f.arm()
+  const original=f.ctx.agents.get
+  f.ctx.agents.get=()=>undefined
+  f.mount()
+  await until(()=>f.inspections.history===1&&f.inspections.state===2)
+  assert.equal((await f.send(follow)).turn.status,'thinking')
+  f.finish('completed',[{type:'text',text:'已恢复的回复'}],false)
+  f.mount()
+  await until(async()=>(await f.turns()).at(-1).status==='answered')
+  assert.equal((await f.turns()).at(-1).reply,'已恢复的回复')
+  assert.equal(f.inspections.projections,4)
+  assert.equal(f.prompts.length,1)
+  assert.equal(f.starts.length,0)
+  f.ctx.agents.get=original
+})
+
+test('a completed owner turn with an exact native PTC notice but no grant resolves without revealing its draft',async t=>{
+  const f=await fixture(t)
+  await f.send(follow)
+  await until(()=>f.prompts.length===1)
+  f.ptc()
+  f.finish('completed',[{type:'text',text:'PRIVATE_PTC_DRAFT'}],false)
+  f.mount()
+  await until(async()=>(await f.turns()).at(-1).status==='failed')
+  const row=(await f.turns()).at(-1)
+  assert.deepEqual([row.text,row.code,row.reply,row.runId],[follow.text,noReply,undefined,undefined])
+  assert.doesNotMatch(JSON.stringify(row),/PRIVATE_PTC/)
+  assert.equal(f.inspections.state,2)
+  assert.equal(f.inspections.history,1)
+  assert.equal(f.prompts.length,1)
+  assert.equal(f.starts.length,0)
+})
+
+test('an exact host PTC notice does not refuse a live owner tool, but a mixed public step stays private',async t=>{
+  const f=await fixture(t)
+  const sub=f.subscribe()
+  await f.send(follow)
+  await until(()=>f.prompts.length===1)
+  f.ptc()
+  assert.equal((await f.exec('ta_read_research',{runId:A})).report.kind,'published')
+  await f.arm()
+  f.finish('completed',[{type:'text',text:'照常发出经授权的答复'}])
+  assert.equal((await f.turns()).at(-1).reply,'照常发出经授权的答复')
+  await f.send({...follow,requestId:'followup-mixed-002'})
+  await until(()=>f.prompts.length===2)
+  await f.arm()
+  f.frame({type:'start',...f.position,attemptId:'mixed-step',revision:1})
+  f.ptc()
+  f.frame({type:'chunk',attemptId:'mixed-step',revision:2,index:0,chunk:{type:'text-delta',text:'PRIVATE_MIXED'}})
+  f.finish('completed',[{type:'text',text:'PRIVATE_MIXED'}])
+  assert.deepEqual([(await f.turns()).at(-1).code,(await f.turns()).at(-1).reply],[noReply,undefined])
+  assert.doesNotMatch(JSON.stringify(sub.values),/PRIVATE_/)
+
+  await f.send(future)
+  await until(()=>f.prompts.length===3)
+  f.ptc()
+  assert.equal((await f.exec('ta_enqueue_research',target)).queued,true)
+  f.finish()
+  assert.equal((await f.turns()).at(-1).status,'queued')
+  assert.equal(f.starts.length,0)
+})
+
+test('a genuine second owner input or a forged PTC marker does not acquire or settle the original RPC',async t=>{
+  const f=await fixture(t)
+  const extra=[
+    ()=>f.event('user/message',{role:'user',source:{kind:'user',rpcId:'second-native-owner'}}),
+    ()=>f.ptc({kind:'ptc-mode',rpcId:'pretended-rpc'}),
+    ()=>f.ptc({kind:'ptc-mode',principal:{kind:'owner'}}),
+    ()=>f.ptc({kind:'ptc-mode'},{surfaceOp:'replace'}),
+  ]
+  for(let n=0;n<extra.length;n++){
+    const post={...follow,requestId:'foreign-second-'+n}
+    await f.send(post)
+    await until(()=>f.prompts.length===n+1)
+    extra[n]()
+    await assert.rejects(f.exec('ta_read_research',{runId:A}),/No open owner message/)
+    f.finish('completed',[{type:'text',text:'PRIVATE_DRAFT'}],false)
+    const before=f.inspections.state
+    f.mount()
+    await until(()=>f.inspections.state===before+2)
+    // The turn ended with no reply attributable to this RPC: the row ends
+    // instead of waiting forever, and the private draft is never published.
+    await until(async()=>(await f.send(post)).turn.status==='failed')
+    const row=(await f.send(post)).turn
+    assert.equal(row.code,'CONVERSATION_ENDED_NO_CONFIRMED_REPLY')
+    assert.equal(row.reply,undefined)
+  }
+  assert.equal(f.prompts.length,4)
+  assert.equal(f.starts.length,0)
+})
+
+test('unconfirmed, pending and changing native states leave original rows untouched; unbound rows end',async t=>{
+  const f=await fixture(t)
+  await f.send(follow)
+  await until(()=>f.prompts.length===1)
+  f.ptc()
+  f.finish('completed',[{type:'text',text:'PRIVATE_DRAFT'}],false)
+  const realState=f.ctx.sessionController.state
+  const realProjections=f.ctx.sessionController.projections
+  for(const alter of [
+    state=>({...state,running:true}),
+    state=>({...state,queue:[{rpcId:'pending-owner'}]}),
+    state=>({...state,pendingInput:['approval']}),
+    (state,index)=>({...state,cursor:state.cursor+index}),
+  ]){
+    let samples=0
+    f.ctx.sessionController.state=async req=>alter(await realState(req),samples++)
+    f.mount()
+    await until(()=>samples>0)
+    await wait(12)
+    assert.equal((await f.send(follow)).turn.status,'thinking')
+  }
+  f.ctx.sessionController.state=realState
+  f.ctx.agents.get=()=>undefined
+  for(const alter of [
+    projection=>({...projection,asOfSeq:projection.asOfSeq-1}),
+    projection=>({...projection,values:{...projection.values,inbox:{'next-turn':[{id:'parked'}],'next-step':[]}}}),
+  ]){
+    const before=f.inspections.projections
+    f.ctx.sessionController.projections=async req=>alter(await realProjections(req))
+    f.mount()
+    await until(()=>f.inspections.projections>before)
+    assert.equal((await f.send(follow)).turn.status,'thinking')
+  }
+  assert.equal(f.prompts.length,1)
+  assert.equal(f.starts.length,0)
+  const unbound=await fixture(t)
+  const store=conversationStore(unbound.dir)
+  store.reserveSession()
+  store.submit(follow)
+  store.close()
+  unbound.mount()
+  await wait(15)
+  assert.equal(unbound.inspections.state,0)
+  // A session is bound before any prompt is sent, so an unbound row never
+  // reached the model and ends without being prompted.
+  const ended=(await unbound.send(follow)).turn
+  assert.equal(ended.status,'failed')
+  assert.equal(ended.code,'CONVERSATION_UNAVAILABLE')
+  assert.equal(unbound.prompts.length,0)
+})
+
+test('recover an unbound native id after an early create error, but never replace a bound session',async t=>{
+  const f=await fixture(t)
+  const original=f.ctx.sessionController.create
+  let firstId
+  f.ctx.sessionController.create=async({sessionId})=>{firstId=sessionId;throw Error('not created')}
+  f.ctx.sessionController.resolveAgent=async()=>({error:{code:'session/not-found'}})
+  await f.send(follow)
+  await until(async()=>(await f.turns()).at(-1).status==='failed')
+  f.ctx.sessionController.create=original
+  await f.send(future)
+  await until(()=>f.prompts.length===1)
+  assert.equal(f.prompts[0].sessionId,firstId)
+  f.finish('completed',[{type:'text',text:'可以。'}])
+  f.ctx.agents.get=()=>undefined
+  await f.send({...follow,requestId:'third-entry-00001'})
+  await until(async()=>(await f.turns()).at(-1).status==='failed')
+  assert.equal(f.creates.length,1)
+  assert.equal(f.prompts.length,1)
+})
+
+test('only owner public text streams; reconnect, replacement, and durable takeover keep one reply',async t=>{
+  const f=await fixture(t)
+  const first=f.subscribe()
+  assert.equal(first.res.status,200)
+  assert.deepEqual(first.values,[{}])
+  assert.equal(f.subscribe('guest').result.status,403)
+  await f.send(follow)
+  await until(()=>f.prompts.length===1)
+  const chunk=(attemptId,revision,index,kind,text,agent)=>f.frame({type:'chunk',attemptId,revision,index,
+    chunk:{type:kind,text,argumentsDelta:text}},agent)
+  f.frame({type:'start',...f.position,attemptId:'private',revision:1})
+  chunk('private',2,0,'text-delta','PRE_PUBLIC_SENTINEL')
+  chunk('private',3,1,'tool-call-delta','TOOL_ARGUMENT_SENTINEL')
+  assert.deepEqual(first.values,[{}])
+  await assert.rejects(f.exec('ta_respond',{text:'not allowed'}))
+  await f.arm([{type:'text',text:'PRE_PUBLIC_SENTINEL'}])
+  f.frame({type:'start',...f.position,attemptId:'approved',revision:4})
+  chunk('approved',5,0,'reasoning-delta','REASONING_SENTINEL')
+  chunk('approved',6,1,'text-delta','第一段')
+  assert.deepEqual(first.values.at(-1),{requestId:follow.requestId,text:'第一段'})
+  chunk('approved',7,2,'text-delta','和第二段')
+  assert.equal((await f.turns()).at(-1).status,'thinking')
+  assert.equal((await f.turns()).at(-1).reply,undefined)
+  const second=f.subscribe()
+  assert.deepEqual(second.values,[{requestId:follow.requestId,text:'第一段和第二段'}])
+  await until(()=>first.values.at(-1).text==='第一段和第二段')
+  // A private/session-forged frame and duplicate revision cannot modify the preview.
+  chunk('approved',8,3,'text-delta','FOREIGN_SENTINEL',{...f.agent})
+  chunk('approved',7,3,'text-delta','STALE_SENTINEL')
+  f.frame({type:'end',attemptId:'approved',revision:8,index:3,outcome:{kind:'committed',eventType:'assistant/attempt'}})
+  assert.deepEqual(first.values.at(-1),{})
+  f.frame({type:'start',...f.position,attemptId:'replacement',revision:9})
+  f.frame({type:'start',...f.position,attemptId:'approved',revision:4})
+  chunk('replacement',10,0,'text-delta','替换')
+  assert.deepEqual(first.values.at(-1),{requestId:follow.requestId,text:'替换'})
+  first.res.emit('close')
+  chunk('replacement',11,1,'text-delta','正文')
+  f.committed([{type:'reasoning',text:'FINAL_REASONING_SENTINEL'},{type:'text',text:'替换正文'}])
+  f.frame({type:'end',attemptId:'replacement',revision:12,index:2,outcome:{kind:'committed',eventType:'assistant/message'}})
+  f.finish()
+  assert.equal(f.masked,false)
+  assert.deepEqual(second.values.at(-1),{requestId:follow.requestId,settled:true})
+  assert.deepEqual(first.values.at(-1),{requestId:follow.requestId,text:'替换'})
+  assert.doesNotMatch(JSON.stringify([first.values,second.values]),/SENTINEL|replacement|approved/)
+  const replies=(await f.turns()).filter(row=>row.requestId===follow.requestId)
+  assert.equal(replies.length,1)
+  assert.equal(replies[0].reply,'替换正文')
+  assert.deepEqual(f.subscribe().values,[{}])
+})
+
+test('missing public permit, mixed tools, or interrupted public attempt never become durable replies',async t=>{
+  const f=await fixture(t)
+  const sub=f.subscribe()
+  await f.send(follow)
+  await until(()=>f.prompts.length===1)
+  f.finish('completed',[{type:'text',text:'UNAPPROVED_SENTINEL'}])
+  const one=(await f.turns()).at(-1)
+  assert.equal(one.status,'failed')
+  assert.equal(one.reply,undefined)
+  for(const [part,ending] of [['tool-call','completed'],['text','aborted']]){
+    await f.send({...follow,requestId:'extra-case-'+part})
+    await until(()=>f.prompts.length===(part==='tool-call'?2:3))
+    await f.arm()
+    f.frame({type:'start',...f.position,attemptId:'attempt',revision:1})
+    f.frame({type:'chunk',attemptId:'attempt',revision:2,index:0,chunk:{type:'text-delta',text:'在生成的正文'}})
+    assert.equal(sub.values.at(-1).text,'在生成的正文')
+    if(part==='tool-call')f.frame({type:'chunk',attemptId:'attempt',revision:3,index:1,
+      chunk:{type:'tool-call-delta',argumentsDelta:'TOOL_ARGUMENT_SENTINEL'}})
+    f.finish(ending,[{type:part,text:'UNFINISHED_SENTINEL'}])
+    assert.deepEqual(sub.values.at(-1),{})
+    assert.equal(f.masked,false)
+    assert.equal((await f.turns()).at(-1).reply,undefined)
+  }
+  assert.doesNotMatch(JSON.stringify(sub.values),/SENTINEL/)
+})
+
+test('a start that ended without any receipt ends the study instead of blocking the queue',async t=>{
+  const f=await fixture(t)
+  f.rows.delete(B)
+  f.service.start=async input=>{f.starts.push(input);throw Error('rejected before reservation')}
+  await f.send(future)
+  await until(()=>f.prompts.length===1)
+  await f.exec('ta_enqueue_research',target)
+  f.finish()
+  await until(async()=>(await f.turns()).at(-1).status==='failed')
+  assert.equal((await f.turns()).at(-1).code,'START_NOT_ADMITTED')
+  await wait(30)
+  assert.equal(f.starts.length,1)
+})
+
+test('the owner can abandon a study that needs reconciliation; nothing is relaunched',async t=>{
+  const f=await fixture(t)
+  f.rows.delete(B)
+  f.service.start=async input=>{f.starts.push(input);f.rows.set(C,{...input,runId:C,status:'starting'});throw Error('lost receipt')}
+  await f.send(future)
+  await until(()=>f.prompts.length===1)
+  await f.exec('ta_enqueue_research',target)
+  f.finish()
+  await until(async()=>(await f.turns()).at(-1).status==='reconciliation_needed')
+  const study=(await f.turns()).at(-1)
+  assert.equal((await f.send({action:'abandon',requestId:'missing-request-0001'})).status,409)
+  assert.equal((await f.send({action:'abandon',requestId:study.requestId},'peer')).status>=400,true)
+  const result=await f.send({action:'abandon',requestId:study.requestId})
+  assert.equal(result.turn.status,'failed')
+  assert.equal(result.turn.code,'ABANDONED_BY_OWNER')
+  assert.equal((await f.send({action:'abandon',requestId:study.requestId})).status,409)
+  await wait(30)
+  assert.equal(f.starts.length,1)
+})
+
+test('an older run whose coordinator is not loaded here does not hold up a new study',async t=>{
+  const f=await fixture(t)
+  f.service.rootActive=async()=>false
+  await f.send(future)
+  await until(()=>f.prompts.length===1)
+  await f.exec('ta_enqueue_research',target)
+  f.finish()
+  await until(()=>f.starts.length===1)
+  assert.equal(f.rows.get(B).status,'running')
+})
