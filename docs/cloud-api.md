@@ -110,7 +110,8 @@ purchase discount (`early_user_discount_percent`).
 Counting rules:
 
 - A stock counts once per Shanghai day, the first time any per-stock endpoint
-  (`/v1/daily` with `ts_code`, `/v1/fina_indicator`, `/v1/anns`, `/v1/news`) is
+  (`/v1/daily` with `ts_code`, `/v1/daily_basic`, `/v1/moneyflow`,
+  `/v1/fina_indicator`, `/v1/anns`, `/v1/news`) is
   called for it. Later calls for the same stock that day are free. One study
   therefore costs one unit, however many endpoints it touches.
 - `/v1/stock_basic`, `/v1/account`, `/v1/activate`, `/v1/login/*` and the whole-market list never count.
@@ -284,7 +285,51 @@ Fields: `datetime` (`YYYY-MM-DD HH:MM:SS`, required), `title` (required),
 `content` (optional; the plugin keeps 240 characters), `src` (optional source
 name). At most 20 rows, newest first. Strip HTML.
 
-### 6.5 `GET /v1/stock_basic`: names for matching questions
+### 6.5 `GET /v1/daily_basic`: valuation and turnover
+
+Tushare `daily_basic`, same fields and units, one row per trading day.
+
+| Param | Required | Meaning |
+| --- | --- | --- |
+| `ts_code` | yes | |
+| `start_date` | yes | `YYYYMMDD` (the plugin asks for 90 days) |
+| `end_date` | yes | Research date. Never a row after it. |
+
+Fields the plugin reads: `ts_code`, `trade_date` (required), and as available
+`close`, `turnover_rate`, `turnover_rate_f` (%), `volume_ratio`, `pe`, `pe_ttm`,
+`pb`, `ps_ttm`, `dv_ttm` (%), `total_mv`, `circ_mv` (万元). A missing or null
+`pe_ttm` means a loss; the plugin says so. Closed days only, as for `/v1/daily`.
+
+The plugin gives the fundamentals, market and macro analysts one line: the
+latest day's 市盈率 TTM, 市净率, 市销率 TTM, 股息率, 总市值, 流通市值, 换手率 and
+量比, and the range of 市盈率 TTM over the window.
+
+### 6.6 `GET /v1/moneyflow`: money flow by order size
+
+Tushare `moneyflow`, same fields and units, one row per trading day.
+
+| Param | Required | Meaning |
+| --- | --- | --- |
+| `ts_code` | yes | |
+| `start_date` | yes | `YYYYMMDD` (the plugin asks for 45 days, about 20 trading days) |
+| `end_date` | yes | Research date. Never a row after it. |
+
+Fields the plugin reads: `ts_code`, `trade_date` (required),
+`buy_sm_amount`, `sell_sm_amount`, `buy_md_amount`, `sell_md_amount`,
+`buy_lg_amount`, `sell_lg_amount`, `buy_elg_amount`, `sell_elg_amount` and
+`net_mf_amount`, all in 万元. Volumes (`*_vol`) may be sent and are ignored.
+
+The plugin gives the smart-money and volume-price analysts one line over the
+last 20 trading days: 主力 (large + extra-large) net, each size's net, total
+net, the last 5 days' 主力 net, and on how many days 主力 bought more than it
+sold.
+
+Both endpoints are optional for the plugin while the service rolls them out:
+a 404 that is not `NO_DATA`, or 403 `PLAN_REQUIRED`, becomes a named gap
+("估值（云端暂未提供）", "（当前套餐不含）") and does not mark the service as
+down. Once offered, they belong to every plan.
+
+### 6.7 `GET /v1/stock_basic`: names for matching questions
 
 Mirrors Tushare `stock_basic` for listed SH and SZ A shares. Fields:
 `ts_code`, `name`. This endpoint is free. The plugin calls it at most once a

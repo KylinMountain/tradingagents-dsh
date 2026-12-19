@@ -8,10 +8,10 @@ import { dayOf, shiftDay, validBaoSymbol, validDay } from './market-days.mjs'
 // nothing is named in a "gap" item instead of stopping the study. Results are
 // cached per symbol and research date. Imported packets still win.
 //
-// Item ids carry their kind (market-, fin-, notice-, news-, gap-) so each
-// analyst can be given the kinds it works with.
-const kinds=['fundamentals','announcements','news']
-const kindNames={market:'日线行情',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
+// Item ids carry their kind (market-, val-, flow-, fin-, notice-, news-,
+// gap-) so each analyst can be given the kinds it works with.
+const kinds=['valuation','moneyflow','fundamentals','announcements','news']
+const kindNames={market:'日线行情',valuation:'估值',moneyflow:'资金流向',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
 const freshMs=60*60_000
 const listMaxAgeMs=7*24*60*60_000
 const noticeDays=90, newsDays=30
@@ -44,6 +44,46 @@ export function marketSummary(chart) {
     '近 20 日日均成交 '+(vol20/1e4).toFixed(0)+' 万股，日均振幅 '+range20.toFixed(2)+'%',
   ].filter(Boolean)
   return {id:'market-'+last.date,publishedOn:last.date,summary:parts.join('；')+'。'}
+}
+
+const fixed=(value,digits=2)=>Number.isFinite(value)?value.toFixed(digits):undefined
+const wan=value=>Math.abs(value)>=1e4?(value/1e4).toFixed(2)+' 亿元':value.toFixed(0)+' 万元'
+const signedWan=value=>(value>=0?'+':'-')+wan(Math.abs(value))
+
+/** Valuation on the last trading day at or before the research date, and its recent range. */
+export function valuationItem(rows,source) {
+  const latest=rows[0]
+  if(!latest)return null
+  const facts=[
+    latest.peTtm!==undefined?'市盈率 TTM '+fixed(latest.peTtm):latest.pe!==undefined?'市盈率 '+fixed(latest.pe):'市盈率为负或无意义（亏损）',
+    latest.pb!==undefined&&'市净率 '+fixed(latest.pb),
+    latest.psTtm!==undefined&&'市销率 TTM '+fixed(latest.psTtm),
+    latest.dividendTtm!==undefined&&'股息率 TTM '+fixed(latest.dividendTtm)+'%',
+    latest.totalMv!==undefined&&'总市值 '+wan(latest.totalMv),
+    latest.circMv!==undefined&&'流通市值 '+wan(latest.circMv),
+    latest.turnover!==undefined&&'换手率 '+fixed(latest.turnover)+'%',
+    latest.volumeRatio!==undefined&&'量比 '+fixed(latest.volumeRatio),
+  ].filter(Boolean)
+  const pes=rows.map(r=>r.peTtm).filter(Number.isFinite)
+  const range=pes.length>=5?'；近 '+rows.length+' 个交易日市盈率 TTM 在 '+fixed(Math.min(...pes))+' 到 '+fixed(Math.max(...pes))+' 之间':''
+  return {id:'val-'+latest.date,publishedOn:latest.date,summary:'估值（'+latest.date+(source?'，'+source:'')+'）：'+facts.join('，')+range+'。'}
+}
+
+/** Net money flow by order size over the last 20 trading days, in plain amounts. */
+export function moneyflowItem(rows,source) {
+  const window=rows.slice(0,20).filter(r=>Number.isFinite(r.net)||Number.isFinite(r.large))
+  if(!window.length)return null
+  const sum=(list,f)=>list.reduce((a,r)=>a+(Number.isFinite(f(r))?f(r):0),0)
+  const main=r=>(r.large??0)+(r.extraLarge??0)
+  const facts=[
+    '主力（大单 + 特大单）净流入 '+signedWan(sum(window,main))+'，其中特大单 '+signedWan(sum(window,r=>r.extraLarge))+'、大单 '+signedWan(sum(window,r=>r.large)),
+    '中小单净流入 '+signedWan(sum(window,r=>(r.medium??0)+(r.small??0))),
+    window.some(r=>Number.isFinite(r.net))&&'全部净流入 '+signedWan(sum(window,r=>r.net)),
+    window.length>=5&&'最近 5 个交易日主力净流入 '+signedWan(sum(window.slice(0,5),main)),
+    '其中 '+window.filter(r=>main(r)>0).length+' 天主力净流入',
+  ].filter(Boolean)
+  return {id:'flow-'+window[0].date,publishedOn:window[0].date,
+    summary:'资金流向（近 '+window.length+' 个交易日，'+window.at(-1).date+' 至 '+window[0].date+(source?'，'+source:'')+'）：'+facts.join('；')+'。'}
 }
 
 function resultItem(row) {
@@ -83,6 +123,8 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
   async function fetchKinds({symbol,asOf},signal,onStep) {
     const out={}
     const jobs={
+      valuation:()=>source.valuation({symbol,asOf},signal),
+      moneyflow:()=>source.moneyflow({symbol,asOf},signal),
       fundamentals:()=>source.results({symbol,asOf},signal),
       announcements:()=>source.notices({symbol,asOf,days:noticeDays},signal),
       news:()=>source.news({symbol,asOf},signal),
@@ -93,7 +135,7 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
         // A source may say which provider answered (cloud or public fallback).
         const rows=Array.isArray(value)?value:value?.rows
         out[kind]={ok:true,rows:Array.isArray(rows)?rows:[],source:typeof value?.source==='string'?value.source:source.source}
-      }catch{out[kind]={ok:false,rows:[]}}
+      }catch(error){out[kind]={ok:false,rows:[],...(/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?{code:error.code}:{})}}
       onStep?.(kind,out[kind])
     }
     return out
@@ -131,14 +173,18 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
         .map(r=>({id:'notice-'+safeId(r.id),publishedOn:r.date,summary:clip('公告（'+r.date+(r.kind?'，'+r.kind:'')+'）：'+r.title,600)}))
       const news=(cached.kinds?.news?.rows??[]).filter(r=>r.date<=asOf&&r.date>=newsFrom).slice(0,maxNews)
         .map(r=>({id:'news-'+safeId(r.id),publishedOn:r.date,summary:clip('新闻（'+r.date+(r.source?'，'+r.source:'')+'）：'+r.title+(r.text?'。'+clip(r.text,240):''),600)}))
+      const kept=kind=>(cached.kinds?.[kind]?.rows??[]).filter(r=>r.date<=asOf)
+      const valuation=[valuationItem(kept('valuation'),cached.kinds?.valuation?.source)].filter(Boolean)
+      const flow=[moneyflowItem(kept('moneyflow'),cached.kinds?.moneyflow?.source)].filter(Boolean)
       const gaps=[]
-      for(const [kind,list] of [['fundamentals',results],['announcements',notices],['news',news]]){
+      const why=state=>state?.code==='CLOUD_NOT_OFFERED'?'（云端暂未提供）':state?.code==='CLOUD_PLAN_REQUIRED'?'（当前套餐不含）':'（来源暂时取不到）'
+      for(const [kind,list] of [['valuation',valuation],['moneyflow',flow],['fundamentals',results],['announcements',notices],['news',news]]){
         const state=cached.kinds?.[kind]
         items.push(...list)
         coverage[kind]=list.length?'available':'missing'
         const status=list.length?'ok':state?.ok?'none':'unavailable'
-        collection.push({kind,status,count:list.length,source:state?.source??source.source})
-        if(!list.length)gaps.push(kindNames[kind]+(status==='none'?'（这段时间没有）':'（来源暂时取不到）'))
+        collection.push({kind,status,count:list.length&&['valuation','moneyflow'].includes(kind)?kept(kind).length:list.length,source:state?.source??source.source})
+        if(!list.length)gaps.push(kindNames[kind]+(status==='none'?'（这段时间没有）':why(state)))
       }
       if(!market)gaps.unshift(kindNames.market+'（没有取到）')
       if(!items.length)return undefined
@@ -167,11 +213,11 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
 
 /** Evidence ids routed to each analyst by kind; other roles see everything. */
 const routes={
-  market_analyst:['market'],volume_price_analyst:['market'],smart_money_analyst:['market'],
-  fundamentals_analyst:['fin','notice'],news_analyst:['news','notice'],social_media_analyst:['news','notice'],
-  macro_analyst:['news','market','fin'],
+  market_analyst:['market','val'],volume_price_analyst:['market','flow'],smart_money_analyst:['flow','market'],
+  fundamentals_analyst:['fin','val','notice'],news_analyst:['news','notice'],social_media_analyst:['news','notice'],
+  macro_analyst:['news','market','fin','val'],
 }
-const kindOf=id=>/^(market|fin|notice|news|gap)-/.exec(id)?.[1]
+const kindOf=id=>/^(market|val|flow|fin|notice|news|gap)-/.exec(id)?.[1]
 export function evidenceFor(role,evidence) {
   // Only auto-gathered evidence has kinds; imported packets go to everyone.
   if(!Object.hasOwn(routes,role)||!evidence.every(item=>kindOf(item.id)))return evidence

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {activityLines,elapsed,toolLabel} from '../../src/ui/research-activity.ts'
+import {activityLines,elapsed,relayOf,seatName,toolLabel} from '../../src/ui/research-activity.ts'
 import type {TerminalRun} from '../../src/ui/terminal-model.ts'
 
 const label=(role:string)=>({market_analyst:'市场走势',bull_researcher:'多头研究'} as Record<string,string>)[role]??role
@@ -76,4 +76,24 @@ test('the report copies as Markdown with the stance first and the disclaimer las
   assert.ok(md.endsWith('仅为研究参考，不构成投资建议。'))
   assert.ok(!/买入|卖出|目标价|止损/.test(md))
   assert.equal(reportMarkdown(run(),label,s=>s),null)
+})
+
+test('the relay names who holds the baton now, in working order, and what it is doing',()=>{
+  const analysts=[{role:'market_analyst',status:'completed'},{role:'fundamentals_analyst',status:'pending'}]
+  const working=relayOf(run({analysts,live:{role:'bull_researcher',since:at,tools:[{name:'team_task_get',input:'',done:true},{name:'other_tool',input:'',done:false}]}}),label)
+  assert.deepEqual(working.seats.map(s=>s.role),['market_analyst','fundamentals_analyst','bull_researcher','bear_researcher','research_manager','trader','risk_judge'])
+  assert.deepEqual(working.seats.map(s=>s.state),['done','wait','live','wait','wait','wait','wait'])
+  assert.equal(working.current?.label,'多头研究员')
+  assert.equal(working.since,at)
+  assert.deepEqual(working.lines.map(l=>l.text),['已查看任务','正在调用 other_tool'])
+  assert.equal(working.gathering,false)
+  assert.equal(seatName('market_analyst',label),'市场走势分析师')
+  // Before any seat starts, the strip shows data being gathered, newest lines last.
+  const early=relayOf({runId:'ta-y',status:'running',stage:'analyst',symbol:'600000.SH',analysts:[{role:'market_analyst',status:'pending'}],timeline:[
+    {id:'1',kind:'reserved',at},{id:'2',kind:'evidence_collected',at,category:'valuation',outcome:'ok',count:58,source:'TradingAgents Cloud'}]},label)
+  assert.equal(early.gathering,true)
+  assert.equal(early.lines.at(-1)?.text,'取估值：58 条（TradingAgents Cloud）')
+  // A finished study has every seat done and nobody working.
+  const done=relayOf(run({status:'completed',analysts}),label)
+  assert.ok(done.finished&&done.seats.every(s=>s.state==='done')&&!done.current)
 })

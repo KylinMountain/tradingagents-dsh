@@ -69,6 +69,30 @@ export const terminalCss = `
   .report-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.report-head .badge{margin:0}
   .report-actions{margin-left:auto;display:flex;align-items:center;gap:6px}.report-actions button{font-size:12px;padding:4px 10px}
   .disclaimer{margin-top:14px;color:var(--muted);font-size:12px;text-align:center}
+  .relay{margin:4px 0 12px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+  .relay-track{--relay-done:0;position:relative;list-style:none;margin:0 0 10px;padding:0;display:flex;justify-content:space-between;gap:4px}
+  .relay-track::before,.relay-track::after{content:"";position:absolute;left:16px;right:16px;top:50%;height:2px;border-radius:2px;transform:translateY(-50%)}
+  .relay-track::before{background:var(--line)}
+  .relay-track::after{background:var(--accent);right:auto;width:calc((100% - 32px) * var(--relay-done));transition:width .6s cubic-bezier(.2,.7,.2,1)}
+  .relay-seat{position:relative;z-index:1;display:grid;place-items:center}
+  .relay-dot{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--surface);border:1.5px solid var(--line);color:var(--muted);transition:border-color .3s,color .3s,background .3s,transform .3s}
+  .relay-dot svg,.relay-dot .role-icon svg{width:16px;height:16px}
+  .relay-dot .role-icon{display:grid;place-items:center}
+  .relay-seat[data-state=done] .relay-dot{border-color:var(--accent);color:var(--accent)}
+  .relay-seat[data-state=live] .relay-dot{border-color:var(--accent);background:var(--accent);color:var(--surface);transform:scale(1.12);animation:ta-breathe 1.8s ease-in-out infinite}
+  .relay-goal[data-state=done] .relay-dot{background:var(--accent);color:var(--surface);animation:ta-pop .5s cubic-bezier(.2,.7,.2,1.4)}
+  .relay-now{position:relative;min-height:22px}
+  .relay-line{margin:0;animation:ta-rise .35s ease-out}
+  .relay-line strong{font-weight:600;color:var(--ink);margin-right:2px}
+  .relay-live-dot{display:inline-block;width:7px;height:7px;margin-right:8px;border-radius:50%;background:var(--accent);vertical-align:2px;animation:ta-pulse 1.4s ease-in-out infinite}
+  .relay-steps{list-style:none;margin:6px 0 0;padding:0 0 0 15px;display:grid;gap:3px;color:var(--muted);font-size:13px}
+  .relay-steps li{animation:ta-rise .35s ease-out both}
+  .relay-steps li::before{content:"·";margin-right:6px}
+  .relay-handoff{position:absolute;right:0;top:-2px;margin:0;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--accent);animation:ta-handoff 2.4s ease-in-out forwards;pointer-events:none}
+  .relay-handoff i{width:22px;height:2px;background:currentColor;position:relative;border-radius:2px}
+  .relay-handoff i::after{content:"";position:absolute;right:-1px;top:-3px;border:4px solid transparent;border-left-color:currentColor;border-right:0}
+  .relay[data-finished] .relay-track::after{width:calc(100% - 32px)}
+  .finished{animation:ta-rise .5s ease-out}
   .activity-head{display:flex;align-items:center;gap:8px}
   .link-button{border:0;background:transparent;color:var(--accent);padding:0 2px;font-size:12px;margin-left:auto}
   .activity-live{border:1px solid var(--line);border-radius:12px;padding:10px 14px;background:var(--surface)}
@@ -146,6 +170,10 @@ export const terminalCss = `
 @keyframes ta-active-stage{0%,100%{box-shadow:inset 3px 0 var(--accent)}50%{box-shadow:inset 1px 0 var(--accent)}}
 @keyframes ta-stage-spinner{to{transform:rotate(1turn)}}
 @keyframes ta-pulse{0%,100%{opacity:1}50%{opacity:.45}}
+@keyframes ta-breathe{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 45%,transparent)}50%{box-shadow:0 0 0 7px color-mix(in srgb,var(--accent) 0%,transparent)}}
+@keyframes ta-rise{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@keyframes ta-pop{0%{transform:scale(.7)}60%{transform:scale(1.18)}100%{transform:scale(1)}}
+@keyframes ta-handoff{0%{opacity:0;transform:translateX(-8px)}15%,75%{opacity:1;transform:none}100%{opacity:0;transform:translateX(8px)}}
 @keyframes ta-rail{from{opacity:0;transform:translateX(10px)}to{opacity:1;transform:none}}
 @keyframes ta-sheet{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @keyframes ta-detail{from{opacity:.2;transform:translateY(4px)}to{opacity:1;transform:none}}

@@ -93,7 +93,7 @@ test('analyst seats: every seat is described and limited seats say why',async()=
   const {defaultAnalystIds}=await import('../../src/research/catalog.mts')
   assert.deepEqual(Object.keys(analystInfo).sort(),[...defaultAnalystIds].sort())
   assert.deepEqual(Object.entries(analystInfo).filter(([,v])=>v.limit).map(([k])=>k).sort(),
-    ['macro_analyst','smart_money_analyst','social_media_analyst'])
+    ['macro_analyst','social_media_analyst'])
   assert.deepEqual(parseAnalysts({selected:['news_analyst','x-bad','other'],all:['news_analyst','market_analyst'],saved:true}),
     {selected:['news_analyst'],all:['news_analyst','market_analyst'],saved:true})
   assert.deepEqual(parseAnalysts(null),{selected:[],all:[],saved:false})

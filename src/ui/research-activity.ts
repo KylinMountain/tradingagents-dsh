@@ -5,7 +5,7 @@ export type ActivityLine = Readonly<{
   tools?:readonly {name:string; input:string; done:boolean}[];
 }>
 
-const kindNames:Record<string,string>={market:'日线行情',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
+const kindNames:Record<string,string>={market:'日线行情',valuation:'估值',moneyflow:'资金流向',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
 export const stanceNames:Record<string,string>={bullish:'偏多',neutral:'中性',bearish:'偏空'}
 export const disclaimer='仅为研究参考，不构成投资建议。'
 const cloudNotes:Record<string,string>={
@@ -95,4 +95,45 @@ export function reportMarkdown(run:TerminalRun,label:(role:string)=>string,outco
   if(gaps.length)lines.push('本次研究缺少：'+gaps.join('、')+'。','')
   lines.push('---','',disclaimer)
   return lines.join('\n')
+}
+
+export type RelaySeat={role:string;label:string;state:'done'|'live'|'wait'}
+export type Relay={seats:RelaySeat[];current?:RelaySeat;gathering:boolean;finished:boolean;since?:string;
+  lines:{id:string;text:string}[]}
+const teamAfterAnalysts=['bull_researcher','bear_researcher','research_manager','trader','risk_judge']
+const seatTitles:Record<string,string>={bull_researcher:'多头研究员',bear_researcher:'空头研究员',research_manager:'研究总监',trader:'交易员',risk_judge:'风控'}
+const analystRole=(role:string)=>role.endsWith('_analyst')
+/** What a seat is called in the relay line: an analyst by its field, the rest by their job. */
+export function seatName(role:string,label:(role:string)=>string){
+  return Object.hasOwn(seatTitles,role)?seatTitles[role]:analystRole(role)?label(role)+'分析师':label(role)
+}
+
+/**
+ * The study as a relay: each seat in the order it works, which one holds the
+ * baton now, and the newest few things it did. Data gathering comes first.
+ */
+export function relayOf(run:TerminalRun,label:(role:string)=>string):Relay{
+  const last=new Map<string,string>()
+  for(const e of run.timeline??[])if(e.role&&(e.kind==='role_claimed'||e.kind==='role_published'))last.set(e.role,e.kind)
+  const analysts=(run.analysts??[]).map(a=>a.role)
+  const order=[...analysts,...teamAfterAnalysts.filter(r=>!analysts.includes(r))]
+  const finished=run.status==='completed'
+  const liveRole=run.live?.role
+  const seats:RelaySeat[]=order.map(role=>{
+    const roster=run.analysts?.find(a=>a.role===role)
+    const state=finished?'done':role===liveRole?'live'
+      :roster?.status==='completed'||last.get(role)==='role_published'?'done'
+      :last.get(role)==='role_claimed'||roster&&['running','in_progress'].includes(roster.status)?'live':'wait'
+    return {role,label:seatName(role,label),state}
+  })
+  const current=seats.find(s=>s.role===liveRole)??seats.find(s=>s.state==='live')
+  const started=seats.some(s=>s.state!=='wait')
+  const gathering=!finished&&!started&&['queued','running','in_progress','accepted','starting'].includes(run.status)
+  const lines:{id:string;text:string}[]=[]
+  if(gathering){
+    for(const line of activityLines(run,label))if(line.id!=='live')lines.push({id:line.id,text:line.text})
+  }else if(current&&run.live?.role===current.role){
+    run.live.tools.forEach((call,i)=>lines.push({id:'tool-'+i+'-'+call.name,text:(call.done?'已':'正在')+(Object.hasOwn(toolNames,call.name)?toolNames[call.name]:'调用 '+call.name)}))
+  }
+  return {seats,current,gathering,finished,since:current?run.live?.since:undefined,lines:lines.slice(-3)}
 }

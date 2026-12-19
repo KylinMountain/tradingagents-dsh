@@ -17,8 +17,12 @@ async function fixture(t,{now='2026-03-10T02:00:00Z'}={}) {
       {period:'2025-09-30',published:'2025-10-30',revenue:5e9,revenueYoY:12.5,profit:8e8,profitYoY:-3.2,eps:0.42,roe:6.1,grossMargin:31.2},
       {period:'2025-12-31',published:'2026-04-20',revenue:7e9,profit:1e9},
     ],notices:[{id:'AN1',date:'2026-03-02',title:'关于回购股份的公告',kind:'重大事项'},{id:'AN0',date:'2025-10-01',title:'太早的公告'}],
-    news:'down'}
+    news:'down',
+    valuation:[{date:'2026-03-10',peTtm:99},{date:'2026-03-06',peTtm:30.5,pb:4.2,totalMv:2.5e7,turnover:0.8}],
+    flow:[{date:'2026-03-06',small:-100,medium:-50,large:300,extraLarge:500,net:650}]}
   const source={source:'TradingAgents Cloud',configured:()=>true,
+    async valuation(){calls.push('valuation');return state.valuation},
+    async moneyflow(){calls.push('moneyflow');return state.flow},
     async results(){calls.push('results');return state.results},
     async notices(){calls.push('notices');return state.notices},
     async news(){calls.push('news');if(state.news==='down')throw Error('down');return state.news},
@@ -42,13 +46,15 @@ test('the price summary states what the pinned bars show',()=>{
 test('a study gathers each kind, names what is missing, and never looks past its date',async t=>{
   const f=await fixture(t)
   const got=await f.cache.collect({symbol:'600000.SH',asOf:'2026-03-09',chart})
-  assert.deepEqual(got.items.map(i=>i.id),['market-'+day(69),'fin-2025-09-30','notice-AN1','gap-2026-03-09'])
-  assert.match(got.items[1].summary,/^2025 年三季报（截至 2025-09-30，2025-10-30 披露）：营业总收入 50\.00 亿元，同比 \+12\.50%；归母净利润 8\.00 亿元，同比 -3\.20%/)
-  assert.equal(got.items[2].summary,'公告（2026-03-02，重大事项）：关于回购股份的公告')
+  assert.deepEqual(got.items.map(i=>i.id),['market-'+day(69),'val-2026-03-06','flow-2026-03-06','fin-2025-09-30','notice-AN1','gap-2026-03-09'])
+  assert.equal(got.items[1].summary,'估值（2026-03-06，TradingAgents Cloud）：市盈率 TTM 30.50，市净率 4.20，总市值 2500.00 亿元，换手率 0.80%。')
+  assert.match(got.items[2].summary,/主力（大单 \+ 特大单）净流入 \+800 万元/)
+  assert.match(got.items[3].summary,/^2025 年三季报（截至 2025-09-30，2025-10-30 披露）：营业总收入 50\.00 亿元，同比 \+12\.50%；归母净利润 8\.00 亿元，同比 -3\.20%/)
+  assert.equal(got.items[4].summary,'公告（2026-03-02，重大事项）：关于回购股份的公告')
   assert.match(got.items.at(-1).summary,/本次没有新闻（来源暂时取不到）/)
-  assert.deepEqual(got.coverage,{market:'available',fundamentals:'available',announcements:'available',news:'missing'})
+  assert.deepEqual(got.coverage,{market:'available',valuation:'available',moneyflow:'available',fundamentals:'available',announcements:'available',news:'missing'})
   assert.deepEqual(got.collection.map(c=>[c.kind,c.status,c.count]),
-    [['market','ok',70],['fundamentals','ok',1],['announcements','ok',1],['news','unavailable',0]])
+    [['market','ok',70],['valuation','ok',1],['moneyflow','ok',1],['fundamentals','ok',1],['announcements','ok',1],['news','unavailable',0]])
   assert.match(got.version,/^auto-[0-9a-f]{32}$/)
   // Fresh cache: no second fetch.
   const calls=f.calls.length
@@ -71,10 +77,10 @@ test('a study gathers each kind, names what is missing, and never looks past its
 
 test('nothing gathered means no study; stock names refresh in the background',async t=>{
   const f=await fixture(t)
-  f.state.results=[];f.state.notices=[];f.state.news=[]
+  f.state.results=[];f.state.notices=[];f.state.news=[];f.state.valuation=[];f.state.flow=[]
   assert.equal(await f.cache.collect({symbol:'600001.SH',asOf:'2026-03-09',chart:null}),undefined)
   const partial=await f.cache.collect({symbol:'600002.SH',asOf:'2026-03-09',chart})
-  assert.match(partial.items.at(-1).summary,/财务业绩（这段时间没有）、公司公告（这段时间没有）、新闻（这段时间没有）/)
+  assert.match(partial.items.at(-1).summary,/估值（这段时间没有）、资金流向（这段时间没有）、财务业绩（这段时间没有）、公司公告（这段时间没有）、新闻（这段时间没有）/)
   assert.equal(await f.cache.collect({symbol:'830799.BJ',asOf:'2026-03-09',chart}),undefined)
   assert.deepEqual(await f.cache.stockRows(),[])
   await new Promise(r=>setTimeout(r,20))

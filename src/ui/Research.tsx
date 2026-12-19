@@ -5,7 +5,7 @@ import {historyDisplayState,researchPhaseIsRunning,researchRunIsSettled} from '.
 import type {TerminalHost, TerminalRun, TerminalProduct, TerminalRunSummary} from './terminal-model'
 import {useResearch} from './useResearch'
 import {unreadableStudy,unreadableStudyMessage} from './conversation'
-import {activityLines,disclaimer,missingKinds,reportMarkdown,stanceNames,toolLabel} from './research-activity'
+import {activityLines,disclaimer,elapsed,missingKinds,relayOf,reportMarkdown,stanceNames,toolLabel} from './research-activity'
 
 const stages = [
   { id: 'analyst', name: '资料分析' },
@@ -140,6 +140,61 @@ function Progress({run,open}:{run:TerminalRun;open:boolean}){
     :<details className="receipts"><summary>研究过程 · {lines.length} 步</summary>{list}</details>
 }
 
+
+/**
+ * The study as a relay in the conversation: which seat holds the baton, what
+ * it is doing now, and a short hand-off when it passes to the next seat.
+ * Motion is CSS only and stops under prefers-reduced-motion.
+ */
+function RelayStrip({run,running}:{run:TerminalRun;running:boolean}){
+  const relay=relayOf(run,roleName)
+  const key=relay.gathering?'gathering':relay.current?.role??(relay.finished?'report':'')
+  const previous=useRef(key)
+  const [handoff,setHandoff]=useState<{from:string;to:string;n:number}|null>(null)
+  useEffect(()=>{
+    const from=previous.current
+    previous.current=key
+    if(!key||from===key||!from)return
+    const name=(k:string)=>k==='gathering'?'取资料':k==='report'?'报告':relay.seats.find(s=>s.role===k)?.label??k
+    setHandoff(h=>({from:name(from),to:name(key),n:(h?.n??0)+1}))
+    const timer=setTimeout(()=>setHandoff(null),2400)
+    return ()=>clearTimeout(timer)
+  },[key])
+  const [now,setNow]=useState(()=>Date.now())
+  useEffect(()=>{
+    if(!running)return
+    const timer=setInterval(()=>setNow(Date.now()),1000)
+    return ()=>clearInterval(timer)
+  },[running])
+  if(!relay.seats.length||!running&&!relay.finished)return null
+  const doneCount=relay.seats.filter(s=>s.state==='done').length
+  const time=elapsed(relay.since,now)
+  return <section className="relay" aria-label="研究接力" data-finished={relay.finished||undefined}>
+    <ol className="relay-track" style={{'--relay-done':doneCount/relay.seats.length} as React.CSSProperties}>
+      <li className="relay-seat" data-state={relay.gathering?'live':'done'} title="取资料">
+        <span className="relay-dot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Zm0 0v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" fill="none" stroke="currentColor" strokeWidth="1.7"/></svg></span>
+        <span className="sr-only">取资料{relay.gathering?'（进行中）':'（完成）'}</span>
+      </li>
+      {relay.seats.map(seat=><li key={seat.role} className="relay-seat" data-state={seat.state} title={seat.label}>
+        <span className="relay-dot"><RoleIcon role={seat.role}/></span>
+        <span className="sr-only">{seat.label}{seat.state==='done'?'（完成）':seat.state==='live'?'（进行中）':'（等待）'}</span>
+      </li>)}
+      <li className="relay-seat relay-goal" data-state={relay.finished?'done':'wait'} title="研究报告">
+        <span className="relay-dot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/></svg></span>
+        <span className="sr-only">研究报告</span>
+      </li>
+    </ol>
+    <div className="relay-now" role="status" aria-live="polite">
+      {handoff&&<p className="relay-handoff" key={handoff.n}><span>{handoff.from}</span><i aria-hidden="true"/><span>{handoff.to}</span></p>}
+      {relay.finished?<p className="relay-line" key="done"><strong>研究完成</strong>，各位的结论已汇成下面的报告。</p>
+        :relay.gathering?<p className="relay-line" key="gathering"><span className="relay-live-dot" aria-hidden="true"/><strong>正在取资料</strong>：行情、财报、估值、资金流向、公告和新闻</p>
+        :relay.current?<p className="relay-line" key={relay.current.role}><span className="relay-live-dot" aria-hidden="true"/><strong>{relay.current.label}</strong>正在研究{time?<span className="muted"> · 已用 {time}</span>:'…'}</p>
+        :<p className="relay-line" key="between"><span className="relay-live-dot" aria-hidden="true"/>正在交给下一位…</p>}
+      {!relay.finished&&!!relay.lines.length&&<ul className="relay-steps">{relay.lines.map(line=><li key={line.id}>{line.text}</li>)}</ul>}
+    </div>
+  </section>
+}
+
 export function ResearchCard({host,runId,status,rail,open,fresh}:{
   host:TerminalHost;runId:string;status:string;rail:Detail|null;open:OpenDetail;fresh:boolean
 }){
@@ -162,6 +217,7 @@ export function ResearchCard({host,runId,status,rail,open,fresh}:{
       </span>
     </div>
     {error&&<p role="status" className="muted">{error}</p>}
+    <RelayStrip run={run} running={running}/>
     <MarketPreview run={run}/>
     <nav className="phases" aria-label="研究阶段">
       {stages.map((stage,i)=>{

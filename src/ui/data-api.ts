@@ -22,13 +22,13 @@ const str=(v:unknown):v is string=>typeof v==='string'
 const statuses=['saved','unchanged','historical_duplicate','failed']
 // What each analyst seat is given by the automatic evidence, and what it lacks.
 export const analystInfo:Readonly<Record<string,{label:string;data:string;limit?:string}>>={
-  market_analyst:{label:'市场走势',data:'日线行情'},
-  volume_price_analyst:{label:'量价关系',data:'日线行情'},
-  fundamentals_analyst:{label:'基本面',data:'财务业绩、公司公告'},
+  market_analyst:{label:'市场走势',data:'日线行情、估值'},
+  volume_price_analyst:{label:'量价关系',data:'日线行情、资金流向'},
+  fundamentals_analyst:{label:'基本面',data:'财务业绩、估值、公司公告'},
   news_analyst:{label:'新闻',data:'新闻、公司公告'},
-  smart_money_analyst:{label:'资金动向',data:'日线行情',limit:'没有资金流数据源，只能从日线的量价推断。'},
+  smart_money_analyst:{label:'资金动向',data:'资金流向、日线行情'},
   social_media_analyst:{label:'舆情',data:'新闻、公司公告',limit:'没有股吧、社交媒体数据源，只能从新闻和公告推断。'},
-  macro_analyst:{label:'宏观与行业',data:'日线行情、财务业绩、新闻',limit:'没有专门的宏观和行业数据。'},
+  macro_analyst:{label:'宏观与行业',data:'日线行情、估值、财务业绩、新闻',limit:'没有专门的宏观和行业数据。'},
 }
 const analystPattern=/^[a-z_]{1,40}$/
 // The purchase page lives on the data service; open only its own https page.

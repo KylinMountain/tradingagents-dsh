@@ -114,7 +114,7 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
   const restCodes=['CLOUD_QUOTA_EXHAUSTED','CLOUD_AUTH_FAILED','CLOUD_DEVICE_LIMIT']
   const resting=()=>restCodes.includes(status.code)&&clock()-Date.parse(status.at)<cooldownMs
   /** One call: the service's error codes become ours; quota headers are kept. */
-  async function call(method,path,{params={},json,bearer,signal,rest=true,signIn=false}={}) {
+  async function call(method,path,{params={},json,bearer,signal,rest=true,signIn=false,optional=false}={}) {
     if(!url)throw Object.assign(Error('CLOUD_NOT_CONFIGURED'),{code:'CLOUD_NOT_CONFIGURED'})
     // After a refused key or a spent quota, do not ask again for a while.
     if(rest&&resting())throw Object.assign(Error(status.code),{code:status.code})
@@ -140,6 +140,10 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
       const value=Number(response.headers.get(name))
       if(response.headers.has(name)&&Number.isSafeInteger(value)&&value>=0)quota[field]=value
     }
+    // An endpoint this service does not offer yet, or not on this plan, is
+    // a gap in one kind of evidence, not a problem with the service.
+    if(optional&&(response.status===404&&body?.code!=='NO_DATA'||response.status===403&&body?.code==='PLAN_REQUIRED'))
+      throw Object.assign(Error('Not offered'),{code:response.status===404?'CLOUD_NOT_OFFERED':'CLOUD_PLAN_REQUIRED'})
     if(response.status===403&&body?.code==='PLAN_REQUIRED')throw fail('CLOUD_PLAN_REQUIRED',quota)
     if(response.status===403&&body?.code==='DEVICE_LIMIT')throw fail('CLOUD_DEVICE_LIMIT')
     if(response.status===401||response.status===403)throw fail('CLOUD_AUTH_FAILED')
@@ -176,8 +180,8 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
     async signedIn(){return !!(await loadSaved())},
     status:()=>status,
     account:()=>account,
-    async get(path,params,signal) {
-      const result=await call('GET',path,{params,signal})
+    async get(path,params,signal,{optional=false}={}) {
+      const result=await call('GET',path,{params,signal,optional})
       if(result.noData)return []
       try{return tableRows(result.body)}catch{throw fail('CLOUD_UNAVAILABLE')}
     },
@@ -285,6 +289,29 @@ export function cloudEvidence(client) {
       return tag(rows.flatMap(r=>{
         const date=typeof r.datetime==='string'?r.datetime.slice(0,10):undefined, title=plain(r.title)
         return validDay(date)&&title&&date<=asOf?[{id:shortHash(r.datetime+title),date,title,source:plain(r.src)||undefined,text:plain(r.content)}]:[]
+      }).sort((a,b)=>b.date.localeCompare(a.date)))
+    },
+    /** Tushare daily_basic: valuation and turnover per trading day. */
+    async valuation({symbol,asOf,days=90},signal) {
+      const begin=dayOf(Date.parse(asOf)-days*86_400_000)
+      const rows=await client.get('/v1/daily_basic',{ts_code:symbol,start_date:compact(begin),end_date:compact(asOf)},signal,{optional:true})
+      return tag(rows.flatMap(r=>{
+        const date=dashed(r.trade_date)
+        if(!date||date>asOf||r.ts_code!==symbol)return []
+        return [{date,close:num(r.close),turnover:num(r.turnover_rate),turnoverFree:num(r.turnover_rate_f),volumeRatio:num(r.volume_ratio),
+          pe:num(r.pe),peTtm:num(r.pe_ttm),pb:num(r.pb),psTtm:num(r.ps_ttm),dividendTtm:num(r.dv_ttm),
+          totalMv:num(r.total_mv),circMv:num(r.circ_mv)}]
+      }).sort((a,b)=>b.date.localeCompare(a.date)))
+    },
+    /** Tushare moneyflow: buys and sells by order size per trading day, amounts in 万元. */
+    async moneyflow({symbol,asOf,days=45},signal) {
+      const begin=dayOf(Date.parse(asOf)-days*86_400_000)
+      const rows=await client.get('/v1/moneyflow',{ts_code:symbol,start_date:compact(begin),end_date:compact(asOf)},signal,{optional:true})
+      return tag(rows.flatMap(r=>{
+        const date=dashed(r.trade_date)
+        if(!date||date>asOf||r.ts_code!==symbol)return []
+        const net=size=>{const b=num(r['buy_'+size+'_amount']),s=num(r['sell_'+size+'_amount']);return b!==undefined&&s!==undefined?b-s:undefined}
+        return [{date,small:net('sm'),medium:net('md'),large:net('lg'),extraLarge:net('elg'),net:num(r.net_mf_amount)}]
       }).sort((a,b)=>b.date.localeCompare(a.date)))
     },
     async stocks(signal) {
