@@ -12,7 +12,7 @@ npm run build
 npm run pack:check
 bundle_dir="$(mktemp -d)"
 npm --cache "$bundle_dir/npm-cache" pack --offline --ignore-scripts --pack-destination "$bundle_dir"
-bundle="$bundle_dir/tradingagents-dsh-terminal-0.1.0.tgz"
+bundle="$bundle_dir/tradingagents-dsh-0.1.0.tgz"
 
 # Keep the same fresh home for add and launch. Do not point this at a real profile.
 test_home="$(mktemp -d)"

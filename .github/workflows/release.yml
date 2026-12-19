@@ -3,7 +3,9 @@ name: Release
 # Releases page. The tag sets the version: the workflow builds, tests and
 # packs the plugin as that version and attaches the npm tarball that
 # `dsh plugin add` installs, and its SHA-256, to the release (creating the
-# release when there is none yet). Running twice for one tag is safe.
+# release when there is none yet). When the repository has an NPM_TOKEN
+# secret it also publishes that version to npm as tradingagents-dsh, once.
+# Running twice for one tag is safe.
 # "Run workflow" with a tag rebuilds an existing release with this
 # workflow, for a tag made before a fix here.
 on:
@@ -27,6 +29,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      id-token: write
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
@@ -59,7 +62,7 @@ jobs:
           mkdir -p dist
           npm pack --offline --ignore-scripts --pack-destination dist
           cd dist
-          file="tradingagents-dsh-terminal-$VERSION.tgz"
+          file="tradingagents-dsh-$VERSION.tgz"
           test -f "$file"
           sha256sum "$file" > "$file.sha256"
           cat "$file.sha256"
@@ -67,16 +70,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          file="dist/tradingagents-dsh-terminal-$VERSION.tgz"
+          file="dist/tradingagents-dsh-$VERSION.tgz"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" "$file" "$file.sha256" --repo "$GITHUB_REPOSITORY" --clobber
             exit 0
           fi
           prerelease=""
           case "$VERSION" in *-*) prerelease="--prerelease" ;; esac
-          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/tradingagents-dsh-terminal-$VERSION.tgz"
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/tradingagents-dsh-$VERSION.tgz"
           {
             echo "Install into a DSH Web profile:"
+            echo
+            echo '```sh'
+            echo "dsh plugin --profile web add tradingagents-dsh@$VERSION"
+            echo '```'
+            echo
+            echo "Or from this release's file:"
             echo
             echo '```sh'
             echo "dsh plugin --profile web add $url"
@@ -87,3 +96,20 @@ jobs:
           gh release create "$TAG" "$file" "$file.sha256" \
             --repo "$GITHUB_REPOSITORY" --title "$TAG" --verify-tag $prerelease \
             --notes-file dist/notes.md
+      - name: Publish to npm
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "No NPM_TOKEN secret: skipping npm publish."
+            exit 0
+          fi
+          if npm view "tradingagents-dsh@$VERSION" version >/dev/null 2>&1; then
+            echo "tradingagents-dsh@$VERSION is already on npm: skipping."
+            exit 0
+          fi
+          printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$RUNNER_TEMP/.npmrc"
+          dist_tag=latest
+          case "$VERSION" in *-*) dist_tag=next ;; esac
+          NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/.npmrc" npm publish "dist/tradingagents-dsh-$VERSION.tgz" \
+            --provenance --access public --tag "$dist_tag"
