@@ -78,7 +78,7 @@ Rules:
   several keys: one from the first purchase, one per plugin login, and more
   made on the account page. Revoking a key on the account page signs that
   computer out.
-- **Devices per account:** 专业版 3, 旗舰版 5. A key used on a new device binds
+- **Devices per account:** 专业版 3. A key used on a new device binds
   it. Pasting a key (`/v1/activate`) on one device too many is refused with
   `DEVICE_LIMIT`; 登录 / 恢复购买 instead frees the device that was used least
   recently, because a buyer who moved computers must not be locked out.
@@ -94,12 +94,14 @@ Rules:
 | --- | --- | --- | --- | --- | --- | --- |
 | `free` | 免费 | any device without a key | 5 per device | no (`PLAN_REQUIRED`) | 1 | free |
 | `promo` | 限时免费 | any device without a key, while the free period is on | 50 per device | no | 1 | free |
-| `pro` | 专业版 | accounts with a paid plan | 200 per account | yes | 3 | 9.9 元 the first month, then 39.9 元 a month, same quota |
-| `max` | 旗舰版 | accounts with a paid plan | 1000 per account | yes | 5 | 99 元 a month |
+| `pro` | 专业版 | accounts with a paid plan | 200 per account | yes | 3 | 9.9 元 the first month (尝鲜), then 39.9 元 a month, same quota |
 
 The service owns these numbers (`config/plans.json`) and reports them in
-headers and `/v1/account`. The plugin names `free`, `promo`, `pro` and `max`
-itself and otherwise shows `plan_name`, or the id. During a free period
+headers and `/v1/account`. Only `pro` is sold for now. A higher plan, `max`
+(旗舰版), is held back until there is more content to offer; it is not on the
+purchase page, and the plugin shows nothing for it unless an account already
+has it, in which case it names it 旗舰版. The plugin names `free`, `promo`, `pro`
+and `max` itself and otherwise shows `plan_name`, or the id. During a free period
 nobody gets less than the promo allowance, and buying is closed
 (`purchasable: false`), so the plugin hides 升级套餐. Devices that used the
 service during the free period are marked `early_user` and may get a first

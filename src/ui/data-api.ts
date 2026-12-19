@@ -40,6 +40,7 @@ function safeUpgrade(value:unknown){
       url.pathname.endsWith('/upgrade')&&!url.username&&!url.password?url.href:undefined
   }catch{return undefined}
 }
+// max (旗舰版) is not sold for now; it is named only so an account that has it reads right.
 const planNames:Record<string,string>={free:'免费',pro:'专业版',max:'旗舰版',promo:'限时免费'}
 export const planName=(plan:string|undefined,name?:string)=>name?name:!plan?'':Object.hasOwn(planNames,plan)?planNames[plan]:plan
 const email=(v:unknown)=>str(v)&&v.length<=254&&/^[^\s@<>"]+@[^\s@<>"]+$/.test(v)?v:undefined
