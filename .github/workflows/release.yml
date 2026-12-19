@@ -1,12 +1,19 @@
 name: Release
-# Push a tag like v0.1.0 (matching "version" in package.json). This builds,
-# tests and packs the plugin, then creates a GitHub Release with the npm
-# tarball that `dsh plugin add` installs, and its SHA-256.
+# Either push a tag like v0.1.0 (matching "version" in package.json), or
+# publish a release for that tag on GitHub's Releases page. This builds,
+# tests and packs the plugin, then attaches the npm tarball that
+# `dsh plugin add` installs, and its SHA-256, to the release (creating the
+# release when there is none yet). Running twice for one tag is safe.
 on:
   push:
     tags: ['v*']
+  release:
+    types: [published]
 permissions:
   contents: read
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -42,11 +49,15 @@ jobs:
           test -f "$file"
           sha256sum "$file" > "$file.sha256"
           cat "$file.sha256"
-      - name: Create GitHub Release
+      - name: Create or update the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           file="dist/tradingagents-dsh-terminal-$VERSION.tgz"
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$file" "$file.sha256" --repo "$GITHUB_REPOSITORY" --clobber
+            exit 0
+          fi
           prerelease=""
           case "$VERSION" in *-*) prerelease="--prerelease" ;; esac
           url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/tradingagents-dsh-terminal-$VERSION.tgz"
