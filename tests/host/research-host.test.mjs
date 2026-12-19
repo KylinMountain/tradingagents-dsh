@@ -601,6 +601,9 @@ test('whole-market sync stays off until the owner sets it, runs once a weekday a
   const manual=await data.change({action:'market_sync'})
   assert.equal(manual.marketSync.running,true)
   await new Promise(r=>setTimeout(r,20));release()
+  // Let the manual run write its result before the directory is removed.
+  for(let i=0;i<100&&(await data.view()).marketSync.running;i++)await new Promise(r=>setTimeout(r,10))
+  assert.equal((await data.view()).marketSync.last.trigger,'manual')
   const unavailable=createDataStore({dataDirectory:dir},{configured:()=>true,source:'Imported',canSnapshot:()=>false})
   assert.equal((await unavailable.change({action:'market_sync'})).code,'MARKET_SYNC_UNAVAILABLE')
   assert.equal((await unavailable.change({action:'market_schedule',enabled:true,time:'17:00'})).code,'MARKET_SYNC_UNAVAILABLE')
