@@ -140,8 +140,9 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
       const value=Number(response.headers.get(name))
       if(response.headers.has(name)&&Number.isSafeInteger(value)&&value>=0)quota[field]=value
     }
-    // An endpoint this service does not offer yet, or not on this plan, is
-    // a gap in one kind of evidence, not a problem with the service.
+    // An endpoint this service does not offer (404 NOT_ENABLED, or any 404
+    // that is not NO_DATA) or not on this plan is a gap in one kind of
+    // evidence, not a problem with the service.
     if(optional&&(response.status===404&&body?.code!=='NO_DATA'||response.status===403&&body?.code==='PLAN_REQUIRED'))
       throw Object.assign(Error('Not offered'),{code:response.status===404?'CLOUD_NOT_OFFERED':'CLOUD_PLAN_REQUIRED'})
     if(response.status===403&&body?.code==='PLAN_REQUIRED')throw fail('CLOUD_PLAN_REQUIRED',quota)
@@ -277,7 +278,7 @@ export function cloudEvidence(client) {
     },
     async notices({symbol,asOf,days=90},signal) {
       const begin=dayOf(Date.parse(asOf)-days*86_400_000)
-      const rows=await client.get('/v1/anns',{ts_code:symbol,start_date:compact(begin),end_date:compact(asOf)},signal)
+      const rows=await client.get('/v1/anns',{ts_code:symbol,start_date:compact(begin),end_date:compact(asOf)},signal,{optional:true})
       return tag(rows.flatMap(r=>{
         const date=dashed(r.ann_date), title=plain(r.title)
         return date&&title&&date<=asOf?[{id:shortHash(typeof r.url==='string'&&r.url?r.url:symbol+date+title),date,title,kind:plain(r.ann_type)||undefined}]:[]
@@ -285,7 +286,7 @@ export function cloudEvidence(client) {
     },
     async news({symbol,asOf},signal) {
       const begin=dayOf(Date.parse(asOf)-30*86_400_000)
-      const rows=await client.get('/v1/news',{ts_code:symbol,start_date:compact(begin),end_date:compact(asOf)},signal)
+      const rows=await client.get('/v1/news',{ts_code:symbol,start_date:compact(begin),end_date:compact(asOf)},signal,{optional:true})
       return tag(rows.flatMap(r=>{
         const date=typeof r.datetime==='string'?r.datetime.slice(0,10):undefined, title=plain(r.title)
         return validDay(date)&&title&&date<=asOf?[{id:shortHash(r.datetime+title),date,title,source:plain(r.src)||undefined,text:plain(r.content)}]:[]

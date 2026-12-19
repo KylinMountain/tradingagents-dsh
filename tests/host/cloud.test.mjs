@@ -151,6 +151,24 @@ test('valuation and money flow follow Tushare daily_basic and moneyflow; an endp
   assert.notEqual(client.status().code,'CLOUD_UNAVAILABLE')
 })
 
+test('announcements and news turned off on the service are a named gap; the study still runs and the service is not marked down',async t=>{
+  const f=await fakeCloud(t,url=>{
+    if(['/v1/anns','/v1/news'].includes(url.pathname))return [404,{code:'NOT_ENABLED',msg:'off'}]
+    if(url.pathname==='/v1/fina_indicator')return [200,table(['ts_code','ann_date','end_date','total_revenue'],[['600000.SH','20251030','20250930',5e9]])]
+    return [404,{code:'NO_DATA'}]
+  })
+  const client=cloudClient({url:f.url,directory:f.dir})
+  const source=cloudEvidence(client)
+  await assert.rejects(source.notices({symbol:'600000.SH',asOf:'2026-03-09'}),{code:'CLOUD_NOT_OFFERED'})
+  await assert.rejects(source.news({symbol:'600000.SH',asOf:'2026-03-09'}),{code:'CLOUD_NOT_OFFERED'})
+  const chart={source:cloudSource,adjustment:'unadjusted',bars:[{date:'2026-03-05',open:1,high:1,low:1,close:1,volume:1},{date:'2026-03-06',open:1,high:1,low:1,close:1,volume:1}]}
+  const got=await autoEvidence({directory:f.dir,source}).collect({symbol:'600000.SH',asOf:'2026-03-09',chart})
+  assert.ok(got.items.some(i=>i.id==='fin-2025-09-30'))
+  assert.match(got.items.at(-1).summary,/公司公告（云端暂未提供）、新闻（云端暂未提供）/)
+  assert.deepEqual(got.coverage,{market:'available',valuation:'missing',moneyflow:'missing',fundamentals:'available',announcements:'missing',news:'missing'})
+  assert.equal(client.status().state,'ok')
+})
+
 test('cloud evidence follows Tushare fields and never looks past the research date',async t=>{
   const f=await fakeCloud(t,url=>{
     switch(url.pathname){

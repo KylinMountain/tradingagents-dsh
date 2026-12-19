@@ -137,6 +137,7 @@ protects the service; it is not a quota.
 | HTTP | `code` | When | Plugin behaviour |
 | --- | --- | --- | --- |
 | 404 | `NO_DATA` | Valid request, nothing in that window (suspended, before listing, no announcements). | Treated as an empty answer, not a failure. |
+| 404 | `NOT_ENABLED` | This deployment does not serve the endpoint (announcements and news are off by default; see 6.3 and 6.4). | That kind of evidence is a named gap ("公司公告（云端暂未提供）"); the study runs and the service is not marked down. |
 | 401 | `AUTH_FAILED` | Key unknown, revoked, or its account's plan has ended. | Stops the study: "登录已失效", and asks the owner to sign out and in again. Waits 10 minutes before asking again. |
 | 403 | `DEVICE_LIMIT` | The key's account already uses its maximum number of devices. Body has `account_url`. | Stops the study and suggests 登录 / 恢复购买, which frees a device. Waits 10 minutes before asking again. |
 | 403 | `PLAN_REQUIRED` | The plan does not include this endpoint (whole-market list on `free`). | Shows the upgrade hint. |
@@ -257,6 +258,9 @@ Rules:
 
 ### 6.3 `GET /v1/anns`: announcements
 
+Off by default: announcements will come from a source of our own later.
+Until a deployment turns it on, answer 404 with `NOT_ENABLED`.
+
 Mirrors Tushare `anns_d`, which needs its own Tushare permission.
 
 | Param | Required | Meaning |
@@ -270,6 +274,9 @@ Fields: `ts_code`, `ann_date` (`YYYYMMDD`, required), `title` (required),
 for example 重大事项), `rec_time` (optional). At most 100 rows, newest first.
 
 ### 6.4 `GET /v1/news`: news about one stock
+
+Off by default, like 6.3: answer 404 with `NOT_ENABLED` until a deployment
+turns it on.
 
 Tushare `news` cannot filter by stock. The service filters it: it matches the
 stock's code or name in `title` and `content` from Tushare `news` (sources such
@@ -324,8 +331,9 @@ last 20 trading days: 主力 (large + extra-large) net, each size's net, total
 net, the last 5 days' 主力 net, and on how many days 主力 bought more than it
 sold.
 
-Both endpoints are optional for the plugin while the service rolls them out:
-a 404 that is not `NO_DATA`, or 403 `PLAN_REQUIRED`, becomes a named gap
+These two, and `/v1/anns` and `/v1/news`, are optional for the plugin: a 404
+`NOT_ENABLED` (or any 404 that is not `NO_DATA`), or 403 `PLAN_REQUIRED`,
+becomes a named gap
 ("估值（云端暂未提供）", "（当前套餐不含）") and does not mark the service as
 down. Once offered, they belong to every plan.
 
