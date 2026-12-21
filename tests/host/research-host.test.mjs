@@ -1060,6 +1060,49 @@ test('every seat is told what it is there to do',async t=>{
   assert.match(f.prompts[f.started.findIndex(a=>a.role==='trader')],/state the research view that follows from the research director's synthesis/)
 })
 
+test('the data route serves the boards of the day and a board\'s members from the cloud, to the owner',async t=>{
+  const {ctx,config}=await fixture(t)
+  let route, now=Date.parse('2026-12-21T12:00:00Z'), fails
+  const calls=[]
+  const head={trade_date:'20261221',sessions:20,board_kind:'concept',board_as_of:'20260921'}
+  const cloud={configured:()=>true,status:()=>undefined,async get(path,params,signal,options){
+    calls.push([path,params,options])
+    if(fails)throw Object.assign(Error('x'),{code:fails})
+    if(path==='/v1/boards')return [{...head,board:'固态电池',brd_count:120,brd_median_ret_20d:9.6}]
+    if(params.board==='固态电池')return [{...head,board:'固态电池',ts_code:'300750.SZ',name:'宁德时代',ret_20d:-8.18,rank_20d:118}]
+    return []
+  }}
+  ctx.webServer={register(r){if(r.path.endsWith('/data'))route=r}}
+  mountResearchRoute(ctx,{...config,clock:()=>now},undefined,undefined,undefined,cloud)
+  async function get(query,principal={kind:'owner'}){
+    const req={method:'GET',url:'/api/tradingagents/data'+query,headers:{}}
+    const res={writeHead(status){this.status=status},end(str){this.body=JSON.parse(str)}}
+    await route.handler(req,res,principal&&{principal})
+    return res
+  }
+  const list=await get('?boards=1')
+  assert.equal(list.status,200)
+  assert.deepEqual([list.body.boards.date,list.body.boards.kind,list.body.boards.asOf,list.body.boards.boards.map(b=>[b.name,b.count,b.median20])],
+    ['2026-12-21','concept','2026-09-21',[['固态电池',120,9.6]]])
+  assert.deepEqual(calls[0].slice(0,2),['/v1/boards',{end_date:calls[0][1].end_date}])
+  assert.match(calls[0][1].end_date,/^\d{8}$/)
+  const members=await get('?board='+encodeURIComponent('固态电池'))
+  assert.deepEqual([members.status,members.body.board.board.name,members.body.board.members],
+    [200,'固态电池',[{symbol:'300750.SZ',name:'宁德时代',ret20:-8.18,rank20:118}]])
+  // A board the service does not summarise is null, not an error; a repeat within five minutes asks nothing.
+  assert.deepEqual((await get('?board='+encodeURIComponent('没有'))).body,{ok:true,board:null})
+  const asked=calls.length
+  await get('?boards=1');await get('?board='+encodeURIComponent('固态电池'))
+  assert.equal(calls.length,asked)
+  // The cloud's refusal is passed on with its code; a bad name is refused before asking.
+  fails='CLOUD_QUOTA_EXHAUSTED'
+  const refused=await get('?board='+encodeURIComponent('新的'))
+  assert.deepEqual([refused.status,refused.body],[503,{ok:false,code:'CLOUD_QUOTA_EXHAUSTED'}])
+  assert.equal((await get('?board=')).status,422)
+  assert.equal((await get('?board='+'长'.repeat(41))).status,422)
+  assert.equal((await get('?boards=1',{kind:'guest'})).status,403)
+})
+
 test('the data route serves the watchlist to the owner and leaves other actions to the data store',async t=>{
   const {ctx,config}=await fixture(t)
   let route

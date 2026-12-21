@@ -306,6 +306,35 @@ The list is served on the data route to the owner only: `GET ?watchlist=1`,
 and `POST` with `{"action":"watch","symbol"|"query"}`,
 `{"action":"unwatch","symbol"}` or `{"action":"watch_check","symbol"}`.
 
+### Boards
+
+**板块** in the header opens the boards of the last closed session, as the data
+service summarises them (protocol §6.9 and §6.10): 同花顺 concept boards when
+the service holds their members, industries otherwise. The line under the
+title says which, the session, the window, and the date the membership is of.
+
+Each board shows the median move of its members that day, over 5 sessions and
+over the window, and the sum of their 主力 net over 5 sessions; under the name,
+how many members traded, the share that rose, how many rose 9.8% or more, and
+the member whose net is the largest in size. The list can be ordered by any of
+the four figures and filtered by name; the first 60 are shown until asked for
+all.
+
+A board opens to its members that traded, ordered by their return over the
+window, each with the day's move, the 5-session and window returns, its rank
+in the board, its 主力 net, PE and PB. **研究** sends "分析一下 …" to the
+conversation, as typing it would; **加自选** adds the stock to the watchlist.
+
+Everything on the panel is a count, a median, a rank or a sum of what already
+happened. It marks no board or stock as one to buy and says nothing about what
+comes next; current membership is applied to past sessions, as the evidence
+items say. The requests spend no unit of the data quota, and the Host asks the
+service at most every five minutes. Without a configured data service, or on
+a day it has no summary, the panel says so.
+
+The panel reads the owner-only data route: `GET /api/tradingagents/data?boards=1`
+and `?board=<name>`.
+
 ### Research progress
 
 While a study runs, its card shows each step as it happens: the daily bars and

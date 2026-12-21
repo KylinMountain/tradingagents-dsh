@@ -163,6 +163,22 @@ export const terminalCss = `
   .watch-findings li{padding-left:10px;border-left:2px solid var(--line)}.watch-findings small{display:block;font-size:11px}
   .watch-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}.watch-actions button{font-size:12px;padding:4px 10px}
   .watch-actions button[data-primary]{background:var(--accent);color:var(--paper);border-color:transparent}
+  .board-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 6px}.board-bar [role=group]{display:flex;gap:4px}
+  .board-bar button{font-size:12px;padding:4px 10px;border-radius:999px}.board-bar button[aria-pressed=true]{background:var(--picked);color:var(--accent);border-color:transparent;font-weight:550}
+  .board-bar label{flex:1;min-width:110px}.board-bar input{width:100%;font-size:13px}
+  .board-table{display:grid;font-variant-numeric:tabular-nums}
+  .board-head,.board-row,.board-member{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.35fr);gap:3px 4px;align-items:baseline;text-align:right;white-space:nowrap}
+  .board-head{font-size:11px;color:var(--muted);padding:6px 2px;border-bottom:1px solid var(--line)}.board-head span:first-child{display:none}
+  .board-name{grid-column:1/-1}
+  .board-row{border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;padding:9px 2px;font-size:13px;color:inherit;cursor:pointer;width:100%}
+  .board-row:hover,.board-row:focus-visible{background:var(--picked)}
+  .board-member{border-bottom:1px solid var(--line);padding:9px 2px;font-size:13px}
+  .board-name{text-align:left;min-width:0;display:grid;gap:2px}.board-name strong{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .board-name small{font-size:11px;color:var(--muted);font-weight:400;line-height:1.45;white-space:normal}
+  .board-table [data-tone=up]{color:var(--up)}.board-table [data-tone=down]{color:var(--down)}
+  .board-actions{grid-column:1/-1;display:flex;gap:6px;align-items:center;justify-content:flex-start}.board-actions button{font-size:12px;padding:3px 10px}
+  .board-actions small{font-size:12px;color:var(--muted)}
+  .board-back{margin:0 0 2px}.board-title{font-size:20px;margin:0 0 6px}
   .sheet-shade{display:none}
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;border:0}
 }

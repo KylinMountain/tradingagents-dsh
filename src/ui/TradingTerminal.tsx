@@ -174,6 +174,8 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
           onClick={e=>rail?.kind==='history'?closeRail():open({kind:'history'},e.currentTarget)}>历史研究</button>
         <button type="button" disabled={!host||forbidden} className="history-toggle" aria-expanded={rail?.kind==='watchlist'}
           onClick={e=>rail?.kind==='watchlist'?closeRail():open({kind:'watchlist'},e.currentTarget)}>自选股</button>
+        <button type="button" disabled={!host||forbidden} className="history-toggle" aria-expanded={rail?.kind==='boards'}
+          onClick={e=>rail?.kind==='boards'?closeRail():open({kind:'boards'},e.currentTarget)}>板块</button>
         <button type="button" disabled={!host||forbidden} className="history-toggle" aria-expanded={rail?.kind==='briefs'}
           onClick={e=>rail?.kind==='briefs'?closeRail():open({kind:'briefs'},e.currentTarget)}>今日资讯</button>
         <button type="button" ref={dataHeader} onClick={e=>openData(e.currentTarget)}>设置</button>

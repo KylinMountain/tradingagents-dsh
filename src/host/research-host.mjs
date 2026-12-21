@@ -6,7 +6,7 @@ import { createWatchlist, watchActions } from './watchlist.mjs'
 import { mountConversationRoute } from './conversation.mjs'
 import { dayOf, shiftDay, standardClose, validBaoSymbol } from './market-days.mjs'
 import { evidenceFor as routeEvidence } from './auto-evidence.mjs'
-import { briefRows } from './cloud.mjs'
+import { boardMemberRows, boardRows, briefRows } from './cloud.mjs'
 
 export const researchPath = '/api/tradingagents/research'
 export const stockResolverPath = researchPath+'/resolve'
@@ -357,7 +357,8 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
   // Owner's choice wins; then the operator's selectedAnalysts; then all seats.
   const chosenAnalysts=db=>analystIds.filter(id=>(validAnalysts(db.analysts)?db.analysts
     :validAnalysts(config.selectedAnalysts)?config.selectedAnalysts:defaultAnalysts).includes(id))
-  let briefCache
+  let briefCache, boardCache
+  const memberCache=new Map()
   // Bull/bear rounds for the next study: owner's choice, then the operator's
   // debateRounds, then one round (two turns), the quicker default.
   const validRounds=v=>v===1||v===2
@@ -465,6 +466,27 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
       const rows=briefRows(await cloud.get('/v1/news_briefs',{limit:8},signal,{optional:true}))
       briefCache={at:clock(),rows}
       return rows
+    },
+    /**
+     * Every board at the last closed session, and one board's members: the
+     * service's statistics, read at most every five minutes. null when the
+     * service has none for the day.
+     */
+    async boards(signal){
+      if(!cloud?.configured?.())return null
+      if(boardCache&&clock()-boardCache.at<300_000)return boardCache.view
+      const view=boardRows(await cloud.get('/v1/boards',{end_date:shanghaiToday().replaceAll('-','')},signal,{optional:true}))
+      boardCache={at:clock(),view}
+      return view
+    },
+    async boardMembers(name,signal){
+      if(!cloud?.configured?.())return null
+      const cached=memberCache.get(name)
+      if(cached&&clock()-cached.at<300_000)return cached.view
+      const view=boardMemberRows(await cloud.get('/v1/board_members',{board:name,end_date:shanghaiToday().replaceAll('-','')},signal,{optional:true}))
+      if(memberCache.size>=40)memberCache.delete(memberCache.keys().next().value)
+      memberCache.set(name,{at:clock(),view})
+      return view
     },
     /** Bull/bear debate rounds for the next study. */
     async debateRounds(){
@@ -1269,6 +1291,15 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud) {
         if(params.size===1&&params.get('briefs')==='1'){
           try{return respond(res,200,{ok:true,briefs:await data.briefs(AbortSignal.timeout(20_000))})}
           catch(error){return respond(res,503,{ok:false,code:/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'CLOUD_UNAVAILABLE'})}
+        }
+        // The boards of the day and one board's members: the service's statistics, as it sends them.
+        if(params.size===1&&(params.get('boards')==='1'||params.has('board'))){
+          const name=params.get('board')
+          if(name!==null&&!/^[^\u0000-\u001f]{1,40}$/.test(name))return respond(res,422,{ok:false,code:'INVALID_INPUT'})
+          try{
+            return respond(res,200,name===null?{ok:true,boards:await data.boards(AbortSignal.timeout(30_000))}
+              :{ok:true,board:await data.boardMembers(name,AbortSignal.timeout(30_000))})
+          }catch(error){return respond(res,503,{ok:false,code:/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'CLOUD_UNAVAILABLE'})}
         }
         if(params.size===1&&params.get('watchlist')==='1'){
           const result=await watchlist.view()

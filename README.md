@@ -25,6 +25,7 @@ Name a stock in plain language. A team of agents reads the evidence, argues both
 | ⏱️ **As deep as you need** | **快速**: the research director alone reads the evidence. **标准** (default): analysts, bull and bear, the director, one reviewer. **完整**: adds a trader and a three-way risk review, fifteen seats in all. |
 | 🧾 **Evidence you can trace** | Every claim points back to the evidence it used, and a figure that evidence does not state is marked. A study pins its evidence when it starts, so later updates never rewrite a finished report. |
 | 👀 **Watch what you follow** | Keep a list of stocks under **自选股**. One click checks what was published since each stock's last study (reports, announcements, news) and how far the price has moved, so you know which ones are worth studying again. |
+| 🧭 **See where the market is moving** | **板块** lists every concept board of the day (同花顺概念 when the service holds them, industries otherwise) by how its members moved over 20 and 5 sessions and that day, with the 主力 net. Open a board for its members, then start a study or add one to 自选股. Statistics of what happened, not a list of what to buy. |
 | 🛡️ **Research only** | Views are stated as 偏多, 中性 or 偏空 with their basis and risks. No orders, no price targets, no position sizes. Not investment advice. |
 
 ## How it works
