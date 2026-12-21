@@ -669,3 +669,18 @@ test('an older run whose coordinator is not loaded here does not hold up a new s
   await until(()=>f.starts.length===1)
   assert.equal(f.rows.get(B).status,'running')
 })
+
+test('after the owner switches DSH to another authorized model, the conversation follows it',async t=>{
+  const f=await fixture(t)
+  const selects=[]
+  const create=f.ctx.sessionController.create
+  f.ctx.sessionController.create=async p=>{
+    const result=await create(p)
+    let current={provider:'old-route',model:'old-model'}
+    f.agent.model={current:()=>current,select(next){selects.push(next);current=next}}
+    return result
+  }
+  assert.equal((await f.send(follow)).turn.status,'thinking')
+  await until(()=>f.prompts.length===1)
+  assert.deepEqual(selects,[{provider:'local-fixture',model:'fixture'}])
+})

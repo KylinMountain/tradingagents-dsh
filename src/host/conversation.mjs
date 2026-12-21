@@ -322,10 +322,14 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
     if(!bound)store.bind(id)
     const text=await foregroundPrompt(service,store,store.byRpc(rpcId))
     const selected=ctx.agentDefaultModel.currentSelection(),actual=agent.model.current()
-    if(!actual||!selected||actual.provider!==selected.provider||actual.model!==selected.model||!await authorizeModel(ctx,config)){
+    if(!selected||!await authorizeModel(ctx,config)){
       store.endTurn(rpcId,'failed',null,'AUTHORIZED_MODEL_UNAVAILABLE')
       return
     }
+    // The conversation outlives model changes. When the owner has switched DSH
+    // to another authorized route, the conversation follows it from this turn.
+    if(!actual||actual.provider!==selected.provider||actual.model!==selected.model)
+      agent.model.select({provider:selected.provider,model:selected.model})
     stop.signal.throwIfAborted()
     try{
       const result=await ctx.sessionController.prompt({sessionId:id,requestId:rpcId,mode:'queue',content:[{type:'text',text}]},stop.signal)
