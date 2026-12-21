@@ -50,6 +50,65 @@ test('shows only explicitly published phase products with known authorized evide
   assert.deepEqual((await api.read('run-one'))?.products?.map(item=>item.text),['已验内容'])
 })
 
+test('claims and the figure check are shown only when whole; a malformed one never hides the product',async()=>{
+  const product={kind:'published',stage:'analyst',title:'Report',text:'观点',evidenceIds:['E1','E2']}
+  const claims=[{text:'市盈率 21.35',evidenceIds:['E1']},{text:'毛利率 80%',evidenceIds:['E2','E1']}]
+  const audit={figures:2,unverified:[{part:'claim',index:1,figure:'80%'}]}
+  const api=createTerminalHost(async()=>read({ok:true,view:{
+    runId:'run-one',status:'in_progress',stage:'research',evidence:[{id:'E1',summary:'a'},{id:'E2',summary:'b'}],
+    products:[{...product,claims,audit},
+      {...product,claims:[claims[0],{text:'引用了别的研究的证据',evidenceIds:['OTHER']}],audit:{figures:1,unverified:[{part:'footnote',figure:'1%'}]}},
+      {...product,claims:[],audit:{figures:-1,unverified:[]}},product],
+  }}))
+  const [whole,bad,empty,plain]=(await api.read('run-one'))!.products!
+  assert.deepEqual(whole.claims,claims)
+  assert.deepEqual(whole.audit,audit)
+  for(const item of [bad,empty,plain]){
+    assert.equal(item.text,'观点')
+    assert.equal(item.claims,undefined)
+    assert.equal(item.audit,undefined)
+  }
+})
+
+test('a standard report is the director\'s view and the reviewer\'s verdict; a quick one the view alone',async()=>{
+  const evidence=[{id:'E1',summary:'a'}]
+  const view={kind:'published',stage:'trader',role:'research_manager',id:'trader:1:0:research_manager',title:'t',text:'观点',revision:1,evidenceIds:['E1'],
+    stance:'bullish',basis:['依据'],risks:['风险']}
+  const verdict={kind:'published',stage:'risk',role:'reviewer',id:'risk:1:0:reviewer',title:'t',text:'通过',revision:1,evidenceIds:['E1']}
+  const base={runId:'run-one',status:'completed',stage:'complete',evidence}
+  const read=async(view:object)=>(await createTerminalHost(async()=>new Response(JSON.stringify({ok:true,view}))).read('run-one'))!
+  const standard=await read({...base,mode:'standard',outcome:'approved_for_research',products:[view,verdict],
+    report:{kind:'published',outcome:'approved_for_research',proposal:view,risk:verdict}})
+  assert.equal(standard.mode,'standard')
+  assert.equal(standard.report?.proposal?.stance,'bullish')
+  assert.equal(standard.report?.risk?.role,'reviewer')
+  assert.equal(standard.report?.synthesis,undefined)
+  const quick=await read({...base,mode:'quick',outcome:'unreviewed',products:[view],report:{kind:'published',outcome:'unreviewed',proposal:view}})
+  assert.equal(quick.mode,'quick')
+  assert.equal(quick.report?.proposal?.text,'观点')
+  // A study that concluded no direction: the points without a stance are still the report.
+  const {stance:_,...points}=view
+  const plain=await read({...base,mode:'standard',outcome:'approved_for_research',products:[points,verdict],
+    report:{kind:'published',outcome:'approved_for_research',proposal:points,risk:verdict}})
+  assert.deepEqual([plain.report?.proposal?.stance,plain.report?.proposal?.basis,plain.report?.proposal?.risks],[undefined,['依据'],['风险']])
+  assert.equal(plain.products[0].stance,undefined)
+  // Points that are not whole make no report.
+  const broken={...points,basis:[]}
+  assert.equal((await read({...base,mode:'quick',outcome:'unreviewed',products:[broken],report:{kind:'published',outcome:'unreviewed',proposal:broken}})).report,null)
+  assert.equal(quick.report?.risk,undefined)
+  // A standard report needs its verdict; a quick one cannot claim a review; the view must be a published product.
+  for(const bad of [
+    {...base,mode:'standard',outcome:'approved_for_research',products:[view],report:{kind:'published',outcome:'approved_for_research',proposal:view}},
+    {...base,mode:'quick',outcome:'approved_for_research',products:[view],report:{kind:'published',outcome:'approved_for_research',proposal:view}},
+    {...base,mode:'quick',outcome:'unreviewed',products:[view,verdict],report:{kind:'published',outcome:'unreviewed',proposal:view,risk:verdict}},
+    {...base,mode:'quick',outcome:'unreviewed',products:[],report:{kind:'published',outcome:'unreviewed',proposal:view}},
+    {...base,mode:'standard',outcome:'approved_for_research',products:[view,{...verdict,role:'risk_judge'}],
+      report:{kind:'published',outcome:'approved_for_research',proposal:view,risk:{...verdict,role:'risk_judge'}}},
+    // Without a mode it is a full study, which needs the synthesis and the judge.
+    {...base,outcome:'approved_for_research',products:[view,verdict],report:{kind:'published',outcome:'approved_for_research',proposal:view,risk:verdict}},
+  ])assert.equal((await read(bad)).report,null)
+})
+
 test('decoded host list and read promote only matching fresh history status',async()=>{
   const queued={runId:'r1',rootSessionId:'root1',status:'queued'}
   const api=createTerminalHost(async(url)=>String(url).endsWith('?runId=r1')

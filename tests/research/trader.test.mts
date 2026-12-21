@@ -31,6 +31,18 @@ test('Trader returns an inert version-bound artifact with no data, broker or ord
   assert(Object.isFrozen(copyReport) && Object.isFrozen(copyReport.ref) && Object.isFrozen(copyReport.evidenceIds))
 })
 
+test('a study that concludes no direction takes the points without a stance, and refuses one', () => {
+  const { stance: _, ...plain } = fixture
+  const view = validateResearchProposal(plain, { ...scope, noStance: true })
+  assert.deepEqual(view, plain)
+  assert.equal(Object.hasOwn(view, 'stance'), false)
+  assert.throws(() => validateResearchProposal(fixture, { ...scope, noStance: true }), /fields/)
+  // and a study that states one still needs it
+  assert.throws(() => validateResearchProposal(plain, scope), /fields/)
+  assert.throws(() => validateResearchProposal(plain, { ...scope, noStance: false }), /fields/)
+  assert.throws(() => validateResearchProposal({ ...plain, basis: [] }, { ...scope, noStance: true }), /basis and risks/)
+})
+
 test('requires current revision, evidence snapshot and run identity', () => {
   const revisedRef = { ...ref, revision: 2 }
   assert.throws(() => validateResearchProposal(fixture, { ...scope, revision: 2 }), /current/)

@@ -248,6 +248,45 @@ export function cloudBarProvider(client) {
   }
 }
 
+/**
+ * Every board at one session (protocol 6.9), as the service orders them: the
+ * strongest over the window first. Statistics of what happened, nothing
+ * about what to buy. Percentages in percent, 主力 net in 万元.
+ */
+export function boardRows(rows){
+  const list=Array.isArray(rows)?rows:[], first=list[0], date=dashed(first?.trade_date)
+  if(!date)return null
+  const seen=new Set()
+  const boards=list.flatMap(r=>{
+    const name=plain(r?.board).slice(0,40), count=num(r?.brd_count)
+    if(!name||seen.has(name)||r.trade_date!==first.trade_date||!Number.isFinite(count))return []
+    seen.add(name)
+    const n=key=>num(r[key])
+    return [{name,code:plain(r.board_code)||undefined,count,upPct:n('brd_up_pct'),medianPct:n('brd_median_pct_chg'),upBig:n('brd_up_big'),
+      median5:n('brd_median_ret_5d'),median20:n('brd_median_ret_20d'),rank5:n('brd_rank_5d'),rank20:n('brd_rank_20d'),
+      mainNet5:n('brd_main_net_5d'),mainRank:n('brd_main_net_rank_5d'),mainUp:n('brd_main_net_up'),mainCount:n('brd_main_net_count'),
+      mainTop:n('brd_main_net_top'),mainTopName:plain(r.brd_main_net_top_name).slice(0,20)||undefined,
+      peMedian:n('brd_pe_ttm_median'),pbMedian:n('brd_pb_median')}]
+  })
+  return {date,sessions:num(first.sessions),kind:first.board_kind==='concept'?'concept':'industry',asOf:dashed(first.board_as_of),boards}
+}
+
+/** One board's members that traded at that session (protocol 6.10), the strongest over the window first. */
+export function boardMemberRows(rows){
+  const list=Array.isArray(rows)?rows:[], first=list[0], date=dashed(first?.trade_date), name=plain(first?.board).slice(0,40)
+  if(!date||!name)return null
+  const seen=new Set()
+  const members=list.flatMap(r=>{
+    if(!validBaoSymbol(r?.ts_code)||seen.has(r.ts_code)||r.trade_date!==first.trade_date||plain(r.board)!==plain(first.board))return []
+    seen.add(r.ts_code)
+    const n=key=>num(r[key])
+    return [{symbol:r.ts_code,name:plain(r.name).slice(0,20)||r.ts_code,pct:n('pct_chg'),ret5:n('ret_5d'),ret20:n('ret_20d'),rank20:n('rank_20d'),
+      mainNet5:n('main_net_5d'),pe:n('pe_ttm'),pb:n('pb')}]
+  })
+  return {date,sessions:num(first.sessions),kind:first.board_kind==='concept'?'concept':'industry',asOf:dashed(first.board_as_of),
+    board:{name,code:plain(first.board_code)||undefined},members}
+}
+
 /** Evidence rows in the same shape the public source gives. */
 const slotPattern=/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/
 /** The service's shared briefs (盘前早报, 午间快报, 收盘晚报, 夜间要闻), newest first; anything malformed is dropped. */
@@ -314,6 +353,38 @@ export function cloudEvidence(client) {
         const net=size=>{const b=num(r['buy_'+size+'_amount']),s=num(r['sell_'+size+'_amount']);return b!==undefined&&s!==undefined?b-s:undefined}
         return [{date,small:net('sm'),medium:net('md'),large:net('lg'),extraLarge:net('elg'),net:num(r.net_mf_amount)}]
       }).sort((a,b)=>b.date.localeCompare(a.date)))
+    },
+    /**
+     * The market, the boards the stock is in and the stock inside each, at the
+     * last session on or before the research date (protocol 6.8). A board is a
+     * concept when the service holds concept members, the industry otherwise;
+     * the service sends one row per board, the strongest first. Percentages
+     * in percent, 主力 net in 万元.
+     */
+    async context({symbol,asOf},signal) {
+      const rows=await client.get('/v1/market_context',{ts_code:symbol,end_date:compact(asOf)},signal,{optional:true})
+      const first=rows[0], date=dashed(first?.trade_date)
+      if(!date||date>asOf||first.ts_code!==symbol)return tag([])
+      const n=(r,key)=>num(r[key])
+      const m=key=>n(first,key)
+      const boards=rows.filter(r=>r.ts_code===symbol&&r.trade_date===first.trade_date&&plain(r.board)&&Number.isFinite(num(r.brd_count))).map(r=>({
+        code:plain(r.board_code)||undefined,name:plain(r.board),count:n(r,'brd_count'),total:n(r,'brd_total'),
+        upPct:n(r,'brd_up_pct'),medianPct:n(r,'brd_median_pct_chg'),upBig:n(r,'brd_up_big'),
+        median5:n(r,'brd_median_ret_5d'),median20:n(r,'brd_median_ret_20d'),rank5:n(r,'brd_rank_5d'),rank20:n(r,'brd_rank_20d'),
+        mainNet5:n(r,'brd_main_net_5d'),mainRank:n(r,'brd_main_net_rank_5d'),mainTotal:n(r,'brd_main_net_total'),mainUp:n(r,'brd_main_net_up'),mainCount:n(r,'brd_main_net_count'),
+        mainTop:n(r,'brd_main_net_top'),mainTopSelf:r.brd_main_net_top_code===symbol,
+        peMedian:n(r,'brd_pe_ttm_median'),peCount:n(r,'brd_pe_count'),pbMedian:n(r,'brd_pb_median'),pbCount:n(r,'brd_pb_count'),
+        rank20In:n(r,'stk_rank_20d'),rankCount:n(r,'stk_rank_count'),peers5:n(r,'peers_median_ret_5d'),peers20:n(r,'peers_median_ret_20d'),
+        peRank:n(r,'stk_pe_rank'),pbRank:n(r,'stk_pb_rank')}))
+      return tag([{date,sessions:m('sessions'),
+        market:{count:m('mkt_count'),upPct:m('mkt_up_pct'),medianPct:m('mkt_median_pct_chg'),upBig:m('mkt_up_big'),downBig:m('mkt_down_big'),
+          upPct5:m('mkt_up_pct_5d'),ret5:m('mkt_ew_ret_5d'),ret20:m('mkt_ew_ret_20d'),vsMa20:m('mkt_ew_vs_ma20'),
+          median5:m('mkt_median_ret_5d'),median20:m('mkt_median_ret_20d')},
+        kind:first.board_kind==='concept'?'concept':'industry',asOf:dashed(first.board_as_of),
+        // an industry too small to summarise is still named
+        named:boards.length?undefined:plain(first.board)||undefined,
+        stock:{ret5:m('stk_ret_5d'),ret20:m('stk_ret_20d'),pe:m('stk_pe_ttm'),pb:m('stk_pb')},
+        boards}])
     },
     async stocks(signal) {
       const rows=await client.get('/v1/stock_basic',{},signal)

@@ -2,7 +2,7 @@ import {Chart} from './Chart'
 import React,{useEffect,useRef,useState} from 'react'
 import {
   analystInfo, canBuy, cloudText, coverageRows, createDataClient, DataRefusal,
-  MAX_PACKET_BYTES, type DataAction, type DataView, type SavedChart,
+  MAX_PACKET_BYTES, type DataAction, type DataView, type ResearchMode, type SavedChart,
 } from './data-api'
 import {dataCss} from './data-css'
 const labels:Record<string,string>={market:'日线行情',fundamentals:'公司财报',news:'资讯',smart_money:'资金流',market_analyst:'日线行情',fundamentals_analyst:'公司财报',news_analyst:'资讯',smart_money_analyst:'资金流',social_media_analyst:'舆情',macro_analyst:'宏观与行业',volume_price_analyst:'量价关系'}
@@ -11,6 +11,12 @@ const attemptNames:Record<string,string>={saved:'快照已验收',unchanged:'内
 const sourceName=(source:string)=>source==='baostock'?'旧版行情快照':source==='operator'?'本地文件':'导入的授权 JSON'
 const timeText=(value:string)=>new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})
 const errorText=(e:unknown)=>e instanceof Error?e.message:'暂未收到确认。'
+const researchModes:readonly {id:ResearchMode;name:string;short:string;note:string}[]=[
+  {id:'quick',name:'快速',short:'快速',note:'研究总监一席直接读证据并写出小结，不经复核，最快'},
+  {id:'standard',name:'标准（默认）',short:'标准',note:'分析师、多空研究员、研究总监，加一位独立复核'},
+  {id:'full',name:'完整',short:'完整',note:'再加交易员和三方风控，共 15 席，最慢'},
+]
+
 export function DataManager(){
   const [client]=useState(createDataClient)
   const [view,setView]=useState<DataView|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState('')
@@ -153,9 +159,20 @@ export function DataManager(){
         </details>
       </>}
     </section>}
+    <section className="data-group" data-mode>
+      <div className="data-heading"><h2>研究模式</h2></div>
+      <p className="data-meta">决定下一次研究用多少席位。席位越多越慢，也越费模型额度。已经开始的研究不受影响。</p>
+      <div className="debate-rounds" role="radiogroup" aria-label="研究模式">
+        {researchModes.filter(m=>!view||view.analysts.modes.includes(m.id)).map(m=><label key={m.id} className="debate-choice">
+          <input type="radio" name="research-mode" checked={view?.analysts.mode===m.id} disabled={!available}
+            onChange={()=>void run(()=>({action:'mode',mode:m.id}),v=>'已保存：下次研究用'+(researchModes.find(x=>x.id===v.analysts.mode)?.short??'')+'模式。')}/>
+          <span><strong>{m.name}</strong><small>{m.note}</small></span>
+        </label>)}
+      </div>
+    </section>
     <section className="data-group" data-analysts>
       <div className="data-heading"><h2>分析师</h2></div>
-      <p className="data-meta">勾选下一次研究要用的分析师，至少保留一位。已经开始的研究不受影响。灰色的分析师缺少专门的数据源，结论会更依赖推断。</p>
+      <p className="data-meta">勾选下一次研究要用的分析师，至少保留一位。已经开始的研究不受影响。灰色的分析师缺少专门的数据源，结论会更依赖推断。{view?.analysts.mode==='quick'&&'快速模式不用分析师，也没有多空辩论，下面两项暂不生效。'}</p>
       <form className="analyst-list" onSubmit={e=>{e.preventDefault()
         void run(()=>({action:'analysts',selected:seats}),v=>'已保存：下次研究用 '+v.analysts.selected.length+' 位分析师。')}}>
         {(view?.analysts.all??[]).map(id=>{

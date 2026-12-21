@@ -1,6 +1,6 @@
 import {parseTranscript, parseTurn} from './conversation.ts'
 import {readReplyStream} from './reply-stream.ts'
-import type { TerminalHost, TerminalSubject, TerminalReceipt, TerminalRun, TerminalProduct, TerminalChart, ChartBar } from './terminal-model'
+import type { TerminalHost, TerminalSubject, TerminalReceipt, TerminalRun, TerminalProduct, TerminalChart, ChartBar, TerminalClaim, TerminalAudit, TerminalFinding } from './terminal-model'
 
 const conversationEndpoint = '/api/tradingagents/conversation'
 const endpoint = '/api/tradingagents/research'
@@ -82,10 +82,28 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
     const points=(value:unknown)=>Array.isArray(value)&&value.length>=1&&value.length<=6&&
       value.every((item):item is string=>typeof item==='string'&&!!item.trim()&&item.length<=512)?value:undefined
     const stance=['bullish','neutral','bearish'].includes(row.stance as string)?row.stance as TerminalProduct['stance']:undefined
-    const basis=stance&&points(row.basis), risks=stance&&points(row.risks)
+    // A study that concludes no direction has the points without a stance; a stance that is not one of the three voids them.
+    const whole=stance||row.stance===undefined
+    const basis=whole&&points(row.basis), risks=whole&&points(row.risks)
+    // Claims are shown only when every one is whole and cites evidence of this run.
+    const claimRows=Array.isArray(row.claims)&&row.claims.length>=1&&row.claims.length<=8?row.claims.map(item=>{
+      const claim=object(item), ids=strings(claim?.evidenceIds)
+      return claim&&typeof claim.text==='string'&&!!claim.text.trim()&&claim.text.length<=512&&ids.length>=1&&ids.length<=4&&
+        ids.every(id=>exactEvidenceIds.has(id))?{text:claim.text,evidenceIds:ids}:null
+    }):undefined
+    const claims=claimRows?.every((claim):claim is TerminalClaim=>!!claim)?claimRows:undefined
+    const check=object(row.audit)
+    const findings=Array.isArray(check?.unverified)&&check.unverified.length<=64?check.unverified.map(item=>{
+      const f=object(item)
+      return f&&['text','claim','basis','risk'].includes(f.part as string)&&typeof f.figure==='string'&&!!f.figure&&f.figure.length<=40&&
+        (f.index===undefined||Number.isSafeInteger(f.index)&&(f.index as number)>=0)
+        ?{part:f.part as TerminalFinding['part'],...(f.index===undefined?{}:{index:f.index as number}),figure:f.figure}:null
+    }):undefined
+    const audit:TerminalAudit|undefined=check&&Number.isSafeInteger(check.figures)&&(check.figures as number)>=0&&
+      findings?.every((f):f is TerminalFinding=>!!f)?{figures:check.figures as number,unverified:findings}:undefined
     return [{stage:row.stage as TerminalProduct['stage'],title:row.title,text:row.text,id:stringValue(row.id),taskId:stringValue(row.taskId),
       evidenceIds:[...new Set(references)],limitations,role:stringValue(row.role),revision:revisionValue(row.revision),
-      ...(stance&&basis&&risks?{stance,basis,risks}:{})}]
+      ...(basis&&risks?{...(stance?{stance}:{}),basis,risks}:{}),...(claims?{claims}:{}),...(audit?{audit}:{})}]
   }
   const products=Array.isArray(v.products)?v.products.flatMap(published):[]
   const rawReport=object(v.report)
@@ -95,11 +113,19 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
     (candidate.limitations?.length??0)===(product.limitations?.length??0)&&
     (candidate.limitations??[]).every((item,index)=>item===product.limitations?.[index])&&
     candidate.evidenceIds.length===product.evidenceIds.length&&candidate.evidenceIds.every((id,index)=>id===product.evidenceIds[index]))
-  const report=v.stage==='complete'&&v.status==='completed'&&rawReport?.kind==='published'&&
-    typeof v.outcome==='string'&&rawReport.outcome===v.outcome&&['approved_for_research','rejected','revision_exhausted'].includes(v.outcome)&&
-    synthesis?.stage==='research'&&synthesis.role==='research_manager'&&risk?.stage==='risk'&&risk.role==='risk_judge'&&sameProduct(synthesis)&&sameProduct(risk)
-    ?{kind:'published' as const,synthesis,risk,outcome:v.outcome,
-      ...(proposal?.role==='trader'&&proposal.stance&&products.some(p=>p.id===proposal.id&&p.stance===proposal.stance)?{proposal}:{})}:null
+  // A Host from before modes sends none: that is the full flow.
+  const mode:NonNullable<TerminalRun['mode']>=v.mode==='quick'||v.mode==='standard'?v.mode:'full'
+  const settledReport=v.stage==='complete'&&v.status==='completed'&&rawReport?.kind==='published'&&
+    typeof v.outcome==='string'&&rawReport.outcome===v.outcome&&
+    (mode==='quick'?['unreviewed']:['approved_for_research','rejected','revision_exhausted']).includes(v.outcome)
+  const stated=(role:string)=>proposal?.stage==='trader'&&proposal.role===role&&!!proposal.basis&&products.some(p=>p.id===proposal.id&&p.stance===proposal.stance)
+  const judged=(role:string)=>risk?.stage==='risk'&&risk.role===role&&sameProduct(risk)
+  const report=!settledReport?null
+    :mode==='full'?synthesis?.stage==='research'&&synthesis.role==='research_manager'&&sameProduct(synthesis)&&risk&&judged('risk_judge')
+      ?{kind:'published' as const,synthesis,risk,outcome:v.outcome as string,...(proposal&&stated('trader')?{proposal}:{})}:null
+    // The shorter flows report the director's view; a quick study has no verdict to show.
+    :proposal&&stated('research_manager')&&sameProduct(proposal)&&(mode==='quick'?rawReport?.risk===undefined:!!risk&&judged('reviewer'))
+      ?{kind:'published' as const,proposal,outcome:v.outcome as string,...(mode==='standard'&&risk?{risk}:{})}:null
   const analysts=Array.isArray(v.analysts)?v.analysts.flatMap(item=>{
     const row=object(item)
     return row&&nonempty(row.role)&&nonempty(row.status)?[{role:row.role,status:row.status,taskId:stringValue(row.taskId),revision:revisionValue(row.revision)}]:[]
@@ -134,7 +160,7 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
   const nativePhase=phaseTask&&typeof rawPhase?.stage==='string'&&rawPhase.stage===v.stage?
     {stage:rawPhase.stage,taskId:phaseTask.id,status:phaseTask.status,revision:phaseTask.revision}:undefined
   return {runId,rootSessionId:stringValue(v.rootSessionId),symbol:stringValue(v.symbol),asOf:isoDay(v.asOf)?v.asOf:undefined,status:v.status,code:stringValue(v.code),outcome:stringValue(v.outcome),stage:stringValue(v.stage)??'unknown',
-    evidenceVersion:stringValue(v.evidenceVersion),pendingRoles:strings(v.pendingRoles),evidence,products,tasks,nativePhase,
+    evidenceVersion:stringValue(v.evidenceVersion),pendingRoles:strings(v.pendingRoles),evidence,products,tasks,nativePhase,mode,
     report, analysts, timeline, live, coverage, researchQuestion:stringValue(v.researchQuestion),chart:readRunChart(v.chart,v.symbol,v.asOf),
   }
 }

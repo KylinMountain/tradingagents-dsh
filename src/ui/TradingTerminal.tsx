@@ -172,6 +172,10 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
       {showData?<button type="button" ref={dataReturn} className="history-toggle" onClick={closeData}>‹ 返回对话</button>:<>
         <button type="button" disabled={!host||forbidden} className="history-toggle" aria-expanded={rail?.kind==='history'}
           onClick={e=>rail?.kind==='history'?closeRail():open({kind:'history'},e.currentTarget)}>历史研究</button>
+        <button type="button" disabled={!host||forbidden} className="history-toggle" aria-expanded={rail?.kind==='watchlist'}
+          onClick={e=>rail?.kind==='watchlist'?closeRail():open({kind:'watchlist'},e.currentTarget)}>自选股</button>
+        <button type="button" disabled={!host||forbidden} className="history-toggle" aria-expanded={rail?.kind==='boards'}
+          onClick={e=>rail?.kind==='boards'?closeRail():open({kind:'boards'},e.currentTarget)}>板块</button>
         <button type="button" disabled={!host||forbidden} className="history-toggle" aria-expanded={rail?.kind==='briefs'}
           onClick={e=>rail?.kind==='briefs'?closeRail():open({kind:'briefs'},e.currentTarget)}>今日资讯</button>
         <button type="button" ref={dataHeader} onClick={e=>openData(e.currentTarget)}>设置</button>
@@ -214,7 +218,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
               <ol className="how" aria-label="研究怎么进行">
                 <li><b>1</b>说出股票和关心的问题</li>
                 <li><b>2</b>几位分析师分头研究、多空辩论</li>
-                <li><b>3</b>给出偏多、中性或偏空的结论和依据</li>
+                <li><b>3</b>汇总有利和不利的论据、风险和出处</li>
               </ol>
             </div>}
           </div>
@@ -242,7 +246,13 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
           <p className="footer">仅为研究参考，不构成投资建议，也不会替你下单。</p>
         </div></div>
       </main>
-      {host&&rail&&!forbidden&&!showData&&<DetailRail key={JSON.stringify(rail)} host={host} detail={rail} close={closeRail} narrow={narrow}/>}
+      {host&&rail&&!forbidden&&!showData&&<DetailRail key={JSON.stringify(rail)} host={host} detail={rail} close={closeRail} narrow={narrow}
+        ask={text=>{
+          // A study asked for from the watchlist is a message like any other; on a narrow window the list gives way to it.
+          if(!send(text))return
+          if(transcript.current)setFollowing(transcript.current,true)
+          if(narrow)closeRail()
+        }}/>}
     </div>
   </div>
 }

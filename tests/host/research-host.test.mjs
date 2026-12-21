@@ -36,7 +36,7 @@ async function fixture(t, flags={}) {
       isEnabled:()=>true,listTasks:()=>tasks,
     },
   }
-  const config={evidenceFile,receiptDirectory:join(dir,'receipts'),driver:'coordinator',allowedProvider:'local-fixed',allowedModel:'fixture',credentialRef:'TA_LOCAL_READY'}
+  const config={evidenceFile,receiptDirectory:join(dir,'receipts'),driver:'coordinator',mode:flags.mode??'full',stance:flags.stance??true,allowedProvider:'local-fixed',allowedModel:'fixture',credentialRef:'TA_LOCAL_READY'}
   return {ctx,config,order,service:createResearchService(ctx,config)}
 }
 test('gates model and evidence before native side effects',async t=>{
@@ -183,6 +183,29 @@ test('limitations are optional, immutable, and bounded role output',async()=>{
     assert.throws(()=>domain.acceptProduct(run,assignment,{...input,limitations:bad}),/Invalid role limitations/)
 })
 
+test('claims carry their own references; the product cites everything its claims cite',async()=>{
+  const domain=await import('../../src/research/run-products.mts')
+  const run=await domain.openRun('test-owner',{runId:'run-claims',symbol:request.symbol,asOf:request.asOf},{
+    read:async()=>({version:'fixture',items:[{id:'source1',summary:'市盈率 21.35'},{id:'source2',summary:'毛利率 91.29%'},{id:'source3',summary:'Other'}]}),
+  })
+  const assignment=domain.nextAssignments(run)[0]
+  const claims=[{text:'市盈率 21.35，毛利率 80%',evidenceIds:['source1']},{text:'毛利率 91.29%',evidenceIds:['source2','source1']}]
+  const input={kind:'report',text:'View',claims}
+  const accepted=domain.acceptProduct(run,assignment,input)
+  const product=accepted.receipts[0].product
+  assert.deepEqual(product,{kind:'report',text:'View',evidenceIds:['source1','source2'],claims})
+  assert.ok(Object.isFrozen(product.claims)&&Object.isFrozen(product.claims[0].evidenceIds))
+  // The narrative may cite more than its claims do; a stored product replays as itself.
+  assert.deepEqual(domain.acceptProduct(run,assignment,{...input,evidenceIds:['source3']}).receipts[0].product.evidenceIds,['source1','source2','source3'])
+  assert.equal(domain.acceptProduct(accepted,assignment,product),accepted)
+  assert.deepEqual(domain.auditProduct(product,run.evidence),{figures:3,unverified:[{part:'claim',index:0,figure:'80%'}]})
+  const tooMany=Array.from({length:9},()=>claims[0])
+  for(const bad of [null,[],tooMany,[{text:'x'}],[{text:'',evidenceIds:['source1']}],[{text:'x',evidenceIds:[]}],[{text:'x',evidenceIds:['unknown']}],
+    [{text:'x',evidenceIds:['source1','source1']}],[{text:'x',evidenceIds:['source1'],note:'extra'}],[{text:'x'.repeat(513),evidenceIds:['source1']}]])
+    assert.throws(()=>domain.acceptProduct(run,assignment,{...input,claims:bad}),/Invalid claims or claim references/)
+  assert.throws(()=>domain.acceptProduct(run,assignment,{...input,evidenceIds:['unknown']}),/Invalid role product or evidence references/)
+})
+
 test('root stops until a same-root, claim-bound native role delivers each typed product',async t=>{
   const domain=await import('../../src/research/run-products.mts')
   const {ctx,config}=await fixture(t)
@@ -237,8 +260,8 @@ test('root stops until a same-root, claim-bound native role delivers each typed 
       const product=assignment.role==='trader'?{kind:'proposal',proposal:{
         ref:{runId:assignment.runId,evidenceVersion:assignment.evidenceVersion,revision:assignment.revision},symbol,evidenceIds,
         stance:'neutral',summary:'No conclusion. '+subject,basis:['Thin evidence'],risks:['Unconfirmed: '+subject],
-      }}:assignment.role==='risk_judge'?{kind:'judgment',verdict:assignment.revision===1?'revise':'reject',text:'Insufficient evidence. '+subject,evidenceIds,limitations:['No confirming event: '+subject]}:
-        {kind:'report',text:'Report from '+assignment.role+' '+subject,evidenceIds}
+      }}:assignment.role==='risk_judge'?{kind:'judgment',verdict:assignment.revision===1?'revise':'reject',text:'Insufficient evidence. '+subject,claims:[{text:'Evidence is thin.',evidenceIds}],limitations:['No confirming event: '+subject]}:
+        {kind:'report',text:'Report from '+assignment.role+' '+subject,claims:[{text:'Observed in the fixture.',evidenceIds}]}
       return {childId:child.id,get result(){
         if(!during.length)during.push(service.read(assignment.runId))
         live.delete(child.id)
@@ -605,18 +628,27 @@ test('the owner picks the analyst seats for the next study; at least one stays',
   const data=createDataStore(config)
   // sentiment and macro/industry start switched off until the owner chooses
   assert.deepEqual(defaultAnalysts,['market_analyst','news_analyst','fundamentals_analyst','smart_money_analyst','volume_price_analyst'])
-  assert.deepEqual((await data.view()).analysts,{selected:defaultAnalysts,all:analystIds,saved:false,rounds:1})
+  assert.deepEqual((await data.view()).analysts,{selected:defaultAnalysts,all:analystIds,saved:false,rounds:1,mode:'full',modes:['quick','standard','full']})
   assert.deepEqual((await createDataStore({...config,selectedAnalysts:['news_analyst','market_analyst']}).view()).analysts.selected,
     ['market_analyst','news_analyst'])
   for(const selected of [[],['trader'],['news_analyst','news_analyst'],'news_analyst'])
     assert.equal((await data.change({action:'analysts',selected})).code,'INVALID_ANALYSTS')
   const saved=await data.change({action:'analysts',selected:['volume_price_analyst','fundamentals_analyst']})
-  assert.deepEqual(saved.analysts,{selected:['fundamentals_analyst','volume_price_analyst'],all:analystIds,saved:true,rounds:1})
+  assert.deepEqual(saved.analysts,{selected:['fundamentals_analyst','volume_price_analyst'],all:analystIds,saved:true,rounds:1,mode:'full',modes:['quick','standard','full']})
   // debate rounds: one by default, two when the owner asks; nothing else accepted
   assert.equal(await data.debateRounds(),1)
   assert.equal((await data.change({action:'debate',rounds:2})).analysts.rounds,2)
   assert.equal(await data.debateRounds(),2)
   for(const rounds of [0,3,'2',null])assert.equal((await data.change({action:'debate',rounds})).code,'INVALID_ROUNDS')
+  // how much of the team: standard unless the operator or the owner says otherwise
+  const {mode:_,...unset}=config
+  assert.equal(await createDataStore({...unset,receiptDirectory:join(config.receiptDirectory,'other')}).researchMode(),'standard')
+  assert.equal(await createDataStore({...unset,mode:'deep',receiptDirectory:join(config.receiptDirectory,'other')}).researchMode(),'standard')
+  assert.equal(await data.researchMode(),'full')
+  assert.equal((await data.change({action:'mode',mode:'quick'})).analysts.mode,'quick')
+  assert.equal(await data.researchMode(),'quick')
+  for(const mode of ['deep','',null,1])assert.equal((await data.change({action:'mode',mode})).code,'INVALID_MODE')
+  assert.equal((await data.change({action:'mode',mode:'full'})).analysts.mode,'full')
   assert.deepEqual(await createDataStore(config).selectedAnalysts(),['fundamentals_analyst','volume_price_analyst'])
   // The owner's choice wins over the operator default, and fixes the study's roster.
   const service=createResearchService(ctx,{...config,selectedAnalysts:analystIds},{domain,data})
@@ -759,7 +791,7 @@ test('a seat with no usable reply is asked once more in a fresh child, then the 
       const {assignment}=JSON.parse(spec.prompt[0].text.split('\n').at(-1))
       prompts.push(spec.prompt[0].text)
       const child={id:spec.childId};live.set(child.id,child);children.push(child.id)
-      const reply=replies[children.length-1]({kind:'report',text:'Report from '+assignment.role,evidenceIds:['source1']})
+      const reply=replies[children.length-1]({kind:'report',text:'Report from '+assignment.role,claims:[{text:'Observed.',evidenceIds:['source1']}]})
       return {childId:child.id,get result(){live.delete(child.id)
         return Promise.resolve({stopReason:reply.stopReason,output:reply.text?[{type:'text',text:reply.text}]:[]})},
       async dispose(){live.delete(child.id)}}
@@ -783,9 +815,10 @@ test('a seat with no usable reply is asked once more in a fresh child, then the 
   assert.ok(actions.filter(a=>a==='release').length===2)
 })
 
-async function hostDriven(t,reply,{efforts}={}){
+async function hostDriven(t,reply,{efforts,mode,rounds,stance}={}){
   const domain=await import('../../src/research/run-products.mts')
-  const {ctx,config,order}=await fixture(t)
+  const {ctx,config,order}=await fixture(t,{mode,stance})
+  if(rounds)config.debateRounds=rounds
   const tasks=ctx.agentTeams.listTasks()
   const live=new Map()
   const create=ctx.sessionController.create
@@ -814,11 +847,11 @@ async function hostDriven(t,reply,{efforts}={}){
       const child={id:spec.childId};live.set(child.id,child)
       inFlight++;maxInFlight=Math.max(maxInFlight,inFlight)
       const evidenceIds=['source1']
-      const product=assignment.role==='trader'?{kind:'proposal',proposal:{
+      const product=assignment.stage==='trader'?{kind:'proposal',proposal:{
         ref:{runId:assignment.runId,evidenceVersion:assignment.evidenceVersion,revision:assignment.revision},symbol,evidenceIds,
-        stance:'neutral',summary:'No conclusion.',basis:['Thin evidence'],risks:['Unconfirmed']}}
-        :assignment.role==='risk_judge'?{kind:'judgment',verdict:'pass',text:'Acceptable.',evidenceIds}
-        :{kind:'report',text:'Report from '+assignment.role,evidenceIds}
+        ...(stance===false?{}:{stance:'neutral'}),summary:'No conclusion.',basis:['Thin evidence'],risks:['Unconfirmed']}}
+        :['risk_judge','reviewer'].includes(assignment.role)?{kind:'judgment',verdict:'pass',text:'Acceptable.',claims:[{text:'Supported.',evidenceIds}]}
+        :{kind:'report',text:'Report from '+assignment.role,claims:[{text:'Observed, about 12.5%.',evidenceIds}]}
       const answer=reply?.(assignment,started)??{stopReason:'completed',output:[{type:'text',text:JSON.stringify(product)}]}
       return {childId:child.id,get result(){
         // settle on a later tick so concurrent seats overlap
@@ -907,7 +940,7 @@ test('analysts run at the lowest reasoning level the route offers; later seats k
 
 test('later seats read earlier products in full, and every seat is asked for a short report',async t=>{
   const long='很长的分析。'.repeat(400)
-  const f=await hostDriven(t,a=>a.stage==='analyst'?{stopReason:'completed',output:[{type:'text',text:JSON.stringify({kind:'report',text:long,evidenceIds:['source1']})}]}:undefined)
+  const f=await hostDriven(t,a=>a.stage==='analyst'?{stopReason:'completed',output:[{type:'text',text:JSON.stringify({kind:'report',text:long,claims:[{text:'Observed.',evidenceIds:['source1']}]})}]}:undefined)
   const {receipt}=await f.service.start(request)
   const view=await settle(f.service,receipt.runId,v=>v.status==='completed')
   // the owner still sees the full product
@@ -918,4 +951,236 @@ test('later seats read earlier products in full, and every seat is asked for a s
   assert.ok(upstream.some(p=>p.text===long),'nothing is cut')
   assert.match(f.prompts[0],/within about 500 Chinese characters/)
   assert.match(f.prompts[f.started.findIndex(a=>a.role==='research_manager')],/within about 800 Chinese characters/)
+})
+
+test('seats are asked for claims; figures the cited evidence does not state follow the product',async t=>{
+  const f=await hostDriven(t)
+  const {receipt}=await f.service.start(request)
+  const view=await settle(f.service,receipt.runId,v=>v.status==='completed')
+  assert.match(f.prompts[0],/Return \{"kind":"report","text":"\.\.\.","claims":\[\{"text":"\.\.\.","evidenceIds":\["\.\.\."\]\}\]\}\./)
+  assert.match(f.prompts[0],/Copy every figure exactly as its evidence item gives it/)
+  // Analysts read no earlier output, so they are told nothing about checks.
+  assert.doesNotMatch(f.prompts[0],/unverifiedFigures/)
+  const analyst=view.products.find(p=>p.stage==='analyst')
+  assert.deepEqual(analyst.claims,[{text:'Observed, about 12.5%.',evidenceIds:['source1']}])
+  assert.deepEqual(analyst.evidenceIds,['source1'])
+  assert.deepEqual(analyst.audit,{figures:1,unverified:[{part:'claim',index:0,figure:'12.5%'}]})
+  // The judge's own product has no figures; the check still ran.
+  assert.deepEqual(view.report.risk.audit,{figures:0,unverified:[]})
+  const judge=f.started.findIndex(a=>a.role==='risk_judge')
+  const {upstream}=JSON.parse(f.prompts[judge].split('\n').at(-1))
+  const seen=upstream.find(p=>p.stage==='analyst')
+  assert.deepEqual(seen.unverifiedFigures,[{part:'claim',index:0,figure:'12.5%'}])
+  assert.ok(!('audit' in seen)&&upstream.every(p=>p.role!=='risk_judge'||!('unverifiedFigures' in p)))
+  assert.match(f.prompts[judge],/Rely on such a figure only if you find it in the evidence yourself, and weigh them in your review\./)
+  assert.match(f.prompts[f.started.findIndex(a=>a.role==='bull_researcher')],/find it in the evidence yourself\./)
+})
+
+test('a seat reply without claims is unusable: asked once more, then the study stops',async t=>{
+  const old=text=>({stopReason:'completed',output:[{type:'text',text:JSON.stringify({kind:'report',text,evidenceIds:['source1']})}]})
+  const f=await hostDriven(t,a=>a.role==='market_analyst'?old('No claims here.'):undefined)
+  const {receipt}=await f.service.start(request)
+  const view=await settle(f.service,receipt.runId,v=>v.status==='failed')
+  assert.equal(view.report,null)
+  assert.equal(f.started.filter(a=>a.role==='market_analyst').length,2)
+  const retried=view.timeline.filter(e=>e.kind==='role_retried')
+  assert.equal(retried.length,1)
+  assert.match(f.prompts.findLast(p=>JSON.parse(p.split('\n').at(-1)).assignment.role==='market_analyst'),/previous attempt for this seat returned no usable reply/)
+  assert.equal(f.started.filter(a=>a.stage!=='analyst').length,0)
+})
+
+test('a standard study: analysts together, bull and bear together, the director states the view, one reviewer',async t=>{
+  const f=await hostDriven(t,undefined,{mode:'standard'})
+  const {receipt}=await f.service.start(request)
+  const view=await settle(f.service,receipt.runId,v=>v.status==='completed')
+  assert.equal(view.mode,'standard')
+  assert.equal(view.outcome,'approved_for_research')
+  const analysts=f.started.filter(a=>a.stage==='analyst').length
+  assert.deepEqual(f.started.slice(analysts).map(a=>[a.role,a.stage]),
+    [['bull_researcher','research'],['bear_researcher','research'],['research_manager','trader'],['reviewer','risk']])
+  // Neither side of the debate read the other's reply of the same round.
+  const upstreamOf=role=>JSON.parse(f.prompts[f.started.findIndex(a=>a.role===role)].split('\n').at(-1)).upstream
+  assert.ok(upstreamOf('bull_researcher').every(p=>p.stage==='analyst'))
+  assert.ok(upstreamOf('bear_researcher').every(p=>p.stage==='analyst'))
+  assert.deepEqual(upstreamOf('reviewer').slice(-3).map(p=>p.role).sort(),['bear_researcher','bull_researcher','research_manager'])
+  const director=f.prompts[f.started.findIndex(a=>a.role==='research_manager')]
+  assert.match(director,/Your seat is the research director: weigh the evidence and the outputs before you, then state the research view yourself/)
+  assert.match(director,/Return exactly \{"kind":"proposal"/)
+  assert.match(director,/within about 600 Chinese characters/)
+  assert.match(f.prompts[f.started.findIndex(a=>a.role==='reviewer')],/Your seat is the independent reviewer[^\n]*\nReturn \{"kind":"judgment"/)
+  // The report is the director's view and the reviewer's verdict; there is no separate synthesis.
+  assert.equal(view.report.synthesis,undefined)
+  assert.equal(view.report.proposal.role,'research_manager')
+  assert.equal(view.report.proposal.stance,'neutral')
+  assert.equal(view.report.risk.role,'reviewer')
+  // Four native stages, all complete, with nothing left pending.
+  assert.equal(f.tasks.filter(t=>['Analysis','Research','Proposal','Risk review'].includes(t.subject)&&t.status==='completed').length,4)
+  assert.ok(f.tasks.every(t=>t.status==='completed'))
+})
+
+test('a standard study with two debate rounds runs two pairs; a revise sends the view back to the director once',async t=>{
+  const f=await hostDriven(t,(a,started)=>a.role==='reviewer'&&a.revision===1
+    ?{stopReason:'completed',output:[{type:'text',text:JSON.stringify({kind:'judgment',verdict:'revise',text:'Too strong.',claims:[{text:'Thin.',evidenceIds:['source1']}]})}]}:undefined,
+    {mode:'standard',rounds:2})
+  const {receipt}=await f.service.start(request)
+  const view=await settle(f.service,receipt.runId,v=>v.status==='completed')
+  const later=f.started.filter(a=>a.stage!=='analyst').map(a=>a.role+(a.revision>1?' r'+a.revision:''))
+  assert.deepEqual(later,['bull_researcher','bear_researcher','bull_researcher','bear_researcher','research_manager','reviewer','research_manager r2','reviewer r2'])
+  assert.equal(view.outcome,'approved_for_research')
+  assert.equal(view.report.proposal.revision,2)
+  assert.equal(view.report.risk.revision,2)
+  // In the second round each side has the other's first reply.
+  const second=f.started.findLastIndex(a=>a.role==='bull_researcher')
+  assert.ok(JSON.parse(f.prompts[second].split('\n').at(-1)).upstream.some(p=>p.role==='bear_researcher'))
+})
+
+test('a quick study is one seat: the director reads the evidence and the report says it was not reviewed',async t=>{
+  const f=await hostDriven(t,undefined,{mode:'quick'})
+  const {receipt}=await f.service.start(request)
+  const view=await settle(f.service,receipt.runId,v=>v.status==='completed')
+  assert.deepEqual(f.started.map(a=>[a.role,a.stage]),[['research_manager','trader']])
+  assert.equal(view.mode,'quick')
+  assert.equal(view.outcome,'unreviewed')
+  assert.deepEqual(view.analysts,[])
+  assert.equal(view.report.risk,undefined)
+  assert.equal(view.report.synthesis,undefined)
+  assert.equal(view.report.proposal.stance,'neutral')
+  assert.deepEqual(JSON.parse(f.prompts[0].split('\n').at(-1)).upstream,[])
+  // Its board has the one stage it uses.
+  assert.deepEqual(f.tasks.map(t=>t.subject),['Proposal','research_manager'])
+  assert.ok(f.tasks.every(t=>t.status==='completed'))
+})
+
+test('without the stance setting a study concludes no direction and the full flow is not offered',async t=>{
+  // The data store: two modes, and a full mode from the operator or from an earlier choice falls back to standard.
+  const {config}=await fixture(t,{stance:false})
+  assert.equal(config.stance,false)
+  const {stance:_,...plain}=config
+  const data=createDataStore(plain)
+  assert.deepEqual((await data.view()).analysts.modes,['quick','standard'])
+  assert.equal(await data.researchMode(),'standard')
+  assert.equal((await data.change({action:'mode',mode:'full'})).code,'INVALID_MODE')
+  assert.equal((await data.change({action:'mode',mode:'quick'})).analysts.mode,'quick')
+  for(const value of [false,'true',1])assert.deepEqual((await createDataStore({...plain,stance:value}).view()).analysts.modes,['quick','standard'])
+  const chosen=createDataStore({...plain,stance:true,receiptDirectory:join(config.receiptDirectory,'chosen')})
+  assert.equal((await chosen.change({action:'mode',mode:'full'})).analysts.mode,'full')
+  assert.equal(await createDataStore({...plain,receiptDirectory:join(config.receiptDirectory,'chosen')}).researchMode(),'standard')
+
+  // A standard study: no seat is asked for a stance, a view with one is refused, and the report has the points alone.
+  let slipped=0
+  const f=await hostDriven(t,(a)=>{
+    if(a.stage!=='trader'||slipped++)return
+    return {stopReason:'completed',output:[{type:'text',text:JSON.stringify({kind:'proposal',proposal:{
+      ref:{runId:a.runId,evidenceVersion:a.evidenceVersion,revision:a.revision},symbol:request.symbol,evidenceIds:['source1'],
+      stance:'bullish',summary:'Looks strong.',basis:['x'],risks:['y']}})}]}
+  },{stance:false})
+  const {receipt}=await f.service.start(request)
+  const view=await settle(f.service,receipt.runId,v=>v.status==='completed')
+  assert.equal(view.mode,'standard')
+  assert.ok(!f.started.some(a=>['trader','aggressive_analyst','risk_judge'].includes(a.role)))
+  for(const prompt of f.prompts){
+    assert.match(prompt,/This study concludes no direction: no seat calls the stock bullish, neutral or bearish/)
+    assert.doesNotMatch(prompt,/State any directional view|"stance":|leads with the directional view/)
+  }
+  const at=role=>f.prompts[f.started.findIndex(a=>a.role===role)]
+  const director=f.prompts.filter((_,i)=>f.started[i].stage==='trader')
+  // the first reply carried a stance and was refused; the seat was asked once more
+  assert.equal(director.length,2)
+  assert.match(director[0],/sum the research up yourself: what the evidence establishes[^\n]*Conclude no direction\./)
+  assert.match(director[0],/"summary":"what the evidence establishes and what stays unresolved, with no direction"[^\n]*no stance field/)
+  assert.match(at('bull_researcher'),/researcher for the case in favour[^\n]*never bullish\./)
+  assert.match(at('bear_researcher'),/researcher for the case against[^\n]*never bearish\./)
+  assert.match(at('reviewer'),/the summary must conclude no direction: revise when it calls the stock bullish, neutral or bearish/)
+  assert.match(at('market_analyst'),/text leads with what the evidence shows and the reasoning/)
+  const proposal=view.report.proposal
+  assert.deepEqual([proposal.stance,proposal.text,proposal.basis,proposal.risks],[undefined,'No conclusion.',['Thin evidence'],['Unconfirmed']])
+  assert.equal(view.products.some(p=>p.stance),false)
+  assert.equal(view.outcome,'approved_for_research')
+
+  // A quick study the same way.
+  const q=await hostDriven(t,undefined,{stance:false,mode:'quick'})
+  const quick=await settle(q.service,(await q.service.start(request)).receipt.runId,v=>v.status==='completed')
+  assert.deepEqual([quick.mode,quick.report.proposal.stance,quick.report.proposal.basis],['quick',undefined,['Thin evidence']])
+  // The operator's full mode is not honoured without the setting.
+  const full=await hostDriven(t,undefined,{stance:false,mode:'full'})
+  assert.equal((await settle(full.service,(await full.service.start(request)).receipt.runId,v=>v.status==='completed')).mode,'standard')
+})
+
+test('every seat is told what it is there to do',async t=>{
+  const f=await hostDriven(t)
+  const {receipt}=await f.service.start(request)
+  await settle(f.service,receipt.runId,v=>v.status==='completed')
+  for(const [i,a] of f.started.entries())assert.match(f.prompts[i],/\nYour seat is the [a-z]/,a.role)
+  assert.match(f.prompts[f.started.findIndex(a=>a.role==='research_manager')],/research director: weigh both sides/)
+  assert.match(f.prompts[f.started.findIndex(a=>a.role==='trader')],/state the research view that follows from the research director's synthesis/)
+})
+
+test('the data route serves the boards of the day and a board\'s members from the cloud, to the owner',async t=>{
+  const {ctx,config}=await fixture(t)
+  let route, now=Date.parse('2026-12-21T12:00:00Z'), fails
+  const calls=[]
+  const head={trade_date:'20261221',sessions:20,board_kind:'concept',board_as_of:'20260921'}
+  const cloud={configured:()=>true,status:()=>undefined,async get(path,params,signal,options){
+    calls.push([path,params,options])
+    if(fails)throw Object.assign(Error('x'),{code:fails})
+    if(path==='/v1/boards')return [{...head,board:'固态电池',brd_count:120,brd_median_ret_20d:9.6}]
+    if(params.board==='固态电池')return [{...head,board:'固态电池',ts_code:'300750.SZ',name:'宁德时代',ret_20d:-8.18,rank_20d:118}]
+    return []
+  }}
+  ctx.webServer={register(r){if(r.path.endsWith('/data'))route=r}}
+  mountResearchRoute(ctx,{...config,clock:()=>now},undefined,undefined,undefined,cloud)
+  async function get(query,principal={kind:'owner'}){
+    const req={method:'GET',url:'/api/tradingagents/data'+query,headers:{}}
+    const res={writeHead(status){this.status=status},end(str){this.body=JSON.parse(str)}}
+    await route.handler(req,res,principal&&{principal})
+    return res
+  }
+  const list=await get('?boards=1')
+  assert.equal(list.status,200)
+  assert.deepEqual([list.body.boards.date,list.body.boards.kind,list.body.boards.asOf,list.body.boards.boards.map(b=>[b.name,b.count,b.median20])],
+    ['2026-12-21','concept','2026-09-21',[['固态电池',120,9.6]]])
+  assert.deepEqual(calls[0].slice(0,2),['/v1/boards',{end_date:calls[0][1].end_date}])
+  assert.match(calls[0][1].end_date,/^\d{8}$/)
+  const members=await get('?board='+encodeURIComponent('固态电池'))
+  assert.deepEqual([members.status,members.body.board.board.name,members.body.board.members],
+    [200,'固态电池',[{symbol:'300750.SZ',name:'宁德时代',ret20:-8.18,rank20:118}]])
+  // A board the service does not summarise is null, not an error; a repeat within five minutes asks nothing.
+  assert.deepEqual((await get('?board='+encodeURIComponent('没有'))).body,{ok:true,board:null})
+  const asked=calls.length
+  await get('?boards=1');await get('?board='+encodeURIComponent('固态电池'))
+  assert.equal(calls.length,asked)
+  // The cloud's refusal is passed on with its code; a bad name is refused before asking.
+  fails='CLOUD_QUOTA_EXHAUSTED'
+  const refused=await get('?board='+encodeURIComponent('新的'))
+  assert.deepEqual([refused.status,refused.body],[503,{ok:false,code:'CLOUD_QUOTA_EXHAUSTED'}])
+  assert.equal((await get('?board=')).status,422)
+  assert.equal((await get('?board='+'长'.repeat(41))).status,422)
+  assert.equal((await get('?boards=1',{kind:'guest'})).status,403)
+})
+
+test('the data route serves the watchlist to the owner and leaves other actions to the data store',async t=>{
+  const {ctx,config}=await fixture(t)
+  let route
+  ctx.webServer={register(r){if(r.path.endsWith('/data'))route=r}}
+  mountResearchRoute(ctx,config)
+  async function send(payload,{query='',principal={kind:'owner'}}={}){
+    const req={method:payload?'POST':'GET',url:'/api/tradingagents/data'+query,headers:{'content-type':'application/json'},
+      async *[Symbol.asyncIterator](){yield JSON.stringify(payload)}}
+    const res={writeHead(status){this.status=status},end(str){this.body=JSON.parse(str)}}
+    await route.handler(req,res,principal&&{principal})
+    return res
+  }
+  assert.deepEqual((await send(undefined,{query:'?watchlist=1'})).body,{ok:true,watchlist:{items:[],max:30}})
+  const added=await send({action:'watch',symbol:'600519.SH'})
+  assert.equal(added.status,200)
+  assert.deepEqual(added.body.watchlist.items.map(i=>[i.symbol,i.last,i.check]),[['600519.SH',null,null]])
+  assert.deepEqual((await send(undefined,{query:'?watchlist=1'})).body.watchlist.items.map(i=>i.symbol),['600519.SH'])
+  const refused=await send({action:'watch',symbol:'nope'})
+  assert.deepEqual([refused.status,refused.body.code],[422,'WATCH_UNKNOWN_STOCK'])
+  assert.deepEqual((await send({action:'unwatch',symbol:'600519.SH'})).body.watchlist.items,[])
+  // Only the owner; and the catalog's own actions still reach the catalog.
+  assert.equal((await send({action:'watch',symbol:'600519.SH'},{principal:{kind:'guest'}})).status,403)
+  assert.equal((await send(undefined,{query:'?watchlist=1',principal:{kind:'guest'}})).status,403)
+  assert.equal((await send({action:'mode',mode:'quick'})).body.analysts.mode,'quick')
+  assert.equal((await send()).body.watchlist,undefined)
 })

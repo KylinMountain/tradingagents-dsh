@@ -49,6 +49,7 @@ On an isolated or intended deployment profile, configure this existing row via a
   config:
     # driver: host            # default; 'coordinator' keeps the older model-driven loop
     # debateRounds: 1         # bull/bear rounds when the owner has not chosen (1 or 2)
+    # mode: standard          # quick or standard when the owner has not chosen
     evidenceFile: /absolute/private/versioned-evidence.json
     receiptDirectory: /absolute/private/research-receipts
     workspaceRoot: /absolute/dedicated/research-workspace
@@ -158,33 +159,182 @@ directory, and pins it to the run like an imported packet:
 | Kind | What becomes evidence | Given to |
 | --- | --- | --- |
 | Daily bars | One factual summary of the pinned chart (closes, 5/20/60-day change, moving averages, range, volume) | market, volume-price, smart-money and macro analysts |
+| Market | One line on the whole market at the research session: the share of stocks that rose, the median change, moves of 9.8% or more, and the equal-weight index over 5 and 20 sessions and against its 20-session mean | market, volume-price, smart-money and macro analysts |
+| Boards | One item per board the stock is in, up to twenty (and lines naming them all when there are more): the board's members' median change over 5 and 20 sessions beside the market's, how many rose 9.8% or more, its place among the boards, 主力 net over 5 sessions and how much of it is one stock's, median P/E and P/B; then the stock inside the board: its return beside the other members' median, and its place by return, P/E and P/B | market, smart-money, fundamentals and macro analysts |
 | Reported results | Up to four periodic reports disclosed on or before the research date (revenue, net profit and their year-on-year change, EPS, ROE, gross margin) | fundamentals and macro analysts |
 | Announcements | Up to ten titles from the 90 days before the research date | fundamentals, news and sentiment analysts |
 | News | Up to eight items from the 30 days before the research date | news, sentiment and macro analysts |
 
-The bull and bear researchers, research manager, trader and risk roles see all
-of it. Nothing dated after the research date is used. If a kind cannot be
+The researchers for and against, the research director and the reviewer see
+all of it. Nothing dated after the research date is used. If a kind cannot be
 fetched or has nothing in that window, the study still runs: an evidence item
 tells every role what is missing, the card shows it, and the progress list
 shows each kind as it was gathered. If nothing at all can be gathered, no
 study starts. A cached result for a past date is reused once every kind was
 fetched; otherwise it is fetched again after an hour.
 
-They come from the cloud service's `/v1/fina_indicator`, `/v1/anns` and
-`/v1/news` endpoints. Stock names for matching questions come from its
+The market and board items come from `/v1/market_context`, which answers
+with one row per board. A board is a concept (同花顺概念) when the cloud
+service holds concept members, and the stock's industry otherwise; the item
+says which. A stock sits in many concepts, a large one in a dozen or more:
+the service orders them by their 20-session strength, and every one gets an
+item of its own while the study's evidence has room (50 items and 48,000
+bytes with the chart), up to twenty. A stock in more than fit gets the
+strongest in detail, after lines that list every concept with its rank, its
+members' median change and its size.
+Concepts with too few or too many members, and lists that are not themes
+(融资融券, 沪股通, 同花顺's own indices), are left out.
+
+They are facts for the seats to weigh: the service sends no market-state
+label and no ranking of what to prefer. Membership is a snapshot, not
+history: a concept item states the day its members were taken, an industry
+item says it is today's classification; prices, money flow and valuation are
+the window's own. A stock in no such concept, or in an industry too small to
+summarise, gets one item that says so. A service from before the endpoint
+gives a named gap.
+
+The rest come from the cloud service's `/v1/daily_basic`, `/v1/moneyflow`,
+`/v1/fina_indicator`, `/v1/anns` and `/v1/news` endpoints. Stock names for matching questions come from its
 `/v1/stock_basic` list and are refreshed in the background weekly; a bare
 six-digit code always works. Set `autoEvidence` to `false` on the
 `tradingagents-terminal` row to require imported packets as before.
 
+### Research modes
+
+Under **数据管理 → 研究模式** the owner chooses how much of the team the next
+study uses. An operator may set a default with `mode` on the
+`tradingagents-terminal` row; the owner's saved choice wins over it. Studies
+already admitted keep theirs.
+
+| Mode | Seats, in working order | Model calls (five analysts, one round) |
+| --- | --- | --- |
+| 快速 `quick` | The research director reads the evidence and sums it up. | 1 |
+| 标准 `standard` (default) | Analysts together; the researchers for and against together; the research director's summary; one reviewer. | 9, in four steps |
+
+- In a standard study neither side of the debate reads the other's reply of
+  the same round; with two rounds each answers the other's first reply. The
+  reviewer returns pass, revise or reject. A revise sends the summary back to
+  the research director once.
+- A quick study has no analysts, no debate and no review. Its outcome is
+  **快速研究 · 未复核**, its report says what it went without, and the figure
+  check below still runs. The analyst and debate settings do not apply to it.
+- The native Team board has four stages (Analysis, Research, Proposal, Risk
+  review) in a standard study; a quick study has Proposal alone.
+
+Every seat's prompt now opens with one line on what that seat is there to do.
+Before, a seat knew only its role id.
+
 ### Conclusions and wording
 
-The trader's conclusion is a research view, not an instruction: 偏多 (bullish),
-中性 (neutral) or 偏空 (bearish), with its main basis and its main risks. Every
-role is told never to give buy, sell or hold calls, price targets, position
-sizes or stop-loss levels, and the trader's output schema has no field for them.
-The bull and bear debate and the risk review are unchanged. Every published
-report ends with "仅为研究参考，不构成投资建议。" Earlier studies, from before
-stances existed, keep their original summary.
+A study concludes no direction. The research director's summary (研究小结)
+says what the evidence establishes and what stays unresolved, then lists the
+points in favour (有利的论据) and the points against with the risks
+(不利的论据和风险). No seat calls the stock bullish, neutral or bearish or
+forecasts its price: every prompt says so, the summary's output schema has no
+field for a stance and a reply that carries one is refused, and the reviewer
+sends back a summary that concludes a direction in its wording. That last
+check is a model's reading, not a code check. Every role is also told never
+to give buy, sell or hold calls, price targets, position sizes or stop-loss
+levels. Every published report ends with "仅为研究参考，不构成投资建议。"
+The conversation assistant follows the same rule when it answers about a
+study.
+
+### Claims and the figure check
+
+Every seat except the one that states the view returns its report as `text` and one to eight
+`claims`. A claim is one sentence with the one to four evidence items that
+state it. A reply without claims is unusable and is asked for once more, like
+a reply that is not JSON. Studies from before claims keep their reports as
+they were.
+
+The Host then checks figures without a model. A figure is a number with a
+decimal point, a percent sign or a money or multiple unit (亿, 万, 元, 倍);
+dates, stock codes and bare counts such as "近 5 日" are left alone. A claim's
+figures must appear in the evidence that claim cites; the figures in `text`,
+anywhere in the evidence the product cites; the view's summary, basis and
+risks, in the proposal's evidence. Rounding is allowed to the precision the
+figure was written with ("约 650 亿" matches 646.27 亿), and amounts match
+across 万 and 亿.
+
+A figure that is not found is marked **未在引用证据中找到** beside the sentence
+that has it, in the panel and in the copied report, and each product shows a
+line such as "数字核对：8 个数字，2 个未在引用证据中找到". Later seats receive the
+same list and are told to rely on such a figure only if they find it in the
+evidence themselves. The check never refuses a product: a figure a seat worked
+out itself (a difference, a ratio) is not in the evidence and is marked too.
+It does not check the direction of a change stated in words, and it is worked
+out on each read from the pinned evidence, so nothing about it is stored.
+
+### Watchlist
+
+**自选股** in the header opens the owner's list of watched stocks, up to 30,
+stored as `watchlist.json` in the private data directory. A stock is added by
+name or code; a text that names several stocks is asked back.
+
+Each stock shows its last finished study (research date, and 快速研究
+when nothing reviewed it) and one line on where it stands:
+
+| Line | Meaning |
+| --- | --- |
+| 还没研究过 | No finished study of the stock yet. |
+| 还没检查 | A study exists; nothing has been compared with it since. |
+| 有 N 条新资料 | The last check found N reports, announcements or news items newer than the study. They are listed under the stock. |
+| 没有新资料 | The last check found none. A kind that could not be fetched is named beside it, because something new may be hiding there. |
+| 今天的数据额度用完了… and the like | The check could not gather; the reason is the data service's. |
+| 正在研究 | A study of the stock is queued or running. |
+
+**检查变化** (one stock) and **检查全部变化** gather the day's evidence for the
+stock exactly as a new study would, and compare it with the last finished
+study:
+
+- An item counts as new when it was published after that study's research
+  date, or on it without the study having had it. Only reports,
+  announcements and news count; prices, valuation and money flow change every
+  day and are not "news".
+- The price line gives the change in close from the study's research date
+  (the session on or before it) to the latest session, and the sessions
+  between.
+- A check costs what gathering costs: one data unit per stock per day, shared
+  with a study of the same stock that day, which then reuses what was
+  gathered.
+- A check starts no study and states no view. **更新研究** sends an ordinary
+  message to the conversation ("更新研究 贵州茅台 600519，上次研究截至 …"), which
+  queues a study like any other request.
+- A check belongs to the study it was compared with. When a newer study of
+  the stock finishes, the old check is dropped.
+
+The list is served on the data route to the owner only: `GET ?watchlist=1`,
+and `POST` with `{"action":"watch","symbol"|"query"}`,
+`{"action":"unwatch","symbol"}` or `{"action":"watch_check","symbol"}`.
+
+### Boards
+
+**板块** in the header opens the boards of the last closed session, as the data
+service summarises them (protocol §6.9 and §6.10): 同花顺 concept boards when
+the service holds their members, industries otherwise. The line under the
+title says which, the session, the window, and the date the membership is of.
+
+Each board shows the median move of its members that day, over 5 sessions and
+over the window, and the sum of their 主力 net over 5 sessions; under the name,
+how many members traded, the share that rose, how many rose 9.8% or more, and
+the member whose net is the largest in size. The list can be ordered by any of
+the four figures and filtered by name; the first 60 are shown until asked for
+all.
+
+A board opens to its members that traded, ordered by their return over the
+window, each with the day's move, the 5-session and window returns, its rank
+in the board, its 主力 net, PE and PB. **研究** sends "分析一下 …" to the
+conversation, as typing it would; **加自选** adds the stock to the watchlist.
+
+Everything on the panel is a count, a median, a rank or a sum of what already
+happened. It marks no board or stock as one to buy and says nothing about what
+comes next; current membership is applied to past sessions, as the evidence
+items say. The requests spend no unit of the data quota, and the Host asks the
+service at most every five minutes. Without a configured data service, or on
+a day it has no summary, the panel says so.
+
+The panel reads the owner-only data route: `GET /api/tradingagents/data?boards=1`
+and `?board=<name>`.
 
 ### Research progress
 
@@ -200,15 +350,15 @@ shown to the owner only and never sent to the models.
 
 Under **数据管理 → 分析师** the owner ticks which of the seven analyst seats the
 next study uses: 市场走势, 量价关系, 基本面, 新闻, 舆情, 资金动向 and 宏观与行业.
-All are on by default and at least one must stay on. Each seat shows which kinds
-of automatic evidence it receives. 资金动向 (no fund-flow source), 舆情 (no
-forum or social-media source) and 宏观与行业 (no dedicated macro or industry
-data) are greyed with the reason but can still be ticked; their conclusions
-rest more on inference. The choice is saved in the private data catalog and
+Five are on by default (舆情 and 宏观与行业 start off) and at least one must stay on. Each seat shows which kinds
+of automatic evidence it receives. 舆情 (no forum or social-media source) and
+宏观与行业 (market and industry statistics, but no rates or policy data) are
+greyed with the reason but can still be ticked; their conclusions rest more
+on inference. The choice is saved in the private data catalog and
 fixes the roster when a study is admitted; studies already admitted keep
 theirs. An operator may set a default with `selectedAnalysts` (an array of seat
 ids) on the `tradingagents-terminal` row; the owner's saved choice wins over
-it. The bull and bear researchers, research manager, trader and risk roles
+it. The researchers for and against, the research director and the reviewer
 always take part.
 
 ### Research materials

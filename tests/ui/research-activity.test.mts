@@ -78,6 +78,58 @@ test('the report copies as Markdown with the stance first and the disclaimer las
   assert.equal(reportMarkdown(run(),label,s=>s),null)
 })
 
+test('unverified figures are named where they were written, in the panel and in the copied report',async()=>{
+  const {auditLine,reportMarkdown,unverifiedIn,unverifiedNote}=await import('../../src/ui/research-activity.ts')
+  const base={title:'t',evidenceIds:['E1','E2']}
+  const synthesis={...base,role:'research_manager',stage:'research' as const,text:'估值约 25 倍，盈利稳健。',
+    claims:[{text:'市盈率 TTM 21.35。',evidenceIds:['E1']},{text:'净利率 49.4%。',evidenceIds:['E2']}],
+    audit:{figures:3,unverified:[{part:'text' as const,figure:'25 倍'},{part:'claim' as const,index:1,figure:'49.4%'}]}}
+  const risk={...base,role:'risk_judge',stage:'risk' as const,text:'通过。',claims:[{text:'毛利率 91.29%。',evidenceIds:['E2']}],audit:{figures:1,unverified:[]}}
+  const proposal={...base,role:'trader',stage:'trader' as const,text:'中性。',stance:'neutral' as const,basis:['股息率 3.5%'],risks:['估值偏高'],
+    audit:{figures:1,unverified:[{part:'basis' as const,index:0,figure:'3.5%'}]}}
+  assert.deepEqual(unverifiedIn(synthesis,'text'),['25 倍'])
+  assert.deepEqual(unverifiedIn(synthesis,'claim',0),[])
+  assert.deepEqual(unverifiedIn(synthesis,'claim',1),['49.4%'])
+  assert.equal(unverifiedNote(['49.4%','3 倍']),'未在引用证据中找到：49.4%、3 倍')
+  assert.equal(auditLine(synthesis),'数字核对：3 个数字，2 个未在引用证据中找到')
+  assert.equal(auditLine(risk),'数字核对：1 个数字，都能在引用证据中找到')
+  // No figures, or a product from before the check: nothing to say.
+  assert.equal(auditLine({...risk,audit:{figures:0,unverified:[]}}),null)
+  assert.equal(auditLine({...risk,audit:undefined}),null)
+  const md=reportMarkdown(run({status:'completed',stage:'complete',report:{kind:'published',outcome:'approved_for_research',synthesis,risk,proposal}}),label,s=>s)!
+  assert.match(md,/- 股息率 3\.5% ⚠ 未在引用证据中找到：3\.5%\n\n\*\*风险点\*\*\n\n- 估值偏高\n\n数字核对：1 个数字，1 个未在引用证据中找到。/)
+  assert.match(md,/- 市盈率 TTM 21\.35。（E1）\n- 净利率 49\.4%。（E2） ⚠ 未在引用证据中找到：49\.4%/)
+  assert.match(md,/数字核对：3 个数字，2 个未在引用证据中找到（正文：25 倍）。/)
+  assert.match(md,/- 毛利率 91\.29%。（E2）\n\n数字核对：1 个数字，都能在引用证据中找到。/)
+})
+
+test('the relay and the copied report follow the study\'s mode',async()=>{
+  const {reportMarkdown,quickNote}=await import('../../src/ui/research-activity.ts')
+  const analysts=[{role:'market_analyst',status:'completed'}]
+  assert.deepEqual(relayOf(run({analysts,mode:'standard'}),label).seats.map(s=>s.role),
+    ['market_analyst','bull_researcher','bear_researcher','research_manager','reviewer'])
+  assert.equal(relayOf(run({analysts,mode:'standard'}),label).seats.at(-1)!.label,'复核')
+  assert.deepEqual(relayOf(run({analysts:[],mode:'quick'}),label).seats.map(s=>s.role),['research_manager'])
+  assert.equal(relayOf(run({analysts}),label).seats.at(-1)!.role,'risk_judge')
+  const view={role:'research_manager',stage:'trader' as const,title:'t',text:'观点摘要',evidenceIds:['E1'],stance:'bullish' as const,basis:['依据'],risks:['风险']}
+  const verdict={role:'reviewer',stage:'risk' as const,title:'t',text:'结论站得住',evidenceIds:['E1']}
+  const done={status:'completed',stage:'complete'}
+  const standard=reportMarkdown(run({...done,mode:'standard',report:{kind:'published',outcome:'approved_for_research',proposal:view,risk:verdict}}),label,()=>'通过')!
+  assert.match(standard,/## 研究结论：偏多\n\n观点摘要/)
+  assert.match(standard,/## 复核 · 通过\n\n结论站得住/)
+  assert.doesNotMatch(standard,/研究总监 · 综合|风控/)
+  const quick=reportMarkdown(run({...done,mode:'quick',report:{kind:'published',outcome:'unreviewed',proposal:view}}),label,s=>s)!
+  assert.match(quick,/## 研究结论：偏多/)
+  assert.ok(quick.includes(quickNote))
+  // A study that concluded no direction is a summary with the points on each side.
+  const {stance:_,...points}=view
+  const plain=reportMarkdown(run({...done,mode:'standard',report:{kind:'published',outcome:'approved_for_research',proposal:points,risk:verdict}}),label,()=>'通过')!
+  assert.match(plain,/## 研究小结\n\n观点摘要\n\n\*\*有利的论据\*\*\n\n- 依据\n\n\*\*不利的论据和风险\*\*\n\n- 风险/)
+  assert.doesNotMatch(plain,/研究结论|偏多|中性|偏空|主要依据/)
+  assert.doesNotMatch(quick,/复核 ·|风控 ·/)
+  assert.ok(quick.endsWith('仅为研究参考，不构成投资建议。'))
+})
+
 test('the relay names who holds the baton now, in working order, and what it is doing',()=>{
   const analysts=[{role:'market_analyst',status:'completed'},{role:'fundamentals_analyst',status:'pending'}]
   const working=relayOf(run({analysts,live:{role:'bull_researcher',since:at,tools:[{name:'team_task_get',input:'',done:true},{name:'other_tool',input:'',done:false}]}}),label)

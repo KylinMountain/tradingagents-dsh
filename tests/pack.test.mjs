@@ -15,7 +15,7 @@ try {
   const expected=[
     'LICENSE','PROVENANCE.md','README.md','package.json','docs/licenses/LUCIDE-LICENSE.txt',
     'docs/setup.md','docs/research-roles.md','src/host/host.mjs','src/host/research-host.mjs','src/host/auto-evidence.mjs','src/host/bar-cache.mjs','src/host/cloud.mjs','src/host/market-days.mjs',
-    'src/host/research-scope.mjs','src/host/conversation.mjs','src/host/conversation-store.mjs','src/host/reply-stream.mjs','src/host/research-date.mjs','bundle/cordis.patch.yml',
+    'src/host/research-scope.mjs','src/host/watchlist.mjs','src/host/conversation.mjs','src/host/conversation-store.mjs','src/host/reply-stream.mjs','src/host/research-date.mjs','bundle/cordis.patch.yml',
     'bundle/lib/client.js','bundle/lib/cordis.patch.yml','bundle/lib/run-products.mjs',
   ].sort()
   assert.deepEqual(pack.files.map(({path})=>path).sort(),expected,'Unexpected npm package inventory')

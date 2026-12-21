@@ -3,13 +3,14 @@ import { test } from 'node:test'
 import { composeTradingTeam, renderRoleAssignment } from '../../src/research/compose.mts'
 import { tradingRoles, defaultAnalystIds } from '../../src/research/catalog.mts'
 
-test('seven API-default analysts and eight downstream seats', () => {
+test('seven API-default analysts, eight downstream seats and the standard flow\'s reviewer', () => {
   assert.equal(defaultAnalystIds.length,7)
-  assert.equal(tradingRoles.length,15)
+  assert.equal(tradingRoles.length,16)
+  assert.equal(tradingRoles.at(-1)?.id,'reviewer')
   const rows = composeTradingTeam(tradingRoles,defaultAnalystIds)[0].insert
-  assert.equal(rows.length,16)
+  assert.equal(rows.length,17)
   const delegation = rows[0].config.plugins
-  assert.equal(delegation.length,15)
+  assert.equal(delegation.length,16)
   assert.ok(delegation.every(row => row.config.provider === 'spawn' && row.config.agentPreset &&
     row.config.maxDepth === 1 && !('allowedAgentPresets' in row.config)))
 })
@@ -17,7 +18,8 @@ test('seven API-default analysts and eight downstream seats', () => {
 test('only selected analyst seats get DSH presets / tools; downstream seats remain', () => {
   const rows = composeTradingTeam(tradingRoles,['market_analyst'])[0].insert
   const names = rows[0].config.plugins.map(row => row.id)
-  assert.equal(names.length,9)
+  assert.equal(names.length,10)
+  assert.ok(names.includes('ta_delegate_reviewer'))
   assert.ok(names.includes('ta_delegate_market_analyst'))
   assert.ok(names.includes('ta_delegate_risk_judge'))
   assert.ok(!names.includes('ta_delegate_news_analyst'))
