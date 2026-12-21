@@ -106,23 +106,7 @@ export function marketContextItem(row,source) {
     summary:'市场环境（'+row.date+'，沪深 '+m.count+' 只成交'+(source?'，'+source:'')+'）：'+facts.join('；')+'。'}
 }
 
-const maxBoards=5, leadBoards=3
-/**
- * Which of a stock's boards get an item of their own. The service sends them
- * strongest first. A large stock sits in a dozen concepts or more, and the
- * strongest are often the widest and loosest (新能源汽车 holds a thousand
- * stocks), so the leading three are kept and the rest of the room goes to the
- * narrowest, which say most about this stock. The order stays the service's.
- */
-function chosenBoards(all) {
-  if(all.length<=maxBoards)return all
-  const rest=all.slice(leadBoards)
-  const narrow=rest.filter(b=>has(b.count)).sort((a,b)=>a.count-b.count).slice(0,maxBoards-leadBoards)
-  const keep=new Set([...all.slice(0,leadBoards),...narrow])
-  for(const b of rest)if(keep.size<maxBoards)keep.add(b)
-  return all.filter(b=>keep.has(b))
-}
-
+const maxBoards=5
 /**
  * The boards the stock is in, one item each: what the board did, and where
  * the stock stands among its members. A board is a concept (同花顺概念) when
@@ -142,8 +126,10 @@ export function boardItems(row,source) {
       summary:'行业（'+row.named+'，'+basis+'，'+row.date+'）：这个行业近期有成交的股票不足 5 只，没有行业统计和同业比较。'}]:[]
   }
   const n=sessionsOf(row), m=row.market??{}, s=row.stock??{}
-  const shown=chosenBoards(all), more=all.length>shown.length
-  const among=more?'；该股在 '+all.length+' 个'+word+'里，这里详列近 '+n+' 个交易日最强的 '+leadBoards+' 个和成员最少的 '+(shown.length-leadBoards)+' 个，全部见'+word+'一览':''
+  // The service sends the strongest first. A stock in many concepts gets an item for the leading few
+  // and one line that names them all.
+  const shown=all.slice(0,maxBoards), more=all.length>shown.length
+  const among=more?'；该股在 '+all.length+' 个'+word+'里，这里详列近 '+n+' 个交易日最强的 '+shown.length+' 个，全部见'+word+'一览':''
   const against=value=>has(value)?'（全市场中位数 '+pct(value)+'）':''
   const beside=(mine,others)=>pct(mine)+(has(others)?'，其他成员中位数 '+pct(others):'')
   const overview=more?[{id:'brd-all-'+row.date,publishedOn:row.date,

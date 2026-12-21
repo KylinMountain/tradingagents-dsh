@@ -210,9 +210,8 @@ test('market context is the market and the stock\'s boards, one row each, never 
   assert.equal(study.coverage.context,'available')
   assert.deepEqual(study.collection.find(c=>c.kind==='context'),{kind:'context',status:'ok',count:2,source:cloudSource})
 
-  // With concept members the stock has a row per concept, strongest first. Of many, five get an item
-  // of their own: the three strongest and the two narrowest, which say most about this stock. One
-  // more line names them all.
+  // With concept members the stock has a row per concept, strongest first. Of many, the five
+  // strongest get an item of their own, and one more line names them all.
   const concept=i=>({...bank,board_kind:'concept',board_code:'88500'+i+'.TI',board:'概念'+i,board_as_of:'20260305',brd_count:40-i,brd_total:380,
     brd_rank_20d:i,brd_up_big:i===1?3:0,brd_main_net_5d:-52000,brd_main_net_top:-12000,brd_main_net_top_code:i===1?'600000.SH':'000001.SZ',
     stk_rank_count:30+i})
@@ -221,13 +220,13 @@ test('market context is the market and the stock\'s boards, one row each, never 
   assert.deepEqual([many.kind,many.asOf,many.boards.length,many.boards[0].code,many.boards[0].mainTopSelf,many.boards[1].mainTopSelf],
     ['concept','2026-03-05',7,'885001.TI',true,false])
   const themed=await collect('concept')
-  assert.deepEqual(themed.items.filter(i=>i.id.startsWith('brd-')).map(i=>i.id),['brd-all-2026-03-06','brd-885001TI','brd-885002TI','brd-885003TI','brd-885006TI','brd-885007TI'])
+  assert.deepEqual(themed.items.filter(i=>i.id.startsWith('brd-')).map(i=>i.id),['brd-all-2026-03-06','brd-885001TI','brd-885002TI','brd-885003TI','brd-885004TI','brd-885005TI'])
   assert.equal(themed.collection.find(c=>c.kind==='context').count,7)
   assert.equal(themed.items.find(i=>i.id==='brd-all-2026-03-06').summary,'所属概念一览（同花顺概念，成分截至 2026-03-05，2026-03-06，TradingAgents Cloud）：'
     +'该股在 7 个有统计的概念里，按近 20 个交易日成员涨跌中位数由强到弱：'
     +[1,2,3,4,5,6,7].map(i=>'概念'+i+'（第 '+i+'/380，+2.60%，'+(40-i)+' 只）').join('、')+'。')
   const first=themed.items.find(i=>i.id==='brd-885001TI').summary
-  assert.ok(first.startsWith('概念（概念1，同花顺概念，成分截至 2026-03-05，39 只成交，2026-03-06，TradingAgents Cloud；该股在 7 个概念里，这里详列近 20 个交易日最强的 3 个和成员最少的 2 个，全部见概念一览）：'
+  assert.ok(first.startsWith('概念（概念1，同花顺概念，成分截至 2026-03-05，39 只成交，2026-03-06，TradingAgents Cloud；该股在 7 个概念里，这里详列近 20 个交易日最强的 5 个，全部见概念一览）：'
     +'当日上涨 71.43%，涨跌中位数 +0.30%，3 只涨幅不低于 9.8%；'),first)
   assert.ok(first.includes('在 380 个概念中近 5 个交易日排第 12、近 20 个交易日排第 1；'),first)
   // The concept's outflow is mostly this one stock's, and the item says so.

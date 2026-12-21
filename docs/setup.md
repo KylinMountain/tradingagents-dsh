@@ -178,10 +178,8 @@ with one row per board. A board is a concept (同花顺概念) when the cloud
 service holds concept members, and the stock's industry otherwise; the item
 says which. A stock sits in many concepts, a large one in a dozen or more:
 the service orders them by their 20-session strength, and the plugin gives
-five an item of their own, the three strongest and the two with the fewest
-members. The strongest are often the widest and loosest (新能源汽车 holds a
-thousand stocks); the narrow ones say most about this stock. One more line
-lists every concept with its rank, its members' median change and its size.
+the five strongest an item of their own. One more line lists every concept
+with its rank, its members' median change and its size.
 Concepts with too few or too many members, and lists that are not themes
 (融资融券, 沪股通, 同花顺's own indices), are left out.
 
