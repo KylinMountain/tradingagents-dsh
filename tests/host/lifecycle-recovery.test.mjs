@@ -23,7 +23,7 @@ async function until(fn){
 async function fixture(t,{route=false}={}){
   const dir=await mkdtemp(join(tmpdir(),'ta-lifecycle-'))
   const config={evidenceFile:join(dir,'evidence.json'),receiptDirectory:join(dir,'receipts'),
-    allowedProvider:'fixture',allowedModel:'fixture',credentialRef:'TA_TEST_READY'}
+    driver:'coordinator',allowedProvider:'fixture',allowedModel:'fixture',credentialRef:'TA_TEST_READY'}
   await writeFile(config.evidenceFile,JSON.stringify({...asset,name:'贵州茅台',aliases:['茅台'],
     version:'synthetic-lifecycle-fixture',items:[{id:'synthetic',summary:'Synthetic research only.'}]}))
   const agents=new Map(), routes=new Map(),tools=new Map(),nativeStarts=[],front=[],listeners=new Map(),roleStarts=[]

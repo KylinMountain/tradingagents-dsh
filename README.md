@@ -33,7 +33,7 @@ Name a stock in plain language. A team of fifteen agents reads the evidence, arg
 
 1. **You ask** in the TradingAgents panel. A conversation agent decides whether you want a new study or an answer about an earlier one, and queues new studies.
 2. **Evidence is fetched once** from TradingAgents Cloud when the study starts: daily bars, valuation, money flow, reported results and news summaries. Anything that cannot be fetched is named in the study instead of being guessed.
-3. **A coordinator runs the team.** For each seat it starts a fresh DSH child agent with only the evidence and earlier results that seat may see. Seats work on DSH’s native Team board, so every step is a task you can inspect.
+3. **The plugin runs the team.** The seven analysts start together; the bull/bear debate (one round by default, two in **设置**), the research director, the trader and the risk review follow one at a time. Each seat is a fresh DSH child agent that sees only the evidence and earlier results it may use, and works on DSH’s native Team board, so every step is a task you can inspect.
 4. **Nothing counts until it is checked.** Each seat must return a structured result that cites real evidence. A seat that returns nothing usable is asked once more in a fresh child; otherwise the study stops rather than inventing a result.
 5. **The report** appears when the research director’s synthesis and the risk judge’s verdict have both been accepted, and is stored as a receipt you can reopen.
 

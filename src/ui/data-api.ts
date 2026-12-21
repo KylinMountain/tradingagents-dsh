@@ -5,13 +5,13 @@ export const MAX_PACKET_BYTES=48_000
 export type Snapshot={symbol:string;asOf:string;version:string;importedAt:string;source:'operator'|'import'|'baostock';coverage:Record<string,'available'|'missing'>;hasChart:boolean}
 export type MarketSyncRun={at:string;trigger:'schedule'|'manual';status:'done'|'failed';date?:string;listed?:number;saved?:number;skipped?:number;failed?:number;complete?:boolean;code?:string}
 export type MarketSync={available:boolean;enabled:boolean;time:string;running:boolean;last:MarketSyncRun|null}
-export type AnalystChoice={selected:readonly string[];all:readonly string[];saved:boolean}
+export type AnalystChoice={selected:readonly string[];all:readonly string[];saved:boolean;rounds:1|2}
 export type CloudAccount={plan?:string;planName?:string;limit?:number;remaining?:number;resetAt?:string;expiresAt?:string;
   promo?:boolean;purchasable?:boolean;marketList?:boolean;earlyUser?:boolean;discountPercent?:number;email?:string}
 export type CloudState={enabled:boolean;keyed:boolean;ownKey?:boolean;email?:string;state:'unused'|'ok'|'error'|'off';code?:string;at?:string;resetAt?:string;limit?:number;remaining?:number;
   account?:CloudAccount;upgradeUrl?:string}
 export type DataView={configured:boolean;sourceConfigured:boolean;bars:{configured:boolean;source:string|null};marketSync:MarketSync;analysts:AnalystChoice;cloud:CloudState;latest:Snapshot|null;snapshots:readonly Snapshot[];lastAttempt:null|{at:string;status:string;code?:string;activeSnapshot?:Pick<Snapshot,'symbol'|'asOf'|'version'>}}
-export type DataAction={action:'sync'}|{action:'import';packet:unknown}|{action:'market_schedule';enabled:boolean;time:string}|{action:'market_sync'}|{action:'analysts';selected:readonly string[]}|{action:'login_code';email:string}|{action:'login';email:string;code:string}|{action:'logout'}|{action:'cloud_key';key:string}
+export type DataAction={action:'sync'}|{action:'import';packet:unknown}|{action:'market_schedule';enabled:boolean;time:string}|{action:'market_sync'}|{action:'analysts';selected:readonly string[]}|{action:'debate';rounds:1|2}|{action:'login_code';email:string}|{action:'login';email:string;code:string}|{action:'logout'}|{action:'cloud_key';key:string}
 const messages:Record<string,string>={EVIDENCE_UNAVAILABLE:'这只股票这一天的资料没取到。',MARKET_INVALID_INPUT:'请检查股票代码和截至日期。',DATA_NOT_CONFIGURED:'DSH 还没有设置数据保存位置，请联系部署的人。',SOURCE_NOT_CONFIGURED:'请先在 DSH 设置本地投研资料文件。',INVALID_PACKET:'快照未通过校验，请检查授权 JSON 格式。',SOURCE_UNAVAILABLE:'配置的本地源无法读取。',INVALID_INPUT:'提交内容无效。',DATA_CAPACITY:'快照库已满（128 份），本次未写入；已有快照保留。',FORBIDDEN:'当前会话无权打开设置。',DATA_UNAVAILABLE:'暂时无法读取 DSH 的数据目录。',OWNER_REQUIRED:'当前会话无权打开设置。',UNAUTHORIZED:'当前会话无权打开设置。',MARKET_SYNC_UNAVAILABLE:'云端数据服务开通后才能同步全市场。',MARKET_SYNC_RUNNING:'全市场同步正在进行，请稍后。',MARKET_SOURCE_UNAVAILABLE:'云端数据服务暂时读不到，已有缓存不受影响。',INVALID_ANALYSTS:'至少保留一位分析师。',CLOUD_PLAN_REQUIRED:'这项功能需要升级套餐。',CLOUD_QUOTA_EXHAUSTED:'今天的数据额度用完了。',CLOUD_AUTH_FAILED:'登录已失效，请重新登录。',CLOUD_UNAVAILABLE:'云端数据服务暂时连不上，请稍后再试。',CLOUD_NOT_CONFIGURED:'云端数据服务还没开通。',CLOUD_EMAIL_INVALID:'邮箱格式不对，请检查一下。',CLOUD_CODE_INVALID:'验证码不对或已过期，请检查邮件里的 6 位数字，或重新获取。',CLOUD_CODE_LOCKED:'验证码输错太多次了，请重新获取。',CLOUD_CODE_TOO_SOON:'刚发过验证码，请 1 分钟后再试。',CLOUD_CODE_LIMIT:'今天获取验证码的次数用完了，明天再试。',CLOUD_MAIL_FAILED:'验证码邮件没发出去，请稍后再试。',CLOUD_RATE_LIMITED:'操作太频繁了，请过一会儿再试。',CLOUD_NO_PLAN:'这个邮箱还没有购买套餐。可以先点“升级套餐”购买，付款时用同一个邮箱。',CLOUD_DEVICE_LIMIT:'这个账户登录的电脑已经满了。可以在购买页的账户里移除一台，或用邮箱登录（会自动腾出最久没用的那台）。',CLOUD_KEY_INVALID:'key 格式不对，请检查是否完整复制。',MARKET_NOT_CLOSED:'云端给的是还没收盘的数据，这次没有存。16:00 以后再同步。'}
 export class DataRefusal extends Error {readonly code:string
   constructor(code:string){super(Object.hasOwn(messages,code)?messages[code]:'DSH 未确认这次操作。');this.code=code}
@@ -95,7 +95,7 @@ export function parseAnalysts(raw:unknown):AnalystChoice{
   const a=obj(raw)
   const ids=(v:unknown)=>Array.isArray(v)?[...new Set(v.filter((id):id is string=>str(id)&&analystPattern.test(id)))]:[]
   const all=ids(a?.all)
-  return {all,selected:ids(a?.selected).filter(id=>all.includes(id)),saved:a?.saved===true}
+  return {all,selected:ids(a?.selected).filter(id=>all.includes(id)),saved:a?.saved===true,rounds:a?.rounds===2?2:1}
 }
 const count=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0?v:undefined
 const syncTime=(v:unknown):v is string=>str(v)&&/^(?:1[6-9]|2[0-3]):[0-5]\d$/.test(v)

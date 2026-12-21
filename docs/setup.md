@@ -47,6 +47,8 @@ On an isolated or intended deployment profile, configure this existing row via a
 ```yaml
 - id: tradingagents-terminal
   config:
+    # driver: host            # default; 'coordinator' keeps the older model-driven loop
+    # debateRounds: 1         # bull/bear rounds when the owner has not chosen (1 or 2)
     evidenceFile: /absolute/private/versioned-evidence.json
     receiptDirectory: /absolute/private/research-receipts
     workspaceRoot: /absolute/dedicated/research-workspace

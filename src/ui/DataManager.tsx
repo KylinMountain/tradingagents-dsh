@@ -178,6 +178,15 @@ export function DataManager(){
         })}
         <button disabled={!available||!seats.length||seats.slice().sort().join()===view?.analysts.selected.slice().sort().join()}>保存</button>
       </form>
+      <div className="data-heading"><h2>多空辩论</h2></div>
+      <p className="data-meta">多头和空头研究员来回辩论几轮，再交给研究总监。一轮更快、更省；两轮论证更充分，大约多用两三分钟。</p>
+      <div className="debate-rounds" role="radiogroup" aria-label="多空辩论轮数">
+        {([1,2] as const).map(n=><label key={n} className="debate-choice">
+          <input type="radio" name="debate-rounds" checked={view?.analysts.rounds===n} disabled={!available}
+            onChange={()=>void run(()=>({action:'debate',rounds:n}),v=>'已保存：下次研究辩论 '+v.analysts.rounds+' 轮。')}/>
+          <span><strong>{n===1?'一轮（默认）':'两轮'}</strong><small>{n===1?'更快，适合日常':'更充分，适合重点股票'}</small></span>
+        </label>)}
+      </div>
     </section>
     <section className="data-group" data-market-sync>
       <div className="data-heading"><h2>全市场同步（可选）</h2></div>

@@ -36,7 +36,7 @@ async function fixture(t, flags={}) {
       isEnabled:()=>true,listTasks:()=>tasks,
     },
   }
-  const config={evidenceFile,receiptDirectory:join(dir,'receipts'),allowedProvider:'local-fixed',allowedModel:'fixture',credentialRef:'TA_LOCAL_READY'}
+  const config={evidenceFile,receiptDirectory:join(dir,'receipts'),driver:'coordinator',allowedProvider:'local-fixed',allowedModel:'fixture',credentialRef:'TA_LOCAL_READY'}
   return {ctx,config,order,service:createResearchService(ctx,config)}
 }
 test('gates model and evidence before native side effects',async t=>{
@@ -653,13 +653,18 @@ test('the owner picks the analyst seats for the next study; at least one stays',
   assert.deepEqual(analystIds,defaultAnalystIds)
   const {ctx,config}=await fixture(t)
   const data=createDataStore(config)
-  assert.deepEqual((await data.view()).analysts,{selected:analystIds,all:analystIds,saved:false})
+  assert.deepEqual((await data.view()).analysts,{selected:analystIds,all:analystIds,saved:false,rounds:1})
   assert.deepEqual((await createDataStore({...config,selectedAnalysts:['news_analyst','market_analyst']}).view()).analysts.selected,
     ['market_analyst','news_analyst'])
   for(const selected of [[],['trader'],['news_analyst','news_analyst'],'news_analyst'])
     assert.equal((await data.change({action:'analysts',selected})).code,'INVALID_ANALYSTS')
   const saved=await data.change({action:'analysts',selected:['volume_price_analyst','fundamentals_analyst']})
-  assert.deepEqual(saved.analysts,{selected:['fundamentals_analyst','volume_price_analyst'],all:analystIds,saved:true})
+  assert.deepEqual(saved.analysts,{selected:['fundamentals_analyst','volume_price_analyst'],all:analystIds,saved:true,rounds:1})
+  // debate rounds: one by default, two when the owner asks; nothing else accepted
+  assert.equal(await data.debateRounds(),1)
+  assert.equal((await data.change({action:'debate',rounds:2})).analysts.rounds,2)
+  assert.equal(await data.debateRounds(),2)
+  for(const rounds of [0,3,'2',null])assert.equal((await data.change({action:'debate',rounds})).code,'INVALID_ROUNDS')
   assert.deepEqual(await createDataStore(config).selectedAnalysts(),['fundamentals_analyst','volume_price_analyst'])
   // The owner's choice wins over the operator default, and fixes the study's roster.
   const service=createResearchService(ctx,{...config,selectedAnalysts:analystIds},{domain,data})
@@ -824,4 +829,108 @@ test('a seat with no usable reply is asked once more in a fresh child, then the 
   assert.equal(retried.length,2)
   assert.match(retried[0].reason,/output limit/)
   assert.ok(actions.filter(a=>a==='release').length===2)
+})
+
+async function hostDriven(t,reply){
+  const domain=await import('../../src/research/run-products.mts')
+  const {ctx,config,order}=await fixture(t)
+  const tasks=ctx.agentTeams.listTasks()
+  const live=new Map()
+  const create=ctx.sessionController.create
+  const root=ctx.agents.get()
+  ctx.agents.get=id=>live.get(id)
+  ctx.sessionController.create=async p=>{root.id=p.sessionId;live.set(root.id,root);return create(p)}
+  ctx.agentTeams.getTask=(_actor,id)=>tasks.find(task=>task.id===id)
+  ctx.agentTeams.updateTask=async (actor,{taskId,expectedRevision,action})=>{
+    const task=tasks.find(item=>item.id===taskId)
+    assert.equal(task.revision,expectedRevision)
+    if(action==='claim'){assert.equal(task.status,'pending');task.status='in_progress';task.ownerId=actor.id}
+    else if(action==='release'){assert.equal(actor,root);task.status='pending';delete task.ownerId}
+    else{assert.equal(action,'complete');assert.equal(actor,root);task.status='completed'}
+    task.revision++
+    return {...task}
+  }
+  ctx.sessionController.state=async()=>({cursor:2})
+  ctx.sessionController.events=async()=>({records:[]})
+  const started=[]
+  let inFlight=0,maxInFlight=0
+  ctx.subagents={
+    async startActivation(spec){
+      const {assignment,symbol}=JSON.parse(spec.prompt[0].text.split('\n').at(-1))
+      started.push(assignment)
+      const child={id:spec.childId};live.set(child.id,child)
+      inFlight++;maxInFlight=Math.max(maxInFlight,inFlight)
+      const evidenceIds=['source1']
+      const product=assignment.role==='trader'?{kind:'proposal',proposal:{
+        ref:{runId:assignment.runId,evidenceVersion:assignment.evidenceVersion,revision:assignment.revision},symbol,evidenceIds,
+        stance:'neutral',summary:'No conclusion.',basis:['Thin evidence'],risks:['Unconfirmed']}}
+        :assignment.role==='risk_judge'?{kind:'judgment',verdict:'pass',text:'Acceptable.',evidenceIds}
+        :{kind:'report',text:'Report from '+assignment.role,evidenceIds}
+      const answer=reply?.(assignment,started)??{stopReason:'completed',output:[{type:'text',text:JSON.stringify(product)}]}
+      return {childId:child.id,get result(){
+        // settle on a later tick so concurrent seats overlap
+        return new Promise(resolve=>setTimeout(()=>{inFlight--;live.delete(child.id);resolve(answer)},5))
+      },async dispose(){live.delete(child.id)}}
+    },
+  }
+  const service=createResearchService(ctx,{...config,driver:'host'},{domain})
+  return {service,order,started,tasks,get maxInFlight(){return maxInFlight}}
+}
+async function settle(service,runId,done){
+  for(let i=0;i<400;i++){
+    const view=await service.read(runId)
+    if(done(view))return view
+    await new Promise(r=>setTimeout(r,10))
+  }
+  const last=await service.read(runId)
+  assert.fail('run did not settle: '+JSON.stringify(last).slice(0,400))
+}
+
+test('a host-driven study needs no coordinator prompt and runs the analysts together',async t=>{
+  const f=await hostDriven(t)
+  const {receipt}=await f.service.start(request)
+  assert.equal(receipt.status,'queued')
+  assert.equal(f.order.filter(([kind])=>kind==='prompt').length,0)
+  assert.equal(await f.service.settleStopped(receipt.runId),undefined) // still being driven
+  const view=await settle(f.service,receipt.runId,v=>v.status==='completed')
+  assert.equal(view.report.kind,'published')
+  assert.equal(view.report.synthesis.role,'research_manager')
+  assert.equal(view.report.risk.role,'risk_judge')
+  const analysts=f.started.filter(a=>a.stage==='analyst')
+  assert.equal(analysts.length,view.analysts.length)
+  // every analyst was in flight at once; later seats one at a time
+  assert.equal(f.maxInFlight,analysts.length)
+  // one debate round by default: bull, bear, then the research director
+  assert.deepEqual(f.started.filter(a=>a.stage==='research').map(a=>a.role),['bull_researcher','bear_researcher','research_manager'])
+  assert.ok(f.tasks.every(task=>task.status==='completed'))
+  assert.ok(view.analysts.every(a=>a.status==='completed'))
+  assert.deepEqual(view.timeline.filter(e=>e.kind==='stage_completed').length,4)
+  assert.equal(view.timeline.at(-1).kind,'completed')
+  assert.equal(await f.service.rootActive(receipt.runId),false)
+})
+
+test('a host-driven study whose seat fails twice ends without a report and starts nothing more',async t=>{
+  const f=await hostDriven(t,a=>a.role==='bull_researcher'?{stopReason:'max-tokens',output:[]}:undefined)
+  const {receipt}=await f.service.start(request)
+  const view=await settle(f.service,receipt.runId,v=>v.status==='failed')
+  assert.equal(view.report,null)
+  assert.equal(view.timeline.at(-1).kind,'native_ended_without_report')
+  assert.match(view.timeline.at(-1).reason,/output limit/)
+  assert.equal(f.started.filter(a=>a.role==='bull_researcher').length,2)
+  assert.ok(!f.started.some(a=>a.role==='bear_researcher'||a.stage==='trader'))
+  // analysts still committed before the debate failed
+  assert.ok(view.analysts.every(a=>a.status==='completed'))
+  await new Promise(r=>setTimeout(r,50))
+  assert.equal(f.started.length,view.analysts.length+2)
+})
+
+test('in a parallel batch one failing analyst does not lose the others, and the run ends',async t=>{
+  const f=await hostDriven(t,a=>a.role==='news_analyst'?{stopReason:'completed',output:[{type:'text',text:'not json'}]}:undefined)
+  const {receipt}=await f.service.start(request)
+  const view=await settle(f.service,receipt.runId,v=>v.status==='failed')
+  const done=view.analysts.filter(a=>a.status==='completed').map(a=>a.role)
+  assert.ok(!done.includes('news_analyst'))
+  assert.equal(done.length,view.analysts.length-1)
+  assert.equal(view.products.length,view.analysts.length-1)
+  assert.ok(!f.started.some(a=>a.stage!=='analyst'))
 })

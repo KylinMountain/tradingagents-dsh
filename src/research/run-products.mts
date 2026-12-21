@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { defaultAnalystIds } from './catalog.mts'
-import { nextResearchRole } from './research.mts'
+import { defaultResearchRounds, nextResearchRole } from './research.mts'
 import { nextRiskRole, riskJudgeId, riskOutcome } from './risk.mts'
 import { validateResearchProposal, type ResearchProposal } from './trader.mts'
 
@@ -10,7 +10,7 @@ export type EvidencePort = Readonly<{
   /** Must authorize as owner and return publication-safe summaries, never session credentials. */
   read(request: EvidenceRequest): Promise<Readonly<{ version: string; items: readonly EvidenceItem[] }>>
 }>
-export type RunInput = Readonly<{ runId: string; symbol: string; asOf: string; selected?: readonly string[] }>
+export type RunInput = Readonly<{ runId: string; symbol: string; asOf: string; selected?: readonly string[]; rounds?: number }>
 type Stage = 'analyst' | 'research' | 'trader' | 'risk'
 type Status = 'in_progress' | 'revision_required' | 'approved_for_research' | 'revision_exhausted' | 'rejected'
 
@@ -24,6 +24,8 @@ type Product = Report | Judgment | Readonly<{ kind: 'proposal'; proposal: Resear
 type Receipt = Readonly<{ assignment: Assignment; product: Product }>
 export type RunProducts = Readonly<EvidenceRequest & {
   evidenceVersion: string; evidence: readonly EvidenceItem[]; selected: readonly string[]; receipts: readonly Receipt[]
+  /** Bull/bear debate rounds before the research director; older runs have none and use the default. */
+  rounds?: number
 }>
 export type RunView = Readonly<{
   runId:string; symbol:string; asOf:string; evidenceVersion:string; evidence:readonly EvidenceItem[];
@@ -48,6 +50,7 @@ export async function openRun(ownerId: string, input: RunInput, port?: EvidenceP
   const selected = [...(input.selected ?? defaultAnalystIds)]
   if (selected.length < 1 || selected.length > defaultAnalystIds.length || new Set(selected).size !== selected.length
     || selected.some(role => !defaultAnalystIds.includes(role))) throw new Error('Select one to seven distinct enabled analysts')
+  if (input.rounds !== undefined && input.rounds !== 1 && input.rounds !== 2) throw new Error('Debate rounds must be 1 or 2')
   const request = Object.freeze({ ownerId, runId: input.runId, symbol: input.symbol, asOf: input.asOf })
   const source = await port.read(request)
   if (!obj(source) || !text(source.version, 128) || !Array.isArray(source.items) ||
@@ -60,7 +63,7 @@ export async function openRun(ownerId: string, input: RunInput, port?: EvidenceP
     return Object.freeze({id:item.id, summary:item.summary})
   }))
   const evidenceVersion = createHash('sha256').update(JSON.stringify([input.symbol, input.asOf, source.version, evidence])).digest('hex')
-  return Object.freeze({ ...request, evidenceVersion, evidence, selected: Object.freeze(selected), receipts: Object.freeze([]) })
+  return Object.freeze({ ...request, evidenceVersion, evidence, selected: Object.freeze(selected), ...(input.rounds ? {rounds:input.rounds} : {}), receipts: Object.freeze([]) })
 }
 
 function assignment(run: RunProducts, role: string, stage: Stage, slot: number, revision: number): Assignment {
@@ -76,7 +79,7 @@ function derive(run: RunProducts): { status: Status; pending: readonly Assignmen
   const research = get('research')
   const last = research.at(-1)?.assignment.role
   if (last !== 'research_manager') {
-    const role = nextResearchRole({count:research.length,currentSpeaker:!last ? '' : last === 'bull_researcher' ? 'Bull' : 'Bear'})
+    const role = nextResearchRole({count:research.length,currentSpeaker:!last ? '' : last === 'bull_researcher' ? 'Bull' : 'Bear'},run.rounds ?? defaultResearchRounds)
     if (!role) throw new Error('Research manager receipt missing')
     return waiting('research',[assignment(run,role,'research',research.length,1)])
   }
