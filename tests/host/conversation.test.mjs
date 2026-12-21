@@ -28,6 +28,7 @@ async function until(predicate) {
 async function fixture(t) {
   const dir=await mkdtemp(join(tmpdir(),'ta-conversation-'))
   const prompts=[],starts=[],creates=[],events=[],tools=new Map()
+  let modelNotice=false
   const rows=new Map([
     [A,{runId:A,...old,...done,requestId:'old-request-A',researchQuestion:'之前那份',rootSessionId:'secret-session',
       evidence:[{id:'e1',summary:'事实',path:'hidden-path'}],products:[nowPublished,{kind:'draft',text:'hidden-draft'}]}],
@@ -82,6 +83,7 @@ async function fixture(t) {
         event('turn/start',{turn:++turn})
         event('user/message',{source:{kind:'user',rpcId:req.requestId}})
         event('user/message',{source:{kind:'runtime-context'}})
+        if(modelNotice)event('user/message',{source:{kind:'model-selection',form:'notice'}})
         request()
         return {accepted:true}
       },
@@ -149,6 +151,7 @@ async function fixture(t) {
   }
   return {dir,ctx,rows,starts,prompts,creates,events,service,send,turns,exec,finish,mount,ptc,inspections,
     arm,frame,subscribe,committed,event,request,
+    set modelNotice(on){modelNotice=on},
     get agent(){return currentAgent},get position(){return {turn,step}},get masked(){return masked}}
 }
 
@@ -683,4 +686,13 @@ test('after the owner switches DSH to another authorized model, the conversation
   assert.equal((await f.send(follow)).turn.status,'thinking')
   await until(()=>f.prompts.length===1)
   assert.deepEqual(selects,[{provider:'local-fixture',model:'fixture'}])
+})
+
+test("DSH's model-change notice inside a turn does not hide the owner's message from the tools",async t=>{
+  const f=await fixture(t)
+  f.modelNotice=true
+  assert.equal((await f.send(follow)).turn.status,'thinking')
+  await until(()=>f.prompts.length===1)
+  const published=await f.exec('ta_read_research',{runId:A})
+  assert.equal(published.products.length,1)
 })

@@ -118,7 +118,7 @@ export function replyStream({interval=64}={}) {
     // A steer or extra native step never inherits the original reply permit.
     observe(session,event) {
       if(grant?.agent.session!==session)return
-      if(event.type==='user/message'&&event.data.source?.kind!=='runtime-context'||
+      if(event.type==='user/message'&&!['runtime-context','model-selection'].includes(event.data.source?.kind)||
         event.type==='step/start'&&(event.data.turn!==grant.turn||event.data.step!==grant.step)){
         grant.blocked=true
         if(current)publish(undefined)

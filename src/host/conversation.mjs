@@ -51,6 +51,9 @@ function nativeTurn(events,ended=false,last=events.length-1,passive=false) {
       stepTurn=data.turn
     }else if(type==='user/message'){
       if(data.source?.kind==='runtime-context'&&(!passive||!Object.hasOwn(data.source,'rpcId')))continue
+      // DSH's own note that the model changed (the conversation follows the
+      // owner's switch) carries no user input and belongs to the same turn.
+      if(data.source?.kind==='model-selection')continue
       if(hostPtcNotice(events[i])){ptc=true;continue}
       if(rpcId||data.source?.kind!=='user'||!data.source.rpcId||
         (data.source.principal&&data.source.principal.kind!=='owner'))return

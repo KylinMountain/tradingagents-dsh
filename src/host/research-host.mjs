@@ -522,7 +522,7 @@ function exactOwnerEnd(records,requestId,liveFrom){
       if(!['completed','error','blocked','max-tokens'].includes(reason?.kind)&&
         !(reason?.kind==='aborted'&&reason.reason?.kind==='user'))return
       end=event
-    }else if(event.type==='user/message'&&event.data.source?.kind!=='runtime-context'){
+    }else if(event.type==='user/message'&&!['runtime-context','model-selection'].includes(event.data.source?.kind)){
       const source=event.data.source
       if(!end||matched||source?.kind!=='user'||source.rpcId!==requestId||
         (source.principal&&source.principal.kind!=='owner'))return
