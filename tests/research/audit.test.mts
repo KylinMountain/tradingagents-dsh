@@ -28,6 +28,17 @@ test('a figure the cited evidence states is verified, also when rounded', () => 
   assert.deepEqual(checkFigures('近 20 日下跌 3.45%。', [market]).unverified, [])
 })
 
+test('the digits in an index name are part of the name, not a figure', () => {
+  const indices = '指数（2026-11-20）：沪深300收 3954.57 点，当日 -0.76%；中证500收 6006.08 点；中证1000收 5648.63 点；科创50收 1231.09 点；中证A500收 4120.50 点。'
+  // An amount that only an index's name would state is not verified by it.
+  assert.deepEqual(checkFigures('成交额 500 亿元，占 50%，共 1000.0 亿，300 倍。', [indices]).unverified, ['500 亿', '50%', '1000.0 亿', '300 倍'])
+  // The index's own figures are, and its name is not counted as one.
+  assert.deepEqual(checkFigures('沪深300 当日 -0.76%、收 3954.57 点，科创50收 1231.09 点，中证A500 收 4120.50。', [indices]), { figures: 4, unverified: [] })
+  // A number that follows such a word and is not a name stays a figure.
+  assert.deepEqual(checkFigures('上证3533.79 点。', ['上证指数收 3533.79 点']), { figures: 1, unverified: [] })
+  assert.deepEqual(checkFigures('上证3533.80 点。', ['上证指数收 3533.79 点']).unverified, ['3533.80'])
+})
+
 test('a figure the evidence does not state is reported once, as written', () => {
   assert.deepEqual(checkFigures('净利率 49.37%，市盈率 21.35，净利率 49.37%。', [fin, val]),
     { figures: 3, unverified: ['49.37%'] })

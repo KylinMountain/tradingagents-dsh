@@ -201,8 +201,9 @@ test('market context is the market and the stock\'s boards, one row each, never 
   const client=cloudClient({url:f.url,directory:f.dir})
   const source=cloudEvidence(client)
   const got=await source.context({symbol:'600000.SH',asOf:'2026-03-09'})
-  assert.deepEqual(f.seen.at(-1).params,{ts_code:'600000.SH',end_date:'20260309'})
+  assert.deepEqual(f.seen.find(call=>call.path==='/v1/market_context').params,{ts_code:'600000.SH',end_date:'20260309'})
   assert.equal(got.source,cloudSource)
+  // This service has neither the turnover and price-limit columns nor the indices: the row is what it always was.
   assert.deepEqual(got.rows,[{date:'2026-03-06',sessions:20,
     market:{count:5123,upPct:62.31,medianPct:0.45,upBig:54,downBig:3,upPct5:51.2,ret5:1.23,ret20:-2.1,vsMa20:0.85,median5:0.9,median20:-3.4},
     kind:'industry',asOf:undefined,named:undefined,stock:{ret5:2.5,ret20:6.1,pe:6.9,pb:0.71},
@@ -300,6 +301,77 @@ test('market context is the market and the stock\'s boards, one row each, never 
   const old=await collect('old')
   assert.match(old.items.at(-1).summary,/市场与板块（云端暂未提供）/)
   assert.notEqual(client.status().code,'CLOUD_UNAVAILABLE')
+})
+
+test('the market row carries turnover and the price-limit counts, and the main indices when the service has them',async t=>{
+  const context={ts_code:'600000.SH',trade_date:'20261221',sessions:20,mkt_count:5123,mkt_up_pct:62.31,mkt_median_pct_chg:0.45,mkt_up_big:54,mkt_down_big:3,
+    mkt_amount:12345.4,mkt_amount_avg_5d:11800,mkt_amount_avg_20d:10900.6,mkt_limit_up:62,mkt_limit_down:3,mkt_limit_broken:18,
+    mkt_limit_up_prev:45,mkt_limit_down_prev:12,mkt_streak_2:14,mkt_streak_3:5,mkt_streak_max:6,mkt_streak_top:'甲股份、<b>乙科技</b>',
+    mkt_prev_up_count:44,mkt_prev_up_avg:2.1,mkt_prev_up_up_pct:68,board_kind:'concept',board_as_of:'20261218'}
+  const indexFields=['ts_code','name','trade_date','close','pct_chg','ret_5d','ret_20d','ret_60d','vs_ma20','vs_ma60','off_high_60d']
+  const listed=[['000001.SH','上证指数','20261221',3912.34,-0.31,-1.2,2.4,5.1,-0.8,1.2,-4.1],
+    ['000300.SH','沪深300','20261218',4625.1,0.52,1.1,null,6.3,0.4,null,0],
+    // Past the research date, a second row of the same index, and rows without a session or a close: all dropped.
+    ['399006.SZ','创业板指','20261222',2100,1,1,1,1,1,1,-1],['000001.SH','上证指数','20261218',3900,1,1,1,1,1,1,-1],
+    ['000905.SH','中证500',null,6000,1,1,1,1,1,1,-1],['000852.SH','中证1000','20261221',null,1,1,1,1,1,1,-1]]
+  let indices=()=>[200,table(indexFields,listed)]
+  const f=await fakeCloud(t,url=>url.pathname==='/v1/market_context'?[200,table(Object.keys(context),[Object.values(context)])]
+    :url.pathname==='/v1/indices'?indices():[404,{code:'NO_DATA'}])
+  const client=cloudClient({url:f.url,directory:f.dir})
+  const source=cloudEvidence(client)
+  const row=async()=>(await source.context({symbol:'600000.SH',asOf:'2026-12-21'})).rows[0]
+  const full=await row()
+  // The indices are the whole market's: asked for by date alone, after the context.
+  assert.deepEqual(f.seen.map(call=>[call.path,call.params]),
+    [['/v1/market_context',{ts_code:'600000.SH',end_date:'20261221'}],['/v1/indices',{end_date:'20261221'}]])
+  assert.deepEqual(full.market,{count:5123,upPct:62.31,medianPct:0.45,upBig:54,downBig:3,upPct5:undefined,ret5:undefined,ret20:undefined,vsMa20:undefined,
+    median5:undefined,median20:undefined,amount:12345.4,amountAvg5:11800,amountAvg20:10900.6,limitUp:62,limitDown:3,limitBroken:18,limitUpPrev:45,limitDownPrev:12,
+    streak2:14,streak3:5,streakMax:6,streakTop:'甲股份、乙科技',prevUpCount:44,prevUpAvg:2.1,prevUpUpPct:68})
+  assert.deepEqual(full.indices,[
+    {code:'000001.SH',name:'上证指数',date:'2026-12-21',close:3912.34,pct:-0.31,ret5:-1.2,ret20:2.4,ret60:5.1,vsMa20:-0.8,vsMa60:1.2,offHigh60:-4.1},
+    {code:'000300.SH',name:'沪深300',date:'2026-12-18',close:4625.1,pct:0.52,ret5:1.1,ret60:6.3,vsMa20:0.4,offHigh60:0}])
+  const chart={source:cloudSource,adjustment:'unadjusted',bars:[{date:'2026-12-18',open:1,high:1,low:1,close:1,volume:1},{date:'2026-12-21',open:1,high:1,low:1,close:1,volume:1}]}
+  const collect=name=>autoEvidence({directory:join(f.dir,name),source}).collect({symbol:'600000.SH',asOf:'2026-12-21',chart})
+  const study=await collect('full')
+  // The index item follows the market item, and both are the market's kind.
+  assert.deepEqual(study.items.map(i=>i.id),['market-2026-12-21','mkt-2026-12-21','mkt-idx-2026-12-21','brd-2026-12-21','gap-2026-12-21'])
+  assert.equal(study.items[1].summary,'市场环境（2026-12-21，沪深 5123 只成交，TradingAgents Cloud）：上涨 62.31%，涨跌中位数 +0.45%；'
+    +'涨幅不低于 9.8% 的 54 只、跌幅不低于 9.8% 的 3 只；两市成交额 12345 亿元，近 5 个交易日日均 11800 亿元、近 20 个交易日日均 10901 亿元；'
+    +'收盘涨停 62 只、跌停 3 只（前一交易日涨停 45 只、跌停 12 只），盘中触及涨停但收盘未封住的 18 只；'
+    +'涨停股中连续涨停 2 天及以上的 14 只、3 天及以上的 5 只，最长连续 6 天（甲股份、乙科技）；'
+    +'前一交易日涨停、当日有成交的 44 只当日平均 +2.10%，其中 68.00% 上涨。')
+  assert.equal(study.items[2].summary,'指数（2026-12-21，TradingAgents Cloud）：上证指数收 3912.34 点，当日 -0.31%，'
+    +'近 5 个交易日 -1.20%、近 20 个交易日 +2.40%、近 60 个交易日 +5.10%，收盘低于 20 日均值 0.80%、高于 60 日均值 1.20%，较近 60 个交易日最高收盘 -4.10%；'
+    +'沪深300（2026-12-18）收 4625.10 点，当日 +0.52%，近 5 个交易日 +1.10%、近 60 个交易日 +6.30%，收盘高于 20 日均值 0.40%，收盘是近 60 个交易日的最高收盘。')
+  assert.equal(study.items[2].publishedOn,'2026-12-21')
+  assert.deepEqual(study.collection.find(c=>c.kind==='context'),{kind:'context',status:'ok',count:3,source:cloudSource})
+
+  // However the indices fail, the context is what it was without them, and no gap is named for them.
+  const {indices:_,...bare}=full
+  for(const reply of [[404,{code:'NO_DATA'}],[200,table(indexFields,[])],[200,{code:0,data:{rows:[]}}],[500,{code:'INTERNAL'}],
+    [200,table(indexFields,[null,'x',[1,2,3]])],[404,{code:'NOT_FOUND'}]]){
+    indices=()=>reply
+    assert.deepEqual(await row(),bare)
+  }
+  // The indices are an extra: when they fail, the service is not marked down and nothing rests after a refusal.
+  for(const reply of [[500,{code:'INTERNAL'}],[401,{code:'AUTH_FAILED'}],[403,{code:'DEVICE_LIMIT'}],[429,{code:'QUOTA_EXHAUSTED'}],[200,{code:0,data:'x'}]]){
+    indices=()=>reply
+    assert.deepEqual(await row(),bare)
+    assert.equal(client.status().state,'ok')
+  }
+  // Asked for on their own, the failure is the caller's to see.
+  await assert.rejects(source.indices({asOf:'2026-12-21'}),{code:'CLOUD_UNAVAILABLE'})
+  assert.equal(client.status().state,'ok')
+  indices=()=>[404,{code:'NOT_FOUND'}]
+  // A service from before the endpoint is not marked down, and the study has the market and the board as before.
+  assert.equal(client.status().state,'ok')
+  const old=await collect('old')
+  assert.deepEqual(old.items.map(i=>i.id),['market-2026-12-21','mkt-2026-12-21','brd-2026-12-21','gap-2026-12-21'])
+  assert.doesNotMatch(old.items.at(-1).summary,/指数|市场与板块/)
+  assert.equal(old.coverage.context,'available')
+  // A service that does not answer in time: the same.
+  const slow=cloudEvidence(cloudClient({url:f.url,directory:f.dir,fetch:(url,init)=>String(url).includes('/v1/indices')?Promise.reject(Error('timeout')):fetch(url,init)}))
+  assert.deepEqual((await slow.context({symbol:'600000.SH',asOf:'2026-12-21'})).rows[0],bare)
 })
 
 test('cloud evidence follows Tushare fields and never looks past the research date',async t=>{
