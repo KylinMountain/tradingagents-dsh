@@ -21,7 +21,7 @@ Name a stock in plain language. A team of fifteen agents reads the evidence, arg
 | | |
 | --- | --- |
 | 💬 **Just ask** | “分析一下贵州茅台，重点看现金流”. Names, codes and follow-up questions all work in one conversation. |
-| 🧑‍🤝‍🧑 **A real team, visible** | Seven analysts, a bull/bear debate, a research director, a trader and a three-way risk review, each running as its own DSH agent. Watch who is working and open any seat’s result. |
+| 🧑‍🤝‍🧑 **A real team, visible** | Up to seven analysts, a bull/bear debate, a research director, a trader and a three-way risk review, each running as its own DSH agent. Watch who is working and open any seat’s result. |
 | 🧾 **Evidence you can trace** | Every claim points back to the evidence it used. A study pins its evidence when it starts, so later updates never rewrite a finished report. |
 | 🛡️ **Research only** | Views are stated as 偏多, 中性 or 偏空 with their basis and risks. No orders, no price targets, no position sizes. Not investment advice. |
 
@@ -33,7 +33,7 @@ Name a stock in plain language. A team of fifteen agents reads the evidence, arg
 
 1. **You ask** in the TradingAgents panel. A conversation agent decides whether you want a new study or an answer about an earlier one, and queues new studies.
 2. **Evidence is fetched once** from TradingAgents Cloud when the study starts: daily bars, valuation, money flow, reported results and news summaries. Anything that cannot be fetched is named in the study instead of being guessed.
-3. **The plugin runs the team.** The seven analysts start together; the bull/bear debate (one round by default, two in **设置**), the research director, the trader and the risk review follow one at a time. Each seat is a fresh DSH child agent that sees only the evidence and earlier results it may use, and works on DSH’s native Team board, so every step is a task you can inspect.
+3. **The plugin runs the team.** The analysts start together (five by default, all seven in **设置**); the bull/bear debate (one round by default, two in **设置**), the research director, the trader and the risk review follow one at a time. Each seat is a fresh DSH child agent that sees only the evidence and earlier results it may use, and works on DSH’s native Team board, so every step is a task you can inspect.
 4. **Nothing counts until it is checked.** Each seat must return a structured result that cites real evidence. A seat that returns nothing usable is asked once more in a fresh child; otherwise the study stops rather than inventing a result.
 5. **The report** appears when the research director’s synthesis and the risk judge’s verdict have both been accepted, and is stored as a receipt you can reopen.
 
