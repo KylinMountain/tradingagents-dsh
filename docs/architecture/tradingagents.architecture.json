@@ -1,0 +1,367 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "TradingAgents：DSH 插件、智能体团队与云端数据服务",
+    "locale": "zh-CN",
+    "quality_profile": "showcase",
+    "views": [
+      {
+        "id": "study-path",
+        "label": "一次研究的主路径",
+        "focus": [
+          "owner",
+          "taHost",
+          "coordinator",
+          "seats",
+          "magpie"
+        ],
+        "note": "浏览器发起研究，插件建 root 会话，coordinator 逐个拉起角色子 Agent，子 Agent 调模型。"
+      },
+      {
+        "id": "team-board",
+        "label": "DSH 智能体团队",
+        "focus": [
+          "coordinator",
+          "seats",
+          "board",
+          "sessions"
+        ],
+        "note": "任务板只记账、不唤醒 Agent；调度由插件的 ta_research_step 驱动。"
+      },
+      {
+        "id": "cloud-data",
+        "label": "云端数据与新闻摘要",
+        "focus": [
+          "taHost",
+          "cloud",
+          "clouddb",
+          "upstream",
+          "deepseek"
+        ],
+        "note": "证据在研究开始时从云端取一次并冻结；新闻只给大模型改写后的摘要。"
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "owner",
+      "type": "frontend",
+      "label": "DSH Web 浏览器",
+      "sublabel": "TradingAgents 面板",
+      "tag": "main / sidebar slot",
+      "pos": [
+        40,
+        200
+      ],
+      "size": [
+        160,
+        72
+      ]
+    },
+    {
+      "id": "conv",
+      "type": "backend",
+      "label": "ta-conversation",
+      "sublabel": "对话 Agent · 判断意图",
+      "tag": "ta_enqueue_research",
+      "pos": [
+        280,
+        50
+      ],
+      "size": [
+        170,
+        72
+      ]
+    },
+    {
+      "id": "taHost",
+      "type": "backend",
+      "label": "TA Host 插件",
+      "sublabel": "research-host · cloud.mjs",
+      "tag": "/api/tradingagents/*",
+      "pos": [
+        280,
+        200
+      ],
+      "size": [
+        170,
+        72
+      ]
+    },
+    {
+      "id": "coordinator",
+      "type": "backend",
+      "label": "ta-coordinator",
+      "sublabel": "root 会话 · Team Lead",
+      "tag": "ta_research_step",
+      "pos": [
+        540,
+        200
+      ],
+      "size": [
+        170,
+        72
+      ]
+    },
+    {
+      "id": "board",
+      "type": "messagebus",
+      "label": "Team 任务板",
+      "sublabel": "4 阶段 + 角色任务",
+      "tag": "CAS revision",
+      "pos": [
+        640,
+        50
+      ],
+      "size": [
+        230,
+        72
+      ]
+    },
+    {
+      "id": "seats",
+      "type": "backend",
+      "label": "ta-<角色> 子 Agent",
+      "sublabel": "15 个席位 · depth 1",
+      "tag": "spawn · caller",
+      "pos": [
+        800,
+        200
+      ],
+      "size": [
+        180,
+        72
+      ]
+    },
+    {
+      "id": "sessions",
+      "type": "database",
+      "label": "Session 日志",
+      "sublabel": "session.v4.jsonl.zstd",
+      "pos": [
+        980,
+        50
+      ],
+      "size": [
+        180,
+        72
+      ]
+    },
+    {
+      "id": "magpie",
+      "type": "external",
+      "label": "Magpie 网关",
+      "sublabel": "group/deepseekv41flash",
+      "tag": "openai-completions",
+      "pos": [
+        1080,
+        200
+      ],
+      "size": [
+        180,
+        72
+      ]
+    },
+    {
+      "id": "clouddb",
+      "type": "database",
+      "label": "SQLite 缓存",
+      "sublabel": "日线 · 估值 · 资金流 · 摘要",
+      "pos": [
+        40,
+        370
+      ],
+      "size": [
+        170,
+        72
+      ]
+    },
+    {
+      "id": "cloud",
+      "type": "cloud",
+      "label": "TradingAgents Cloud",
+      "sublabel": "Go 单程序 · /v1/*",
+      "tag": "额度 · 登录 · 支付宝",
+      "pos": [
+        280,
+        370
+      ],
+      "size": [
+        170,
+        72
+      ]
+    },
+    {
+      "id": "upstream",
+      "type": "external",
+      "label": "数据上游",
+      "sublabel": "Tushare · 财联社/东财/新浪",
+      "pos": [
+        610,
+        370
+      ],
+      "size": [
+        190,
+        72
+      ]
+    },
+    {
+      "id": "deepseek",
+      "type": "external",
+      "label": "DeepSeek API",
+      "sublabel": "新闻按天改写成摘要",
+      "pos": [
+        280,
+        510
+      ],
+      "size": [
+        170,
+        72
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "DSH Host 进程（Cordis 插件树）",
+      "wraps": [
+        "conv",
+        "taHost",
+        "coordinator",
+        "board",
+        "seats",
+        "sessions"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "TradingAgents Cloud（Docker）",
+      "wraps": [
+        "clouddb",
+        "cloud"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "owner-host",
+      "from": "owner",
+      "to": "taHost",
+      "label": "提问 · 看进度",
+      "variant": "emphasis"
+    },
+    {
+      "id": "host-conv",
+      "from": "taHost",
+      "to": "conv",
+      "label": "对话轮次"
+    },
+    {
+      "id": "host-coordinator",
+      "from": "taHost",
+      "to": "coordinator",
+      "label": "建 root + prompt",
+      "variant": "emphasis"
+    },
+    {
+      "id": "coordinator-seats",
+      "from": "coordinator",
+      "to": "seats",
+      "label": "startActivation",
+      "variant": "emphasis"
+    },
+    {
+      "id": "seats-magpie",
+      "from": "seats",
+      "to": "magpie",
+      "label": "推理 + JSON",
+      "variant": "emphasis"
+    },
+    {
+      "id": "coordinator-board",
+      "from": "coordinator",
+      "to": "board",
+      "label": "建任务 · complete",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "seats-board",
+      "from": "seats",
+      "to": "board",
+      "label": "claim",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "board-sessions",
+      "from": "board",
+      "to": "sessions",
+      "label": "team/task 落盘",
+      "variant": "dashed"
+    },
+    {
+      "id": "host-cloud",
+      "from": "taHost",
+      "to": "cloud",
+      "label": "取证据 · Bearer key",
+      "labelAt": [
+        365,
+        321
+      ]
+    },
+    {
+      "id": "cloud-cache",
+      "from": "cloud",
+      "to": "clouddb",
+      "label": "缓存"
+    },
+    {
+      "id": "cloud-upstream",
+      "from": "cloud",
+      "to": "upstream",
+      "label": "收盘同步 · 5 分钟快讯"
+    },
+    {
+      "id": "cloud-deepseek",
+      "from": "cloud",
+      "to": "deepseek",
+      "label": "去来源摘要",
+      "variant": "dashed",
+      "labelAt": [
+        365,
+        476
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "插件（DSH Web）",
+      "items": [
+        "面板挂在 DSH 的 main / sidebar 槽位",
+        "对话 Agent 只判断意图并排队，不跑研究",
+        "证据在研究开始时取一次并冻结进回执"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "DSH 智能体团队",
+      "items": [
+        "插件驱动：coordinator 反复调用 ta_research_step",
+        "每步 spawn 一个角色子 Agent，结果校验后才 complete",
+        "任务板只记账，不唤醒 Agent；回执和日志可复盘"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "TradingAgents Cloud",
+      "items": [
+        "Tushare 数据缓存 + 按股票按天计额度",
+        "新闻：公开快讯 → 按天摘要，不返回来源",
+        "邮箱验证码登录，支付宝购买套餐"
+      ]
+    }
+  ]
+}
