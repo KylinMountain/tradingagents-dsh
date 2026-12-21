@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { auditProduct, checkFigures, figuresIn } from '../../src/research/audit.mts'
+
+const fin = '2025 年三季报（截至 2025-09-30，2025-10-28 披露）：营业总收入 1309.04 亿元，同比 +6.32%；归母净利润 646.27 亿元，同比 +6.25%；加权 ROE 24.64%；毛利率 91.29%。'
+const val = '估值（2026-12-18，TradingAgents Cloud）：市盈率 TTM 21.35，市净率 7.42，总市值 18234.56 亿元，换手率 0.31%，量比 0.92；近 60 个交易日市盈率 TTM 在 20.10 到 23.80 之间。'
+const market = '日线（TradingAgents Cloud，不复权，2026-06-01 至 2026-12-18，共 140 根）；最新收盘 1452.3（2026-12-18）；近 5 日 +1.20%，近 20 日 -3.45%；20 日均线 1432.50，60 日均线 1468.12；近 20 日日均成交 312 万股，日均振幅 1.85%。'
+const flow = '资金流向（近 20 个交易日）：主力（大单 + 特大单）净流入 -12345.00 万元，其中 8 天主力净流入。'
+
+test('only decimals, percentages and money or multiple amounts count as figures', () => {
+  const written = (text: string) => figuresIn(text).map(f => f.written)
+  assert.deepEqual(written('近 5 日上涨，连续 3 个季度改善，20 日均线上方。'), [])
+  assert.deepEqual(written('市盈率 21.35，同比 +6.32%，约 1500 亿元，3 倍。'), ['21.35', '+6.32%', '1500 亿', '3 倍'])
+  // Dates, a stock code and an evidence id quoted inline are not figures.
+  assert.deepEqual(written('2025-10-28 披露的 2025 年三季报，600519.SH，见 fin-2025-09-30，12 月 18 日收盘。'), [])
+  assert.deepEqual(figuresIn('见 fin-2025.5，增长 6.3%', ['fin-2025.5']).map(f => f.written), ['6.3%'])
+  // A thousands separator belongs to the number; a comma between two numbers does not.
+  assert.deepEqual(written('收入 1,309.04 亿元;PE 21.35,PB 7.42'), ['1,309.04 亿', '21.35', '7.42'])
+})
+
+test('a figure the cited evidence states is verified, also when rounded', () => {
+  assert.deepEqual(checkFigures('收入 1309.04 亿元，同比增长 6.3%，ROE 约 24.6%，毛利率 91.29%。', [fin]),
+    { figures: 4, unverified: [] })
+  // A round number is checked to the precision it was written with.
+  assert.deepEqual(checkFigures('净利润约 650 亿元，总市值约 1.8 万亿。', [fin, val]).unverified, [])
+  assert.deepEqual(checkFigures('净利润 700 亿元。', [fin]).unverified, ['700 亿'])
+  // A decline written in words still matches the signed figure.
+  assert.deepEqual(checkFigures('近 20 日下跌 3.45%。', [market]).unverified, [])
+})
+
+test('a figure the evidence does not state is reported once, as written', () => {
+  assert.deepEqual(checkFigures('净利率 49.37%，市盈率 21.35，净利率 49.37%。', [fin, val]),
+    { figures: 3, unverified: ['49.37%'] })
+  assert.deepEqual(checkFigures('收入 1309.04 亿元。', []).unverified, ['1309.04 亿'])
+})
+
+test('amounts match across 万 and 亿, percentages and multiples only as written', () => {
+  assert.deepEqual(checkFigures('主力净流出 1.23 亿元。', [flow]).unverified, [])
+  assert.deepEqual(checkFigures('主力净流出 12345 万元。', [flow]).unverified, [])
+  // 0.31% must not pass because 3100 appears somewhere.
+  assert.deepEqual(checkFigures('换手率 0.31%。', ['成交 3100 手。']).unverified, ['0.31%'])
+})
+
+test('a report is checked claim by claim; the narrative against everything it cites', () => {
+  const evidence = [{ id: 'fin-2025-09-30', summary: fin }, { id: 'val-2026-12-18', summary: val }]
+  const audit = auditProduct({
+    kind: 'report', text: '盈利稳健，估值 21.35 倍处于区间中部。', evidenceIds: ['fin-2025-09-30', 'val-2026-12-18'],
+    claims: [
+      { text: '三季报归母净利润 646.27 亿元，同比 +6.25%。', evidenceIds: ['fin-2025-09-30'] },
+      // Right number, wrong reference: the valuation item does not state the margin.
+      { text: '毛利率 91.29%，市净率 7.42。', evidenceIds: ['val-2026-12-18'] },
+      { text: '净利率约 49.4%。', evidenceIds: ['fin-2025-09-30'] },
+    ],
+  }, evidence)
+  assert.deepEqual(audit, { figures: 6, unverified: [
+    { part: 'claim', index: 1, figure: '91.29%' }, { part: 'claim', index: 2, figure: '49.4%' },
+  ] })
+})
+
+test('older reports without claims and trader proposals are checked against their references', () => {
+  const evidence = [{ id: 'e1', summary: val }]
+  assert.deepEqual(auditProduct({ kind: 'report', text: '市盈率 21.35，市净率 9.9。', evidenceIds: ['e1'] }, evidence),
+    { figures: 2, unverified: [{ part: 'text', figure: '9.9' }] })
+  assert.deepEqual(auditProduct({ kind: 'proposal', proposal: {
+    evidenceIds: ['e1'], summary: '估值 21.35 倍。', basis: ['市净率 7.42', '股息率 3.5%'], risks: ['换手率仅 0.31%', '估值回到 30 倍'],
+  } }, evidence), { figures: 5, unverified: [
+    { part: 'basis', index: 1, figure: '3.5%' }, { part: 'risk', index: 1, figure: '30 倍' },
+  ] })
+  // An unknown reference cites nothing; malformed input is not an error.
+  assert.deepEqual(auditProduct({ kind: 'report', text: '市盈率 21.35。', evidenceIds: ['missing'] }, evidence).unverified,
+    [{ part: 'text', figure: '21.35' }])
+  assert.deepEqual(auditProduct(null, evidence), { figures: 0, unverified: [] })
+})

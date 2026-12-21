@@ -2,10 +2,15 @@ import type {ConversationPort} from './conversation'
 export type TerminalReceipt = Readonly<{runId:string; rootSessionId:string; messageId?:string; status?:string}>
 export type TerminalRunSummary = Readonly<{runId:string; rootSessionId?:string; symbol?:string; asOf?:string; status:string; code?:string}>
 export type TerminalEvidence = Readonly<{id:string; summary:string}>
+export type TerminalClaim = Readonly<{text:string; evidenceIds:readonly string[]}>
+/** A figure the Host's check did not find in the evidence its part of the product cites. */
+export type TerminalFinding = Readonly<{part:'text'|'claim'|'basis'|'risk'; index?:number; figure:string}>
+export type TerminalAudit = Readonly<{figures:number; unverified:readonly TerminalFinding[]}>
 export type TerminalProduct = Readonly<{
   stage:'analyst'|'research'|'trader'|'risk'; title:string; text:string; id?:string; taskId?:string;
   evidenceIds:readonly string[]; limitations?:readonly string[]; role?:string; revision?:number;
   stance?:'bullish'|'neutral'|'bearish'; basis?:readonly string[]; risks?:readonly string[];
+  claims?:readonly TerminalClaim[]; audit?:TerminalAudit;
 }>
 export type TerminalAnalyst = Readonly<{role:string; status:string; taskId?:string; revision?:number}>
 export type TerminalEvent = Readonly<{id:string; kind:string; at:string; taskId?:string; role?:string; stage?:string;

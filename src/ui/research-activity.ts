@@ -1,4 +1,4 @@
-import type {TerminalRun} from './terminal-model'
+import type {TerminalProduct,TerminalRun} from './terminal-model'
 
 export type ActivityLine = Readonly<{
   id:string; at?:string; text:string; excerpt?:string; live?:boolean;
@@ -77,6 +77,31 @@ export function activityLines(run:TerminalRun,label:(role:string)=>string,now=Da
   return lines
 }
 
+/** Figures in one part of a product that the check did not find in the evidence that part cites. */
+export function unverifiedIn(item:TerminalProduct,part:'text'|'claim'|'basis'|'risk',index?:number):string[]{
+  return (item.audit?.unverified??[]).filter(f=>f.part===part&&f.index===index).map(f=>f.figure)
+}
+export const unverifiedNote=(figures:readonly string[])=>'未在引用证据中找到：'+figures.join('、')
+/** One line on how a product's figures checked out; nothing when it has no figures or was not checked. */
+export function auditLine(item:TerminalProduct):string|null{
+  const audit=item.audit
+  if(!audit||!audit.figures)return null
+  const missed=audit.unverified.length
+  return '数字核对：'+audit.figures+' 个数字，'+(missed?missed+' 个未在引用证据中找到':'都能在引用证据中找到')
+}
+const claimLines=(item:TerminalProduct)=>item.claims?.length?[...item.claims.map((claim,i)=>{
+  const missed=unverifiedIn(item,'claim',i)
+  return '- '+claim.text+'（'+claim.evidenceIds.join('、')+'）'+(missed.length?' ⚠ '+unverifiedNote(missed):'')
+}),'']:[]
+const checkLines=(item:TerminalProduct)=>{
+  const line=auditLine(item), inText=unverifiedIn(item,'text')
+  return line?[line+(inText.length?'（正文：'+inText.join('、')+'）':'')+'。','']:[]
+}
+const pointLines=(item:TerminalProduct,part:'basis'|'risk',points:readonly string[])=>points.map((text,i)=>{
+  const missed=unverifiedIn(item,part,i)
+  return '- '+text+(missed.length?' ⚠ '+unverifiedNote(missed):'')
+})
+
 /** The finished report as Markdown, for copying or saving. */
 export function reportMarkdown(run:TerminalRun,label:(role:string)=>string,outcome:(status:string)=>string):string|null{
   const report=run.report
@@ -86,11 +111,12 @@ export function reportMarkdown(run:TerminalRun,label:(role:string)=>string,outco
   const proposal=report.proposal
   if(proposal?.stance){
     lines.push('## 研究结论：'+stanceNames[proposal.stance],'',proposal.text,'')
-    if(proposal.basis?.length)lines.push('**主要依据**','',...proposal.basis.map(t=>'- '+t),'')
-    if(proposal.risks?.length)lines.push('**风险点**','',...proposal.risks.map(t=>'- '+t),'')
+    if(proposal.basis?.length)lines.push('**主要依据**','',...pointLines(proposal,'basis',proposal.basis),'')
+    if(proposal.risks?.length)lines.push('**风险点**','',...pointLines(proposal,'risk',proposal.risks),'')
+    lines.push(...checkLines(proposal))
   }
-  lines.push('## 研究总监 · 综合','',report.synthesis.text,'')
-  lines.push('## 风控 · '+outcome(report.outcome),'',report.risk.text,'')
+  lines.push('## 研究总监 · 综合','',report.synthesis.text,'',...claimLines(report.synthesis),...checkLines(report.synthesis))
+  lines.push('## 风控 · '+outcome(report.outcome),'',report.risk.text,'',...claimLines(report.risk),...checkLines(report.risk))
   if(report.risk.limitations?.length)lines.push('**未确认 / 反证**','',...report.risk.limitations.map(t=>'- '+t),'')
   const gaps=missingKinds(run)
   if(gaps.length)lines.push('本次研究缺少：'+gaps.join('、')+'。','')

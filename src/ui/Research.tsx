@@ -6,7 +6,7 @@ import type {TerminalHost, TerminalRun, TerminalProduct, TerminalRunSummary} fro
 import {useResearch} from './useResearch'
 import {createDataClient,DataRefusal,type Brief} from './data-api'
 import {unreadableStudy,unreadableStudyMessage} from './conversation'
-import {activityLines,disclaimer,elapsed,missingKinds,relayOf,reportMarkdown,stanceNames,toolLabel} from './research-activity'
+import {activityLines,auditLine,disclaimer,elapsed,missingKinds,relayOf,reportMarkdown,stanceNames,toolLabel,unverifiedIn,unverifiedNote} from './research-activity'
 
 const stages = [
   { id: 'analyst', name: '资料分析' },
@@ -34,29 +34,51 @@ export type OpenDetail=(next:Detail,trigger:HTMLButtonElement)=>void
 function Publication({item,run,open}:{item:TerminalProduct;run:TerminalRun;open:OpenDetail}){
   const title=item.role==='research_manager'?'研究总监 · 阶段综合':item.role==='risk_judge'?'独立风控 · 最终裁决':
     item.role&&Object.hasOwn(roleLabels,item.role)?roleLabels[item.role]:item.title
+  const links=(ids:readonly string[])=>ids.filter(id=>run.evidence?.some(e=>e.id===id)).map(id=>
+    <button type="button" key={id} data-evidence-id={id}
+      onClick={e=>open({kind:'run',runId:run.runId,stage:item.stage,evidenceId:id},e.currentTarget)}>证据 {id}</button>)
+  // Each claim shows its own references; the product's row keeps only those no claim carries.
+  const inClaims=new Set(item.claims?.flatMap(claim=>claim.evidenceIds))
+  const own=links(item.evidenceIds.filter(id=>!inClaims.has(id)))
+  const inText=unverifiedIn(item,'text'), check=auditLine(item)
   return <article className="publication">
     <h3>{title}</h3><p className="report">{item.text}</p>
+    {!!inText.length&&<Unverified figures={inText}/>}
     {item.revision!==undefined&&<small>修订 {item.revision}</small>}
-    {!!item.evidenceIds.length&&<div className="evidence-links">
-      {item.evidenceIds.filter(id=>run.evidence?.some(e=>e.id===id)).map(id=>
-        <button type="button" key={id} data-evidence-id={id}
-          onClick={e=>open({kind:'run',runId:run.runId,stage:item.stage,evidenceId:id},e.currentTarget)}>证据 {id}</button>)}
-    </div>}
+    {!!item.claims?.length&&<ol className="claims" data-claims>{item.claims.map((claim,i)=>{
+      const missed=unverifiedIn(item,'claim',i)
+      return <li key={i}><span>{claim.text}</span>
+        <span className="evidence-links">{links(claim.evidenceIds)}</span>
+        {!!missed.length&&<Unverified figures={missed}/>}</li>
+    })}</ol>}
+    {!!own.length&&<div className="evidence-links">{own}</div>}
+    {check&&!item.stance&&<p className="audit-line" data-unverified={item.audit?.unverified.length||undefined}>{check}</p>}
     {item.stance&&<Stance item={item}/>}
     {!!item.limitations?.length&&<section className="publication-limits"><p className="eyebrow">未确认 / 反证</p>
       <ul>{item.limitations.map((text,i)=><li key={i}>{text}</li>)}</ul></section>}
   </article>
 }
 
+function Unverified({figures}:{figures:readonly string[]}){
+  return <small className="unverified" data-unverified>{unverifiedNote(figures)}</small>
+}
+
 function Stance({item,hero=false}:{item:TerminalProduct;hero?:boolean}){
   if(!item.stance)return null
+  const point=(part:'basis'|'risk')=>(text:string,i:number)=>{
+    const missed=unverifiedIn(item,part,i)
+    return <li key={i}>{text}{!!missed.length&&<Unverified figures={missed}/>}</li>
+  }
+  const inText=hero?unverifiedIn(item,'text'):[], check=auditLine(item)
   return <section className="stance" data-stance={item.stance} data-hero={hero||undefined}>
     <p className="stance-head"><span className="eyebrow">研究结论</span><b className="stance-pill">{stanceNames[item.stance]}</b></p>
     {hero&&<p className="report stance-summary">{item.text}</p>}
+    {!!inText.length&&<Unverified figures={inText}/>}
     <div className="stance-grid">
-      {!!item.basis?.length&&<div><p className="eyebrow">主要依据</p><ul>{item.basis.map((text,i)=><li key={i}>{text}</li>)}</ul></div>}
-      {!!item.risks?.length&&<div><p className="eyebrow">风险点</p><ul>{item.risks.map((text,i)=><li key={i}>{text}</li>)}</ul></div>}
+      {!!item.basis?.length&&<div><p className="eyebrow">主要依据</p><ul>{item.basis.map(point('basis'))}</ul></div>}
+      {!!item.risks?.length&&<div><p className="eyebrow">风险点</p><ul>{item.risks.map(point('risk'))}</ul></div>}
     </div>
+    {check&&<p className="audit-line" data-unverified={item.audit?.unverified.length||undefined}>{check}</p>}
   </section>
 }
 

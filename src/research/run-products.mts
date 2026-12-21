@@ -3,6 +3,9 @@ import { defaultAnalystIds } from './catalog.mts'
 import { defaultResearchRounds, nextResearchRole } from './research.mts'
 import { nextRiskRole, riskJudgeId, riskOutcome } from './risk.mts'
 import { validateResearchProposal, type ResearchProposal } from './trader.mts'
+import type { Claim } from './audit.mts'
+
+export { auditProduct } from './audit.mts'
 
 export type EvidenceItem = Readonly<{ id: string; summary: string }>
 export type EvidenceRequest = Readonly<{ ownerId: string; runId: string; symbol: string; asOf: string }>
@@ -17,7 +20,8 @@ type Status = 'in_progress' | 'revision_required' | 'approved_for_research' | 'r
 export type Assignment = Readonly<{
   runId: string; evidenceVersion: string; role: string; stage: Stage; slot: number; revision: number; key: string
 }>
-type ReportText = Readonly<{ text: string; evidenceIds: readonly string[]; limitations?: readonly string[] }>
+/** `claims` are the statements the text rests on, each with its own references; receipts from before claims have none. */
+type ReportText = Readonly<{ text: string; evidenceIds: readonly string[]; claims?: readonly Claim[]; limitations?: readonly string[] }>
 type Report = ReportText & Readonly<{ kind: 'report' }>
 type Judgment = ReportText & Readonly<{ kind: 'judgment'; verdict: 'pass' | 'revise' | 'reject' }>
 type Product = Report | Judgment | Readonly<{ kind: 'proposal'; proposal: ResearchProposal }>
@@ -112,14 +116,30 @@ function normalize(run: RunProducts, a: Assignment, product: unknown): Product {
     })})
   }
   const judge = a.role === riskJudgeId
-  const keys = judge ? ['kind','text','evidenceIds','verdict'] : ['kind','text','evidenceIds']
+  // With claims, each claim carries its references and the product's own list is optional.
+  const structured = Object.hasOwn(product,'claims')
+  const keys = ['kind','text']
+  if (structured) keys.push('claims')
+  if (!structured || Object.hasOwn(product,'evidenceIds')) keys.push('evidenceIds')
+  if (judge) keys.push('verdict')
   const hasLimitations = Object.hasOwn(product,'limitations')
   if(hasLimitations) keys.push('limitations')
+  const references = (ids: unknown, min: number, max: number): ids is string[] =>
+    Array.isArray(ids) && ids.length >= min && ids.length <= max && new Set(ids).size === ids.length
+    && ids.every(id => allowedIds.includes(id))
+  const own = product.evidenceIds ?? []
   if (!exact(product,keys)
     || product.kind !== (judge ? 'judgment' : 'report')
-    || !text(product.text,4096) || !Array.isArray(product.evidenceIds) || product.evidenceIds.length < 1 || product.evidenceIds.length > 16
-    || new Set(product.evidenceIds).size !== product.evidenceIds.length
-    || !product.evidenceIds.every(id => allowedIds.includes(id))) throw new Error('Invalid role product or evidence references')
+    || !text(product.text,4096) || !references(own,structured ? 0 : 1,16)) throw new Error('Invalid role product or evidence references')
+  let claims: readonly Claim[] | undefined
+  if (structured) {
+    const proposed = product.claims
+    if (!Array.isArray(proposed) || proposed.length < 1 || proposed.length > 8
+      || !proposed.every(claim => obj(claim) && exact(claim,['text','evidenceIds']) && text(claim.text,512) && references(claim.evidenceIds,1,4)))
+      throw new Error('Invalid claims or claim references')
+    claims = Object.freeze(proposed.map(claim => Object.freeze({text:claim.text as string,evidenceIds:Object.freeze([...claim.evidenceIds as string[]])})))
+  }
+  const evidenceIds = [...new Set([...(claims ?? []).flatMap(claim => claim.evidenceIds), ...own])]
   let limitations: readonly string[] | undefined
   if(hasLimitations){
     const proposed=product.limitations
@@ -127,7 +147,7 @@ function normalize(run: RunProducts, a: Assignment, product: unknown): Product {
       throw new Error('Invalid role limitations')
     limitations=Object.freeze([...proposed])
   }
-  const report = {text:product.text,evidenceIds:Object.freeze([...product.evidenceIds]),...(limitations===undefined?{}:{limitations})}
+  const report = {text:product.text,evidenceIds:Object.freeze(evidenceIds),...(claims?{claims}:{}),...(limitations===undefined?{}:{limitations})}
   if (!judge) return Object.freeze({kind:'report',...report})
   const {verdict} = product
   if (verdict !== 'pass' && verdict !== 'revise' && verdict !== 'reject') throw new Error('Invalid risk verdict')

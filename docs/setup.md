@@ -186,6 +186,32 @@ The bull and bear debate and the risk review are unchanged. Every published
 report ends with "仅为研究参考，不构成投资建议。" Earlier studies, from before
 stances existed, keep their original summary.
 
+### Claims and the figure check
+
+Every seat except the trader returns its view as `text` and one to eight
+`claims`. A claim is one sentence with the one to four evidence items that
+state it. A reply without claims is unusable and is asked for once more, like
+a reply that is not JSON. Studies from before claims keep their reports as
+they were.
+
+The Host then checks figures without a model. A figure is a number with a
+decimal point, a percent sign or a money or multiple unit (亿, 万, 元, 倍);
+dates, stock codes and bare counts such as "近 5 日" are left alone. A claim's
+figures must appear in the evidence that claim cites; the figures in `text`,
+anywhere in the evidence the product cites; a trader's summary, basis and
+risks, in the proposal's evidence. Rounding is allowed to the precision the
+figure was written with ("约 650 亿" matches 646.27 亿), and amounts match
+across 万 and 亿.
+
+A figure that is not found is marked **未在引用证据中找到** beside the sentence
+that has it, in the panel and in the copied report, and each product shows a
+line such as "数字核对：8 个数字，2 个未在引用证据中找到". Later seats receive the
+same list and are told to rely on such a figure only if they find it in the
+evidence themselves. The check never refuses a product: a figure a seat worked
+out itself (a difference, a ratio) is not in the evidence and is marked too.
+It does not check the direction of a change stated in words, and it is worked
+out on each read from the pinned evidence, so nothing about it is stored.
+
 ### Research progress
 
 While a study runs, its card shows each step as it happens: the daily bars and

@@ -50,6 +50,26 @@ test('shows only explicitly published phase products with known authorized evide
   assert.deepEqual((await api.read('run-one'))?.products?.map(item=>item.text),['已验内容'])
 })
 
+test('claims and the figure check are shown only when whole; a malformed one never hides the product',async()=>{
+  const product={kind:'published',stage:'analyst',title:'Report',text:'观点',evidenceIds:['E1','E2']}
+  const claims=[{text:'市盈率 21.35',evidenceIds:['E1']},{text:'毛利率 80%',evidenceIds:['E2','E1']}]
+  const audit={figures:2,unverified:[{part:'claim',index:1,figure:'80%'}]}
+  const api=createTerminalHost(async()=>read({ok:true,view:{
+    runId:'run-one',status:'in_progress',stage:'research',evidence:[{id:'E1',summary:'a'},{id:'E2',summary:'b'}],
+    products:[{...product,claims,audit},
+      {...product,claims:[claims[0],{text:'引用了别的研究的证据',evidenceIds:['OTHER']}],audit:{figures:1,unverified:[{part:'footnote',figure:'1%'}]}},
+      {...product,claims:[],audit:{figures:-1,unverified:[]}},product],
+  }}))
+  const [whole,bad,empty,plain]=(await api.read('run-one'))!.products!
+  assert.deepEqual(whole.claims,claims)
+  assert.deepEqual(whole.audit,audit)
+  for(const item of [bad,empty,plain]){
+    assert.equal(item.text,'观点')
+    assert.equal(item.claims,undefined)
+    assert.equal(item.audit,undefined)
+  }
+})
+
 test('decoded host list and read promote only matching fresh history status',async()=>{
   const queued={runId:'r1',rootSessionId:'root1',status:'queued'}
   const api=createTerminalHost(async(url)=>String(url).endsWith('?runId=r1')

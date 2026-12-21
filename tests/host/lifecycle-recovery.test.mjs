@@ -70,7 +70,7 @@ async function fixture(t,{route=false}={}){
         roleStarts.push(childId)
         agents.set(childId,{id:childId,parent})
         return {childId,result:Promise.resolve({stopReason:'completed',output:[{type:'text',
-          text:JSON.stringify({kind:'report',text:'Synthetic analyst result.',evidenceIds:['synthetic']})}]}),
+          text:JSON.stringify({kind:'report',text:'Synthetic analyst result.',claims:[{text:'Synthetic.',evidenceIds:['synthetic']}]})}]}),
         dispose:async()=>{agents.delete(childId)}}
       }},
     sessionController:{

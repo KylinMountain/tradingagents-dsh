@@ -78,6 +78,31 @@ test('the report copies as Markdown with the stance first and the disclaimer las
   assert.equal(reportMarkdown(run(),label,s=>s),null)
 })
 
+test('unverified figures are named where they were written, in the panel and in the copied report',async()=>{
+  const {auditLine,reportMarkdown,unverifiedIn,unverifiedNote}=await import('../../src/ui/research-activity.ts')
+  const base={title:'t',evidenceIds:['E1','E2']}
+  const synthesis={...base,role:'research_manager',stage:'research' as const,text:'估值约 25 倍，盈利稳健。',
+    claims:[{text:'市盈率 TTM 21.35。',evidenceIds:['E1']},{text:'净利率 49.4%。',evidenceIds:['E2']}],
+    audit:{figures:3,unverified:[{part:'text' as const,figure:'25 倍'},{part:'claim' as const,index:1,figure:'49.4%'}]}}
+  const risk={...base,role:'risk_judge',stage:'risk' as const,text:'通过。',claims:[{text:'毛利率 91.29%。',evidenceIds:['E2']}],audit:{figures:1,unverified:[]}}
+  const proposal={...base,role:'trader',stage:'trader' as const,text:'中性。',stance:'neutral' as const,basis:['股息率 3.5%'],risks:['估值偏高'],
+    audit:{figures:1,unverified:[{part:'basis' as const,index:0,figure:'3.5%'}]}}
+  assert.deepEqual(unverifiedIn(synthesis,'text'),['25 倍'])
+  assert.deepEqual(unverifiedIn(synthesis,'claim',0),[])
+  assert.deepEqual(unverifiedIn(synthesis,'claim',1),['49.4%'])
+  assert.equal(unverifiedNote(['49.4%','3 倍']),'未在引用证据中找到：49.4%、3 倍')
+  assert.equal(auditLine(synthesis),'数字核对：3 个数字，2 个未在引用证据中找到')
+  assert.equal(auditLine(risk),'数字核对：1 个数字，都能在引用证据中找到')
+  // No figures, or a product from before the check: nothing to say.
+  assert.equal(auditLine({...risk,audit:{figures:0,unverified:[]}}),null)
+  assert.equal(auditLine({...risk,audit:undefined}),null)
+  const md=reportMarkdown(run({status:'completed',stage:'complete',report:{kind:'published',outcome:'approved_for_research',synthesis,risk,proposal}}),label,s=>s)!
+  assert.match(md,/- 股息率 3\.5% ⚠ 未在引用证据中找到：3\.5%\n\n\*\*风险点\*\*\n\n- 估值偏高\n\n数字核对：1 个数字，1 个未在引用证据中找到。/)
+  assert.match(md,/- 市盈率 TTM 21\.35。（E1）\n- 净利率 49\.4%。（E2） ⚠ 未在引用证据中找到：49\.4%/)
+  assert.match(md,/数字核对：3 个数字，2 个未在引用证据中找到（正文：25 倍）。/)
+  assert.match(md,/- 毛利率 91\.29%。（E2）\n\n数字核对：1 个数字，都能在引用证据中找到。/)
+})
+
 test('the relay names who holds the baton now, in working order, and what it is doing',()=>{
   const analysts=[{role:'market_analyst',status:'completed'},{role:'fundamentals_analyst',status:'pending'}]
   const working=relayOf(run({analysts,live:{role:'bull_researcher',since:at,tools:[{name:'team_task_get',input:'',done:true},{name:'other_tool',input:'',done:false}]}}),label)

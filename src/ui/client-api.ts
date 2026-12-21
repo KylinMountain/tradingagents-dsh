@@ -1,6 +1,6 @@
 import {parseTranscript, parseTurn} from './conversation.ts'
 import {readReplyStream} from './reply-stream.ts'
-import type { TerminalHost, TerminalSubject, TerminalReceipt, TerminalRun, TerminalProduct, TerminalChart, ChartBar } from './terminal-model'
+import type { TerminalHost, TerminalSubject, TerminalReceipt, TerminalRun, TerminalProduct, TerminalChart, ChartBar, TerminalClaim, TerminalAudit, TerminalFinding } from './terminal-model'
 
 const conversationEndpoint = '/api/tradingagents/conversation'
 const endpoint = '/api/tradingagents/research'
@@ -83,9 +83,25 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
       value.every((item):item is string=>typeof item==='string'&&!!item.trim()&&item.length<=512)?value:undefined
     const stance=['bullish','neutral','bearish'].includes(row.stance as string)?row.stance as TerminalProduct['stance']:undefined
     const basis=stance&&points(row.basis), risks=stance&&points(row.risks)
+    // Claims are shown only when every one is whole and cites evidence of this run.
+    const claimRows=Array.isArray(row.claims)&&row.claims.length>=1&&row.claims.length<=8?row.claims.map(item=>{
+      const claim=object(item), ids=strings(claim?.evidenceIds)
+      return claim&&typeof claim.text==='string'&&!!claim.text.trim()&&claim.text.length<=512&&ids.length>=1&&ids.length<=4&&
+        ids.every(id=>exactEvidenceIds.has(id))?{text:claim.text,evidenceIds:ids}:null
+    }):undefined
+    const claims=claimRows?.every((claim):claim is TerminalClaim=>!!claim)?claimRows:undefined
+    const check=object(row.audit)
+    const findings=Array.isArray(check?.unverified)&&check.unverified.length<=64?check.unverified.map(item=>{
+      const f=object(item)
+      return f&&['text','claim','basis','risk'].includes(f.part as string)&&typeof f.figure==='string'&&!!f.figure&&f.figure.length<=40&&
+        (f.index===undefined||Number.isSafeInteger(f.index)&&(f.index as number)>=0)
+        ?{part:f.part as TerminalFinding['part'],...(f.index===undefined?{}:{index:f.index as number}),figure:f.figure}:null
+    }):undefined
+    const audit:TerminalAudit|undefined=check&&Number.isSafeInteger(check.figures)&&(check.figures as number)>=0&&
+      findings?.every((f):f is TerminalFinding=>!!f)?{figures:check.figures as number,unverified:findings}:undefined
     return [{stage:row.stage as TerminalProduct['stage'],title:row.title,text:row.text,id:stringValue(row.id),taskId:stringValue(row.taskId),
       evidenceIds:[...new Set(references)],limitations,role:stringValue(row.role),revision:revisionValue(row.revision),
-      ...(stance&&basis&&risks?{stance,basis,risks}:{})}]
+      ...(stance&&basis&&risks?{stance,basis,risks}:{}),...(claims?{claims}:{}),...(audit?{audit}:{})}]
   }
   const products=Array.isArray(v.products)?v.products.flatMap(published):[]
   const rawReport=object(v.report)

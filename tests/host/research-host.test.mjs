@@ -183,6 +183,29 @@ test('limitations are optional, immutable, and bounded role output',async()=>{
     assert.throws(()=>domain.acceptProduct(run,assignment,{...input,limitations:bad}),/Invalid role limitations/)
 })
 
+test('claims carry their own references; the product cites everything its claims cite',async()=>{
+  const domain=await import('../../src/research/run-products.mts')
+  const run=await domain.openRun('test-owner',{runId:'run-claims',symbol:request.symbol,asOf:request.asOf},{
+    read:async()=>({version:'fixture',items:[{id:'source1',summary:'市盈率 21.35'},{id:'source2',summary:'毛利率 91.29%'},{id:'source3',summary:'Other'}]}),
+  })
+  const assignment=domain.nextAssignments(run)[0]
+  const claims=[{text:'市盈率 21.35，毛利率 80%',evidenceIds:['source1']},{text:'毛利率 91.29%',evidenceIds:['source2','source1']}]
+  const input={kind:'report',text:'View',claims}
+  const accepted=domain.acceptProduct(run,assignment,input)
+  const product=accepted.receipts[0].product
+  assert.deepEqual(product,{kind:'report',text:'View',evidenceIds:['source1','source2'],claims})
+  assert.ok(Object.isFrozen(product.claims)&&Object.isFrozen(product.claims[0].evidenceIds))
+  // The narrative may cite more than its claims do; a stored product replays as itself.
+  assert.deepEqual(domain.acceptProduct(run,assignment,{...input,evidenceIds:['source3']}).receipts[0].product.evidenceIds,['source1','source2','source3'])
+  assert.equal(domain.acceptProduct(accepted,assignment,product),accepted)
+  assert.deepEqual(domain.auditProduct(product,run.evidence),{figures:3,unverified:[{part:'claim',index:0,figure:'80%'}]})
+  const tooMany=Array.from({length:9},()=>claims[0])
+  for(const bad of [null,[],tooMany,[{text:'x'}],[{text:'',evidenceIds:['source1']}],[{text:'x',evidenceIds:[]}],[{text:'x',evidenceIds:['unknown']}],
+    [{text:'x',evidenceIds:['source1','source1']}],[{text:'x',evidenceIds:['source1'],note:'extra'}],[{text:'x'.repeat(513),evidenceIds:['source1']}]])
+    assert.throws(()=>domain.acceptProduct(run,assignment,{...input,claims:bad}),/Invalid claims or claim references/)
+  assert.throws(()=>domain.acceptProduct(run,assignment,{...input,evidenceIds:['unknown']}),/Invalid role product or evidence references/)
+})
+
 test('root stops until a same-root, claim-bound native role delivers each typed product',async t=>{
   const domain=await import('../../src/research/run-products.mts')
   const {ctx,config}=await fixture(t)
@@ -237,8 +260,8 @@ test('root stops until a same-root, claim-bound native role delivers each typed 
       const product=assignment.role==='trader'?{kind:'proposal',proposal:{
         ref:{runId:assignment.runId,evidenceVersion:assignment.evidenceVersion,revision:assignment.revision},symbol,evidenceIds,
         stance:'neutral',summary:'No conclusion. '+subject,basis:['Thin evidence'],risks:['Unconfirmed: '+subject],
-      }}:assignment.role==='risk_judge'?{kind:'judgment',verdict:assignment.revision===1?'revise':'reject',text:'Insufficient evidence. '+subject,evidenceIds,limitations:['No confirming event: '+subject]}:
-        {kind:'report',text:'Report from '+assignment.role+' '+subject,evidenceIds}
+      }}:assignment.role==='risk_judge'?{kind:'judgment',verdict:assignment.revision===1?'revise':'reject',text:'Insufficient evidence. '+subject,claims:[{text:'Evidence is thin.',evidenceIds}],limitations:['No confirming event: '+subject]}:
+        {kind:'report',text:'Report from '+assignment.role+' '+subject,claims:[{text:'Observed in the fixture.',evidenceIds}]}
       return {childId:child.id,get result(){
         if(!during.length)during.push(service.read(assignment.runId))
         live.delete(child.id)
@@ -759,7 +782,7 @@ test('a seat with no usable reply is asked once more in a fresh child, then the 
       const {assignment}=JSON.parse(spec.prompt[0].text.split('\n').at(-1))
       prompts.push(spec.prompt[0].text)
       const child={id:spec.childId};live.set(child.id,child);children.push(child.id)
-      const reply=replies[children.length-1]({kind:'report',text:'Report from '+assignment.role,evidenceIds:['source1']})
+      const reply=replies[children.length-1]({kind:'report',text:'Report from '+assignment.role,claims:[{text:'Observed.',evidenceIds:['source1']}]})
       return {childId:child.id,get result(){live.delete(child.id)
         return Promise.resolve({stopReason:reply.stopReason,output:reply.text?[{type:'text',text:reply.text}]:[]})},
       async dispose(){live.delete(child.id)}}
@@ -817,8 +840,8 @@ async function hostDriven(t,reply,{efforts}={}){
       const product=assignment.role==='trader'?{kind:'proposal',proposal:{
         ref:{runId:assignment.runId,evidenceVersion:assignment.evidenceVersion,revision:assignment.revision},symbol,evidenceIds,
         stance:'neutral',summary:'No conclusion.',basis:['Thin evidence'],risks:['Unconfirmed']}}
-        :assignment.role==='risk_judge'?{kind:'judgment',verdict:'pass',text:'Acceptable.',evidenceIds}
-        :{kind:'report',text:'Report from '+assignment.role,evidenceIds}
+        :assignment.role==='risk_judge'?{kind:'judgment',verdict:'pass',text:'Acceptable.',claims:[{text:'Supported.',evidenceIds}]}
+        :{kind:'report',text:'Report from '+assignment.role,claims:[{text:'Observed, about 12.5%.',evidenceIds}]}
       const answer=reply?.(assignment,started)??{stopReason:'completed',output:[{type:'text',text:JSON.stringify(product)}]}
       return {childId:child.id,get result(){
         // settle on a later tick so concurrent seats overlap
@@ -907,7 +930,7 @@ test('analysts run at the lowest reasoning level the route offers; later seats k
 
 test('later seats read earlier products in full, and every seat is asked for a short report',async t=>{
   const long='很长的分析。'.repeat(400)
-  const f=await hostDriven(t,a=>a.stage==='analyst'?{stopReason:'completed',output:[{type:'text',text:JSON.stringify({kind:'report',text:long,evidenceIds:['source1']})}]}:undefined)
+  const f=await hostDriven(t,a=>a.stage==='analyst'?{stopReason:'completed',output:[{type:'text',text:JSON.stringify({kind:'report',text:long,claims:[{text:'Observed.',evidenceIds:['source1']}]})}]}:undefined)
   const {receipt}=await f.service.start(request)
   const view=await settle(f.service,receipt.runId,v=>v.status==='completed')
   // the owner still sees the full product
@@ -918,4 +941,40 @@ test('later seats read earlier products in full, and every seat is asked for a s
   assert.ok(upstream.some(p=>p.text===long),'nothing is cut')
   assert.match(f.prompts[0],/within about 500 Chinese characters/)
   assert.match(f.prompts[f.started.findIndex(a=>a.role==='research_manager')],/within about 800 Chinese characters/)
+})
+
+test('seats are asked for claims; figures the cited evidence does not state follow the product',async t=>{
+  const f=await hostDriven(t)
+  const {receipt}=await f.service.start(request)
+  const view=await settle(f.service,receipt.runId,v=>v.status==='completed')
+  assert.match(f.prompts[0],/Return \{"kind":"report","text":"\.\.\.","claims":\[\{"text":"\.\.\.","evidenceIds":\["\.\.\."\]\}\]\}\./)
+  assert.match(f.prompts[0],/Copy every figure exactly as its evidence item gives it/)
+  // Analysts read no earlier output, so they are told nothing about checks.
+  assert.doesNotMatch(f.prompts[0],/unverifiedFigures/)
+  const analyst=view.products.find(p=>p.stage==='analyst')
+  assert.deepEqual(analyst.claims,[{text:'Observed, about 12.5%.',evidenceIds:['source1']}])
+  assert.deepEqual(analyst.evidenceIds,['source1'])
+  assert.deepEqual(analyst.audit,{figures:1,unverified:[{part:'claim',index:0,figure:'12.5%'}]})
+  // The judge's own product has no figures; the check still ran.
+  assert.deepEqual(view.report.risk.audit,{figures:0,unverified:[]})
+  const judge=f.started.findIndex(a=>a.role==='risk_judge')
+  const {upstream}=JSON.parse(f.prompts[judge].split('\n').at(-1))
+  const seen=upstream.find(p=>p.stage==='analyst')
+  assert.deepEqual(seen.unverifiedFigures,[{part:'claim',index:0,figure:'12.5%'}])
+  assert.ok(!('audit' in seen)&&upstream.every(p=>p.role!=='risk_judge'||!('unverifiedFigures' in p)))
+  assert.match(f.prompts[judge],/Rely on such a figure only if you find it in the evidence yourself, and weigh them in your review\./)
+  assert.match(f.prompts[f.started.findIndex(a=>a.role==='bull_researcher')],/find it in the evidence yourself\./)
+})
+
+test('a seat reply without claims is unusable: asked once more, then the study stops',async t=>{
+  const old=text=>({stopReason:'completed',output:[{type:'text',text:JSON.stringify({kind:'report',text,evidenceIds:['source1']})}]})
+  const f=await hostDriven(t,a=>a.role==='market_analyst'?old('No claims here.'):undefined)
+  const {receipt}=await f.service.start(request)
+  const view=await settle(f.service,receipt.runId,v=>v.status==='failed')
+  assert.equal(view.report,null)
+  assert.equal(f.started.filter(a=>a.role==='market_analyst').length,2)
+  const retried=view.timeline.filter(e=>e.kind==='role_retried')
+  assert.equal(retried.length,1)
+  assert.match(f.prompts.findLast(p=>JSON.parse(p.split('\n').at(-1)).assignment.role==='market_analyst'),/previous attempt for this seat returned no usable reply/)
+  assert.equal(f.started.filter(a=>a.stage!=='analyst').length,0)
 })
