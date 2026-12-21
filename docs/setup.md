@@ -96,8 +96,8 @@ Deterministic model adapters are not distributed in this repository or its tarba
 Users do not manage data. Daily bars, reported results, announcements and
 news come from the **TradingAgents cloud data service** when a study or a chart
 needs them. Nothing is installed, and no Python is involved. The service
-follows Tushare's field names and units; its contract is in
-[cloud-api.md](cloud-api.md). It is the only automatic source. When it cannot
+follows Tushare's field names and units; its contract is kept with the
+service. It is the only automatic source. When it cannot
 answer, the plugin says why instead of switching to another source.
 
 - **Free without signing in:** each installation gets a small daily free

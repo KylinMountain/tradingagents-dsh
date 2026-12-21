@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { dayOf, validBaoSymbol, validDay } from './market-days.mjs'
 
-// TradingAgents cloud data service. The contract (docs/cloud-api.md) mirrors
+// TradingAgents cloud data service. Its contract (kept with the service) mirrors
 // Tushare's field names so the service can cache Tushare and answer as is.
 // Without signing in the service grants a small free quota per device. A
 // paid plan belongs to an email account. Signing in with an emailed code

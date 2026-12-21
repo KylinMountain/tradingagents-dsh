@@ -75,7 +75,7 @@ Market data comes from the **TradingAgents Cloud** data service, which follows T
 - **Cached locally.** Daily bars are kept per stock; only missing closed days are fetched.
 - **Honest gaps.** A spent quota or expired sign-in stops a study with that reason. If only part of the evidence is missing, the study runs and says what is missing.
 
-The service address is set with `cloudUrl` until the public endpoint becomes the default. The full contract (endpoints, quota rules, sign-in and payment) is in [docs/cloud-api.md](docs/cloud-api.md).
+The plugin connects to the service at `cloudUrl` (see [docs/setup.md](docs/setup.md#data-management)); the service itself is maintained separately.
 
 ## Documentation
 
@@ -83,7 +83,6 @@ The service address is set with `cloudUrl` until the public endpoint becomes the
 | --- | --- |
 | [docs/setup.md](docs/setup.md) | Local setup, operator configuration, conversations and research runs |
 | [docs/research-roles.md](docs/research-roles.md) | The research seats and what each one reads |
-| [docs/cloud-api.md](docs/cloud-api.md) | The cloud data service contract |
 | [docs/architecture](docs/architecture) | Interactive architecture diagrams (HTML, open in a browser) and their sources |
 | [docs/releasing.md](docs/releasing.md) | Tagging, CI and npm releases |
 
