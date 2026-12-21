@@ -103,6 +103,21 @@ test('unverified figures are named where they were written, in the panel and in 
   assert.match(md,/- 毛利率 91\.29%。（E2）\n\n数字核对：1 个数字，都能在引用证据中找到。/)
 })
 
+test('a figure whose evidence was only left out of the references is a note, not a warning',async()=>{
+  const {auditLine,reportMarkdown,uncitedIn,uncitedNote,unverifiedIn}=await import('../../src/ui/research-activity.ts')
+  const proposal={title:'t',evidenceIds:['E1'],role:'research_manager',stage:'research' as const,text:'小结。',basis:['毛利率 91.29%'],
+    risks:['板块主力净流入 -14.81亿元，股息率 3.5%'],
+    audit:{figures:3,unverified:[{part:'risk' as const,index:0,figure:'-14.81亿',elsewhere:['brd-4','brd-5']},{part:'risk' as const,index:0,figure:'3.5%'}]}}
+  assert.deepEqual(unverifiedIn(proposal,'risk',0),['3.5%'])
+  assert.deepEqual(uncitedIn(proposal,'risk',0),['-14.81亿（见 brd-4、brd-5）'])
+  assert.deepEqual(uncitedIn(proposal,'basis',0),[])
+  assert.equal(uncitedNote(['-14.81亿（见 brd-4）']),'出处没有列入引用：-14.81亿（见 brd-4）')
+  assert.equal(auditLine(proposal),'数字核对：3 个数字，1 个未在引用证据中找到，1 个的出处没有列入引用')
+  assert.equal(auditLine({...proposal,audit:{figures:3,unverified:[proposal.audit.unverified[0]!]}}),'数字核对：3 个数字，1 个的出处没有列入引用')
+  const md=reportMarkdown(run({status:'completed',stage:'complete',report:{kind:'published',outcome:'approved_for_research',synthesis:proposal,proposal}}),label,s=>s)!
+  assert.match(md,/- 板块主力净流入 -14\.81亿元，股息率 3\.5% ⚠ 未在引用证据中找到：3\.5%（出处没有列入引用：-14\.81亿（见 brd-4、brd-5））/)
+})
+
 test('the relay and the copied report follow the study\'s mode',async()=>{
   const {reportMarkdown,quickNote}=await import('../../src/ui/research-activity.ts')
   const analysts=[{role:'market_analyst',status:'completed'}]

@@ -95,9 +95,11 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
     const check=object(row.audit)
     const findings=Array.isArray(check?.unverified)&&check.unverified.length<=64?check.unverified.map(item=>{
       const f=object(item)
-      return f&&['text','claim','basis','risk'].includes(f.part as string)&&typeof f.figure==='string'&&!!f.figure&&f.figure.length<=40&&
+      const elsewhere=f?.elsewhere===undefined?undefined:Array.isArray(f.elsewhere)&&f.elsewhere.length>0&&f.elsewhere.length<=3&&
+        f.elsewhere.every(id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,96}$/.test(id))?f.elsewhere as string[]:null
+      return f&&elsewhere!==null&&['text','claim','basis','risk'].includes(f.part as string)&&typeof f.figure==='string'&&!!f.figure&&f.figure.length<=40&&
         (f.index===undefined||Number.isSafeInteger(f.index)&&(f.index as number)>=0)
-        ?{part:f.part as TerminalFinding['part'],...(f.index===undefined?{}:{index:f.index as number}),figure:f.figure}:null
+        ?{part:f.part as TerminalFinding['part'],...(f.index===undefined?{}:{index:f.index as number}),figure:f.figure,...(elsewhere?{elsewhere}:{})}:null
     }):undefined
     const audit:TerminalAudit|undefined=check&&Number.isSafeInteger(check.figures)&&(check.figures as number)>=0&&
       findings?.every((f):f is TerminalFinding=>!!f)?{figures:check.figures as number,unverified:findings}:undefined

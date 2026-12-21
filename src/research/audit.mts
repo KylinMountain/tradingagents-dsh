@@ -3,14 +3,18 @@
  * model-free: a figure is "verified" when the cited evidence states the same
  * number, allowing for rounding and for 万 / 亿 scaling. A figure the seat
  * derived itself (a difference, a ratio) is not in the evidence, so it is
- * reported too. The result is a flag for the reader and for later seats; it
- * never refuses a product.
+ * reported too. A figure stated to a decimal place that the cited evidence
+ * lacks but another item of the run states is reported with that item: the
+ * seat left a reference out, which is not the same as a figure nobody can
+ * trace. The result is a flag for the reader and for later seats; it never
+ * refuses a product.
  *
  * Not checked: bare counts ("近 5 日", "3 个季度"), dates, stock codes, and
  * the direction of a change stated in words ("下降 5%" against "+5.00%").
  */
 export type Claim = Readonly<{ text: string; evidenceIds: readonly string[] }>
-export type AuditFinding = Readonly<{ part: 'text' | 'claim' | 'basis' | 'risk'; index?: number; figure: string }>
+/** `elsewhere`: up to three evidence items of the run that state the figure and that the part does not cite. */
+export type AuditFinding = Readonly<{ part: 'text' | 'claim' | 'basis' | 'risk'; index?: number; figure: string; elsewhere?: readonly string[] }>
 export type ProductAudit = Readonly<{ figures: number; unverified: readonly AuditFinding[] }>
 type Figure = Readonly<{ written: string; value: number; place: number; scalable: boolean }>
 
@@ -52,14 +56,19 @@ function numbersIn(text: string): number[] {
   return values
 }
 
-/** Figures in `text` that none of the `sources` state. */
-export function checkFigures(text: string, sources: readonly string[], evidenceIds: readonly string[] = []) {
+const states = (stated: readonly number[], figure: Figure) => stated.some(value =>
+  (figure.scalable ? scales : [1]).some(scale => Math.abs(value * scale - figure.value) <= figure.place / 2 + 1e-9))
+
+function missing(text: string, sources: readonly string[], evidenceIds: readonly string[]) {
   const figures = figuresIn(text, evidenceIds)
   const stated = sources.flatMap(numbersIn)
-  const unverified = figures.filter(figure => !stated.some(value =>
-    (figure.scalable ? scales : [1]).some(scale =>
-      Math.abs(value * scale - figure.value) <= figure.place / 2 + 1e-9))).map(figure => figure.written)
-  return { figures: figures.length, unverified: [...new Set(unverified)] }
+  return { figures: figures.length, missed: figures.filter(figure => !states(stated, figure)) }
+}
+
+/** Figures in `text` that none of the `sources` state. */
+export function checkFigures(text: string, sources: readonly string[], evidenceIds: readonly string[] = []) {
+  const { figures, missed } = missing(text, sources, evidenceIds)
+  return { figures, unverified: [...new Set(missed.map(figure => figure.written))] }
 }
 
 type Evidence = readonly Readonly<{ id: string; summary: string }>[]
@@ -69,26 +78,34 @@ const texts = (value: unknown): string[] => Array.isArray(value) ? value.filter(
 export function auditProduct(product: unknown, evidence: Evidence): ProductAudit {
   const byId = new Map(evidence.map(item => [item.id, item.summary]))
   const allIds = [...byId.keys()]
-  const cited = (ids: unknown) => texts(ids).flatMap(id => byId.has(id) ? [byId.get(id)!] : [])
+  const stated = evidence.map(item => ({ id: item.id, numbers: numbersIn(item.summary) }))
   let figures = 0
   const unverified: AuditFinding[] = []
-  const check = (part: AuditFinding['part'], text: unknown, sources: readonly string[], index?: number) => {
+  const check = (part: AuditFinding['part'], text: unknown, ids: unknown, index?: number) => {
     if (typeof text !== 'string') return
-    const result = checkFigures(text, sources, allIds)
+    const own = new Set(texts(ids))
+    const result = missing(text, [...own].flatMap(id => byId.has(id) ? [byId.get(id)!] : []), allIds)
     figures += result.figures
-    for (const figure of result.unverified) unverified.push({ part, ...(index === undefined ? {} : { index }), figure })
+    const seen = new Set<string>()
+    for (const figure of result.missed) {
+      if (seen.has(figure.written)) continue
+      seen.add(figure.written)
+      // A whole number turns up in too many items by chance to say where it came from.
+      const elsewhere = figure.place < 1 ? stated.filter(item => !own.has(item.id) && states(item.numbers, figure)).slice(0, 3).map(item => item.id) : []
+      unverified.push({ part, ...(index === undefined ? {} : { index }), figure: figure.written, ...(elsewhere.length ? { elsewhere } : {}) })
+    }
   }
   const record = product as Record<string, unknown> | null
   if (record?.kind === 'proposal') {
     const proposal = record.proposal as Record<string, unknown> | undefined
-    const sources = cited(proposal?.evidenceIds)
-    check('text', proposal?.summary, sources)
-    texts(proposal?.basis).forEach((text, index) => check('basis', text, sources, index))
-    texts(proposal?.risks).forEach((text, index) => check('risk', text, sources, index))
+    const ids = proposal?.evidenceIds
+    check('text', proposal?.summary, ids)
+    texts(proposal?.basis).forEach((text, index) => check('basis', text, ids, index))
+    texts(proposal?.risks).forEach((text, index) => check('risk', text, ids, index))
   } else if (record) {
     // The narrative may rest on anything the product cites; a claim only on its own references.
-    check('text', record.text, cited(record.evidenceIds))
-    if (Array.isArray(record.claims)) record.claims.forEach((claim, index) => check('claim', claim?.text, cited(claim?.evidenceIds), index))
+    check('text', record.text, record.evidenceIds)
+    if (Array.isArray(record.claims)) record.claims.forEach((claim, index) => check('claim', claim?.text, claim?.evidenceIds, index))
   }
   return Object.freeze({ figures, unverified: Object.freeze(unverified) })
 }

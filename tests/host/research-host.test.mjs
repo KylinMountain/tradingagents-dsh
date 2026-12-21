@@ -972,7 +972,7 @@ test('seats are asked for claims; figures the cited evidence does not state foll
   const seen=upstream.find(p=>p.stage==='analyst')
   assert.deepEqual(seen.unverifiedFigures,[{part:'claim',index:0,figure:'12.5%'}])
   assert.ok(!('audit' in seen)&&upstream.every(p=>p.role!=='risk_judge'||!('unverifiedFigures' in p)))
-  assert.match(f.prompts[judge],/Rely on such a figure only if you find it in the evidence yourself, and weigh them in your review\./)
+  assert.match(f.prompts[judge],/One with elsewhere is stated by the evidence items named there, which that output did not cite: cite them if you use the figure\. Rely on any other only if you find it in the evidence yourself, and weigh them in your review\./)
   assert.match(f.prompts[f.started.findIndex(a=>a.role==='bull_researcher')],/find it in the evidence yourself\./)
 })
 

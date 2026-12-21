@@ -343,6 +343,26 @@ export function cloudEvidence(client) {
           totalMv:num(r.total_mv),circMv:num(r.circ_mv)}]
       }).sort((a,b)=>b.date.localeCompare(a.date)))
     },
+    /**
+     * The ex-rights days from start to end, as {date,preClose}. On such a day
+     * the exchange restates the previous close for a dividend or new shares,
+     * so a session's pre_close differs from the close of the session before
+     * it. null when the service does not send pre_close: the caller then
+     * cannot tell, which is not the same as there being none.
+     */
+    async exRights({symbol,start,end},signal) {
+      // A few sessions earlier, so the first one in range has a session before it.
+      const begin=dayOf(Date.parse(start)-15*86_400_000)
+      const rows=await client.get('/v1/daily',{ts_code:symbol,start_date:compact(begin),end_date:compact(end)},signal)
+      const bars=rows.flatMap(r=>{
+        const date=dashed(r.trade_date), close=num(r.close)
+        return date&&close>0&&r.ts_code===symbol?[{date,close,preClose:num(r.pre_close)}]:[]
+      }).sort((a,b)=>a.date.localeCompare(b.date))
+      if(!bars.length||bars.some(bar=>!(bar.preClose>0)))return null
+      // Prices are quoted to the cent, so half a cent separates a restated close from the same one.
+      return bars.flatMap((bar,i)=>i&&bar.date>=start&&bar.date<=end&&Math.abs(bar.preClose-bars[i-1].close)>0.005
+        ?[{date:bar.date,preClose:bar.preClose}]:[])
+    },
     /** Tushare moneyflow: buys and sells by order size per trading day, amounts in 万元. */
     async moneyflow({symbol,asOf,days=45},signal) {
       const begin=dayOf(Date.parse(asOf)-days*86_400_000)

@@ -8,7 +8,7 @@ import {createDataClient,DataRefusal,type Brief} from './data-api'
 import {unreadableStudy,unreadableStudyMessage} from './conversation'
 import {Watchlist} from './Watchlist'
 import {Boards} from './Boards'
-import {activityLines,auditLine,disclaimer,elapsed,missingKinds,quickNote,relayOf,reportMarkdown,stanceNames,toolLabel,unverifiedIn,unverifiedNote} from './research-activity'
+import {activityLines,auditLine,disclaimer,elapsed,missingKinds,quickNote,relayOf,reportMarkdown,stanceNames,toolLabel,uncitedIn,uncitedNote,unverifiedIn,unverifiedNote} from './research-activity'
 
 const stages = [
   { id: 'analyst', name: '资料分析' },
@@ -46,46 +46,45 @@ function Publication({item,run,open}:{item:TerminalProduct;run:TerminalRun;open:
   // Each claim shows its own references; the product's row keeps only those no claim carries.
   const inClaims=new Set(item.claims?.flatMap(claim=>claim.evidenceIds))
   const own=links(item.evidenceIds.filter(id=>!inClaims.has(id)))
-  const inText=unverifiedIn(item,'text'), check=auditLine(item)
+  const check=auditLine(item)
   return <article className="publication">
     <h3>{title}</h3><p className="report">{item.text}</p>
-    {!!inText.length&&<Unverified figures={inText}/>}
+    <Unverified item={item} part="text"/>
     {item.revision!==undefined&&<small>修订 {item.revision}</small>}
-    {!!item.claims?.length&&<ol className="claims" data-claims>{item.claims.map((claim,i)=>{
-      const missed=unverifiedIn(item,'claim',i)
-      return <li key={i}><span>{claim.text}</span>
+    {!!item.claims?.length&&<ol className="claims" data-claims>{item.claims.map((claim,i)=>
+      <li key={i}><span>{claim.text}</span>
         <span className="evidence-links">{links(claim.evidenceIds)}</span>
-        {!!missed.length&&<Unverified figures={missed}/>}</li>
-    })}</ol>}
+        <Unverified item={item} part="claim" index={i}/></li>)}</ol>}
     {!!own.length&&<div className="evidence-links">{own}</div>}
-    {check&&!item.basis&&<p className="audit-line" data-unverified={item.audit?.unverified.length||undefined}>{check}</p>}
+    {check&&!item.basis&&<p className="audit-line" data-unverified={untraced(item)||undefined}>{check}</p>}
     {item.basis&&<Stance item={item}/>}
     {!!item.limitations?.length&&<section className="publication-limits"><p className="eyebrow">未确认 / 反证</p>
       <ul>{item.limitations.map((text,i)=><li key={i}>{text}</li>)}</ul></section>}
   </article>
 }
 
-function Unverified({figures}:{figures:readonly string[]}){
-  return <small className="unverified" data-unverified>{unverifiedNote(figures)}</small>
+// A figure no evidence states is a warning; one whose evidence was only left out of the references is a note.
+function Unverified({item,part,index}:{item:TerminalProduct;part:'text'|'claim'|'basis'|'risk';index?:number}){
+  const missed=unverifiedIn(item,part,index), uncited=uncitedIn(item,part,index)
+  return <>{!!missed.length&&<small className="unverified" data-unverified>{unverifiedNote(missed)}</small>}
+    {!!uncited.length&&<small className="uncited" data-uncited>{uncitedNote(uncited)}</small>}</>
 }
+const untraced=(item:TerminalProduct)=>item.audit?.unverified.filter(f=>!f.elsewhere).length
 
 function Stance({item,hero=false}:{item:TerminalProduct;hero?:boolean}){
   // Without a stance the study concluded no direction: a summary and the points on each side.
   if(!item.basis)return null
-  const point=(part:'basis'|'risk')=>(text:string,i:number)=>{
-    const missed=unverifiedIn(item,part,i)
-    return <li key={i}>{text}{!!missed.length&&<Unverified figures={missed}/>}</li>
-  }
-  const inText=hero?unverifiedIn(item,'text'):[], check=auditLine(item)
+  const point=(part:'basis'|'risk')=>(text:string,i:number)=><li key={i}>{text}<Unverified item={item} part={part} index={i}/></li>
+  const check=auditLine(item)
   return <section className="stance" data-stance={item.stance} data-hero={hero||undefined}>
     <p className="stance-head"><span className="eyebrow">{item.stance?'研究结论':'研究小结'}</span>{item.stance&&<b className="stance-pill">{stanceNames[item.stance]}</b>}</p>
     {hero&&<p className="report stance-summary">{item.text}</p>}
-    {!!inText.length&&<Unverified figures={inText}/>}
+    {hero&&<Unverified item={item} part="text"/>}
     <div className="stance-grid">
       {!!item.basis?.length&&<div><p className="eyebrow">{item.stance?'主要依据':'有利的论据'}</p><ul>{item.basis.map(point('basis'))}</ul></div>}
       {!!item.risks?.length&&<div><p className="eyebrow">{item.stance?'风险点':'不利的论据和风险'}</p><ul>{item.risks.map(point('risk'))}</ul></div>}
     </div>
-    {check&&<p className="audit-line" data-unverified={item.audit?.unverified.length||undefined}>{check}</p>}
+    {check&&<p className="audit-line" data-unverified={untraced(item)||undefined}>{check}</p>}
   </section>
 }
 

@@ -36,6 +36,10 @@ test('what is new is what was published after the study, and how far the close h
   assert.deepEqual(changesSince({asOf:'2026-03-06',evidenceIds:new Set()},[],bars),{changed:false,items:[]})
   // A study on a day without a bar is measured from the session before it.
   assert.equal(changesSince({asOf:'2026-03-01',evidenceIds:new Set()},[],[{date:'2026-02-27',close:8},...bars]).price.from,'2026-02-27')
+  // A dividend on 03-05 took 0.2 off the previous close: the fall it caused is not a move of the stock.
+  assert.deepEqual(changesSince(base,items,bars,[{date:'2026-03-05',preClose:9.9}]).price,{from:'2026-03-03',to:'2026-03-06',pct:5.02,sessions:3})
+  // One on or before the study's own session is already in its close.
+  assert.equal(changesSince(base,items,bars,[{date:'2026-03-03',preClose:5}]).price.pct,2.94)
   // Never studied: nothing to compare with.
   assert.deepEqual(changesSince(undefined,items,bars),{changed:false,items:[]})
 })

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
+import { movePct } from './auto-evidence.mjs'
 import { dayOf, validBaoSymbol, validDay } from './market-days.mjs'
 
 // The owner's watched stocks, and for each one what has been published since
@@ -21,8 +22,9 @@ const refusals=['CLOUD_QUOTA_EXHAUSTED','CLOUD_AUTH_FAILED','CLOUD_DEVICE_LIMIT'
  * @param base   {asOf, evidenceIds} of that study, or undefined when there is none
  * @param items  evidence gathered now: {id, publishedOn, summary}
  * @param bars   daily bars through today, oldest first
+ * @param exRights  the ex-rights days among them, when known, so a dividend is not read as a fall
  */
-export function changesSince(base,items,bars) {
+export function changesSince(base,items,bars,exRights) {
   const fresh=!base?[]:(Array.isArray(items)?items:[]).filter(item=>{
     if(!kindOf(item?.id)||!validDay(item.publishedOn))return false
     // Published after the study's date, or on it without the study having had it.
@@ -33,9 +35,9 @@ export function changesSince(base,items,bars) {
     .sort((a,b)=>b.date.localeCompare(a.date))
   let price
   const rows=Array.isArray(bars)?bars.filter(b=>validDay(b?.date)&&Number.isFinite(b.close)&&b.close>0):[]
-  const from=base?rows.findLast(b=>b.date<=base.asOf):undefined, to=rows.at(-1)
+  const start=base?rows.findLastIndex(b=>b.date<=base.asOf):-1, from=rows[start], to=rows.at(-1)
   if(from&&to&&to.date>from.date)
-    price={from:from.date,to:to.date,pct:Math.round((to.close/from.close-1)*1e4)/100,sessions:rows.filter(b=>b.date>from.date).length}
+    price={from:from.date,to:to.date,pct:Math.round(movePct(rows,start,rows.length-1,exRights)*100)/100,sessions:rows.length-1-start}
   return {changed:fresh.length>0,items:fresh,...(price?{price}:{})}
 }
 
@@ -150,7 +152,7 @@ export function createWatchlist({directory,clock=Date.now,...deps}={}) {
     else{
       // A kind that could not be fetched may hide something new; the check says so.
       const missing=(auto.collection??[]).filter(step=>watchedKinds.includes(step.kind)&&step.status==='unavailable').map(step=>step.kind)
-      item.check={...head,...changesSince(base,auto.items,chart?.bars),...(missing.length?{missing}:{}),...(failed?{code:failed}:{})}
+      item.check={...head,...changesSince(base,auto.items,chart?.bars,auto.exRights),...(missing.length?{missing}:{}),...(failed?{code:failed}:{})}
     }
     if(base){const {evidenceIds:_,...last}=base;item.last=last}
     await save(db)

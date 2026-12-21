@@ -119,7 +119,7 @@ export const terminalCss = `
   .evidence-links{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px}.evidence-links button{color:var(--accent)}
   .claims{margin:10px 0 0;padding-inline-start:20px;display:grid;gap:8px;overflow-wrap:anywhere}
   .claims .evidence-links{display:inline-flex;margin:0 0 0 8px;gap:5px;vertical-align:baseline}.claims .evidence-links button{font-size:12px;padding:1px 8px;border-radius:999px}
-  .unverified{display:block;color:var(--warning);margin-top:2px}
+  .unverified{display:block;color:var(--warning);margin-top:2px}.uncited{display:block;color:var(--muted);margin-top:2px}
   .audit-line{color:var(--muted);font-size:12px;margin:10px 0 0}.audit-line[data-unverified]{color:var(--warning)}
   .composer{background:var(--paper)}.composer-inner{padding:10px 0 12px;border-top:1px solid var(--line)}
   .composer form{border:1px solid var(--line);border-radius:16px;padding:8px 10px;background:var(--surface)}

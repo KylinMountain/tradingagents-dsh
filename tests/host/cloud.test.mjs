@@ -134,8 +134,7 @@ test('valuation and money flow follow Tushare daily_basic and moneyflow; an endp
   const valItem=got.items.find(i=>i.id==='val-2026-03-06'), flowItem=got.items.find(i=>i.id==='flow-2026-03-06')
   assert.match(valItem.summary,/^估值（2026-03-06，TradingAgents Cloud）：市盈率 TTM 29\.00，市净率 1\.20，市销率 TTM 3\.10，股息率 TTM 4\.50%，总市值 3000\.00 亿元/)
   assert.match(valItem.summary,/近 6 个交易日市盈率 TTM 在 24\.00 到 29\.00 之间/)
-  assert.match(flowItem.summary,/^资金流向（近 6 个交易日，2026-03-01 至 2026-03-06，TradingAgents Cloud）：主力（大单 \+ 特大单）净流入 \+1\.80 亿元，其中特大单 \+1\.20 亿元、大单 \+6000 万元；中小单净流入 -1200 万元/)
-  assert.match(flowItem.summary,/6 天主力净流入/)
+  assert.match(flowItem.summary,/^资金流向（近 6 个交易日，2026-03-01 至 2026-03-06，TradingAgents Cloud）：主力（大单 \+ 特大单）净流入 \+1\.80 亿元，其中特大单 \+1\.20 亿元、大单 \+6000 万元；6 个交易日中 6 天主力净流入；中小单净流入 -1200 万元；最近 5 个交易日主力净流入 \+1\.50 亿元，其中 5 天净流入。$/)
   assert.deepEqual(got.collection.filter(c=>['valuation','moneyflow'].includes(c.kind)).map(c=>[c.kind,c.status,c.count]),[['valuation','ok',6],['moneyflow','ok',6]])
   // Before the service offers them: a named gap, and the service still reads as fine.
   offered=false
@@ -143,6 +142,24 @@ test('valuation and money flow follow Tushare daily_basic and moneyflow; an endp
   const later=await autoEvidence({directory:join(f.dir,'b'),source}).collect({symbol:'600001.SH',asOf:'2026-03-09',chart})
   assert.match(later.items.at(-1).summary,/估值（云端暂未提供）、资金流向（云端暂未提供）/)
   assert.notEqual(client.status().code,'CLOUD_UNAVAILABLE')
+})
+
+test('ex-rights days are the sessions whose restated previous close is not the close before; a service without it cannot tell',async t=>{
+  let fields=['ts_code','trade_date','open','high','low','close','vol','amount','pre_close','pct_chg']
+  const rows=[['600519.SH','20261215',1,1,1,1525,1,1,1539.8,-0.96],['600519.SH','20261216',1,1,1,1514.02,1,1,1525,-0.72],
+    ['600519.SH','20261217',1,1,1,1512,1,1,1514.02,-0.13],['600519.SH','20261218',1,1,1,1516.44,1,1,1486.4,2.02],
+    ['600519.SH','20261221',1,1,1,1500.93,1,1,1516.44,-1.02],['000001.SZ','20261221',1,1,1,10,1,1,5,100]]
+  const f=await fakeCloud(t,url=>url.pathname==='/v1/daily'?[200,table(fields,rows.map(r=>r.slice(0,fields.length)))]:[404,{code:'NO_DATA'}])
+  const source=cloudEvidence(cloudClient({url:f.url,directory:f.dir}))
+  assert.deepEqual(await source.exRights({symbol:'600519.SH',start:'2026-12-16',end:'2026-12-21'}),[{date:'2026-12-18',preClose:1486.4}])
+  // It asks from a little earlier, so the first session in range has one before it.
+  assert.deepEqual(f.seen.at(-1).params,{ts_code:'600519.SH',start_date:'20261201',end_date:'20261221'})
+  // The range's own first session is measured too; a session before the range is not reported.
+  assert.deepEqual(await source.exRights({symbol:'600519.SH',start:'2026-12-18',end:'2026-12-21'}),[{date:'2026-12-18',preClose:1486.4}])
+  assert.deepEqual(await source.exRights({symbol:'600519.SH',start:'2026-12-21',end:'2026-12-21'}),[])
+  // Before the service sends pre_close: unknown, which is not "none".
+  fields=fields.slice(0,8)
+  assert.equal(await source.exRights({symbol:'600519.SH',start:'2026-12-16',end:'2026-12-21'}),null)
 })
 
 test('announcements and news turned off on the service are a named gap; the study still runs and the service is not marked down',async t=>{
