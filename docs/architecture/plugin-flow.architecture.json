@@ -1,0 +1,258 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "How a TradingAgents study runs inside DSH",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "legend": {
+      "mode": "hidden"
+    }
+  },
+  "components": [
+    {
+      "id": "panel",
+      "type": "frontend",
+      "label": "TradingAgents panel",
+      "sublabel": "DSH Web sidebar",
+      "pos": [
+        40,
+        200
+      ],
+      "size": [
+        170,
+        72
+      ]
+    },
+    {
+      "id": "conv",
+      "type": "backend",
+      "label": "Conversation agent",
+      "sublabel": "ta-conversation",
+      "tag": "queues a study",
+      "pos": [
+        290,
+        50
+      ],
+      "size": [
+        180,
+        72
+      ]
+    },
+    {
+      "id": "host",
+      "type": "backend",
+      "label": "TradingAgents host",
+      "sublabel": "plugin in DSH",
+      "tag": "/api/tradingagents",
+      "pos": [
+        290,
+        200
+      ],
+      "size": [
+        180,
+        72
+      ]
+    },
+    {
+      "id": "cloud",
+      "type": "cloud",
+      "label": "TradingAgents Cloud",
+      "sublabel": "bars · results · flows · news",
+      "pos": [
+        290,
+        520
+      ],
+      "size": [
+        180,
+        72
+      ]
+    },
+    {
+      "id": "coordinator",
+      "type": "backend",
+      "label": "Coordinator",
+      "sublabel": "ta-coordinator · root",
+      "tag": "ta_research_step",
+      "pos": [
+        550,
+        200
+      ],
+      "size": [
+        180,
+        72
+      ]
+    },
+    {
+      "id": "board",
+      "type": "messagebus",
+      "label": "DSH Team board",
+      "sublabel": "stage and seat tasks",
+      "pos": [
+        650,
+        50
+      ],
+      "size": [
+        230,
+        72
+      ]
+    },
+    {
+      "id": "seats",
+      "type": "backend",
+      "label": "Research seats",
+      "sublabel": "analysts · debate · trader · risk",
+      "tag": "one child each",
+      "pos": [
+        810,
+        200
+      ],
+      "size": [
+        200,
+        72
+      ]
+    },
+    {
+      "id": "model",
+      "type": "external",
+      "label": "Your DSH model",
+      "sublabel": "the route DSH uses",
+      "pos": [
+        1090,
+        200
+      ],
+      "size": [
+        170,
+        72
+      ]
+    },
+    {
+      "id": "receipts",
+      "type": "database",
+      "label": "Research receipt",
+      "sublabel": "checked products · report",
+      "pos": [
+        550,
+        370
+      ],
+      "size": [
+        180,
+        72
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "DSH host on your computer",
+      "wraps": [
+        "conv",
+        "host",
+        "coordinator",
+        "board",
+        "seats",
+        "receipts"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "ask",
+      "from": "panel",
+      "to": "host",
+      "label": "ask · follow",
+      "variant": "emphasis"
+    },
+    {
+      "id": "talk",
+      "from": "host",
+      "to": "conv",
+      "label": "each message"
+    },
+    {
+      "id": "evidence",
+      "from": "host",
+      "to": "cloud",
+      "label": "evidence, once",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelAt": [
+        380,
+        400
+      ]
+    },
+    {
+      "id": "start",
+      "from": "host",
+      "to": "coordinator",
+      "label": "start study",
+      "variant": "emphasis"
+    },
+    {
+      "id": "spawn",
+      "from": "coordinator",
+      "to": "seats",
+      "label": "spawn seat",
+      "variant": "emphasis"
+    },
+    {
+      "id": "think",
+      "from": "seats",
+      "to": "model",
+      "label": "report JSON",
+      "variant": "emphasis"
+    },
+    {
+      "id": "plan",
+      "from": "coordinator",
+      "to": "board",
+      "label": "create · complete",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "claim",
+      "from": "seats",
+      "to": "board",
+      "label": "claim",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "record",
+      "from": "coordinator",
+      "to": "receipts",
+      "label": "validated",
+      "labelAt": [
+        640,
+        321
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Ask",
+      "items": [
+        "Type a stock name or code in plain language",
+        "Follow-ups answer from published work"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "A team, one seat at a time",
+      "items": [
+        "Each seat is a fresh DSH child agent",
+        "A reply counts only after it is checked"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Evidence, pinned",
+      "items": [
+        "Fetched once when the study starts",
+        "Later updates never change a finished study"
+      ]
+    }
+  ]
+}
