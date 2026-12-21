@@ -1088,8 +1088,8 @@ test('without the stance setting a study concludes no direction and the full flo
   assert.equal(director.length,2)
   assert.match(director[0],/sum the research up yourself: what the evidence establishes[^\n]*Conclude no direction\./)
   assert.match(director[0],/"summary":"what the evidence establishes and what stays unresolved, with no direction"[^\n]*no stance field/)
-  assert.match(at('bull_researcher'),/researcher for the case in favour/)
-  assert.match(at('bear_researcher'),/researcher for the case against/)
+  assert.match(at('bull_researcher'),/researcher for the case in favour[^\n]*never bullish\./)
+  assert.match(at('bear_researcher'),/researcher for the case against[^\n]*never bearish\./)
   assert.match(at('reviewer'),/the summary must conclude no direction: revise when it calls the stock bullish, neutral or bearish/)
   assert.match(at('market_analyst'),/text leads with what the evidence shows and the reasoning/)
   const proposal=view.report.proposal

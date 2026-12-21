@@ -64,8 +64,8 @@ const seatBriefs={
 }
 // The same seats in a study that concludes no direction.
 const plainBriefs={
-  bull_researcher:'researcher for the case in favour: make the strongest case for the company that the evidence and the analysts support, and answer the case against when one is supplied.',
-  bear_researcher:'researcher for the case against: make the strongest case against the company that the evidence and the analysts support, and answer the case in favour when one is supplied.',
+  bull_researcher:'researcher for the case in favour: make the strongest case for the company that the evidence and the analysts support, and answer the case against when one is supplied. Call it the case in favour, never bullish.',
+  bear_researcher:'researcher for the case against: make the strongest case against the company that the evidence and the analysts support, and answer the case in favour when one is supplied. Call it the case against, never bearish.',
   reviewer:'independent reviewer: check that the summary follows from the evidence. Each point for and against must be supported and missing evidence acknowledged, and the summary must conclude no direction: revise when it calls the stock bullish, neutral or bearish in any wording, or forecasts its price. Pass, revise when it can be repaired, or reject.',
 }
 // In the shorter flows the research director states the view itself.

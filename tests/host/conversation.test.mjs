@@ -25,7 +25,7 @@ async function until(predicate) {
   }
   assert.fail('Expected a state change before the deadline')
 }
-async function fixture(t) {
+async function fixture(t,extra={}) {
   const dir=await mkdtemp(join(tmpdir(),'ta-conversation-'))
   const prompts=[],starts=[],creates=[],events=[],tools=new Map()
   let modelNotice=false
@@ -108,7 +108,7 @@ async function fixture(t) {
   }
   function mount(){
     dispose?.()
-    dispose=mountConversationRoute(ctx,{receiptDirectory:dir},service,{
+    dispose=mountConversationRoute(ctx,{receiptDirectory:dir,...extra},service,{
       interval:8,authorizeModel:async()=>true,body:async req=>req.value,respond:(_,status,data)=>({status,...data}),
     })
     assert.equal(routes.get(conversationPath).auth,'required')
@@ -204,6 +204,22 @@ test('owner stream: A remains readable during B; one new study waits, survives r
   assert.equal(f.creates.length,1)
   assert.equal(f.prompts.length,2)
   if(process.platform!=='win32')assert.equal((await stat(join(f.dir,'conversation.sqlite'))).mode&0o077,0)
+})
+
+test('the assistant gives no direction of its own unless the operator\'s config asks for a stance',async t=>{
+  const plain=await fixture(t)
+  await plain.send({requestId:'no-stance-turn-0001',text:'五粮液现在偏多还是偏空？'})
+  await until(()=>plain.prompts.length===1)
+  const text=plain.prompts[0].content[0].text
+  assert.match(text,/\nGive no directional view of a stock and no forecast of its price, in any wording, even if asked/)
+  assert.match(text,/name them 有利的论据 and 不利的论据和风险, never by field name/)
+  assert.match(text,/Never give buy, sell or hold calls[^\n]*仅为研究参考，不构成投资建议。/)
+  assert.doesNotMatch(text,/Describe any directional view/)
+  const stated=await fixture(t,{stance:true})
+  await stated.send({requestId:'stance-turn-000001',text:'五粮液现在偏多还是偏空？'})
+  await until(()=>stated.prompts.length===1)
+  assert.match(stated.prompts[0].content[0].text,/\nDescribe any directional view only as 偏多, 中性 or 偏空/)
+  assert.doesNotMatch(stated.prompts[0].content[0].text,/Give no directional view/)
 })
 
 test('a new turn binds an explicit user date without relying on the model argument',async t=>{
