@@ -49,6 +49,7 @@ On an isolated or intended deployment profile, configure this existing row via a
   config:
     # driver: host            # default; 'coordinator' keeps the older model-driven loop
     # debateRounds: 1         # bull/bear rounds when the owner has not chosen (1 or 2)
+    # mode: standard          # quick, standard or full when the owner has not chosen
     evidenceFile: /absolute/private/versioned-evidence.json
     receiptDirectory: /absolute/private/research-receipts
     workspaceRoot: /absolute/dedicated/research-workspace
@@ -176,19 +177,48 @@ They come from the cloud service's `/v1/fina_indicator`, `/v1/anns` and
 six-digit code always works. Set `autoEvidence` to `false` on the
 `tradingagents-terminal` row to require imported packets as before.
 
+### Research modes
+
+Under **数据管理 → 研究模式** the owner chooses how much of the team the next
+study uses. An operator may set a default with `mode` on the
+`tradingagents-terminal` row; the owner's saved choice wins over it. Studies
+already admitted keep theirs.
+
+| Mode | Seats, in working order | Model calls (five analysts, one round) |
+| --- | --- | --- |
+| 快速 `quick` | The research director reads the evidence and states the view. | 1 |
+| 标准 `standard` (default) | Analysts together; bull and bear together; the research director states the view; one reviewer. | 9, in four steps |
+| 完整 `full` | Analysts together; bull, then bear; the research director's synthesis; the trader's view; three risk seats in turn; the risk judge. | 13, in nine steps |
+
+- In a standard study neither side of the debate reads the other's reply of
+  the same round; with two rounds each answers the other's first reply. The
+  reviewer returns pass, revise or reject. A revise sends the view back to the
+  research director once, as the risk judge does with the trader in a full
+  study.
+- A quick study has no analysts, no debate and no review. Its outcome is
+  **快速研究 · 未复核**, its report says what it went without, and the figure
+  check below still runs. The analyst and debate settings do not apply to it.
+- The native Team board has the same four stages (Analysis, Research,
+  Proposal, Risk review) in a standard and a full study; a quick study has
+  Proposal alone.
+
+Every seat's prompt now opens with one line on what that seat is there to do.
+Before, a seat knew only its role id.
+
 ### Conclusions and wording
 
-The trader's conclusion is a research view, not an instruction: 偏多 (bullish),
-中性 (neutral) or 偏空 (bearish), with its main basis and its main risks. Every
+The conclusion is a research view, not an instruction: 偏多 (bullish),
+中性 (neutral) or 偏空 (bearish), with its main basis and its main risks. It is
+the trader's in a full study and the research director's otherwise. Every
 role is told never to give buy, sell or hold calls, price targets, position
-sizes or stop-loss levels, and the trader's output schema has no field for them.
-The bull and bear debate and the risk review are unchanged. Every published
+sizes or stop-loss levels, and the view's output schema has no field for them.
+Every published
 report ends with "仅为研究参考，不构成投资建议。" Earlier studies, from before
 stances existed, keep their original summary.
 
 ### Claims and the figure check
 
-Every seat except the trader returns its view as `text` and one to eight
+Every seat except the one that states the view returns its report as `text` and one to eight
 `claims`. A claim is one sentence with the one to four evidence items that
 state it. A reply without claims is unusable and is asked for once more, like
 a reply that is not JSON. Studies from before claims keep their reports as
@@ -198,7 +228,7 @@ The Host then checks figures without a model. A figure is a number with a
 decimal point, a percent sign or a money or multiple unit (亿, 万, 元, 倍);
 dates, stock codes and bare counts such as "近 5 日" are left alone. A claim's
 figures must appear in the evidence that claim cites; the figures in `text`,
-anywhere in the evidence the product cites; a trader's summary, basis and
+anywhere in the evidence the product cites; the view's summary, basis and
 risks, in the proposal's evidence. Rounding is allowed to the precision the
 figure was written with ("约 650 亿" matches 646.27 亿), and amounts match
 across 万 and 亿.

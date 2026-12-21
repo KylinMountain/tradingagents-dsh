@@ -6,21 +6,24 @@ import type {TerminalHost, TerminalRun, TerminalProduct, TerminalRunSummary} fro
 import {useResearch} from './useResearch'
 import {createDataClient,DataRefusal,type Brief} from './data-api'
 import {unreadableStudy,unreadableStudyMessage} from './conversation'
-import {activityLines,auditLine,disclaimer,elapsed,missingKinds,relayOf,reportMarkdown,stanceNames,toolLabel,unverifiedIn,unverifiedNote} from './research-activity'
+import {activityLines,auditLine,disclaimer,elapsed,missingKinds,quickNote,relayOf,reportMarkdown,stanceNames,toolLabel,unverifiedIn,unverifiedNote} from './research-activity'
 
 const stages = [
   { id: 'analyst', name: '资料分析' },
   { id: 'research', name: '多空辩论' },
   { id: 'trader', name: '形成观点' },
-  { id: 'risk', name: '风控裁决' },
+  // The risk seats and their judge in a full study, one reviewer in a standard one.
+  { id: 'risk', name: '复核裁决' },
 ] as const
+// A quick study is the research director alone: it has only the stage where the view is stated.
+const stagesOf = (run: Pick<TerminalRun,'mode'>) => run.mode === 'quick' ? stages.filter(s => s.id === 'trader') : stages
 const stageIndex = (stage: string) => stage === 'complete' ? stages.length : stages.findIndex(s => s.id === stage)
 const stageNames = Object.fromEntries(stages.map(s => [s.id, s.name]))
-const runningPhrases:Record<string,string>={analyst:'分析师在看资料',research:'多空双方在辩论',trader:'正在形成研究观点',risk:'风控在复核'}
+const runningPhrases:Record<string,string>={analyst:'分析师在看资料',research:'多空双方在辩论',trader:'正在形成研究观点',risk:'正在复核'}
 const nativeTitles:Record<string,string>={analyst:'Analysis',research:'Research',trader:'Proposal',risk:'Risk review'}
 const statusNames: Record<string,string> = {
-  accepted:'已收到', queued:'排队中', starting:'正在启动', completed:'已完成', pending:'等待中', not_started:'还没开始', waiting:'等待中', running:'进行中', unavailable:'状态待确认', in_progress:'进行中', revision_required:'需要修订', approved_for_research:'风控复核通过',
-  revision_exhausted:'修订次数用完', rejected:'风控复核未通过', failed:'没能完成', cancelled:'已取消',
+  accepted:'已收到', queued:'排队中', starting:'正在启动', completed:'已完成', pending:'等待中', not_started:'还没开始', waiting:'等待中', running:'进行中', unavailable:'状态待确认', in_progress:'进行中', revision_required:'需要修订', approved_for_research:'复核通过',
+  revision_exhausted:'修订次数用完', rejected:'复核未通过', unreviewed:'快速研究 · 未复核', failed:'没能完成', cancelled:'已取消',
   timed_out:'超时了', interrupted:'中断了', reconciliation_needed:'正在确认进度',
 }
 const statusLabel=(status:string)=>Object.hasOwn(statusNames,status)?statusNames[status]:'状态待确认'
@@ -32,7 +35,8 @@ export type Detail = {kind:'history'} | {kind:'briefs'} | {
 export type OpenDetail=(next:Detail,trigger:HTMLButtonElement)=>void
 
 function Publication({item,run,open}:{item:TerminalProduct;run:TerminalRun;open:OpenDetail}){
-  const title=item.role==='research_manager'?'研究总监 · 阶段综合':item.role==='risk_judge'?'独立风控 · 最终裁决':
+  const title=item.role==='research_manager'?item.stance?'研究总监 · 研究观点':'研究总监 · 阶段综合':item.role==='risk_judge'?'独立风控 · 最终裁决':
+    item.role==='reviewer'?'独立复核 · 裁决':
     item.role&&Object.hasOwn(roleLabels,item.role)?roleLabels[item.role]:item.title
   const links=(ids:readonly string[])=>ids.filter(id=>run.evidence?.some(e=>e.id===id)).map(id=>
     <button type="button" key={id} data-evidence-id={id}
@@ -114,8 +118,9 @@ function Report({run,open}:{run:TerminalRun;open:OpenDetail}){
   return <section className="finished" data-published-report>
     <div className="report-head"><h2>研究报告</h2><span className="badge">{statusLabel(report.outcome)}</span><ReportActions run={run}/></div>
     {report.proposal&&<Stance item={report.proposal} hero/>}
-    <Publication item={report.synthesis} run={run} open={open}/>
-    <Publication item={report.risk} run={run} open={open}/>
+    {report.synthesis&&<Publication item={report.synthesis} run={run} open={open}/>}
+    {report.risk?<Publication item={report.risk} run={run} open={open}/>:
+      run.mode==='quick'&&<p className="muted" data-unreviewed>{quickNote}</p>}
     <p className="disclaimer" data-disclaimer>{disclaimer}</p>
   </section>
 }
@@ -243,7 +248,7 @@ export function ResearchCard({host,runId,status,rail,open,fresh}:{
     <RelayStrip run={run} running={running}/>
     <MarketPreview run={run}/>
     <nav className="phases" aria-label="研究阶段">
-      {stages.map((stage,i)=>{
+      {stagesOf(run).map((stage,i)=>{
         const native=run.nativePhase?.stage===stage.id?run.nativePhase:run.tasks?.find(t=>t.title===nativeTitles[stage.id])
         const current=run.stage===stage.id
         const taskStatus=waiting&&stateDot(native?.status??'pending')==='live'?'reconciliation_needed':native?.status
@@ -320,7 +325,7 @@ function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Det
   if(!stage)return <>
     <div className="research-title"><p className="badge">{statusLabel(run.outcome??run.status)}</p><ResearchDate value={run.asOf}/></div>
     {run.researchQuestion&&<p className="report">{run.researchQuestion}</p>}
-    <nav className="archived-phases" aria-label="研究阶段">{stages.map(s=>
+    <nav className="archived-phases" aria-label="研究阶段">{stagesOf(run).map(s=>
       <button type="button" key={s.id} onClick={()=>select({...panel,stage:s.id})}>{s.name}</button>)}</nav>
     {!!missingKinds(run).length&&<p className="muted" data-evidence-gaps>本次研究缺少：{missingKinds(run).join('、')}。分析师已被告知，结论里会说明。</p>}
     <Report run={run} open={open}/>

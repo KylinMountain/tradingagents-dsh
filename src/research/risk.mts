@@ -3,6 +3,8 @@ import { assertCurrentProposalRef, type ProposalRef } from "./trader.mts";
 
 export const riskSeatIds = ['aggressive_analyst', 'conservative_analyst', 'neutral_analyst'] as const;
 export const riskJudgeId = 'risk_judge';
+/** The one review seat of the standard flow, in place of the three risk seats and their judge. */
+export const reviewerId = 'reviewer';
 export type RiskSeatId = typeof riskSeatIds[number];
 export type RiskVerdict = 'pass' | 'revise' | 'reject';
 const commonReads = ['evidence', 'analysis_reports', 'research_proposal', 'risk_seat_results'] as const;
@@ -37,6 +39,15 @@ export const riskRoles = [
     sourceRefs: ['tradingagents/agents/managers/risk_manager.py:15-114', 'tradingagents/graph/conditional_logic.py:82-102'],
   },
 ] as const satisfies readonly RoleSpec[];
+
+export const REVIEWER_ROLE = {
+  id: reviewerId, team: 'risk', phase: 'synthesis',
+  reads: ['evidence', 'analysis_reports', 'research_proposal'], writes: ['risk_judgment'], dataTools: [],
+  inputConstraints: [...commonConstraints,
+    'Check that the view follows from the evidence: every basis and risk is supported, missing evidence is acknowledged, and the stance is no stronger than its support.',
+    'Figures the code check did not find in the cited evidence count against the view unless the evidence does state them.'],
+  sourceRefs: [],
+} as const satisfies RoleSpec;
 
 /** Validate an ordered, current-revision prefix; only a complete cycle reaches the judge. */
 export function nextRiskRole(completed: readonly string[], rounds = 1): RiskSeatId | typeof riskJudgeId {

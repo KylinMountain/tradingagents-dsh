@@ -196,12 +196,13 @@ function publishedProduct(product) {
 function evidenceView(view) {
   // No pending work, chain of thought, filesystem paths, chart or native session
   // ids. The current published projection is the only source of research facts.
-  const {runId,symbol,asOf,researchQuestion:question,status,report,code}=view
+  const {runId,symbol,asOf,researchQuestion:question,status,report,code,mode}=view
   const products=(view.products??[]).map(publishedProduct).filter(Boolean)
-  return {runId,symbol,asOf,question,status,products,...(code&&{code}),
+  // mode: quick (the research director alone, not reviewed), standard or full.
+  return {runId,symbol,asOf,question,status,...(mode&&{mode}),products,...(code&&{code}),
     evidence:(view.evidence??[]).map(({id,summary})=>({id,summary})),
     report:status==='completed'&&report?.kind==='published'?{kind:'published',outcome:report.outcome,
-      synthesis:publishedProduct(report.synthesis),risk:publishedProduct(report.risk),
+      ...(report.synthesis&&{synthesis:publishedProduct(report.synthesis)}),...(report.risk&&{risk:publishedProduct(report.risk)}),
       ...(report.proposal&&{proposal:publishedProduct(report.proposal)}),disclaimer:report.disclaimer}:null}
 }
 

@@ -83,9 +83,12 @@ test('analyst seats: every seat is described and limited seats say why',async()=
   assert.deepEqual(Object.entries(analystInfo).filter(([,v])=>v.limit).map(([k])=>k).sort(),
     ['macro_analyst','social_media_analyst'])
   assert.deepEqual(parseAnalysts({selected:['news_analyst','x-bad','other'],all:['news_analyst','market_analyst'],saved:true}),
-    {selected:['news_analyst'],all:['news_analyst','market_analyst'],saved:true,rounds:1})
+    {selected:['news_analyst'],all:['news_analyst','market_analyst'],saved:true,rounds:1,mode:'standard'})
   assert.equal(parseAnalysts({selected:[],all:[],rounds:2}).rounds,2)
-  assert.deepEqual(parseAnalysts(null),{selected:[],all:[],saved:false,rounds:1})
+  assert.deepEqual(parseAnalysts(null),{selected:[],all:[],saved:false,rounds:1,mode:'standard'})
+  // quick and full are kept; anything else, or a Host from before modes, reads as standard
+  assert.deepEqual(['quick','full','standard','deep',undefined].map(mode=>parseAnalysts({selected:[],all:[],mode}).mode),
+    ['quick','full','standard','standard','standard'])
 })
 
 test('the data service state reads as one plain line',async()=>{

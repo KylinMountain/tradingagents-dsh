@@ -23,7 +23,10 @@ export type TerminalRun = TerminalRunSummary & Readonly<{
   stage:string; outcome?:string; nativePhase?:{stage:string;taskId:string;status:string;revision:number}; evidenceVersion?:string; pendingRoles?:readonly string[];
   evidence?:readonly TerminalEvidence[]; products?:readonly TerminalProduct[]; tasks?:readonly {id:string; title:string; status:string; revision:number}[];
   chart?:TerminalChart|null; researchQuestion?:string; analysts?:readonly TerminalAnalyst[]; timeline?:readonly TerminalEvent[]; live?:TerminalLive|null; coverage?:Readonly<Record<string,'available'|'missing'>>|null;
-  report?: {kind:'published';outcome:string;synthesis:TerminalProduct;risk:TerminalProduct;proposal?:TerminalProduct}|null;
+  /** quick: the research director alone, not reviewed. standard: one reviewer. full: the fifteen-seat team. */
+  mode?:'quick'|'standard'|'full';
+  /** A full study has the synthesis and the judge's verdict; a standard one the view and the reviewer's verdict; a quick one the view alone. */
+  report?: {kind:'published';outcome:string;synthesis?:TerminalProduct;risk?:TerminalProduct;proposal?:TerminalProduct}|null;
 }>
 export type TerminalSubject = Readonly<{symbol:string;name:string;asOf?:string}>
 export type TerminalHost = ConversationPort & {

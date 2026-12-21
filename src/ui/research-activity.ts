@@ -21,7 +21,7 @@ export const kindName=(kind:string)=>Object.hasOwn(kindNames,kind)?kindNames[kin
 export function missingKinds(run:TerminalRun){
   return Object.entries(run.coverage??{}).filter(([,state])=>state==='missing').map(([kind])=>kindName(kind))
 }
-const stageNames:Record<string,string>={analyst:'资料分析',research:'多空辩论',trader:'交易方案',risk:'风控裁决'}
+const stageNames:Record<string,string>={analyst:'资料分析',research:'多空辩论',trader:'形成观点',risk:'复核裁决'}
 const toolNames:Record<string,string>={team_task_get:'查看任务',team_task_list:'查看任务列表',ta_research_step:'派出下一位分析师'}
 export const toolLabel=(name:string)=>Object.hasOwn(toolNames,name)?toolNames[name]+' · '+name:name
 
@@ -115,9 +115,12 @@ export function reportMarkdown(run:TerminalRun,label:(role:string)=>string,outco
     if(proposal.risks?.length)lines.push('**风险点**','',...pointLines(proposal,'risk',proposal.risks),'')
     lines.push(...checkLines(proposal))
   }
-  lines.push('## 研究总监 · 综合','',report.synthesis.text,'',...claimLines(report.synthesis),...checkLines(report.synthesis))
-  lines.push('## 风控 · '+outcome(report.outcome),'',report.risk.text,'',...claimLines(report.risk),...checkLines(report.risk))
-  if(report.risk.limitations?.length)lines.push('**未确认 / 反证**','',...report.risk.limitations.map(t=>'- '+t),'')
+  const {synthesis,risk}=report
+  if(synthesis)lines.push('## 研究总监 · 综合','',synthesis.text,'',...claimLines(synthesis),...checkLines(synthesis))
+  if(risk){
+    lines.push('## '+(risk.role==='reviewer'?'复核':'风控')+' · '+outcome(report.outcome),'',risk.text,'',...claimLines(risk),...checkLines(risk))
+    if(risk.limitations?.length)lines.push('**未确认 / 反证**','',...risk.limitations.map(t=>'- '+t),'')
+  }else if(run.mode==='quick')lines.push(quickNote,'')
   const gaps=missingKinds(run)
   if(gaps.length)lines.push('本次研究缺少：'+gaps.join('、')+'。','')
   lines.push('---','',disclaimer)
@@ -127,8 +130,15 @@ export function reportMarkdown(run:TerminalRun,label:(role:string)=>string,outco
 export type RelaySeat={role:string;label:string;state:'done'|'live'|'wait'}
 export type Relay={seats:RelaySeat[];current?:RelaySeat;gathering:boolean;finished:boolean;since?:string;
   lines:{id:string;text:string}[]}
-const teamAfterAnalysts=['bull_researcher','bear_researcher','research_manager','trader','risk_judge']
-const seatTitles:Record<string,string>={bull_researcher:'多头研究员',bear_researcher:'空头研究员',research_manager:'研究总监',trader:'交易员',risk_judge:'风控'}
+const teamAfterAnalysts:Record<string,readonly string[]>={
+  full:['bull_researcher','bear_researcher','research_manager','trader','risk_judge'],
+  standard:['bull_researcher','bear_researcher','research_manager','reviewer'],
+  quick:['research_manager'],
+}
+const seatTitles:Record<string,string>={bull_researcher:'多头研究员',bear_researcher:'空头研究员',research_manager:'研究总监',trader:'交易员',risk_judge:'风控',reviewer:'复核'}
+/** What a study's mode is called, and what a quick one went without. */
+export const modeNames:Record<string,string>={quick:'快速',standard:'标准',full:'完整'}
+export const quickNote='快速研究：只有研究总监一席读证据并给出观点，没有分析师、多空辩论和复核。'
 const analystRole=(role:string)=>role.endsWith('_analyst')
 /** What a seat is called in the relay line: an analyst by its field, the rest by their job. */
 export function seatName(role:string,label:(role:string)=>string){
@@ -143,7 +153,7 @@ export function relayOf(run:TerminalRun,label:(role:string)=>string):Relay{
   const last=new Map<string,string>()
   for(const e of run.timeline??[])if(e.role&&(e.kind==='role_claimed'||e.kind==='role_published'))last.set(e.role,e.kind)
   const analysts=(run.analysts??[]).map(a=>a.role)
-  const order=[...analysts,...teamAfterAnalysts.filter(r=>!analysts.includes(r))]
+  const order=[...analysts,...teamAfterAnalysts[run.mode??'full'].filter(r=>!analysts.includes(r))]
   const finished=run.status==='completed'
   const liveRole=run.live?.role
   const seats:RelaySeat[]=order.map(role=>{

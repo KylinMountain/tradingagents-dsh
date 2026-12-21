@@ -111,11 +111,19 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
     (candidate.limitations?.length??0)===(product.limitations?.length??0)&&
     (candidate.limitations??[]).every((item,index)=>item===product.limitations?.[index])&&
     candidate.evidenceIds.length===product.evidenceIds.length&&candidate.evidenceIds.every((id,index)=>id===product.evidenceIds[index]))
-  const report=v.stage==='complete'&&v.status==='completed'&&rawReport?.kind==='published'&&
-    typeof v.outcome==='string'&&rawReport.outcome===v.outcome&&['approved_for_research','rejected','revision_exhausted'].includes(v.outcome)&&
-    synthesis?.stage==='research'&&synthesis.role==='research_manager'&&risk?.stage==='risk'&&risk.role==='risk_judge'&&sameProduct(synthesis)&&sameProduct(risk)
-    ?{kind:'published' as const,synthesis,risk,outcome:v.outcome,
-      ...(proposal?.role==='trader'&&proposal.stance&&products.some(p=>p.id===proposal.id&&p.stance===proposal.stance)?{proposal}:{})}:null
+  // A Host from before modes sends none: that is the full flow.
+  const mode:NonNullable<TerminalRun['mode']>=v.mode==='quick'||v.mode==='standard'?v.mode:'full'
+  const settledReport=v.stage==='complete'&&v.status==='completed'&&rawReport?.kind==='published'&&
+    typeof v.outcome==='string'&&rawReport.outcome===v.outcome&&
+    (mode==='quick'?['unreviewed']:['approved_for_research','rejected','revision_exhausted']).includes(v.outcome)
+  const stated=(role:string)=>proposal?.stage==='trader'&&proposal.role===role&&!!proposal.stance&&products.some(p=>p.id===proposal.id&&p.stance===proposal.stance)
+  const judged=(role:string)=>risk?.stage==='risk'&&risk.role===role&&sameProduct(risk)
+  const report=!settledReport?null
+    :mode==='full'?synthesis?.stage==='research'&&synthesis.role==='research_manager'&&sameProduct(synthesis)&&risk&&judged('risk_judge')
+      ?{kind:'published' as const,synthesis,risk,outcome:v.outcome as string,...(proposal&&stated('trader')?{proposal}:{})}:null
+    // The shorter flows report the director's view; a quick study has no verdict to show.
+    :proposal&&stated('research_manager')&&sameProduct(proposal)&&(mode==='quick'?rawReport?.risk===undefined:!!risk&&judged('reviewer'))
+      ?{kind:'published' as const,proposal,outcome:v.outcome as string,...(mode==='standard'&&risk?{risk}:{})}:null
   const analysts=Array.isArray(v.analysts)?v.analysts.flatMap(item=>{
     const row=object(item)
     return row&&nonempty(row.role)&&nonempty(row.status)?[{role:row.role,status:row.status,taskId:stringValue(row.taskId),revision:revisionValue(row.revision)}]:[]
@@ -150,7 +158,7 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
   const nativePhase=phaseTask&&typeof rawPhase?.stage==='string'&&rawPhase.stage===v.stage?
     {stage:rawPhase.stage,taskId:phaseTask.id,status:phaseTask.status,revision:phaseTask.revision}:undefined
   return {runId,rootSessionId:stringValue(v.rootSessionId),symbol:stringValue(v.symbol),asOf:isoDay(v.asOf)?v.asOf:undefined,status:v.status,code:stringValue(v.code),outcome:stringValue(v.outcome),stage:stringValue(v.stage)??'unknown',
-    evidenceVersion:stringValue(v.evidenceVersion),pendingRoles:strings(v.pendingRoles),evidence,products,tasks,nativePhase,
+    evidenceVersion:stringValue(v.evidenceVersion),pendingRoles:strings(v.pendingRoles),evidence,products,tasks,nativePhase,mode,
     report, analysts, timeline, live, coverage, researchQuestion:stringValue(v.researchQuestion),chart:readRunChart(v.chart,v.symbol,v.asOf),
   }
 }

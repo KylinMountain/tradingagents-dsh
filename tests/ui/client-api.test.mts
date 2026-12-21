@@ -70,6 +70,36 @@ test('claims and the figure check are shown only when whole; a malformed one nev
   }
 })
 
+test('a standard report is the director\'s view and the reviewer\'s verdict; a quick one the view alone',async()=>{
+  const evidence=[{id:'E1',summary:'a'}]
+  const view={kind:'published',stage:'trader',role:'research_manager',id:'trader:1:0:research_manager',title:'t',text:'观点',revision:1,evidenceIds:['E1'],
+    stance:'bullish',basis:['依据'],risks:['风险']}
+  const verdict={kind:'published',stage:'risk',role:'reviewer',id:'risk:1:0:reviewer',title:'t',text:'通过',revision:1,evidenceIds:['E1']}
+  const base={runId:'run-one',status:'completed',stage:'complete',evidence}
+  const read=async(view:object)=>(await createTerminalHost(async()=>new Response(JSON.stringify({ok:true,view}))).read('run-one'))!
+  const standard=await read({...base,mode:'standard',outcome:'approved_for_research',products:[view,verdict],
+    report:{kind:'published',outcome:'approved_for_research',proposal:view,risk:verdict}})
+  assert.equal(standard.mode,'standard')
+  assert.equal(standard.report?.proposal?.stance,'bullish')
+  assert.equal(standard.report?.risk?.role,'reviewer')
+  assert.equal(standard.report?.synthesis,undefined)
+  const quick=await read({...base,mode:'quick',outcome:'unreviewed',products:[view],report:{kind:'published',outcome:'unreviewed',proposal:view}})
+  assert.equal(quick.mode,'quick')
+  assert.equal(quick.report?.proposal?.text,'观点')
+  assert.equal(quick.report?.risk,undefined)
+  // A standard report needs its verdict; a quick one cannot claim a review; the view must be a published product.
+  for(const bad of [
+    {...base,mode:'standard',outcome:'approved_for_research',products:[view],report:{kind:'published',outcome:'approved_for_research',proposal:view}},
+    {...base,mode:'quick',outcome:'approved_for_research',products:[view],report:{kind:'published',outcome:'approved_for_research',proposal:view}},
+    {...base,mode:'quick',outcome:'unreviewed',products:[view,verdict],report:{kind:'published',outcome:'unreviewed',proposal:view,risk:verdict}},
+    {...base,mode:'quick',outcome:'unreviewed',products:[],report:{kind:'published',outcome:'unreviewed',proposal:view}},
+    {...base,mode:'standard',outcome:'approved_for_research',products:[view,{...verdict,role:'risk_judge'}],
+      report:{kind:'published',outcome:'approved_for_research',proposal:view,risk:{...verdict,role:'risk_judge'}}},
+    // Without a mode it is a full study, which needs the synthesis and the judge.
+    {...base,outcome:'approved_for_research',products:[view,verdict],report:{kind:'published',outcome:'approved_for_research',proposal:view,risk:verdict}},
+  ])assert.equal((await read(bad)).report,null)
+})
+
 test('decoded host list and read promote only matching fresh history status',async()=>{
   const queued={runId:'r1',rootSessionId:'root1',status:'queued'}
   const api=createTerminalHost(async(url)=>String(url).endsWith('?runId=r1')

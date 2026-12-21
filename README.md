@@ -1,7 +1,7 @@
 # TradingAgents for DeepSeek Harness
 
 **An A-share research desk that lives in your DSH Web sidebar.**
-Name a stock in plain language. A team of fifteen agents reads the evidence, argues both sides, and hands back a report that has passed a risk review.
+Name a stock in plain language. A team of agents reads the evidence, argues both sides, and hands back a report that an independent seat has reviewed. Pick how much of the team to use: one seat for a quick look, up to fifteen for the full desk.
 
 [![CI](https://github.com/KylinMountain/tradingagents-dsh/actions/workflows/ci.yml/badge.svg)](https://github.com/KylinMountain/tradingagents-dsh/actions/workflows/ci.yml)
 
@@ -21,7 +21,8 @@ Name a stock in plain language. A team of fifteen agents reads the evidence, arg
 | | |
 | --- | --- |
 | 💬 **Just ask** | “分析一下贵州茅台，重点看现金流”. Names, codes and follow-up questions all work in one conversation. |
-| 🧑‍🤝‍🧑 **A real team, visible** | Up to seven analysts, a bull/bear debate, a research director, a trader and a three-way risk review, each running as its own DSH agent. Watch who is working and open any seat’s result. |
+| 🧑‍🤝‍🧑 **A real team, visible** | Up to seven analysts, a bull/bear debate, a research director and a review, each running as its own DSH agent. Watch who is working and open any seat’s result. |
+| ⏱️ **As deep as you need** | **快速**: the research director alone reads the evidence. **标准** (default): analysts, bull and bear, the director, one reviewer. **完整**: adds a trader and a three-way risk review, fifteen seats in all. |
 | 🧾 **Evidence you can trace** | Every claim points back to the evidence it used, and a figure that evidence does not state is marked. A study pins its evidence when it starts, so later updates never rewrite a finished report. |
 | 🛡️ **Research only** | Views are stated as 偏多, 中性 or 偏空 with their basis and risks. No orders, no price targets, no position sizes. Not investment advice. |
 
@@ -33,9 +34,9 @@ Name a stock in plain language. A team of fifteen agents reads the evidence, arg
 
 1. **You ask** in the TradingAgents panel. A conversation agent decides whether you want a new study or an answer about an earlier one, and queues new studies.
 2. **Evidence is fetched once** from TradingAgents Cloud when the study starts: daily bars, valuation, money flow, reported results and news summaries. Anything that cannot be fetched is named in the study instead of being guessed.
-3. **The plugin runs the team.** The analysts start together (five by default, all seven in **设置**); the bull/bear debate (one round by default, two in **设置**), the research director, the trader and the risk review follow one at a time. Each seat is a fresh DSH child agent that sees only the evidence and earlier results it may use, and works on DSH’s native Team board, so every step is a task you can inspect.
+3. **The plugin runs the team.** In a standard study the analysts start together (five by default, all seven in **设置**), then the bull and the bear write side by side (one round by default, two in **设置**), then the research director states the view and a reviewer checks it. A full study debates in turns and adds the trader and three risk seats before a judge; a quick one is the research director alone. Each seat is a fresh DSH child agent that sees only the evidence and earlier results it may use, and works on DSH’s native Team board, so every step is a task you can inspect.
 4. **Nothing counts until it is checked.** Each seat must return a structured result: its view, and the claims it rests on, each citing real evidence. The plugin then compares every figure with the evidence cited for it and marks the ones it cannot find. A seat that returns nothing usable is asked once more in a fresh child; otherwise the study stops rather than inventing a result.
-5. **The report** appears when the research director’s synthesis and the risk judge’s verdict have both been accepted, and is stored as a receipt you can reopen.
+5. **The report** appears when the view and its review have both been accepted, and is stored as a receipt you can reopen. A quick study has no review, and its report says so.
 
 Your DSH model does the thinking: the plugin uses the model route DSH is already configured with and adds no model settings of its own. A full picture, including the cloud service’s internals, is the interactive [architecture diagram](docs/architecture/tradingagents-architecture.html) (download it and open it in a browser).
 
