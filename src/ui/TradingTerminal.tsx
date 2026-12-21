@@ -6,6 +6,9 @@ import {abandonable,localTurn,pendingConfirmation,turnLabel,unreadableHistory,un
 import {followAfterScroll,scrollPosition} from './conversation-scroll'
 import {liveReplyFor,type ReplyPreview} from './reply-stream'
 import {useConversation} from './useConversation'
+import {useSeatStream} from './useSeatStream'
+import {SeatTicker} from './SeatTicker'
+import type {SeatLive} from './seat-stream'
 import {DetailRail, ResearchCard, type Detail, type OpenDetail} from './Research'
 import type {TerminalHost} from './terminal-model'
 
@@ -20,8 +23,9 @@ const views:readonly {id:'chat'|Page;name:string}[]=[
 
 const examples=['分析一下贵州茅台 600519','宁德时代 300750 的基本面怎么样','平安银行 000001 最近有什么风险']
 
-function TurnView({host,turn,rail,open,fresh,arrived,reveal,onRetry,onAbandon,preview}:{
-  host:TerminalHost;turn:Turn;rail:Detail|null;open:OpenDetail;fresh:boolean;arrived:boolean;reveal:(node:HTMLElement)=>void;onRetry:()=>void;onAbandon:()=>void;preview:ReplyPreview|null
+function TurnView({host,turn,rail,open,fresh,arrived,reveal,seats,onRetry,onAbandon,preview}:{
+  host:TerminalHost;turn:Turn;rail:Detail|null;open:OpenDetail;fresh:boolean;arrived:boolean;reveal:(node:HTMLElement)=>void
+  seats:readonly SeatLive[];onRetry:()=>void;onAbandon:()=>void;preview:ReplyPreview|null
 }){
   const [abandoning,setAbandoning]=useState(false)
   const status=turn.status
@@ -46,7 +50,7 @@ function TurnView({host,turn,rail,open,fresh,arrived,reveal,onRetry,onAbandon,pr
             onClick={()=>{setAbandoning(true);void host.abandon!(turn.requestId).catch(()=>{}).finally(()=>{setAbandoning(false);onAbandon()})}}>放弃这次研究</button>}
         </p>}
         {turn.runId&&!unreadable&&<ResearchCard host={host} runId={turn.runId} status={status} rail={rail}
-          open={open} fresh={fresh} arrived={arrived} reveal={reveal}/>}
+          open={open} fresh={fresh} arrived={arrived} reveal={reveal} seats={seats}/>}
       </div></div>
     </section>
   </section>
@@ -170,6 +174,8 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
   const starting=rows.some(row=>row.status==='starting')
   const queued=rows.filter(row=>row.status==='queued').length
   const waiting=rows.some(pendingConfirmation)||(queued>0&&rows.some(unreadableHistory))
+  // What the working seats think and write, live; only while a study is under way.
+  const seats=useSeatStream(forbidden?undefined:host,active||starting)
   const queueHint=waiting?'正在确认研究进度，可以继续提问':active?'研究进行中，可以继续提问':
     starting?'正在准备研究，可以继续提问':queued>0?'等前一项研究结束后开始':null
   return <div className="ta-terminal" ref={shell} data-theme={theme} data-narrow={narrow} onKeyDown={event=>{
@@ -220,7 +226,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
               setFirstVisible(rows[Math.max(0,first-20)].requestId)
             }}>显示更早的消息</button>}
             {host&&displayed.map(turn=><TurnView key={turn.requestId} host={host} turn={turn} rail={rail} open={open}
-              fresh={!error} arrived={completed?.requestId===turn.requestId} reveal={reveal} preview={preview?.requestId===turn.requestId?preview:null} onRetry={()=>send(turn.text,turn.requestId)} onAbandon={refresh}/>)}
+              fresh={!error} arrived={completed?.requestId===turn.requestId} reveal={reveal} seats={seats} preview={preview?.requestId===turn.requestId?preview:null} onRetry={()=>send(turn.text,turn.requestId)} onAbandon={refresh}/>)}
             {!displayed.length&&<div className="overview welcome">
               <b className="mark" aria-hidden="true">↗</b>
               <h1>想研究哪只股票？</h1>
@@ -240,6 +246,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
         </div>
         <div className="composer"><div className="composer-inner">
           {completed&&!error&&<p className="research-complete" role="status">{completed.symbol?completed.symbol+' ':''}的研究完成了，已翻到报告开头。</p>}
+          {!error&&<SeatTicker seats={seats}/>}
           {error?<div role="alert" className="feedback">{error} <button type="button" onClick={refresh}>刷新</button></div>:
             queueHint&&<div className="queue-note" role="status">{queueHint}
               {queued>0&&<span>还有 {queued} 项在排队</span>}</div>}

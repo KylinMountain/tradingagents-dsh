@@ -6,6 +6,7 @@ import { validateResearchProposal, type ResearchProposal } from './trader.mts'
 import type { Claim } from './audit.mts'
 
 export { auditProduct } from './audit.mts'
+export { askProposalEvidence } from './trader.mts'
 
 export type EvidenceItem = Readonly<{ id: string; summary: string }>
 export type EvidenceRequest = Readonly<{ ownerId: string; runId: string; symbol: string; asOf: string }>

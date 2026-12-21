@@ -170,6 +170,19 @@ export const terminalCss = `
   .claims .evidence-links{display:inline-flex;margin:0 0 0 8px;gap:5px;vertical-align:baseline}.claims .evidence-links button{font-size:12px;padding:1px 8px;border-radius:999px}
   .unverified{display:block;color:var(--warning);margin-top:2px}.uncited{display:block;color:var(--muted);margin-top:2px}
   .audit-line{color:var(--muted);font-size:12px;margin:10px 0 0}.audit-line[data-unverified]{color:var(--warning)}
+  .ticker{margin:0 0 8px;border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:7px 11px 8px;animation:ta-rise .25s ease-out both}
+  .ticker header{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);min-width:0}
+  .ticker header strong{color:var(--ink);font-weight:580;font-size:13px;white-space:nowrap}
+  .ticker header .role-icon{width:20px;height:20px;border-radius:6px;flex:none}.ticker header .role-icon svg{width:13px;height:13px}
+  .ticker-phase{color:var(--accent);white-space:nowrap}
+  .ticker-phase::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent);margin-right:5px;vertical-align:1px;animation:ta-pulse 1.2s ease-in-out infinite}
+  .ticker-note{margin-left:auto;white-space:nowrap}
+  .ticker-text{height:4.65em;margin-top:5px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;
+    -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 .9em);mask-image:linear-gradient(to bottom,transparent 0,#000 .9em)}
+  .ticker-text p{margin:0;font-size:13px;line-height:1.55;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;animation:ta-detail .2s ease-out}
+  .ticker[data-phase=thinking] .ticker-text p{color:color-mix(in srgb,var(--ink) 68%,var(--surface))}
+  .ticker-text i{display:inline-block;width:7px;height:1.05em;margin-left:2px;vertical-align:-2px;background:var(--accent);border-radius:1px;animation:ta-caret 1s steps(1) infinite}
+  .flow-node small[data-writing]{color:var(--ink)}
   .composer{background:var(--paper)}.composer-inner{padding:10px 0 12px;border-top:1px solid var(--line)}
   .composer form{border:1px solid var(--line);border-radius:16px;padding:8px 10px;background:var(--surface)}
   .send-line{display:flex;align-items:center;gap:7px}.question-input{flex:1;min-width:0;display:flex}
@@ -275,6 +288,7 @@ export const terminalCss = `
 @keyframes ta-pulse{0%,100%{opacity:1}50%{opacity:.45}}
 @keyframes ta-breathe{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 45%,transparent)}50%{box-shadow:0 0 0 7px color-mix(in srgb,var(--accent) 0%,transparent)}}
 @keyframes ta-flow{to{stroke-dashoffset:-24}}
+@keyframes ta-caret{0%,49%{opacity:1}50%,100%{opacity:0}}
 @keyframes ta-scan{0%{transform:translateX(-110%)}100%{transform:translateX(290%)}}
 @keyframes ta-wire{0%{stroke:var(--accent);stroke-width:2.6}100%{stroke-width:1.2}}
 @keyframes ta-shimmer{from{background-position:100% 0}to{background-position:-50% 0}}

@@ -254,6 +254,8 @@ test('root stops until a same-root, claim-bound native role delivers each typed 
       assert.deepEqual(packet.evidence,[{id:'source1',summary:'Synthetic fixture; not real market data.'}])
       assert.ok(!('chart' in packet))
       started.push({...assignment,subject})
+      // The seat that states the view is told how much evidence it may cite.
+      if(assignment.role==='trader')assert.match(spec.prompt[0].text,/"evidenceIds":\["ids of the evidence the view rests on, 1 to 20"\]/)
       const child={id:spec.childId}
       live.set(child.id,child)
       const evidenceIds=['source1']
@@ -269,7 +271,9 @@ test('root stops until a same-root, claim-bound native role delivers each typed 
       },async dispose(){live.delete(child.id)}}
     },
   }
-  const service=createResearchService(ctx,config,{domain})
+  const watching=new Map(),watchedSeats=[]
+  const seats={watch(id,seat){watching.set(id,seat);watchedSeats.push(seat)},unwatch(id){watching.delete(id)}}
+  const service=createResearchService(ctx,config,{domain,seats})
   const {receipt}=await service.start(request)
   await assert.rejects(service.step(receipt.runId,{id:root.id},new AbortController().signal),/Unavailable research root/)
   const queued=await service.read(receipt.runId)
@@ -295,6 +299,10 @@ test('root stops until a same-root, claim-bound native role delivers each typed 
   assert.equal(view.report.proposal.revision,2)
   assert.ok(view.analysts.every(item=>item.status==='completed'&&item.taskId&&item.revision===3))
   assert.ok(view.timeline.filter(e=>e.kind==='role_published').every(item=>item.revision===3))
+  // Each seat's child was offered to the owner's live view while it worked, and none is left there.
+  assert.deepEqual(watchedSeats.map(seat=>seat.role),started.map(a=>a.role))
+  assert.ok(watchedSeats.every(seat=>seat.runId===receipt.runId))
+  assert.equal(watching.size,0)
   // While a role works, the owner sees who it is and what it has called.
   const working=await during[0]
   assert.equal(working.live.role,started[0].role)
@@ -751,6 +759,13 @@ test('a seat reply in a code fence or with text around it still parses',()=>{
   assert.deepEqual(parseProduct('{"kind":"report","text":"line one\nline two\ttab","evidenceIds":["source1"]}'),
     {kind:'report',text:'line one\nline two\ttab',evidenceIds:['source1']})
   assert.throws(()=>parseProduct('no json here'))
+  // A long reply that forgets to close a list, or closes once too often, is still read: what a real director sent.
+  assert.deepEqual(parseProduct('{"kind":"proposal","proposal":{"summary":"s","basis":["a"],"risks":["b}","c"}}}'),
+    {kind:'proposal',proposal:{summary:'s',basis:['a'],risks:['b}','c']}})
+  assert.deepEqual(parseProduct('{"kind":"report","text":"t","claims":[{"text":"c","evidenceIds":["e1"]}'),
+    {kind:'report',text:'t',claims:[{text:'c',evidenceIds:['e1']}]})
+  // One cut off inside a string is not: nothing says how the sentence ended.
+  assert.throws(()=>parseProduct('{"kind":"report","text":"cut off he'))
 })
 
 test('a seat with no usable reply is asked once more in a fresh child, then the run stops',async t=>{

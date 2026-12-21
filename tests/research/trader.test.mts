@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { assertCurrentProposalRef, TRADER_ROLE, validateResearchProposal } from '../../src/research/trader.mts'
+import { askProposalEvidence, assertCurrentProposalRef, maxProposalEvidence, TRADER_ROLE, validateResearchProposal } from '../../src/research/trader.mts'
 import type { ProposalRef } from '../../src/research/trader.mts'
 
 const ref = { runId: 'qa-synth', evidenceVersion: 'snap-1', revision: 1 } as const
@@ -70,4 +70,17 @@ test('rejects unknown evidence, nested actions and non-synthetic subjects', () =
   for (const stance of ['bullish', 'neutral', 'bearish'])
     assert.equal(validateResearchProposal({ ...fixture, stance }, scope).stance, stance)
   assert.match(TRADER_ROLE.inputConstraints.join(' '), /bullish, neutral or bearish.*Never give buy, sell or hold/)
+})
+
+test('a view may run a little over what it is asked for, and no further', () => {
+  const ids = Array.from({ length: maxProposalEvidence + 1 }, (_, i) => 'e' + i)
+  const wide = { ...ref, evidenceIds: ids }
+  assert.deepEqual([askProposalEvidence, maxProposalEvidence], [20, 32])
+  assert.equal(validateResearchProposal({ ...fixture, evidenceIds: ids.slice(0, maxProposalEvidence) }, wide).evidenceIds.length, maxProposalEvidence)
+  assert.throws(() => validateResearchProposal({ ...fixture, evidenceIds: ids }, wide), /Invalid research list: evidenceIds has 33 items, at most 32/)
+  // Asked for one to six points a side; a seventh or eighth does not fail the study, a ninth does.
+  const points = (n: number) => Array.from({ length: n }, (_, i) => 'point ' + i)
+  assert.equal(validateResearchProposal({ ...fixture, basis: points(7), risks: points(8) }, scope).basis.length, 7)
+  assert.throws(() => validateResearchProposal({ ...fixture, basis: points(9) }, scope), /Invalid research list: basis has 9 items, at most 8/)
+  assert.throws(() => validateResearchProposal({ ...fixture, risks: 'none' }, scope), /Invalid research list: risks is not a list/)
 })

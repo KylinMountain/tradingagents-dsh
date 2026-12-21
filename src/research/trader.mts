@@ -52,8 +52,19 @@ function requireRecord(input: unknown, keys: readonly string[]): Record<string, 
   return obj
 }
 
-function requireTexts(input: unknown, maxItems: number, maxText: number): string[] {
-  if (!Array.isArray(input) || input.length > maxItems) throw new Error('Invalid research list')
+/**
+ * A view is asked for at most this many evidence ids, and for one to six
+ * points on each side. A model overshoots what it is asked for by an item or
+ * two, and a study must not fail on a seventh point, so a little more is
+ * accepted than is asked for.
+ */
+export const askProposalEvidence = 20
+export const maxProposalEvidence = 32
+const maxPoints = 8
+
+function requireTexts(input: unknown, maxItems: number, maxText: number, name = 'list'): string[] {
+  if (!Array.isArray(input)) throw new Error('Invalid research list: ' + name + ' is not a list')
+  if (input.length > maxItems) throw new Error('Invalid research list: ' + name + ' has ' + input.length + ' items, at most ' + maxItems)
   const texts = Array.from(input)
   if (!texts.every(item => limitedText(item, maxText))) throw new Error('Invalid research text')
   return texts as string[]
@@ -87,14 +98,15 @@ export function validateResearchProposal(input: unknown, scope: ProposalScope): 
   const { stance, summary } = proposal
   if (!scope.noStance && !stances.includes(stance as ResearchProposal['stance'])) throw new Error('Invalid research stance')
   if (!limitedText(summary, 2_048)) throw new Error('Invalid proposal summary')
-  const evidenceIds = requireTexts(proposal.evidenceIds, 16, 128)
+  // A study gathers some forty items; the view cites the ones it rests on.
+  const evidenceIds = requireTexts(proposal.evidenceIds, maxProposalEvidence, 128, 'evidenceIds')
   const allowed = new Set(scope.evidenceIds)
   if (evidenceIds.length === 0 || evidenceIds.some(id => !allowed.has(id))
     || new Set(evidenceIds).size !== evidenceIds.length) {
     throw new Error('Proposal requires unique references to frozen evidence')
   }
-  const basis = requireTexts(proposal.basis, 6, 512)
-  const risks = requireTexts(proposal.risks, 6, 512)
+  const basis = requireTexts(proposal.basis, maxPoints, 512, 'basis')
+  const risks = requireTexts(proposal.risks, maxPoints, 512, 'risks')
   if (!basis.length || !risks.length) throw new Error('A research view needs its main basis and risks')
   return Object.freeze({
     ref, symbol, ...(scope.noStance ? {} : { stance: stance as ResearchProposal['stance'] }), summary,

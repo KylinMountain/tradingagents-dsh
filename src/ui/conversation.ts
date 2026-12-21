@@ -1,4 +1,5 @@
 import type {ReplyStreamEnd, ReplyUpdate} from './reply-stream.ts'
+import type {SeatLive} from './seat-stream.ts'
 
 /** The DSH conversation, not the browser, decides whether a message starts research. */
 const statuses = [
@@ -32,6 +33,8 @@ export interface ConversationPort {
   /** Give up on a study whose start can't be confirmed. It is never retried. */
   abandon?(requestId:string):Promise<ConversationTurn>
   replies?(emit:(event:ReplyUpdate)=>void,signal:AbortSignal):Promise<ReplyStreamEnd>
+  /** What each working seat is thinking or writing right now; a replacing snapshot per message. */
+  seats?(emit:(seats:readonly SeatLive[])=>void,signal:AbortSignal):Promise<ReplyStreamEnd>
 }
 export function localTurn(turn:Turn):turn is LocalTurn {
   return turn.status==='sending'||turn.status==='unknown'||turn.status==='refused'

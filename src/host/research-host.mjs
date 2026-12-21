@@ -4,6 +4,7 @@ import { link, mkdir, open, unlink, readFile, readdir, rename, writeFile } from 
 import { isAbsolute, join } from 'node:path'
 import { createWatchlist, watchActions } from './watchlist.mjs'
 import { mountConversationRoute } from './conversation.mjs'
+import { seatStream, seatStreamPath } from './seat-stream.mjs'
 import { dayOf, shiftDay, standardClose, validBaoSymbol } from './market-days.mjs'
 import { evidenceFor as routeEvidence } from './auto-evidence.mjs'
 import { boardMemberRows, boardRows, briefRows } from './cloud.mjs'
@@ -140,7 +141,31 @@ function escapeControlsInStrings(text){
   }
   return out
 }
-/** A seat's reply as JSON; tolerates a code fence, text around one object, and raw newlines in strings. */
+// A reply that drops a closing bracket or closes in the wrong order, as a
+// model sometimes does at the end of a long object: close what is open, in
+// order, and drop a closer that closes nothing. Strings are left as they are,
+// so a reply cut off inside one still fails.
+function closeBrackets(text){
+  const open=[]
+  let out='',inString=false,escaped=false
+  for(const c of text){
+    if(inString){
+      out+=c
+      if(escaped)escaped=false
+      else if(c==='\\')escaped=true
+      else if(c==='"')inString=false
+    }else if(c==='"'){inString=true;out+=c}
+    else if(c==='{'||c==='['){open.push(c==='{'?'}':']');out+=c}
+    else if(c==='}'||c===']'){
+      if(!open.includes(c))continue
+      while(open.at(-1)!==c)out+=open.pop()
+      open.pop()
+      out+=c
+    }else out+=c
+  }
+  return out+open.reverse().join('')
+}
+/** A seat's reply as JSON; tolerates a code fence, text around one object, raw newlines in strings and a misplaced closing bracket. */
 export function parseProduct(text){
   const raw=String(text).trim()
   const fenced=raw.match(/^```[a-zA-Z]*\s*\n([\s\S]*?)\n?```$/)
@@ -150,6 +175,8 @@ export function parseProduct(text){
     try{return JSON.parse(candidate)}catch{}
     try{return JSON.parse(escapeControlsInStrings(candidate))}catch{}
   }
+  // Last, and only for a reply that is one object from its first brace on.
+  if(start>=0){try{return JSON.parse(closeBrackets(escapeControlsInStrings(raw.slice(start))))}catch{}}
   return JSON.parse(raw)
 }
 function record(row,kind,details={}){
@@ -660,7 +687,7 @@ function settledBoard(row,tasks) {
   })
 }
 
-export function createResearchService(ctx,config={}, {authorizeModel=permittedNativeModel,domain,data=createDataStore(config),clock=Date.now}={}) {
+export function createResearchService(ctx,config={}, {authorizeModel=permittedNativeModel,domain,data=createDataStore(config),clock=Date.now,seats}={}) {
   const dir=config.receiptDirectory
   const store=typeof dir==='string' && isAbsolute(dir) ? makeStore(dir) : undefined
   const ready=()=>store?.init()
@@ -981,10 +1008,12 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
           bind(entry())
           await persist()
           const noStance=row.run.noStance===true
+          // How many evidence ids the view is asked to keep to (a few more are still accepted).
+          const evidenceCap=domain.askProposalEvidence??20
           const productSchema=statesView(a)&&noStance
-            ? 'Return exactly {"kind":"proposal","proposal":{"ref":{"runId":...,"evidenceVersion":...,"revision":...},"symbol":...,"evidenceIds":[...],"summary":"what the evidence establishes and what stays unresolved, with no direction","basis":["main points in favour, 1 to 6"],"risks":["main points against and risks, 1 to 6"]}}; no stance field, no executable actions or order fields.'
+            ? 'Return exactly {"kind":"proposal","proposal":{"ref":{"runId":...,"evidenceVersion":...,"revision":...},"symbol":...,"evidenceIds":["ids of the evidence the summary rests on, 1 to '+evidenceCap+'"],"summary":"what the evidence establishes and what stays unresolved, with no direction","basis":["main points in favour, 1 to 6"],"risks":["main points against and risks, 1 to 6"]}}; no stance field, no executable actions or order fields.'
             : statesView(a)
-            ? 'Return exactly {"kind":"proposal","proposal":{"ref":{"runId":...,"evidenceVersion":...,"revision":...},"symbol":...,"evidenceIds":[...],"stance":"bullish"|"neutral"|"bearish","summary":"...","basis":["main reasons, 1 to 6"],"risks":["main risks, 1 to 6"]}}; no executable actions or order fields.'
+            ? 'Return exactly {"kind":"proposal","proposal":{"ref":{"runId":...,"evidenceVersion":...,"revision":...},"symbol":...,"evidenceIds":["ids of the evidence the view rests on, 1 to '+evidenceCap+'"],"stance":"bullish"|"neutral"|"bearish","summary":"...","basis":["main reasons, 1 to 6"],"risks":["main risks, 1 to 6"]}}; no executable actions or order fields.'
             : judges.has(a.role)
               ? 'Return {"kind":"judgment","verdict":"pass"|"revise"|"reject","text":"...","claims":[{"text":"...","evidenceIds":["..."]}]}.'
               : 'Return {"kind":"report","text":"...","claims":[{"text":"...","evidenceIds":["..."]}]}.'
@@ -1012,6 +1041,10 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
             // seat is asked once more in a fresh child before the run stops.
             const effort=a.stage==='analyst'?await lightReasoning(root):undefined
             for(let attempt=1;;attempt++){
+              // The owner may watch this child think and write until it hands in.
+              const shown=seatChild
+              seats?.watch(shown,{runId,role:a.role})
+              try{
               activation=await ctx.subagents.startActivation({parent:root,provider:'spawn',
                 agentPreset:'ta-'+a.role,childId:seatChild,label:a.role,delivery:'caller',signal,
                 ...(effort?{agentOptions:{reasoningEffort:effort}}:{}),
@@ -1025,7 +1058,8 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
               claimed=await mutate(child,task,'claim')
               record(row,'role_claimed',{stage:a.stage,taskId:roleTask.id,role:a.role,revision:claimed.revision,round:a.revision})
               await persist()
-              const settled=await activation.result
+              }catch(error){seats?.unwatch(shown);throw error}
+              const settled=await activation.result.finally(()=>seats?.unwatch(shown))
               try{
                 const output=settled.output?.filter(block=>block.type==='text')
                 if(settled.stopReason!=='completed'||output?.length!==1)
@@ -1296,7 +1330,17 @@ async function body(req,max=8192) {
 
 export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud) {
   const data=createDataStore(config??{},bars,{evidence,cloud})
-  const service=createResearchService(ctx,config,{domain,data})
+  const seats=seatStream()
+  const service=createResearchService(ctx,config,{domain,data,seats})
+  const disposeSeats=[
+    ctx.on?.('agent/assistant-stream',({agent,frame})=>seats.accept(agent?.session?.id,frame),{global:true}),
+    ctx.on?.('agent/disposed',({agent})=>seats.unwatch(agent?.session?.id),{global:true}),
+    ctx.webServer.register({kind:'exact',path:seatStreamPath,auth:'required',handler(req,res,peer){
+      if(peer?.principal?.kind!=='owner')return respond(res,403,{ok:false,code:'OWNER_REQUIRED'})
+      if(req.method!=='GET')return respond(res,405,{ok:false,code:'METHOD_NOT_ALLOWED'})
+      if(!seats.attach(res,peer.signal))return respond(res,503,{ok:false,code:'STREAM_UNAVAILABLE'})
+    }}),
+  ]
   const disposeConversation=mountConversationRoute(ctx,config,service,{authorizeModel:permittedNativeModel,body,respond})
   // The watched stocks live beside the data catalog and read studies through the service.
   const watchBase=config?.dataDirectory??(typeof config?.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)
@@ -1398,5 +1442,7 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud) {
     }
   }})
   return ()=>{service.stop()
+    seats.close()
+    for(const dispose of disposeSeats)dispose?.()
     disposeConversation?.();disposeData?.();disposeResolver?.();disposeRoute?.();disposeTool?.()}
 }

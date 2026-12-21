@@ -10,6 +10,7 @@ import {Watchlist} from './Watchlist'
 import {Boards} from './Boards'
 import {Loading} from './Loading'
 import {TeamFlow} from './TeamFlow'
+import {seatLine,type SeatLive} from './seat-stream'
 import {activityLines,auditLine,disclaimer,elapsed,missingKinds,quickNote,relayOf,reportMarkdown,stanceNames,teamFlow,toolLabel,uncitedIn,uncitedNote,unverifiedIn,unverifiedNote} from './research-activity'
 import {evidenceLabel,evidenceParts,evidenceShelf,marketDay,sentences} from './report-view'
 
@@ -257,8 +258,9 @@ function RelayStrip({run,running}:{run:TerminalRun;running:boolean}){
   </section>
 }
 
-export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,reveal}:{
+export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,reveal,seats}:{
   host:TerminalHost;runId:string;status:string;rail:Detail|null;open:OpenDetail;fresh:boolean;arrived?:boolean;reveal?:(node:HTMLElement)=>void
+  seats?:readonly SeatLive[]
 }){
   const {run,error,reload}=useResearch(host,runId,status)
   if(!run)return error?<p className="muted" role="status">{error} <button type="button" onClick={reload}>重新读取</button></p>
@@ -275,7 +277,9 @@ export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,re
   const running=fresh&&!error&&!waiting&&(run.status==='running'||run.status==='in_progress')&&!researchRunIsSettled(status)
   const reported=!!run.report&&run.stage==='complete'&&run.status==='completed'
   const flow=teamFlow(run,roleName)
-  const team=flow.columns.some(column=>column.nodes.length)&&<TeamFlow flow={flow} active={reading?.role} arrived={arrived}
+  // Each working seat's card shows the end of what it is writing, as it comes.
+  const writing=Object.fromEntries((seats??[]).filter(seat=>seat.runId===runId).map(seat=>[seat.role,seatLine(seat.text)]))
+  const team=flow.columns.some(column=>column.nodes.length)&&<TeamFlow flow={flow} active={reading?.role} arrived={arrived} writing={writing}
     open={(node,trigger)=>open({kind:'run',runId,stage:node.stage,role:node.role},trigger)}/>
   const stageList=<nav className="phases" aria-label="研究阶段">
     {stagesOf(run).map((stage,i)=>{

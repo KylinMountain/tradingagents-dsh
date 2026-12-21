@@ -9,10 +9,11 @@ const round=(value:number)=>Math.round(value*10)/10
  * The team at work as a graph: a card for each seat with what it handed in,
  * and a line for each hand-off that runs while the seat it leads to is
  * working. The lines are drawn between the cards as laid out, so the graph
- * follows any width and any number of seats. Motion is CSS only.
+ * follows any width and any number of seats. A seat at work shows the end of
+ * what it is writing when the live stream has it. Motion is CSS only.
  */
-export function TeamFlow({flow,active,arrived=false,open}:{
-  flow:Flow;active?:string;arrived?:boolean;open:(node:FlowNode,trigger:HTMLButtonElement)=>void
+export function TeamFlow({flow,active,arrived=false,writing,open}:{
+  flow:Flow;active?:string;arrived?:boolean;writing?:Readonly<Record<string,string>>;open:(node:FlowNode,trigger:HTMLButtonElement)=>void
 }){
   const inner=useRef<HTMLDivElement>(null)
   const [paths,setPaths]=useState<Record<string,string>>({})
@@ -64,7 +65,8 @@ export function TeamFlow({flow,active,arrived=false,open}:{
           <RoleIcon role={node.role}/>
           <strong>{node.label}</strong>
           <em title={stateNames[node.state]}><span className="sr-only">{stateNames[node.state]}</span></em>
-          <small>{node.excerpt??(node.state==='live'?'正在读证据、写结论…':node.state==='wait'?'等上一环交出结论':'已提交')}</small>
+          <small data-writing={node.state==='live'&&!!writing?.[node.role]||undefined}>{node.excerpt??
+            (node.state==='live'?writing?.[node.role]||'正在读证据、写结论…':node.state==='wait'?'等上一环交出结论':'已提交')}</small>
         </button>)}
       </div>)}
     </div>
