@@ -53,17 +53,20 @@ test('shows only explicitly published phase products with known authorized evide
 test('claims and the figure check are shown only when whole; a malformed one never hides the product',async()=>{
   const product={kind:'published',stage:'analyst',title:'Report',text:'观点',evidenceIds:['E1','E2']}
   const claims=[{text:'市盈率 21.35',evidenceIds:['E1']},{text:'毛利率 80%',evidenceIds:['E2','E1']}]
-  const audit={figures:2,unverified:[{part:'claim',index:1,figure:'80%'}]}
+  // The second figure is in evidence of the study that its claim does not cite.
+  const audit={figures:2,unverified:[{part:'claim',index:1,figure:'80%'},{part:'claim',index:0,figure:'21.35',elsewhere:['E2']}]}
   const api=createTerminalHost(async()=>read({ok:true,view:{
     runId:'run-one',status:'in_progress',stage:'research',evidence:[{id:'E1',summary:'a'},{id:'E2',summary:'b'}],
     products:[{...product,claims,audit},
       {...product,claims:[claims[0],{text:'引用了别的研究的证据',evidenceIds:['OTHER']}],audit:{figures:1,unverified:[{part:'footnote',figure:'1%'}]}},
-      {...product,claims:[],audit:{figures:-1,unverified:[]}},product],
+      {...product,claims:[],audit:{figures:-1,unverified:[]}},product,
+      {...product,audit:{figures:1,unverified:[{part:'text',figure:'1%',elsewhere:[]}]}},
+      {...product,audit:{figures:1,unverified:[{part:'text',figure:'1%',elsewhere:['a b']}]}}],
   }}))
-  const [whole,bad,empty,plain]=(await api.read('run-one'))!.products!
+  const [whole,bad,empty,plain,noPlace,badPlace]=(await api.read('run-one'))!.products!
   assert.deepEqual(whole.claims,claims)
   assert.deepEqual(whole.audit,audit)
-  for(const item of [bad,empty,plain]){
+  for(const item of [bad,empty,plain,noPlace,badPlace]){
     assert.equal(item.text,'观点')
     assert.equal(item.claims,undefined)
     assert.equal(item.audit,undefined)

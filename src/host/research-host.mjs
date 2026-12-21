@@ -1000,7 +1000,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
             ...(statesView(a)?[]:[
               'claims: one to eight factual statements your text rests on. Each is one sentence and lists, in evidenceIds, the one to four evidence items that state it. Copy every figure exactly as its evidence item gives it; a figure you worked out yourself must say so and name the figures it came from.',
               'The JSON may additionally include limitations: up to three plain-text evidence gaps (256 characters each), only when supported by the supplied evidence. Omit when not known.']),
-            ...(upstream.some(p=>p.unverifiedFigures)?['An earlier output may list unverifiedFigures: figures a code check did not find in the evidence that output cites. Rely on such a figure only if you find it in the evidence yourself'+
+            ...(upstream.some(p=>p.unverifiedFigures)?['An earlier output may list unverifiedFigures: figures a code check did not find in the evidence that output cites. One with elsewhere is stated by the evidence items named there, which that output did not cite: cite them if you use the figure. Rely on any other only if you find it in the evidence yourself'+
               (a.stage==='risk'?', and weigh them in your review.':'.')]:[]),
             'Keep your private deliberation short: the reply has an output limit. Reply with the JSON object only, with no code fence and no text before or after it.',
             reportLength(a,noStance),

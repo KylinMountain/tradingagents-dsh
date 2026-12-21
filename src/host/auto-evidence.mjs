@@ -23,12 +23,38 @@ const clip=(text,max)=>text.length>max?text.slice(0,max-1)+'…':text
 const pct=value=>(value>=0?'+':'')+value.toFixed(2)+'%'
 const yi=value=>(value/1e8).toFixed(2)+' 亿元'
 
-/** A short, factual summary of the daily bars a study is pinned to. */
-export function marketSummary(chart) {
+/**
+ * The move in percent from bars[from] to bars[to], allowing for the ex-rights
+ * days between them. Unadjusted closes on either side of such a day are not
+ * comparable: the exchange restates the previous close (`preClose`) for the
+ * dividend or the new shares, so the earlier close is scaled the same way.
+ * @param exRights  [{date,preClose}], or nothing when they are not known
+ */
+export function movePct(bars,from,to,exRights) {
+  let base=bars[from].close
+  for(const day of Array.isArray(exRights)?exRights:[]){
+    const at=bars.findIndex(bar=>bar.date===day?.date)
+    if(at>from&&at<=to&&day.preClose>0&&bars[at-1].close>0)base*=day.preClose/bars[at-1].close
+  }
+  return (bars[to].close/base-1)*100
+}
+
+/**
+ * A short, factual summary of the daily bars a study is pinned to. With the
+ * ex-rights days of unadjusted bars it states the moves across them the way
+ * the board items do, and says which prices are still as traded.
+ */
+export function marketSummary(chart,exRights) {
   const bars=chart?.bars
   if(!Array.isArray(bars)||bars.length<2)return null
   const last=bars.at(-1), close=last.close
-  const change=n=>bars.length>n?pct((close/bars.at(-1-n).close-1)*100):undefined
+  const known=chart.adjustment==='unadjusted'&&Array.isArray(exRights)?exRights:[]
+  const change=n=>bars.length>n?pct(movePct(bars,bars.length-1-n,bars.length-1,known)):undefined
+  // The ex-rights days inside the longest window stated below.
+  const inWindow=known.flatMap(day=>{
+    const at=bars.findIndex(bar=>bar.date===day?.date)
+    return at>0&&at>=bars.length-60&&day.preClose>0?[day.date+'（前收盘由 '+bars[at-1].close+' 调整为 '+day.preClose+'）']:[]
+  })
   const mean=values=>values.reduce((a,b)=>a+b,0)/values.length
   const ma=n=>bars.length>=n?mean(bars.slice(-n).map(b=>b.close)):undefined
   const recent=bars.slice(-60)
@@ -39,6 +65,7 @@ export function marketSummary(chart) {
     '日线（'+chart.source+'，'+(chart.adjustment==='unadjusted'?'不复权':chart.adjustment)+'，'+bars[0].date+' 至 '+last.date+'，共 '+bars.length+' 根）',
     '最新收盘 '+close+'（'+last.date+'）',
     [['近 5 日',change(5)],['近 20 日',change(20)],['近 60 日',change(60)]].filter(([,v])=>v).map(([k,v])=>k+' '+v).join('，'),
+    inWindow.length&&'其间 '+inWindow.slice(-3).join('、')+'除权除息，以上涨跌幅已按此折算，价格、均线和最高最低仍是不复权的成交价',
     [ma(20)&&'20 日均线 '+ma(20).toFixed(2),ma(60)&&'60 日均线 '+ma(60).toFixed(2)].filter(Boolean).join('，'),
     '近 '+recent.length+' 个交易日最高 '+high+'、最低 '+low,
     '近 20 日日均成交 '+(vol20/1e4).toFixed(0)+' 万股，日均振幅 '+range20.toFixed(2)+'%',
@@ -71,16 +98,22 @@ export function valuationItem(rows,source) {
 
 /** Net money flow by order size over the last 20 trading days, in plain amounts. */
 export function moneyflowItem(rows,source) {
-  const window=rows.slice(0,20).filter(r=>Number.isFinite(r.net)||Number.isFinite(r.large))
+  const window=rows.slice(0,20).filter(r=>Number.isFinite(r.large)||Number.isFinite(r.extraLarge))
   if(!window.length)return null
   const sum=(list,f)=>list.reduce((a,r)=>a+(Number.isFinite(f(r))?f(r):0),0)
   const main=r=>(r.large??0)+(r.extraLarge??0)
+  const mainNet=sum(window,main), restNet=sum(window,r=>(r.medium??0)+(r.small??0))
+  // Each trade is counted once as a buy and once as a sell, each by its own
+  // order size, so the sizes net to zero: the small orders mirror the main
+  // ones and are not a second signal. The source's own net inflow figure is
+  // measured another way and is left out, so the item does not seem to
+  // contradict itself.
+  const mirrored=Math.abs(mainNet+restNet)<=window.length
   const facts=[
-    '主力（大单 + 特大单）净流入 '+signedWan(sum(window,main))+'，其中特大单 '+signedWan(sum(window,r=>r.extraLarge))+'、大单 '+signedWan(sum(window,r=>r.large)),
-    '中小单净流入 '+signedWan(sum(window,r=>(r.medium??0)+(r.small??0))),
-    window.some(r=>Number.isFinite(r.net))&&'全部净流入 '+signedWan(sum(window,r=>r.net)),
-    window.length>=5&&'最近 5 个交易日主力净流入 '+signedWan(sum(window.slice(0,5),main)),
-    '其中 '+window.filter(r=>main(r)>0).length+' 天主力净流入',
+    '主力（大单 + 特大单）净流入 '+signedWan(mainNet)+'，其中特大单 '+signedWan(sum(window,r=>r.extraLarge))+'、大单 '+signedWan(sum(window,r=>r.large)),
+    window.length+' 个交易日中 '+window.filter(r=>main(r)>0).length+' 天主力净流入',
+    '中小单净流入 '+signedWan(restNet)+(mirrored?'（各档按挂单金额划分，净额相加为零，所以与主力相抵）':''),
+    window.length>=5&&'最近 5 个交易日主力净流入 '+signedWan(sum(window.slice(0,5),main))+'，其中 '+window.slice(0,5).filter(r=>main(r)>0).length+' 天净流入',
   ].filter(Boolean)
   return {id:'flow-'+window[0].date,publishedOn:window[0].date,
     summary:'资金流向（近 '+window.length+' 个交易日，'+window.at(-1).date+' 至 '+window[0].date+(source?'，'+source:'')+'）：'+facts.join('；')+'。'}
@@ -255,8 +288,18 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
           await writeCache(path,cached).catch(()=>{})
         }
       }
+      // The ex-rights days of the chart's range are asked for once and kept with the day's evidence.
+      const start=chart?.adjustment==='unadjusted'&&Array.isArray(chart.bars)?chart.bars[0]?.date:undefined
+      if(validDay(start)&&typeof source.exRights==='function'&&source.configured()&&!(cached.exRights?.start<=start)){
+        const days=await source.exRights({symbol,start,end:asOf},signal).catch(()=>null)
+        if(Array.isArray(days)){
+          cached={...cached,exRights:{start,days}}
+          if(cached.version===1)await writeCache(path,cached).catch(()=>{})
+        }
+      }
+      const exRights=cached.exRights?.start<=start?cached.exRights.days.filter(day=>day?.date<=asOf):undefined
       const items=[], coverage={}, collection=[]
-      const market=marketSummary(chart)
+      const market=marketSummary(chart,exRights)
       if(market)items.push(market)
       coverage.market=market?'available':'missing'
       collection.push({kind:'market',status:market?'ok':'missing',count:market?chart.bars.length:0,source:chart?.source})
@@ -288,7 +331,7 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       if(!items.length)return undefined
       const unique=[...new Map(items.map(item=>[item.id,item])).values()]
       if(gaps.length)unique.push({id:'gap-'+asOf,summary:'自动取证说明：本次没有'+gaps.join('、')+'。分析时不要假定这些资料存在，并在结论里说明缺了什么。'})
-      return {symbol,asOf,version:'auto-'+hash(unique).slice(0,32),items:unique,coverage,collection}
+      return {symbol,asOf,version:'auto-'+hash(unique).slice(0,32),items:unique,coverage,collection,...(exRights?{exRights}:{})}
     },
     /** Cached stock names for matching questions; refreshed in the background when old. */
     async stockRows() {

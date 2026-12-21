@@ -47,14 +47,29 @@ test('a report is checked claim by claim; the narrative against everything it ci
     kind: 'report', text: '盈利稳健，估值 21.35 倍处于区间中部。', evidenceIds: ['fin-2025-09-30', 'val-2026-12-18'],
     claims: [
       { text: '三季报归母净利润 646.27 亿元，同比 +6.25%。', evidenceIds: ['fin-2025-09-30'] },
-      // Right number, wrong reference: the valuation item does not state the margin.
+      // Right number, wrong reference: the valuation item does not state the margin; the results item does.
       { text: '毛利率 91.29%，市净率 7.42。', evidenceIds: ['val-2026-12-18'] },
       { text: '净利率约 49.4%。', evidenceIds: ['fin-2025-09-30'] },
     ],
   }, evidence)
   assert.deepEqual(audit, { figures: 6, unverified: [
-    { part: 'claim', index: 1, figure: '91.29%' }, { part: 'claim', index: 2, figure: '49.4%' },
+    { part: 'claim', index: 1, figure: '91.29%', elsewhere: ['fin-2025-09-30'] }, { part: 'claim', index: 2, figure: '49.4%' },
   ] })
+})
+
+test('a figure the study holds in evidence the part does not cite is reported with that evidence', () => {
+  const evidence = [{ id: 'val-1', summary: val }, ...['brd-1', 'brd-2', 'brd-3', 'brd-4'].map(id => ({ id, summary: '概念：近 5 个交易日主力净流入合计 -14.81 亿元，在 379 个概念中排第 261；市盈率 TTM 中位数 30。' }))]
+  const audit = auditProduct({ kind: 'proposal', proposal: {
+    evidenceIds: ['val-1'], summary: '估值 21.35 倍。', basis: [], risks: ['板块资金分化：概念近 5 日主力净流入 -14.81亿元。', '估值回到 30 倍，净流出 9.99 亿元。'],
+  } }, evidence)
+  assert.deepEqual(audit, { figures: 4, unverified: [
+    // At most three items are named.
+    { part: 'risk', index: 0, figure: '-14.81亿', elsewhere: ['brd-1', 'brd-2', 'brd-3'] },
+    // A whole number matches too easily to be traced; a figure no item states is traced nowhere.
+    { part: 'risk', index: 1, figure: '30 倍' }, { part: 'risk', index: 1, figure: '9.99 亿' },
+  ] })
+  // Cited, the same figure is simply verified.
+  assert.deepEqual(auditProduct({ kind: 'report', text: '主力净流入 -14.81 亿元。', evidenceIds: ['brd-4'] }, evidence), { figures: 1, unverified: [] })
 })
 
 test('older reports without claims and trader proposals are checked against their references', () => {
@@ -68,6 +83,6 @@ test('older reports without claims and trader proposals are checked against thei
   ] })
   // An unknown reference cites nothing; malformed input is not an error.
   assert.deepEqual(auditProduct({ kind: 'report', text: '市盈率 21.35。', evidenceIds: ['missing'] }, evidence).unverified,
-    [{ part: 'text', figure: '21.35' }])
+    [{ part: 'text', figure: '21.35', elsewhere: ['e1'] }])
   assert.deepEqual(auditProduct(null, evidence), { figures: 0, unverified: [] })
 })

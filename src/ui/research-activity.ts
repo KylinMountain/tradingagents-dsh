@@ -77,30 +77,37 @@ export function activityLines(run:TerminalRun,label:(role:string)=>string,now=Da
   return lines
 }
 
-/** Figures in one part of a product that the check did not find in the evidence that part cites. */
-export function unverifiedIn(item:TerminalProduct,part:'text'|'claim'|'basis'|'risk',index?:number):string[]{
-  return (item.audit?.unverified??[]).filter(f=>f.part===part&&f.index===index).map(f=>f.figure)
+type Part='text'|'claim'|'basis'|'risk'
+const findingsIn=(item:TerminalProduct,part:Part,index?:number)=>(item.audit?.unverified??[]).filter(f=>f.part===part&&f.index===index)
+/** Figures in one part of a product that the check found in none of the study's evidence. */
+export function unverifiedIn(item:TerminalProduct,part:Part,index?:number):string[]{
+  return findingsIn(item,part,index).filter(f=>!f.elsewhere).map(f=>f.figure)
+}
+/** Figures in one part that the study's evidence does state, in items the part does not cite: each with those items. */
+export function uncitedIn(item:TerminalProduct,part:Part,index?:number):string[]{
+  return findingsIn(item,part,index).flatMap(f=>f.elsewhere?[f.figure+'（见 '+f.elsewhere.join('、')+'）']:[])
 }
 export const unverifiedNote=(figures:readonly string[])=>'未在引用证据中找到：'+figures.join('、')
+export const uncitedNote=(figures:readonly string[])=>'出处没有列入引用：'+figures.join('、')
 /** One line on how a product's figures checked out; nothing when it has no figures or was not checked. */
 export function auditLine(item:TerminalProduct):string|null{
   const audit=item.audit
   if(!audit||!audit.figures)return null
-  const missed=audit.unverified.length
-  return '数字核对：'+audit.figures+' 个数字，'+(missed?missed+' 个未在引用证据中找到':'都能在引用证据中找到')
+  const uncited=audit.unverified.filter(f=>f.elsewhere).length, missed=audit.unverified.length-uncited
+  const said=[missed&&missed+' 个未在引用证据中找到',uncited&&uncited+' 个的出处没有列入引用'].filter(Boolean)
+  return '数字核对：'+audit.figures+' 个数字，'+(said.length?said.join('，'):'都能在引用证据中找到')
 }
-const claimLines=(item:TerminalProduct)=>item.claims?.length?[...item.claims.map((claim,i)=>{
-  const missed=unverifiedIn(item,'claim',i)
-  return '- '+claim.text+'（'+claim.evidenceIds.join('、')+'）'+(missed.length?' ⚠ '+unverifiedNote(missed):'')
-}),'']:[]
+const flagged=(item:TerminalProduct,part:Part,index?:number)=>{
+  const missed=unverifiedIn(item,part,index), uncited=uncitedIn(item,part,index)
+  return (missed.length?' ⚠ '+unverifiedNote(missed):'')+(uncited.length?'（'+uncitedNote(uncited)+'）':'')
+}
+const claimLines=(item:TerminalProduct)=>item.claims?.length?[...item.claims.map((claim,i)=>
+  '- '+claim.text+'（'+claim.evidenceIds.join('、')+'）'+flagged(item,'claim',i)),'']:[]
 const checkLines=(item:TerminalProduct)=>{
-  const line=auditLine(item), inText=unverifiedIn(item,'text')
+  const line=auditLine(item), inText=[...unverifiedIn(item,'text'),...uncitedIn(item,'text')]
   return line?[line+(inText.length?'（正文：'+inText.join('、')+'）':'')+'。','']:[]
 }
-const pointLines=(item:TerminalProduct,part:'basis'|'risk',points:readonly string[])=>points.map((text,i)=>{
-  const missed=unverifiedIn(item,part,i)
-  return '- '+text+(missed.length?' ⚠ '+unverifiedNote(missed):'')
-})
+const pointLines=(item:TerminalProduct,part:'basis'|'risk',points:readonly string[])=>points.map((text,i)=>'- '+text+flagged(item,part,i))
 
 /** The finished report as Markdown, for copying or saving. */
 export function reportMarkdown(run:TerminalRun,label:(role:string)=>string,outcome:(status:string)=>string):string|null{

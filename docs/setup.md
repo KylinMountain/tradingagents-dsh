@@ -193,6 +193,20 @@ the window's own. A stock in no such concept, or in an industry too small to
 summarise, gets one item that says so. A service from before the endpoint
 gives a named gap.
 
+Daily bars are unadjusted, so a dividend or a bonus issue leaves a step in the
+closes. The service sends each session's restated previous close; where it is
+not the close of the session before, that session is an ex-rights day. The
+daily item then states its 5, 20 and 60 session moves allowing for those days,
+the way the market and board items do, names the days and says that prices,
+averages and the high and low are still as traded. The watchlist measures the
+move since the last study the same way. A service that does not send the
+restated close leaves the item as it was, on unadjusted closes.
+
+The money flow item states the net of the large and extra-large orders. Each
+size's buys and sells are counted by order amount, so the sizes net to zero
+and the small and medium orders only mirror the main ones; the item says so
+rather than presenting them as a second signal.
+
 The rest come from the cloud service's `/v1/daily_basic`, `/v1/moneyflow`,
 `/v1/fina_indicator`, `/v1/anns` and `/v1/news` endpoints. Stock names for matching questions come from its
 `/v1/stock_basic` list and are refreshed in the background weekly; a bare
@@ -258,10 +272,16 @@ across 万 and 亿.
 
 A figure that is not found is marked **未在引用证据中找到** beside the sentence
 that has it, in the panel and in the copied report, and each product shows a
-line such as "数字核对：8 个数字，2 个未在引用证据中找到". Later seats receive the
-same list and are told to rely on such a figure only if they find it in the
-evidence themselves. The check never refuses a product: a figure a seat worked
-out itself (a difference, a ratio) is not in the evidence and is marked too.
+line such as "数字核对：8 个数字，2 个未在引用证据中找到". A figure written to a
+decimal place that another evidence item of the same study states is a missing
+reference rather than an untraceable number: it is shown as a plain note,
+**出处没有列入引用**, with up to three of those items, and counted apart
+("1 个的出处没有列入引用"). A whole number is never traced this way, because it
+turns up in too many items by chance. Later seats receive the same list and
+are told to cite the named items when they use such a figure, and to rely on
+any other only if they find it in the evidence themselves. The check never
+refuses a product: a figure a seat worked out itself (a difference, a ratio)
+is not in the evidence and is marked too.
 It does not check the direction of a change stated in words, and it is worked
 out on each read from the pinned evidence, so nothing about it is stored.
 
