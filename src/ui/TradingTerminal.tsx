@@ -1,4 +1,4 @@
-import React, {useEffect,useLayoutEffect,useRef,useState} from 'react'
+import React, {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {DataManager} from './DataManager'
 import {terminalCss} from './terminal-css'
 import {isResearchSendKey} from './client-api'
@@ -20,8 +20,8 @@ const views:readonly {id:'chat'|Page;name:string}[]=[
 
 const examples=['分析一下贵州茅台 600519','宁德时代 300750 的基本面怎么样','平安银行 000001 最近有什么风险']
 
-function TurnView({host,turn,rail,open,fresh,onRetry,onAbandon,preview}:{
-  host:TerminalHost;turn:Turn;rail:Detail|null;open:OpenDetail;fresh:boolean;onRetry:()=>void;onAbandon:()=>void;preview:ReplyPreview|null
+function TurnView({host,turn,rail,open,fresh,arrived,reveal,onRetry,onAbandon,preview}:{
+  host:TerminalHost;turn:Turn;rail:Detail|null;open:OpenDetail;fresh:boolean;arrived:boolean;reveal:(node:HTMLElement)=>void;onRetry:()=>void;onAbandon:()=>void;preview:ReplyPreview|null
 }){
   const [abandoning,setAbandoning]=useState(false)
   const status=turn.status
@@ -46,7 +46,7 @@ function TurnView({host,turn,rail,open,fresh,onRetry,onAbandon,preview}:{
             onClick={()=>{setAbandoning(true);void host.abandon!(turn.requestId).catch(()=>{}).finally(()=>{setAbandoning(false);onAbandon()})}}>放弃这次研究</button>}
         </p>}
         {turn.runId&&!unreadable&&<ResearchCard host={host} runId={turn.runId} status={status} rail={rail}
-          open={open} fresh={fresh}/>}
+          open={open} fresh={fresh} arrived={arrived} reveal={reveal}/>}
       </div></div>
     </section>
   </section>
@@ -101,6 +101,15 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     railOpener.current=trigger
     setRail(detail)
   }
+  // A report that has just come in: stop following the foot of the conversation and put its head at the top.
+  // One jump, not a glide, so the follow rule sees a reader who has left the foot.
+  const reveal=useCallback((target:HTMLElement)=>{
+    const node=transcript.current
+    if(!node||!node.clientHeight)return
+    setFollowing(node,false)
+    node.scrollTop=Math.max(0,node.scrollTop+target.getBoundingClientRect().top-node.getBoundingClientRect().top-12)
+    lastScroll.current=scrollPosition(node)
+  },[])
   // Without access only the conversation and the settings are there to show.
   const shown:View=forbidden&&view!=='settings'?'chat':view
   const away=shown!=='chat'
@@ -211,7 +220,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
               setFirstVisible(rows[Math.max(0,first-20)].requestId)
             }}>显示更早的消息</button>}
             {host&&displayed.map(turn=><TurnView key={turn.requestId} host={host} turn={turn} rail={rail} open={open}
-              fresh={!error} preview={preview?.requestId===turn.requestId?preview:null} onRetry={()=>send(turn.text,turn.requestId)} onAbandon={refresh}/>)}
+              fresh={!error} arrived={completed?.requestId===turn.requestId} reveal={reveal} preview={preview?.requestId===turn.requestId?preview:null} onRetry={()=>send(turn.text,turn.requestId)} onAbandon={refresh}/>)}
             {!displayed.length&&<div className="overview welcome">
               <b className="mark" aria-hidden="true">↗</b>
               <h1>想研究哪只股票？</h1>
@@ -230,7 +239,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
           </div>
         </div>
         <div className="composer"><div className="composer-inner">
-          {completed&&!error&&<p className="research-complete" role="status">{completed.symbol?completed.symbol+' ':''}的研究完成了，报告在上面。</p>}
+          {completed&&!error&&<p className="research-complete" role="status">{completed.symbol?completed.symbol+' ':''}的研究完成了，已翻到报告开头。</p>}
           {error?<div role="alert" className="feedback">{error} <button type="button" onClick={refresh}>刷新</button></div>:
             queueHint&&<div className="queue-note" role="status">{queueHint}
               {queued>0&&<span>还有 {queued} 项在排队</span>}</div>}

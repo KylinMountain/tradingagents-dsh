@@ -184,6 +184,84 @@ const definitions:Readonly<Record<string,{nodes:readonly {type:string;attrs:obje
         }
       }
     ]
+  },
+  "bull_researcher": {
+    "nodes": [
+      {
+        "type": "path",
+        "attrs": {
+          "d": "M9 18v-6H5l7-7 7 7h-4v6H9z"
+        }
+      }
+    ]
+  },
+  "bear_researcher": {
+    "nodes": [
+      {
+        "type": "path",
+        "attrs": {
+          "d": "M15 6v6h4l-7 7-7-7h4V6h6z"
+        }
+      }
+    ]
+  },
+  "research_manager": {
+    "nodes": [
+      {
+        "type": "path",
+        "attrs": {
+          "d": "m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"
+        }
+      },
+      {
+        "type": "path",
+        "attrs": {
+          "d": "m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"
+        }
+      },
+      {
+        "type": "path",
+        "attrs": {
+          "d": "m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"
+        }
+      }
+    ]
+  },
+  "trader": {
+    "nodes": [
+      {
+        "type": "path",
+        "attrs": {
+          "d": "M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"
+        }
+      },
+      {
+        "type": "rect",
+        "attrs": {
+          "width": "20",
+          "height": "14",
+          "x": "2",
+          "y": "6",
+          "rx": "2"
+        }
+      }
+    ]
+  },
+  "risk_judge": {
+    "nodes": [
+      {
+        "type": "path",
+        "attrs": {
+          "d": "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"
+        }
+      },
+      {
+        "type": "path",
+        "attrs": {
+          "d": "m9 12 2 2 4-4"
+        }
+      }
+    ]
   }
 }
 export function RoleIcon({role}:{role:string}) {

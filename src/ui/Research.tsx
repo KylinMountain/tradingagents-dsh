@@ -8,7 +8,9 @@ import {createDataClient,DataRefusal,type Brief} from './data-api'
 import {unreadableStudy,unreadableStudyMessage} from './conversation'
 import {Watchlist} from './Watchlist'
 import {Boards} from './Boards'
-import {activityLines,auditLine,disclaimer,elapsed,missingKinds,quickNote,relayOf,reportMarkdown,stanceNames,toolLabel,uncitedIn,uncitedNote,unverifiedIn,unverifiedNote} from './research-activity'
+import {Loading} from './Loading'
+import {TeamFlow} from './TeamFlow'
+import {activityLines,auditLine,disclaimer,elapsed,missingKinds,quickNote,relayOf,reportMarkdown,stanceNames,teamFlow,toolLabel,uncitedIn,uncitedNote,unverifiedIn,unverifiedNote} from './research-activity'
 import {evidenceLabel,evidenceParts,evidenceShelf,marketDay,sentences} from './report-view'
 
 const stages = [
@@ -148,10 +150,19 @@ function ReportActions({run}:{run:TerminalRun}){
   </div>
 }
 
-function Report({run,open}:{run:TerminalRun;open:OpenDetail}){
+function Report({run,open,arrived=false,reveal}:{run:TerminalRun;open:OpenDetail;arrived?:boolean;reveal?:(node:HTMLElement)=>void}){
   const report=run.report
-  if(!report||run.stage!=='complete'||run.status!=='completed')return null
-  return <section className="finished" data-published-report>
+  const shown=!!report&&run.stage==='complete'&&run.status==='completed'
+  const head=useRef<HTMLElement>(null), brought=useRef(false)
+  // A study that ends while it is watched leaves the reader at the foot of a long report:
+  // the conversation brings its head into view, once.
+  useEffect(()=>{
+    if(!arrived||!shown||brought.current||!head.current||!reveal)return
+    brought.current=true
+    reveal(head.current)
+  },[arrived,shown,reveal])
+  if(!report||!shown)return null
+  return <section className="finished" ref={head} data-published-report data-arrived={arrived||undefined}>
     <div className="report-head"><h2>研究报告</h2><ReportActions run={run}/></div>
     {report.proposal&&<Stance item={report.proposal} hero/>}
     <MarketDay run={run} open={open}/>
@@ -232,25 +243,10 @@ function RelayStrip({run,running}:{run:TerminalRun;running:boolean}){
     const timer=setInterval(()=>setNow(Date.now()),1000)
     return ()=>clearInterval(timer)
   },[running])
-  // The strip is the wait made visible; a finished study shows its report, not its team.
+  // This line says what is happening now; once nothing is, the team's graph and the report say the rest.
   if(!relay.seats.length||!running)return null
-  const doneCount=relay.seats.filter(s=>s.state==='done').length
   const time=elapsed(relay.since,now)
   return <section className="relay" aria-label="研究接力">
-    <ol className="relay-track" style={{'--relay-done':doneCount/relay.seats.length} as React.CSSProperties}>
-      <li className="relay-seat" data-state={relay.gathering?'live':'done'} title="取资料">
-        <span className="relay-dot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Zm0 0v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" fill="none" stroke="currentColor" strokeWidth="1.7"/></svg></span>
-        <span className="sr-only">取资料{relay.gathering?'（进行中）':'（完成）'}</span>
-      </li>
-      {relay.seats.map(seat=><li key={seat.role} className="relay-seat" data-state={seat.state} title={seat.label}>
-        <span className="relay-dot"><RoleIcon role={seat.role}/></span>
-        <span className="sr-only">{seat.label}{seat.state==='done'?'（完成）':seat.state==='live'?'（进行中）':'（等待）'}</span>
-      </li>)}
-      <li className="relay-seat relay-goal" data-state="wait" title="研究报告">
-        <span className="relay-dot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/></svg></span>
-        <span className="sr-only">研究报告</span>
-      </li>
-    </ol>
     <div className="relay-now" role="status" aria-live="polite">
       {handoff&&<p className="relay-handoff" key={handoff.n}><span>{handoff.from}</span><i aria-hidden="true"/><span>{handoff.to}</span></p>}
       {relay.gathering?<p className="relay-line" key="gathering"><span className="relay-live-dot" aria-hidden="true"/><strong>正在取资料</strong>：行情、财报、估值、资金流向、公告和新闻</p>
@@ -261,8 +257,8 @@ function RelayStrip({run,running}:{run:TerminalRun;running:boolean}){
   </section>
 }
 
-export function ResearchCard({host,runId,status,rail,open,fresh}:{
-  host:TerminalHost;runId:string;status:string;rail:Detail|null;open:OpenDetail;fresh:boolean
+export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,reveal}:{
+  host:TerminalHost;runId:string;status:string;rail:Detail|null;open:OpenDetail;fresh:boolean;arrived?:boolean;reveal?:(node:HTMLElement)=>void
 }){
   const {run,error,reload}=useResearch(host,runId,status)
   if(!run)return error?<p className="muted" role="status">{error} <button type="button" onClick={reload}>重新读取</button></p>
@@ -272,12 +268,16 @@ export function ResearchCard({host,runId,status,rail,open,fresh}:{
   const done=roster.filter(r=>r.status==='completed').length
   const live=roster.filter(r=>stateDot(r.status)==='live').length
   // A reference opened from the report is not a stage being read.
-  const active=rail?.kind==='run'&&rail.runId===runId&&!rail.evidenceId?rail.stage:undefined
+  const reading=rail?.kind==='run'&&rail.runId===runId&&!rail.evidenceId?rail:undefined
+  const active=reading&&!reading.role?reading.stage:undefined
   const waiting=status==='reconciliation_needed'||run.status==='reconciliation_needed'
   const visibleStatus=waiting?'reconciliation_needed':run.status
   const running=fresh&&!error&&!waiting&&(run.status==='running'||run.status==='in_progress')&&!researchRunIsSettled(status)
   const reported=!!run.report&&run.stage==='complete'&&run.status==='completed'
-  const stageList=(compact:boolean)=><nav className="phases" data-compact={compact||undefined} aria-label="研究阶段">
+  const flow=teamFlow(run,roleName)
+  const team=flow.columns.some(column=>column.nodes.length)&&<TeamFlow flow={flow} active={reading?.role} arrived={arrived}
+    open={(node,trigger)=>open({kind:'run',runId,stage:node.stage,role:node.role},trigger)}/>
+  const stageList=<nav className="phases" aria-label="研究阶段">
     {stagesOf(run).map((stage,i)=>{
       const native=run.nativePhase?.stage===stage.id?run.nativePhase:run.tasks?.find(t=>t.title===nativeTitles[stage.id])
       const current=run.stage===stage.id
@@ -285,13 +285,12 @@ export function ResearchCard({host,runId,status,rail,open,fresh}:{
       const spinning=researchPhaseIsRunning(run.status,taskStatus,current,running)
       const state=stage.id==='analyst'&&roster.length?'已完成 '+done+'/'+roster.length+' 席':taskStatus?statusLabel(taskStatus):'待确认'
       return <button type="button" key={stage.id} data-stage={stage.id} data-native-current={current&&!!native}
-        data-native-running={spinning} aria-pressed={active===stage.id} title={compact?state:undefined}
+        data-native-running={spinning} aria-pressed={active===stage.id}
         onClick={e=>open({kind:'run',runId,stage:stage.id},e.currentTarget)}>
-        {compact?<><span className="phase-status"><i aria-hidden="true" className={stateDot(taskStatus??'pending')}/><span className="sr-only">{state}</span></span><strong>{stage.name}</strong></>
-          :<><span className="index">0{i+1}</span><strong>{stage.name}</strong>
-            <span className="phase-status"><i aria-hidden="true" className={stateDot(taskStatus??'pending')}/>{state}</span>
-            <span className="phase-meta">{stage.id==='analyst'&&spinning&&live?live+' 席进行中':''}</span>
-            <span aria-hidden="true">↗</span></>}
+        <span className="index">0{i+1}</span><strong>{stage.name}</strong>
+        <span className="phase-status"><i aria-hidden="true" className={stateDot(taskStatus??'pending')}/>{state}</span>
+        <span className="phase-meta">{stage.id==='analyst'&&spinning&&live?live+' 席进行中':''}</span>
+        <span aria-hidden="true">↗</span>
       </button>
     })}
   </nav>
@@ -306,15 +305,17 @@ export function ResearchCard({host,runId,status,rail,open,fresh}:{
     </div>
     {error&&<p role="status" className="muted">{error}</p>}
     <RelayStrip run={run} running={running}/>
+    {!reported&&team}
     <MarketPreview run={run}/>
-    {!reported&&stageList(false)}
+    {/* The stages as rows are for a study that stopped short; one at work or finished is shown as its team. */}
+    {!reported&&!running&&stageList}
     {!reported&&process}
     {gaps}
-    <Report run={run} open={open}/>
-    {/* Once the report is out it comes first; how it was reached stays one tap below it. */}
+    <Report run={run} open={open} arrived={arrived} reveal={reveal}/>
+    {/* Once the report is out it comes first; the team that wrote it stays below it, each seat a tap away. */}
     {reported&&<section className="study-foot" aria-label="研究过程">
-      <p className="eyebrow">研究过程与各阶段材料</p>
-      {stageList(true)}
+      <p className="eyebrow">研究团队 · 点开任一席看它的材料</p>
+      {team}
       {process}
     </section>}
     {run.status==='completed'&&!run.report&&<p className="muted">研究已结束，暂时没有可核实的报告。</p>}
@@ -332,7 +333,7 @@ function History({host,select}:{host:TerminalHost;select:(id:string)=>void}){
   },[host,epoch])
   return <>
     <button type="button" className="subtle" onClick={()=>setEpoch(x=>x+1)}>刷新历史</button>
-    {failed?<p role="status">暂时读不到历史，请稍后重试。</p>:!items?<p role="status">正在读取历史…</p>:
+    {failed?<p role="status">暂时读不到历史，请稍后重试。</p>:!items?<Loading label="正在读取历史…"/>:
       !items.length?<p className="muted">这里还没有研究记录。</p>:
       items.map(item=><button type="button" className="history-row" key={item.runId} data-run-id={item.runId}
         onClick={()=>select(item.runId)}><strong>{item.symbol??'研究'}</strong>
@@ -355,7 +356,7 @@ function Briefs(){
   return <>
     <p className="muted brief-note">每天 08:30、11:40、15:30、21:30 各整理一次，所有人看到的是同一份。只写事实，不构成投资建议。</p>
     <button type="button" className="subtle" onClick={()=>setEpoch(x=>x+1)}>刷新</button>
-    {failed?<p role="status">{failed}</p>:!items?<p role="status">正在读取资讯…</p>:
+    {failed?<p role="status">{failed}</p>:!items?<Loading label="正在读取资讯…" rows={8}/>:
       !items.length?<p className="muted">还没有资讯。云端开通新闻后，下一个整理时间点会生成第一份。</p>:
       items.map(item=><article className="brief-card" key={item.slot}>
         <header><strong>{item.title}</strong><small>{item.kind} · {item.slot.slice(5)}</small></header>
@@ -368,7 +369,7 @@ function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Det
   const {runId,stage,role,evidenceId}=panel
   const {run,error,reload}=useResearch(host,runId)
   if(error)return <p role="status">{error} <button type="button" onClick={reload}>重新读取</button></p>
-  if(!run)return <p role="status">正在读取…</p>
+  if(!run)return <Loading label="正在读取…" rows={5}/>
   if(unreadableStudy(run))return <p className="muted" role="status">{unreadableStudyMessage}</p>
   if(evidenceId){
     const found=run.evidence?.find(item=>item.id===evidenceId)
