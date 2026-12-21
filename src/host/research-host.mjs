@@ -24,10 +24,6 @@ export const disclaimer='仅为研究参考，不构成投资建议。'
 const knownRoles=new Set(['market_analyst','social_media_analyst','news_analyst','fundamentals_analyst','macro_analyst',
   'smart_money_analyst','volume_price_analyst','bull_researcher','bear_researcher','research_manager','trader',
   'aggressive_analyst','neutral_analyst','conservative_analyst','risk_judge'])
-// What a later seat reads of the seats before it: each product's view and the
-// start of its text. Full products stay in the receipt and the owner's view;
-// the cut keeps later prompts from growing with every seat.
-const upstreamText=700
 // How long each seat's report should be: enough for its job, short enough to
 // keep the replies and every later prompt quick.
 function reportLength(role){
@@ -36,8 +32,10 @@ function reportLength(role){
     ? 'Keep the proposal summary within about '+n+' Chinese characters, and each basis or risk to one sentence.'
     : 'Keep the report text within about '+n+' Chinese characters: lead with the directional view, then the few facts that decide it.'
 }
+// What a later seat reads of the seats before it: each product in full,
+// without the task ids and display fields only the owner's view uses.
 function upstreamFor(run){
-  return projectProducts(run).map(({kind,id,taskId,title,...p})=>({...p,text:clip(p.text??'',upstreamText)}))
+  return projectProducts(run).map(({kind,id,taskId,title,...p})=>p)
 }
 function projectProducts(run, roleTasks) {
   return run.receipts.map(({assignment,product})=>{

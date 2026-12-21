@@ -905,7 +905,7 @@ test('analysts run at the lowest reasoning level the route offers; later seats k
   assert.deepEqual(low.options[0],{reasoningEffort:'low'})
 })
 
-test('later seats read a short form of earlier products, and every seat is asked for a short report',async t=>{
+test('later seats read earlier products in full, and every seat is asked for a short report',async t=>{
   const long='很长的分析。'.repeat(400)
   const f=await hostDriven(t,a=>a.stage==='analyst'?{stopReason:'completed',output:[{type:'text',text:JSON.stringify({kind:'report',text:long,evidenceIds:['source1']})}]}:undefined)
   const {receipt}=await f.service.start(request)
@@ -914,7 +914,8 @@ test('later seats read a short form of earlier products, and every seat is asked
   assert.equal(view.products.find(p=>p.stage==='analyst').text,long)
   const later=f.prompts[f.started.findIndex(a=>a.stage==='research')]
   const {upstream}=JSON.parse(later.split('\n').at(-1))
-  assert.ok(upstream.length>0&&upstream.every(p=>[...p.text].length<=701&&!('taskId' in p)&&!('title' in p)))
+  assert.ok(upstream.length>0&&upstream.every(p=>!('taskId' in p)&&!('title' in p)))
+  assert.ok(upstream.some(p=>p.text===long),'nothing is cut')
   assert.match(f.prompts[0],/within about 500 Chinese characters/)
   assert.match(f.prompts[f.started.findIndex(a=>a.role==='research_manager')],/within about 800 Chinese characters/)
 })
