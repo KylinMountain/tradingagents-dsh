@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { EventEmitter } from 'node:events'
-import { analystIds, createDataStore, createResearchService, mountResearchRoute } from '../../src/host/research-host.mjs'
+import { analystIds, createDataStore, createResearchService, mountResearchRoute, parseProduct } from '../../src/host/research-host.mjs'
 
 const chart={symbol:'600000.SH',asOf:'2026-01-05',source:'SYNTH only',adjustment:'unadjusted',
   bars:[{date:'2026-01-05',open:12,close:13,high:14,low:11,volume:1300}]}
@@ -751,4 +751,74 @@ test('the owner restores a paid plan with an emailed code or a pasted key; the k
   assert.equal((await data.change({action:'login',email:'me@example.com',code:'123456',extra:1})).code,'INVALID_INPUT')
   assert.equal((await data.change({action:'cloud_key',key:null,extra:1})).code,'INVALID_INPUT')
   assert.equal((await createDataStore(config).change({action:'logout'})).code,'CLOUD_NOT_CONFIGURED')
+})
+
+test('a seat reply in a code fence or with text around it still parses',()=>{
+  const product={kind:'report',text:'Observed',evidenceIds:['source1']}
+  for(const text of [JSON.stringify(product),'```json\n'+JSON.stringify(product)+'\n```','```\n'+JSON.stringify(product)+'```',
+    'Here is the report:\n'+JSON.stringify(product)+'\nDone.'])
+    assert.deepEqual(parseProduct(text),product)
+  assert.throws(()=>parseProduct('no json here'))
+})
+
+test('a seat with no usable reply is asked once more in a fresh child, then the run stops',async t=>{
+  const domain=await import('../../src/research/run-products.mts')
+  const {ctx,config}=await fixture(t)
+  const tasks=ctx.agentTeams.listTasks()
+  const live=new Map()
+  const create=ctx.sessionController.create
+  const root=ctx.agents.get()
+  ctx.agents.get=id=>live.get(id)
+  ctx.sessionController.create=async p=>{root.id=p.sessionId;live.set(root.id,root);return create(p)}
+  ctx.agentTeams.getTask=(_actor,id)=>tasks.find(task=>task.id===id)
+  const actions=[]
+  ctx.agentTeams.updateTask=async (actor,{taskId,expectedRevision,action})=>{
+    const task=tasks.find(item=>item.id===taskId)
+    assert.equal(task.revision,expectedRevision)
+    actions.push(action)
+    if(action==='claim'){assert.equal(task.status,'pending');task.status='in_progress';task.ownerId=actor.id}
+    else if(action==='release'){assert.equal(actor,root);assert.equal(task.status,'in_progress');task.status='pending';delete task.ownerId}
+    else{assert.equal(action,'complete');task.status='completed'}
+    task.revision++
+    return {...task}
+  }
+  ctx.sessionController.state=async()=>({cursor:2})
+  ctx.sessionController.events=async()=>({records:[]})
+  // Seat 1: fenced JSON (accepted at once). Seat 2: cut off, then fine.
+  // Seat 3: unusable twice, so the step fails and the run waits for the owner.
+  const replies=[
+    p=>({stopReason:'completed',text:'```json\n'+JSON.stringify(p)+'\n```'}),
+    ()=>({stopReason:'max-tokens',text:'{"kind":"report","text":"cut'}),
+    p=>({stopReason:'completed',text:JSON.stringify(p)}),
+    ()=>({stopReason:'completed',text:'not json'}),
+    ()=>({stopReason:'max-tokens',text:''}),
+  ]
+  const children=[],prompts=[]
+  ctx.subagents={
+    async startActivation(spec){
+      const {assignment}=JSON.parse(spec.prompt[0].text.split('\n').at(-1))
+      prompts.push(spec.prompt[0].text)
+      const child={id:spec.childId};live.set(child.id,child);children.push(child.id)
+      const reply=replies[children.length-1]({kind:'report',text:'Report from '+assignment.role,evidenceIds:['source1']})
+      return {childId:child.id,get result(){live.delete(child.id)
+        return Promise.resolve({stopReason:reply.stopReason,output:reply.text?[{type:'text',text:reply.text}]:[]})},
+      async dispose(){live.delete(child.id)}}
+    },
+  }
+  const service=createResearchService(ctx,config,{domain})
+  const {receipt}=await service.start(request)
+  const signal=new AbortController().signal
+  assert.equal((await service.step(receipt.runId,root,signal)).status,'accepted')
+  assert.equal((await service.step(receipt.runId,root,signal)).status,'accepted')
+  await assert.rejects(service.step(receipt.runId,root,signal),/Missing native role receipt \(output limit reached\)/)
+  assert.equal(new Set(children).size,5)
+  assert.match(prompts[0],/no code fence/)
+  assert.doesNotMatch(prompts[1],/previous attempt/)
+  assert.match(prompts[2],/previous attempt for this seat returned no usable reply/)
+  const view=await service.read(receipt.runId)
+  assert.equal(view.products.length,2)
+  const retried=view.timeline.filter(e=>e.kind==='role_retried')
+  assert.equal(retried.length,2)
+  assert.match(retried[0].reason,/output limit/)
+  assert.ok(actions.filter(a=>a==='release').length===2)
 })

@@ -61,6 +61,7 @@ export function activityLines(run:TerminalRun,label:(role:string)=>string,now=Da
       case 'stage_claimed':text='开始'+stageText(e.stage,e.round);break
       case 'role_claimed':text=who+' 开始工作';break
       case 'role_published':text=who+' 已提交';break
+      case 'role_retried':text=who+' 没给出可用结果，重新作答';break
       case 'stage_completed':text=stageText(e.stage,e.round)+'完成';break
       case 'completed':text='研究完成';break
       case 'native_start_failed':text='研究没能启动';break
