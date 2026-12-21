@@ -51,14 +51,30 @@ const clip=(text,max)=>{
   const flat=typeof text==='string'?text.replace(/\s+/g,' ').trim():''
   return flat.length>max?flat.slice(0,max-1)+'…':flat
 }
-/** A seat's reply as JSON; tolerates a code fence or text around one object. */
+/** Escapes raw control characters (a model's literal newlines) inside JSON strings. */
+function escapeControlsInStrings(text){
+  let out='',inString=false,escaped=false
+  for(const c of text){
+    if(inString){
+      if(escaped)escaped=false
+      else if(c==='\\')escaped=true
+      else if(c==='"')inString=false
+      else if(c<' '){out+=c==='\n'?'\\n':c==='\r'?'\\r':c==='\t'?'\\t':'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0');continue}
+    }else if(c==='"')inString=true
+    out+=c
+  }
+  return out
+}
+/** A seat's reply as JSON; tolerates a code fence, text around one object, and raw newlines in strings. */
 export function parseProduct(text){
   const raw=String(text).trim()
-  try{return JSON.parse(raw)}catch{}
   const fenced=raw.match(/^```[a-zA-Z]*\s*\n([\s\S]*?)\n?```$/)
-  if(fenced){try{return JSON.parse(fenced[1])}catch{}}
   const start=raw.indexOf('{'),end=raw.lastIndexOf('}')
-  if(start>=0&&end>start)return JSON.parse(raw.slice(start,end+1))
+  const candidates=[raw,fenced?.[1],start>=0&&end>start?raw.slice(start,end+1):undefined].filter(Boolean)
+  for(const candidate of candidates){
+    try{return JSON.parse(candidate)}catch{}
+    try{return JSON.parse(escapeControlsInStrings(candidate))}catch{}
+  }
   return JSON.parse(raw)
 }
 function record(row,kind,details={}){

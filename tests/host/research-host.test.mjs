@@ -758,6 +758,9 @@ test('a seat reply in a code fence or with text around it still parses',()=>{
   for(const text of [JSON.stringify(product),'```json\n'+JSON.stringify(product)+'\n```','```\n'+JSON.stringify(product)+'```',
     'Here is the report:\n'+JSON.stringify(product)+'\nDone.'])
     assert.deepEqual(parseProduct(text),product)
+  // raw newline and tab inside a string, as some models write them
+  assert.deepEqual(parseProduct('{"kind":"report","text":"line one\nline two\ttab","evidenceIds":["source1"]}'),
+    {kind:'report',text:'line one\nline two\ttab',evidenceIds:['source1']})
   assert.throws(()=>parseProduct('no json here'))
 })
 
