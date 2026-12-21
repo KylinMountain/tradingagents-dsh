@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {coverageRows,createDataClient,DataRefusal,parseDataView} from '../../src/ui/data-api.ts'
+import {coverageRows,createDataClient,DataRefusal,parseBriefs,parseDataView} from '../../src/ui/data-api.ts'
 const state={ok:true,configured:true,sourceConfigured:true,bars:{configured:true,source:'TradingAgents Cloud'},
   latest:{symbol:'600000.SH',asOf:'2026-01-05',version:'TEST-DATA',importedAt:'2026-01-05T00:00:00Z',source:'import',coverage:{news:'missing'},hasChart:false,path:'/discarded',secret:'discarded'},
   snapshots:[],lastAttempt:{at:'2026-01-05T00:00:00Z',status:'unchanged'}}
@@ -136,4 +136,17 @@ test('the free period hides buying; max and promo plans have names; an early-use
   assert.equal(parseCloud({enabled:true,account:{discountPercent:150}}).account?.discountPercent,undefined)
   for(const bad of ['javascript:alert(1)','http://data.example.com/upgrade','https://u:p@data.example.com/upgrade','https://data.example.com/pay'])
     assert.equal(parseCloud({enabled:true,upgradeUrl:bad}).upgradeUrl,undefined)
+})
+
+test('briefs from the host are read strictly',async()=>{
+  assert.deepEqual(parseBriefs({briefs:[{slot:'2026-12-21 15:30',kind:'收盘晚报',title:'收盘晚报 · 12月21日',content:'· 一条'},{slot:'x',kind:'a',title:'b',content:'c'},7]}),
+    [{slot:'2026-12-21 15:30',kind:'收盘晚报',title:'收盘晚报 · 12月21日',content:'· 一条'}])
+  assert.deepEqual(parseBriefs(null),[])
+  const client=createDataClient(async url=>{
+    assert.equal(String(url),'/api/tradingagents/data?briefs=1')
+    return new Response(JSON.stringify({ok:true,briefs:[{slot:'2026-12-21 21:30',kind:'夜间要闻',title:'夜间要闻',content:'· x'}]}),{status:200})
+  })
+  assert.equal((await client.briefs()).length,1)
+  const refused=createDataClient(async()=>new Response(JSON.stringify({ok:false,code:'CLOUD_UNAVAILABLE'}),{status:503}))
+  await assert.rejects(refused.briefs(),DataRefusal)
 })

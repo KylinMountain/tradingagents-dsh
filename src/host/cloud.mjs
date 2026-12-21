@@ -260,6 +260,17 @@ export function cloudBarProvider(client) {
 }
 
 /** Evidence rows in the same shape the public source gives. */
+const slotPattern=/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/
+/** The service's shared briefs (盘前早报, 午间快报, 收盘晚报, 夜间要闻), newest first; anything malformed is dropped. */
+export function briefRows(rows){
+  return (Array.isArray(rows)?rows:[]).flatMap(r=>{
+    const slot=typeof r?.slot==='string'&&slotPattern.test(r.slot)?r.slot:undefined
+    const kind=plain(r?.kind).slice(0,12), title=plain(r?.title).slice(0,60)
+    const content=typeof r?.content==='string'?r.content.replace(/<[^>]*>/g,'').replace(/\r\n?/g,'\n').trim().slice(0,4000):''
+    return slot&&kind&&title&&content?[{slot,kind,title,content}]:[]
+  }).sort((a,b)=>b.slot.localeCompare(a.slot))
+}
+
 export function cloudEvidence(client) {
   const tag=rows=>({rows,source:cloudSource})
   return {

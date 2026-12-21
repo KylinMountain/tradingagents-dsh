@@ -172,6 +172,8 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
       {showData?<button type="button" ref={dataReturn} className="history-toggle" onClick={closeData}>‹ 返回对话</button>:<>
         <button type="button" disabled={!host||forbidden} className="history-toggle" aria-expanded={rail?.kind==='history'}
           onClick={e=>rail?.kind==='history'?closeRail():open({kind:'history'},e.currentTarget)}>历史研究</button>
+        <button type="button" disabled={!host||forbidden} className="history-toggle" aria-expanded={rail?.kind==='briefs'}
+          onClick={e=>rail?.kind==='briefs'?closeRail():open({kind:'briefs'},e.currentTarget)}>今日资讯</button>
         <button type="button" ref={dataHeader} onClick={e=>openData(e.currentTarget)}>设置</button>
       </>}
     </header>

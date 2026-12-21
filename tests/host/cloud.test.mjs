@@ -7,7 +7,7 @@ import test from 'node:test'
 import { barCache } from '../../src/host/bar-cache.mjs'
 import { autoEvidence } from '../../src/host/auto-evidence.mjs'
 import { cloudBarProvider, cloudClient, cloudEvidence, cloudSource, cloudUrl, dailyBar, defaultCloudUrl,
-  tableRows } from '../../src/host/cloud.mjs'
+  tableRows, briefRows } from '../../src/host/cloud.mjs'
 
 const table=(fields,items)=>({code:0,msg:'',data:{fields,items}})
 async function fakeCloud(t,handler,headers={}) {
@@ -282,4 +282,17 @@ test('the free period and an early-user discount come from the service; a full a
   const calls=f.seen.length
   await assert.rejects(client.get('/v1/stock_basic',{}),{code:'CLOUD_DEVICE_LIMIT'})
   assert.equal(f.seen.length,calls,'no new request while resting')
+})
+
+test('shared briefs keep line breaks, drop malformed rows and read newest first',()=>{
+  const rows=briefRows([
+    {slot:'2026-12-21 08:30',kind:'盘前早报',title:'盘前早报 · 12月21日',content:'一、要闻\r\n· 第一条<b>粗</b>'},
+    {slot:'2026-12-21 11:40',kind:'午间快报',title:'午间快报 · 12月21日',content:'· 第二条'},
+    {slot:'yesterday',kind:'x',title:'bad',content:'bad'},
+    {slot:'2026-12-20 21:30',kind:'夜间要闻',title:'',content:'no title'},
+    null,
+  ])
+  assert.deepEqual(rows.map(r=>r.slot),['2026-12-21 11:40','2026-12-21 08:30'])
+  assert.equal(rows[1].content,'一、要闻\n· 第一条粗')
+  assert.deepEqual(briefRows(undefined),[])
 })

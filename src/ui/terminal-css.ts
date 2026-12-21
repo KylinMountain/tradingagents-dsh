@@ -137,6 +137,11 @@ export const terminalCss = `
   .role-list button:hover,.history-row:hover,.history-row[aria-pressed=true]{background:var(--picked)}
   .role-icon{width:29px;height:29px;border-radius:8px;display:grid;place-items:center;color:var(--accent);background:var(--picked)}
   .role-icon svg{width:18px;height:18px}.rail-note{margin-top:24px}
+  .brief-note{font-size:12px;margin:0 0 8px}
+  .brief-card{border-bottom:1px solid var(--line);padding:12px 2px}
+  .brief-card header{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+  .brief-card small{color:var(--muted);font-size:11px;white-space:nowrap}
+  .brief-text{white-space:pre-wrap;line-height:1.7;font-size:13px;margin:8px 0 0}
   .history-row{grid-template-columns:minmax(0,1fr) auto;padding:10px 6px}.history-row span{color:var(--muted);font-size:11px}.history-row small{grid-column:1/-1}
   .sheet-shade{display:none}
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;border:0}

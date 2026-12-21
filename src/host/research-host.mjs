@@ -5,6 +5,7 @@ import { isAbsolute, join } from 'node:path'
 import { mountConversationRoute } from './conversation.mjs'
 import { dayOf, shiftDay, standardClose, validBaoSymbol } from './market-days.mjs'
 import { evidenceFor as routeEvidence } from './auto-evidence.mjs'
+import { briefRows } from './cloud.mjs'
 
 export const researchPath = '/api/tradingagents/research'
 export const stockResolverPath = researchPath+'/resolve'
@@ -305,6 +306,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
   // Owner's choice wins; then the operator's selectedAnalysts; then all seats.
   const chosenAnalysts=db=>analystIds.filter(id=>(validAnalysts(db.analysts)?db.analysts
     :validAnalysts(config.selectedAnalysts)?config.selectedAnalysts:analystIds).includes(id))
+  let briefCache
   // Bull/bear rounds for the next study: owner's choice, then the operator's
   // debateRounds, then one round (two turns), the quicker default.
   const validRounds=v=>v===1||v===2
@@ -443,6 +445,14 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
     async selectedAnalysts(){
       try{return chosenAnalysts(await read())}
       catch{return validAnalysts(config.selectedAnalysts)?config.selectedAnalysts:undefined}
+    },
+    /** The cloud's shared news briefs, read at most every five minutes. */
+    async briefs(signal){
+      if(!cloud?.configured?.())return []
+      if(briefCache&&clock()-briefCache.at<300_000)return briefCache.rows
+      const rows=briefRows(await cloud.get('/v1/news_briefs',{limit:8},signal,{optional:true}))
+      briefCache={at:clock(),rows}
+      return rows
     },
     /** Bull/bear debate rounds for the next study. */
     async debateRounds(){
@@ -1197,6 +1207,10 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud) {
     try{
       if(req.method==='GET'){
         const params=new URL(req.url??dataPath,'http://localhost').searchParams
+        if(params.size===1&&params.get('briefs')==='1'){
+          try{return respond(res,200,{ok:true,briefs:await data.briefs(AbortSignal.timeout(20_000))})}
+          catch(error){return respond(res,503,{ok:false,code:/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'CLOUD_UNAVAILABLE'})}
+        }
         if(params.size){
           const symbol=params.get('symbol'),asOf=params.get('asOf')
           if(params.size!==2||!validBaoSymbol(symbol)||!validDate(asOf)||asOf>shanghaiToday())

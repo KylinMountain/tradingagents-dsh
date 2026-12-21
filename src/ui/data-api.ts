@@ -143,6 +143,16 @@ export function marketRunText(run:MarketSyncRun){
     (run.listed!==undefined?'（行情源列出 '+run.listed+' 只，停牌或无效的跳过）':'')+
     (run.failed?'，'+run.failed+' 只写入失败':'')+(run.complete===false?'，中途停止':'')+'。'
 }
+export type Brief={slot:string;kind:string;title:string;content:string}
+const briefSlot=/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/
+export function parseBriefs(raw:unknown):readonly Brief[]{
+  const list=Array.isArray(obj(raw)?.briefs)?(obj(raw)!.briefs as unknown[]):[]
+  return list.flatMap(item=>{
+    const b=obj(item)
+    return b&&str(b.slot)&&briefSlot.test(b.slot)&&str(b.kind)&&str(b.title)&&str(b.content)
+      ?[{slot:b.slot,kind:b.kind.slice(0,12),title:b.title.slice(0,60),content:b.content.slice(0,4000)}]:[]
+  })
+}
 export function createDataClient(request:typeof fetch=(url,options)=>fetch(url,options)){
   async function call(action?:DataAction,signal?:AbortSignal) {
     const deadline=AbortSignal.timeout(12_000)
@@ -167,7 +177,16 @@ export function createDataClient(request:typeof fetch=(url,options)=>fetch(url,o
     if(!chart||!lastBarDate)throw Error('DSH 返回了无法核实的日线。')
     return {...chart,lastBarDate,snapshotVersion:str(value?.snapshotVersion)?value.snapshotVersion:undefined}
   }
-  return {chart,read:(signal?:AbortSignal)=>call(undefined,signal),act:(input:DataAction,signal?:AbortSignal)=>call(input,signal)}
+  async function briefs(signal?:AbortSignal):Promise<readonly Brief[]>{
+    const deadline=AbortSignal.timeout(25_000)
+    const response=await request('/api/tradingagents/data?briefs=1',{credentials:'same-origin',cache:'no-store',signal:signal?AbortSignal.any([signal,deadline]):deadline})
+    if(response.status===401||response.status===403)throw new DataRefusal(response.status===401?'UNAUTHORIZED':'FORBIDDEN')
+    const raw=obj(await response.json().catch(()=>null))
+    if(raw?.ok===false)throw new DataRefusal(str(raw.code)?raw.code:'')
+    if(!response.ok||raw?.ok!==true)throw Error('暂时读不到资讯。')
+    return parseBriefs(raw)
+  }
+  return {chart,briefs,read:(signal?:AbortSignal)=>call(undefined,signal),act:(input:DataAction,signal?:AbortSignal)=>call(input,signal)}
 }
 
 const coreCoverage = new Map([
