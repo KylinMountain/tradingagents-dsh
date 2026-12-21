@@ -1092,6 +1092,8 @@ test('without the stance setting a study concludes no direction and the full flo
   assert.match(at('bear_researcher'),/researcher for the case against[^\n]*never bearish\./)
   assert.match(at('reviewer'),/the summary must conclude no direction: revise when it calls the stock bullish, neutral or bearish/)
   assert.match(at('market_analyst'),/text leads with what the evidence shows and the reasoning/)
+  // The market seat places the stock beside the market, the indices and its boards, and forecasts nothing.
+  assert.match(at('market_analyst'),/beside the market, the main indices and the boards the stock is in[^\n]*moved with or against each of them over the same sessions[^\n]*not a forecast\./)
   const proposal=view.report.proposal
   assert.deepEqual([proposal.stance,proposal.text,proposal.basis,proposal.risks],[undefined,'No conclusion.',['Thin evidence'],['Unconfirmed']])
   assert.equal(view.products.some(p=>p.stance),false)

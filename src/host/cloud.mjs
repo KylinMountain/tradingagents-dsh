@@ -287,6 +287,26 @@ export function boardMemberRows(rows){
     board:{name,code:plain(first.board_code)||undefined},members}
 }
 
+// Fields a service may not send yet are left out, so its rows stay as they were.
+const known=object=>Object.fromEntries(Object.entries(object).filter(([,value])=>value!==undefined))
+const maxIndices=10
+/**
+ * The main indices (上证指数, 沪深300, …), each at its newest session on or
+ * before the research date, in the service's order. Returns and the distance
+ * from the mean closes and from the highest close of 60 sessions in percent.
+ */
+export function indexRows(rows,asOf){
+  const seen=new Set()
+  return (Array.isArray(rows)?rows:[]).flatMap(r=>{
+    const date=dashed(r?.trade_date), name=plain(r?.name).slice(0,20), close=num(r?.close)
+    if(!date||date>asOf||!name||seen.has(name)||!(close>0))return []
+    seen.add(name)
+    const n=key=>num(r[key])
+    return [known({code:plain(r.ts_code).slice(0,20)||undefined,name,date,close,pct:n('pct_chg'),ret5:n('ret_5d'),ret20:n('ret_20d'),ret60:n('ret_60d'),
+      vsMa20:n('vs_ma20'),vsMa60:n('vs_ma60'),offHigh60:n('off_high_60d')})]
+  }).slice(0,maxIndices)
+}
+
 /** Evidence rows in the same shape the public source gives. */
 const slotPattern=/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/
 /** The service's shared briefs (盘前早报, 午间快报, 收盘晚报, 夜间要闻), newest first; anything malformed is dropped. */
@@ -379,7 +399,10 @@ export function cloudEvidence(client) {
      * last session on or before the research date (protocol 6.8). A board is a
      * concept when the service holds concept members, the industry otherwise;
      * the service sends one row per board, the strongest first. Percentages
-     * in percent, 主力 net in 万元.
+     * in percent, 主力 net in 万元, the market's turnover in 亿元. The main
+     * indices come from their own endpoint and are added when it answers. A
+     * service from before the turnover and limit-up columns or the indices
+     * gives the same row as it always did.
      */
     async context({symbol,asOf},signal) {
       const rows=await client.get('/v1/market_context',{ts_code:symbol,end_date:compact(asOf)},signal,{optional:true})
@@ -396,15 +419,22 @@ export function cloudEvidence(client) {
         peMedian:n(r,'brd_pe_ttm_median'),peCount:n(r,'brd_pe_count'),pbMedian:n(r,'brd_pb_median'),pbCount:n(r,'brd_pb_count'),
         rank20In:n(r,'stk_rank_20d'),rankCount:n(r,'stk_rank_count'),peers5:n(r,'peers_median_ret_5d'),peers20:n(r,'peers_median_ret_20d'),
         peRank:n(r,'stk_pe_rank'),pbRank:n(r,'stk_pb_rank')}))
+      // The whole market costs no unit. Whatever goes wrong with it, the context stands without it.
+      const indices=await client.get('/v1/indices',{end_date:compact(asOf)},signal,{optional:true}).then(list=>indexRows(list,asOf)).catch(()=>[])
       return tag([{date,sessions:m('sessions'),
         market:{count:m('mkt_count'),upPct:m('mkt_up_pct'),medianPct:m('mkt_median_pct_chg'),upBig:m('mkt_up_big'),downBig:m('mkt_down_big'),
           upPct5:m('mkt_up_pct_5d'),ret5:m('mkt_ew_ret_5d'),ret20:m('mkt_ew_ret_20d'),vsMa20:m('mkt_ew_vs_ma20'),
-          median5:m('mkt_median_ret_5d'),median20:m('mkt_median_ret_20d')},
+          median5:m('mkt_median_ret_5d'),median20:m('mkt_median_ret_20d'),
+          ...known({amount:m('mkt_amount'),amountAvg5:m('mkt_amount_avg_5d'),amountAvg20:m('mkt_amount_avg_20d'),
+            limitUp:m('mkt_limit_up'),limitDown:m('mkt_limit_down'),limitBroken:m('mkt_limit_broken'),
+            limitUpPrev:m('mkt_limit_up_prev'),limitDownPrev:m('mkt_limit_down_prev'),
+            streak2:m('mkt_streak_2'),streak3:m('mkt_streak_3'),streakMax:m('mkt_streak_max'),streakTop:plain(first.mkt_streak_top).slice(0,40)||undefined,
+            prevUpCount:m('mkt_prev_up_count'),prevUpAvg:m('mkt_prev_up_avg'),prevUpUpPct:m('mkt_prev_up_up_pct')})},
         kind:first.board_kind==='concept'?'concept':'industry',asOf:dashed(first.board_as_of),
         // an industry too small to summarise is still named
         named:boards.length?undefined:plain(first.board)||undefined,
         stock:{ret5:m('stk_ret_5d'),ret20:m('stk_ret_20d'),pe:m('stk_pe_ttm'),pb:m('stk_pb')},
-        boards}])
+        boards,...(indices.length?{indices}:{})}])
     },
     async stocks(signal) {
       const rows=await client.get('/v1/stock_basic',{},signal)

@@ -10,6 +10,7 @@ import { dayOf, shiftDay, validBaoSymbol, validDay } from './market-days.mjs'
 //
 // Item ids carry their kind (market-, val-, flow-, mkt-, brd-, fin-,
 // notice-, news-, gap-) so each analyst can be given the kinds it works with.
+// The main indices are a second market item (mkt-idx-) and go where it goes.
 const kinds=['valuation','moneyflow','context','fundamentals','announcements','news']
 const kindNames={market:'日线行情',valuation:'估值',moneyflow:'资金流向',context:'市场与板块',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
 const freshMs=60*60_000
@@ -122,14 +123,31 @@ export function moneyflowItem(rows,source) {
 const has=(...values)=>values.every(Number.isFinite)
 const sessionsOf=row=>Number.isFinite(row.sessions)?row.sessions:20
 
-/** What the whole market did up to the research session. Facts only: no label, no score. */
+/**
+ * What the whole market did up to the research session: how many rose, the
+ * turnover, the stocks at their price limit and how the previous session's
+ * limit-ups fared. Facts only: no label, no score. Each is stated when the
+ * service sent its numbers, so a service from before one of them leaves it out.
+ */
 export function marketContextItem(row,source) {
   const m=row?.market
   if(!m||!has(m.count,m.upPct))return null
   const n=sessionsOf(row)
+  const yiOf=value=>fixed(value,0)+' 亿元'
   const facts=[
     '上涨 '+fixed(m.upPct)+'%'+(has(m.medianPct)?'，涨跌中位数 '+pct(m.medianPct):''),
     has(m.upBig,m.downBig)&&'涨幅不低于 9.8% 的 '+m.upBig+' 只、跌幅不低于 9.8% 的 '+m.downBig+' 只',
+    has(m.amount)&&['两市成交额 '+yiOf(m.amount),
+      [has(m.amountAvg5)&&'近 5 个交易日日均 '+yiOf(m.amountAvg5),has(m.amountAvg20)&&'近 '+n+' 个交易日日均 '+yiOf(m.amountAvg20)].filter(Boolean).join('、')].filter(Boolean).join('，'),
+    // The price limit differs by board and by stock, so these are not the 9.8% counts above.
+    has(m.limitUp,m.limitDown)&&'收盘涨停 '+m.limitUp+' 只、跌停 '+m.limitDown+' 只'
+      +(has(m.limitUpPrev,m.limitDownPrev)?'（前一交易日涨停 '+m.limitUpPrev+' 只、跌停 '+m.limitDownPrev+' 只）':'')
+      +(has(m.limitBroken)?'，盘中触及涨停但收盘未封住的 '+m.limitBroken+' 只':''),
+    has(m.streak2,m.streak3)&&'涨停股中连续涨停 2 天及以上的 '+m.streak2+' 只、3 天及以上的 '+m.streak3+' 只'
+      +(m.streakMax>=2?'，最长连续 '+m.streakMax+' 天'+(typeof m.streakTop==='string'&&m.streakTop?'（'+m.streakTop+'）':''):''),
+    // Fewer than closed at the limit when some of them did not trade.
+    has(m.prevUpAvg)&&m.prevUpCount>0&&'前一交易日涨停、当日有成交的 '+m.prevUpCount+' 只当日平均 '+pct(m.prevUpAvg)
+      +(has(m.prevUpUpPct)?'，其中 '+fixed(m.prevUpUpPct)+'% 上涨':''),
     has(m.upPct5)&&'近 5 个交易日平均上涨占比 '+fixed(m.upPct5)+'%',
     has(m.ret5,m.ret20)&&'全市场等权指数近 5 个交易日 '+pct(m.ret5)+'、近 '+n+' 个交易日 '+pct(m.ret20)
       +(has(m.vsMa20)?'，收盘'+(m.vsMa20>=0?'高于':'低于')+' '+n+' 日均值 '+fixed(Math.abs(m.vsMa20))+'%':''),
@@ -139,9 +157,34 @@ export function marketContextItem(row,source) {
     summary:'市场环境（'+row.date+'，沪深 '+m.count+' 只成交'+(source?'，'+source:'')+'）：'+facts.join('；')+'。'}
 }
 
+/**
+ * The main indices at their newest session on or before the research date,
+ * one item for all of them: the close, the day's change, the change over 5,
+ * 20 and 60 sessions, the close against its 20 and 60 session means and
+ * against the highest close of 60 sessions. Facts only, like the market item.
+ */
+export function indexItem(row,source) {
+  const list=(Array.isArray(row?.indices)?row.indices:[]).filter(x=>typeof x?.name==='string'&&x.name&&validDay(x.date)&&has(x.close))
+  if(!list.length)return null
+  const date=list.reduce((latest,x)=>x.date>latest?x.date:latest,list[0].date)
+  const lines=list.map(x=>[
+    // An index that has no session that day yet is stated at the one it has.
+    x.name+(x.date===date?'':'（'+x.date+'）')+'收 '+fixed(x.close)+' 点',
+    has(x.pct)&&'当日 '+pct(x.pct),
+    [[5,x.ret5],[20,x.ret20],[60,x.ret60]].filter(([,v])=>has(v)).map(([k,v])=>'近 '+k+' 个交易日 '+pct(v)).join('、'),
+    [[20,x.vsMa20],[60,x.vsMa60]].filter(([,v])=>has(v)).map(([k,v],i)=>(i?'':'收盘')+(v>=0?'高于':'低于')+' '+k+' 日均值 '+fixed(Math.abs(v))+'%').join('、'),
+    has(x.offHigh60)&&(x.offHigh60<0?'较近 60 个交易日最高收盘 '+pct(x.offHigh60):'收盘是近 60 个交易日的最高收盘'),
+  ].filter(Boolean).join('，'))
+  const summary=()=>'指数（'+date+(source?'，'+source:'')+'）：'+lines.join('；')+'。'
+  // An item is at most 1,200 characters; a figure is never cut, so the last index goes instead.
+  while(lines.length>1&&summary().length>1200)lines.pop()
+  return {id:'mkt-idx-'+date,publishedOn:date,summary:clip(summary(),1200)}
+}
+
 // A study's evidence is at most 50 items and 48,000 bytes with its chart. The other kinds take up
-// to 27 items, so a stock's boards get 20 with details, and as many of those as the bytes allow.
-const maxBoards=20, packetBytes=44_000, boardBytes=26_000
+// to 28 items (the two market items among them), which leaves a stock's boards 22: 20 with details
+// and two lines that name them all. The boards are given the places and the bytes that are left.
+const maxItems=50, maxBoards=20, packetBytes=44_000, boardBytes=26_000
 const bytesOf=value=>Buffer.byteLength(JSON.stringify(value??null))
 /**
  * The boards the stock is in, one item each: what the board did, and where
@@ -150,8 +193,10 @@ const bytesOf=value=>Buffer.byteLength(JSON.stringify(value??null))
  * way the membership is a snapshot, and the item says of when. The service
  * sends the strongest first, and every board gets an item while there is
  * room; a stock in more boards than fit also gets lines that name them all.
+ * @param room    bytes the items may take
+ * @param places  items there may be
  */
-export function boardItems(row,source,room=boardBytes) {
+export function boardItems(row,source,room=boardBytes,places=maxBoards+2) {
   if(!row?.date)return []
   const concept=row.kind==='concept', word=concept?'概念':'行业'
   const basis=concept?'同花顺概念，'+(row.asOf?'成分截至 '+row.asOf:'按当前成分'):'按当前行业分类'
@@ -194,7 +239,7 @@ export function boardItems(row,source,room=boardBytes) {
     let used=0
     return items.filter(item=>(used+=bytesOf(item))<=left)
   }
-  if(detailed.length===all.length&&fits(detailed,room).length===all.length)return detailed
+  if(detailed.length===all.length&&detailed.length<=places&&fits(detailed,room).length===all.length)return detailed
   const names=all.map(b=>b.name+'（'+[has(b.rank20,b.total)&&'第 '+b.rank20+'/'+b.total,has(b.median20)&&pct(b.median20),has(b.count)&&b.count+' 只'].filter(Boolean).join('，')+'）')
   const parts=[[]]
   for(const name of names){
@@ -205,7 +250,7 @@ export function boardItems(row,source,room=boardBytes) {
     +' 个交易日成员涨跌中位数由强到弱，最强的 '+shown+' 个另有详细条目：'
   const overview=shown=>parts.map((part,i)=>({id:'brd-all-'+row.date+(i?'-'+(i+1):''),publishedOn:row.date,
     summary:clip((i?'所属'+word+'一览（续 '+(i+1)+'，'+row.date+'）：':lead(shown))+part.join('、')+'。',1200)}))
-  const shown=fits(detailed,Math.max(0,room-bytesOf(overview(detailed.length))))
+  const shown=fits(detailed,Math.max(0,room-bytesOf(overview(detailed.length)))).slice(0,Math.max(0,places-parts.length))
   return [...overview(shown.length),...shown]
 }
 
@@ -313,9 +358,13 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       const valuation=[valuationItem(kept('valuation'),cached.kinds?.valuation?.source)].filter(Boolean)
       const flow=[moneyflowItem(kept('moneyflow'),cached.kinds?.moneyflow?.source)].filter(Boolean)
       const around=kept('context')[0], aroundSource=cached.kinds?.context?.source
-      // The boards take what the packet has left once the chart and the other kinds are in.
-      const roomLeft=Math.min(boardBytes,packetBytes-bytesOf(chart)-bytesOf([market,...valuation,...flow,...results,...notices,...news]))
-      const context=around?[marketContextItem(around,aroundSource),...boardItems(around,aroundSource,roomLeft)].filter(Boolean):[]
+      const whole=around?[marketContextItem(around,aroundSource),
+        indexItem({indices:Array.isArray(around.indices)?around.indices.filter(x=>x?.date<=asOf):[]},aroundSource)].filter(Boolean):[]
+      // The boards take what the packet has left once the chart and the other kinds are in:
+      // the bytes, and the places short of one for the note on what is missing.
+      const others=[market,...valuation,...flow,...results,...notices,...news,...whole].filter(Boolean)
+      const roomLeft=Math.min(boardBytes,packetBytes-bytesOf(chart)-bytesOf(others))
+      const context=around?[...whole,...boardItems(around,aroundSource,roomLeft,maxItems-others.length-1)]:[]
       const gaps=[]
       const why=state=>state?.code==='CLOUD_NOT_OFFERED'?'（云端暂未提供）':state?.code==='CLOUD_PLAN_REQUIRED'?'（当前套餐不含）':'（来源暂时取不到）'
       for(const [kind,list] of [['valuation',valuation],['moneyflow',flow],['context',context],['fundamentals',results],['announcements',notices],['news',news]]){

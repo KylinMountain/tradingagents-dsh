@@ -159,7 +159,7 @@ directory, and pins it to the run like an imported packet:
 | Kind | What becomes evidence | Given to |
 | --- | --- | --- |
 | Daily bars | One factual summary of the pinned chart (closes, 5/20/60-day change, moving averages, range, volume) | market, volume-price, smart-money and macro analysts |
-| Market | One line on the whole market at the research session: the share of stocks that rose, the median change, moves of 9.8% or more, and the equal-weight index over 5 and 20 sessions and against its 20-session mean | market, volume-price, smart-money and macro analysts |
+| Market | One line on the whole market at the research session: the share of stocks that rose, the median change, moves of 9.8% or more, turnover, the stocks at their price limit, and the equal-weight index over 5 and 20 sessions and against its 20-session mean; and one line on the main indices | market, volume-price, smart-money and macro analysts |
 | Boards | One item per board the stock is in, up to twenty (and lines naming them all when there are more): the board's members' median change over 5 and 20 sessions beside the market's, how many rose 9.8% or more, its place among the boards, 主力 net over 5 sessions and how much of it is one stock's, median P/E and P/B; then the stock inside the board: its return beside the other members' median, and its place by return, P/E and P/B | market, smart-money, fundamentals and macro analysts |
 | Reported results | Up to four periodic reports disclosed on or before the research date (revenue, net profit and their year-on-year change, EPS, ROE, gross margin) | fundamentals and macro analysts |
 | Announcements | Up to ten titles from the 90 days before the research date | fundamentals, news and sentiment analysts |
@@ -184,6 +184,19 @@ strongest in detail, after lines that list every concept with its rank, its
 members' median change and its size.
 Concepts with too few or too many members, and lists that are not themes
 (融资融券, 沪股通, 同花顺's own indices), are left out.
+
+The market item also states the session's turnover beside its daily mean
+over 5 and 20 sessions, how many stocks closed at the up-limit and at the
+down-limit price beside the previous session's counts, how many reached the
+up-limit and closed below it, how many of the limit-ups are in a run of two
+or of three sessions or more and the longest run, and how the previous
+session's limit-ups did that day. A second item, from `/v1/indices`, lists
+上证指数, 深证成指, 创业板指, 科创50, 沪深300, 中证500 and 中证1000: the close,
+the change that day and over 5, 20 and 60 sessions, the close against its 20
+and 60 session means and against the highest close of 60 sessions. Both are
+numbers as they were, with no word for the market's mood or state and no
+score. A service from before these columns or that endpoint leaves them out,
+and the study does not count that as a gap.
 
 They are facts for the seats to weigh: the service sends no market-state
 label and no ranking of what to prefer. Membership is a snapshot, not

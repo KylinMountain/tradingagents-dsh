@@ -45,7 +45,7 @@ const statesView=a=>a.stage==='trader'
 // What each seat is there to do, in one line. A seat is a fresh child that
 // otherwise knows only its role id.
 const seatBriefs={
-  market_analyst:'market analyst: read the price trend, moving averages, range and valuation level, set them beside the market and the boards the stock is in (concepts, or its industry) when that evidence is supplied, and say what they imply.',
+  market_analyst:'market analyst: read the price trend, moving averages, range and valuation level, set them beside the market, the main indices and the boards the stock is in (concepts, or its industry) when that evidence is supplied, state whether the stock moved with or against each of them over the same sessions, and say what they imply. That is what happened, not a forecast.',
   volume_price_analyst:'volume and price analyst: relate volume, turnover and money flow to the price moves.',
   smart_money_analyst:'money-flow analyst: read main-force and large-order net flow, how long it has lasted and whether it agrees with price.',
   fundamentals_analyst:'fundamentals analyst: growth, profitability, cash and valuation from the reported results, and announcements that change them.',
