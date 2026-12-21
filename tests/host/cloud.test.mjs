@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { barCache } from '../../src/host/bar-cache.mjs'
-import { autoEvidence } from '../../src/host/auto-evidence.mjs'
+import { autoEvidence, boardItems } from '../../src/host/auto-evidence.mjs'
 import { cloudBarProvider, cloudClient, cloudEvidence, cloudSource, cloudUrl, dailyBar, defaultCloudUrl,
   tableRows, briefRows } from '../../src/host/cloud.mjs'
 
@@ -210,23 +210,37 @@ test('market context is the market and the stock\'s boards, one row each, never 
   assert.equal(study.coverage.context,'available')
   assert.deepEqual(study.collection.find(c=>c.kind==='context'),{kind:'context',status:'ok',count:2,source:cloudSource})
 
-  // With concept members the stock has a row per concept, strongest first. Of many, the five
-  // strongest get an item of their own, and one more line names them all.
-  const concept=i=>({...bank,board_kind:'concept',board_code:'88500'+i+'.TI',board:'概念'+i,board_as_of:'20260305',brd_count:40-i,brd_total:380,
+  // With concept members the stock has a row per concept, strongest first, and each gets an item.
+  const concept=i=>({...bank,board_kind:'concept',board_code:String(885000+i)+'.TI',board:'概念'+i,board_as_of:'20260305',brd_count:40-i,brd_total:380,
     brd_rank_20d:i,brd_up_big:i===1?3:0,brd_main_net_5d:-52000,brd_main_net_top:-12000,brd_main_net_top_code:i===1?'600000.SH':'000001.SZ',
     stk_rank_count:30+i})
-  rows=[1,2,3,4,5,6,7].map(i=>line(concept(i)))
+  const upTo=n=>Array.from({length:n},(_,i)=>i+1)
+  rows=upTo(7).map(i=>line(concept(i)))
   const many=(await source.context({symbol:'600000.SH',asOf:'2026-03-09'})).rows[0]
   assert.deepEqual([many.kind,many.asOf,many.boards.length,many.boards[0].code,many.boards[0].mainTopSelf,many.boards[1].mainTopSelf],
     ['concept','2026-03-05',7,'885001.TI',true,false])
   const themed=await collect('concept')
-  assert.deepEqual(themed.items.filter(i=>i.id.startsWith('brd-')).map(i=>i.id),['brd-all-2026-03-06','brd-885001TI','brd-885002TI','brd-885003TI','brd-885004TI','brd-885005TI'])
-  assert.equal(themed.collection.find(c=>c.kind==='context').count,7)
-  assert.equal(themed.items.find(i=>i.id==='brd-all-2026-03-06').summary,'所属概念一览（同花顺概念，成分截至 2026-03-05，2026-03-06，TradingAgents Cloud）：'
-    +'该股在 7 个有统计的概念里，按近 20 个交易日成员涨跌中位数由强到弱：'
-    +[1,2,3,4,5,6,7].map(i=>'概念'+i+'（第 '+i+'/380，+2.60%，'+(40-i)+' 只）').join('、')+'。')
+  assert.deepEqual(themed.items.filter(i=>i.id.startsWith('brd-')).map(i=>i.id),upTo(7).map(i=>'brd-'+(885000+i)+'TI'))
+  assert.equal(themed.collection.find(c=>c.kind==='context').count,8)
+  // A stock in more concepts than a study has room for: the 20 strongest get an item, and lines
+  // before them name every concept. The whole packet stays inside the study's limits.
+  rows=upTo(45).map(i=>line(concept(i)))
+  const wide=await collect('wide')
+  const wideIds=wide.items.filter(i=>i.id.startsWith('brd-')).map(i=>i.id)
+  assert.deepEqual(wideIds,['brd-all-2026-03-06','brd-all-2026-03-06-2',...upTo(20).map(i=>'brd-'+(885000+i)+'TI')])
+  const [all1,all2]=wide.items.filter(i=>i.id.startsWith('brd-all-')).map(i=>i.summary)
+  assert.ok(all1.startsWith('所属概念一览（同花顺概念，成分截至 2026-03-05，2026-03-06，TradingAgents Cloud）：'
+    +'该股在 45 个有统计的概念里，按近 20 个交易日成员涨跌中位数由强到弱，最强的 20 个另有详细条目：概念1（第 1/380，+2.60%，39 只）、概念2（第 2/380，+2.60%，38 只）、'),all1)
+  assert.ok(all2.startsWith('所属概念一览（续 2，2026-03-06）：')&&all2.endsWith('概念45（第 45/380，+2.60%，-5 只）。'),all2)
+  assert.equal(upTo(45).every(i=>(all1+all2).includes('概念'+i+'（')),true)
+  assert.ok(wide.items.length<=50&&wide.items.every(i=>i.summary.length<=1200))
+  assert.ok(Buffer.byteLength(JSON.stringify({items:wide.items,chart}))<48_000)
+  // With little room left, fewer get an item; the lines still name them all.
+  const tight=boardItems((await source.context({symbol:'600000.SH',asOf:'2026-03-09'})).rows[0],cloudSource,6000).map(i=>i.id)
+  assert.deepEqual(tight.slice(0,2),['brd-all-2026-03-06','brd-all-2026-03-06-2'])
+  assert.ok(tight.length>2&&tight.length<8,String(tight.length))
   const first=themed.items.find(i=>i.id==='brd-885001TI').summary
-  assert.ok(first.startsWith('概念（概念1，同花顺概念，成分截至 2026-03-05，39 只成交，2026-03-06，TradingAgents Cloud；该股在 7 个概念里，这里详列近 20 个交易日最强的 5 个，全部见概念一览）：'
+  assert.ok(first.startsWith('概念（概念1，同花顺概念，成分截至 2026-03-05，39 只成交，2026-03-06，TradingAgents Cloud）：'
     +'当日上涨 71.43%，涨跌中位数 +0.30%，3 只涨幅不低于 9.8%；'),first)
   assert.ok(first.includes('在 380 个概念中近 5 个交易日排第 12、近 20 个交易日排第 1；'),first)
   // The concept's outflow is mostly this one stock's, and the item says so.
@@ -236,9 +250,9 @@ test('market context is the market and the stock\'s boards, one row each, never 
   // Concepts from an uploaded file carry no index code: each item still has an id of its own.
   rows=[1,2].map(i=>line({...concept(i),board_code:null}))
   assert.deepEqual((await collect('uncoded')).items.filter(i=>i.id.startsWith('brd-')).map(i=>i.id),['brd-2026-03-06-1','brd-2026-03-06-2'])
-  rows=[1,2,3,4,5,6].map(i=>line({...concept(i),board_code:null}))
+  rows=upTo(25).map(i=>line({...concept(i),board_code:null}))
   assert.deepEqual((await collect('uncoded-many')).items.filter(i=>i.id.startsWith('brd-')).map(i=>i.id),
-    ['brd-all-2026-03-06','brd-2026-03-06-1','brd-2026-03-06-2','brd-2026-03-06-3','brd-2026-03-06-4','brd-2026-03-06-5'])
+    ['brd-all-2026-03-06',...upTo(20).map(i=>'brd-2026-03-06-'+i)])
   // A stock in no summarised concept: its own row only, and one item that says so.
   rows=[line({...base,board_kind:'concept',board_as_of:'20260305'})]
   const none=await collect('none')

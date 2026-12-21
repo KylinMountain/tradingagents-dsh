@@ -106,15 +106,19 @@ export function marketContextItem(row,source) {
     summary:'市场环境（'+row.date+'，沪深 '+m.count+' 只成交'+(source?'，'+source:'')+'）：'+facts.join('；')+'。'}
 }
 
-const maxBoards=5
+// A study's evidence is at most 50 items and 48,000 bytes with its chart. The other kinds take up
+// to 27 items, so a stock's boards get 20 with details, and as many of those as the bytes allow.
+const maxBoards=20, packetBytes=44_000, boardBytes=26_000
+const bytesOf=value=>Buffer.byteLength(JSON.stringify(value??null))
 /**
  * The boards the stock is in, one item each: what the board did, and where
  * the stock stands among its members. A board is a concept (同花顺概念) when
  * the service has concept members, the stock's industry otherwise. Either
- * way the membership is a snapshot, and the item says of when. A stock in
- * more boards than get an item also gets one line that names them all.
+ * way the membership is a snapshot, and the item says of when. The service
+ * sends the strongest first, and every board gets an item while there is
+ * room; a stock in more boards than fit also gets lines that name them all.
  */
-export function boardItems(row,source) {
+export function boardItems(row,source,room=boardBytes) {
   if(!row?.date)return []
   const concept=row.kind==='concept', word=concept?'概念':'行业'
   const basis=concept?'同花顺概念，'+(row.asOf?'成分截至 '+row.asOf:'按当前成分'):'按当前行业分类'
@@ -126,16 +130,9 @@ export function boardItems(row,source) {
       summary:'行业（'+row.named+'，'+basis+'，'+row.date+'）：这个行业近期有成交的股票不足 5 只，没有行业统计和同业比较。'}]:[]
   }
   const n=sessionsOf(row), m=row.market??{}, s=row.stock??{}
-  // The service sends the strongest first. A stock in many concepts gets an item for the leading few
-  // and one line that names them all.
-  const shown=all.slice(0,maxBoards), more=all.length>shown.length
-  const among=more?'；该股在 '+all.length+' 个'+word+'里，这里详列近 '+n+' 个交易日最强的 '+shown.length+' 个，全部见'+word+'一览':''
   const against=value=>has(value)?'（全市场中位数 '+pct(value)+'）':''
   const beside=(mine,others)=>pct(mine)+(has(others)?'，其他成员中位数 '+pct(others):'')
-  const overview=more?[{id:'brd-all-'+row.date,publishedOn:row.date,
-    summary:clip('所属'+word+'一览（'+basis+'，'+row.date+(source?'，'+source:'')+'）：该股在 '+all.length+' 个有统计的'+word+'里，按近 '+n+' 个交易日成员涨跌中位数由强到弱：'
-      +all.map(b=>b.name+'（'+[has(b.rank20,b.total)&&'第 '+b.rank20+'/'+b.total,has(b.median20)&&pct(b.median20),has(b.count)&&b.count+' 只'].filter(Boolean).join('，')+'）').join('、')+'。',1200)}]:[]
-  return [...overview,...shown.map((b,i)=>{
+  const detailed=all.slice(0,maxBoards).map((b,i)=>{
     const facts=[
       has(b.upPct)&&'当日上涨 '+fixed(b.upPct)+'%'+(has(b.medianPct)?'，涨跌中位数 '+pct(b.medianPct):'')
         +(b.upBig>0?'，'+b.upBig+' 只涨幅不低于 9.8%':''),
@@ -157,8 +154,26 @@ export function boardItems(row,source) {
     ].filter(Boolean)
     // A concept from an uploaded file has no index code; its place in the list keeps the id its own.
     return {id:'brd-'+(concept?safeId(b.code??'')||row.date+'-'+(i+1):row.date),publishedOn:row.date,
-      summary:clip(word+'（'+b.name+'，'+basis+'，'+b.count+' 只成交，'+row.date+(source?'，'+source:'')+among+'）：'+facts.join('；')+'。',1200)}
-  })]
+      summary:clip(word+'（'+b.name+'，'+basis+'，'+b.count+' 只成交，'+row.date+(source?'，'+source:'')+'）：'+facts.join('；')+'。',1200)}
+  })
+  // Every board when they fit. Otherwise the strongest that do, after lines that name them all.
+  const fits=(items,left)=>{
+    let used=0
+    return items.filter(item=>(used+=bytesOf(item))<=left)
+  }
+  if(detailed.length===all.length&&fits(detailed,room).length===all.length)return detailed
+  const names=all.map(b=>b.name+'（'+[has(b.rank20,b.total)&&'第 '+b.rank20+'/'+b.total,has(b.median20)&&pct(b.median20),has(b.count)&&b.count+' 只'].filter(Boolean).join('，')+'）')
+  const parts=[[]]
+  for(const name of names){
+    if(parts.at(-1).length&&parts.at(-1).join('、').length+name.length>1000)parts.push([])
+    parts.at(-1).push(name)
+  }
+  const lead=shown=>'所属'+word+'一览（'+basis+'，'+row.date+(source?'，'+source:'')+'）：该股在 '+all.length+' 个有统计的'+word+'里，按近 '+n
+    +' 个交易日成员涨跌中位数由强到弱，最强的 '+shown+' 个另有详细条目：'
+  const overview=shown=>parts.map((part,i)=>({id:'brd-all-'+row.date+(i?'-'+(i+1):''),publishedOn:row.date,
+    summary:clip((i?'所属'+word+'一览（续 '+(i+1)+'，'+row.date+'）：':lead(shown))+part.join('、')+'。',1200)}))
+  const shown=fits(detailed,Math.max(0,room-bytesOf(overview(detailed.length))))
+  return [...overview(shown.length),...shown]
 }
 
 function resultItem(row) {
@@ -255,7 +270,9 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       const valuation=[valuationItem(kept('valuation'),cached.kinds?.valuation?.source)].filter(Boolean)
       const flow=[moneyflowItem(kept('moneyflow'),cached.kinds?.moneyflow?.source)].filter(Boolean)
       const around=kept('context')[0], aroundSource=cached.kinds?.context?.source
-      const context=around?[marketContextItem(around,aroundSource),...boardItems(around,aroundSource)].filter(Boolean):[]
+      // The boards take what the packet has left once the chart and the other kinds are in.
+      const roomLeft=Math.min(boardBytes,packetBytes-bytesOf(chart)-bytesOf([market,...valuation,...flow,...results,...notices,...news]))
+      const context=around?[marketContextItem(around,aroundSource),...boardItems(around,aroundSource,roomLeft)].filter(Boolean):[]
       const gaps=[]
       const why=state=>state?.code==='CLOUD_NOT_OFFERED'?'（云端暂未提供）':state?.code==='CLOUD_PLAN_REQUIRED'?'（当前套餐不含）':'（来源暂时取不到）'
       for(const [kind,list] of [['valuation',valuation],['moneyflow',flow],['context',context],['fundamentals',results],['announcements',notices],['news',news]]){

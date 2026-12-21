@@ -160,7 +160,7 @@ directory, and pins it to the run like an imported packet:
 | --- | --- | --- |
 | Daily bars | One factual summary of the pinned chart (closes, 5/20/60-day change, moving averages, range, volume) | market, volume-price, smart-money and macro analysts |
 | Market | One line on the whole market at the research session: the share of stocks that rose, the median change, moves of 9.8% or more, and the equal-weight index over 5 and 20 sessions and against its 20-session mean | market, volume-price, smart-money and macro analysts |
-| Boards | One item per board the stock is in, up to five (and one line naming them all when there are more): the board's members' median change over 5 and 20 sessions beside the market's, how many rose 9.8% or more, its place among the boards, 主力 net over 5 sessions and how much of it is one stock's, median P/E and P/B; then the stock inside the board: its return beside the other members' median, and its place by return, P/E and P/B | market, smart-money, fundamentals and macro analysts |
+| Boards | One item per board the stock is in, up to twenty (and lines naming them all when there are more): the board's members' median change over 5 and 20 sessions beside the market's, how many rose 9.8% or more, its place among the boards, 主力 net over 5 sessions and how much of it is one stock's, median P/E and P/B; then the stock inside the board: its return beside the other members' median, and its place by return, P/E and P/B | market, smart-money, fundamentals and macro analysts |
 | Reported results | Up to four periodic reports disclosed on or before the research date (revenue, net profit and their year-on-year change, EPS, ROE, gross margin) | fundamentals and macro analysts |
 | Announcements | Up to ten titles from the 90 days before the research date | fundamentals, news and sentiment analysts |
 | News | Up to eight items from the 30 days before the research date | news, sentiment and macro analysts |
@@ -177,9 +177,11 @@ The market and board items come from `/v1/market_context`, which answers
 with one row per board. A board is a concept (同花顺概念) when the cloud
 service holds concept members, and the stock's industry otherwise; the item
 says which. A stock sits in many concepts, a large one in a dozen or more:
-the service orders them by their 20-session strength, and the plugin gives
-the five strongest an item of their own. One more line lists every concept
-with its rank, its members' median change and its size.
+the service orders them by their 20-session strength, and every one gets an
+item of its own while the study's evidence has room (50 items and 48,000
+bytes with the chart), up to twenty. A stock in more than fit gets the
+strongest in detail, after lines that list every concept with its rank, its
+members' median change and its size.
 Concepts with too few or too many members, and lists that are not themes
 (融资融券, 沪股通, 同花顺's own indices), are left out.
 
