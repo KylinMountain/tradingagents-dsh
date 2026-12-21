@@ -142,7 +142,7 @@ protects the service; it is not a quota.
 | 403 | `DEVICE_LIMIT` | The key's account already uses its maximum number of devices. Body has `account_url`. | Stops the study and suggests 登录 / 恢复购买, which frees a device. Waits 10 minutes before asking again. |
 | 403 | `PLAN_REQUIRED` | The plan does not include this endpoint (whole-market list on `free`). | Shows the upgrade hint. |
 | 429 | `QUOTA_EXHAUSTED` | Daily units used up. Body includes `reset_at`. | Stops the study with "今天的免费数据额度已用完" and the upgrade hint. Waits 10 minutes before asking again. |
-| 429 | `RATE_LIMITED` | Too many requests. Send `Retry-After`. | Treated as temporarily unavailable. |
+| 429 | `RATE_LIMITED` | Too many requests. Send `Retry-After`. Also sent (with `Retry-After: 3600`) when one network registers too many new free devices in a day (default 20 per IP); behind a proxy the service must see the real client IP. | Treated as temporarily unavailable. |
 | 400 | `BAD_REQUEST` | Invalid parameters. | Treated as unavailable (it would be a plugin bug). |
 | 5xx | `UNAVAILABLE` | Upstream or service failure. | Studies that got nothing are refused with "云端数据服务暂时不可用"; studies that got part of it run and say what is missing. |
 
@@ -278,9 +278,13 @@ for example 重大事项), `rec_time` (optional). At most 100 rows, newest first
 Off by default, like 6.3: answer 404 with `NOT_ENABLED` until a deployment
 turns it on.
 
-Tushare `news` cannot filter by stock. The service filters it: it matches the
-stock's code or name in `title` and `content` from Tushare `news` (sources such
-as `cls`, `eastmoney`, `10jqka`) and `major_news`, and drops duplicates.
+The service does not pass on news items. It gathers public flash news and
+per-stock news, matches them to the stock (tagged stock, code or name), and
+returns **summaries it writes itself**: one or more events per day, each with a
+rewritten title and a short factual summary. Duplicates across sources are
+merged. No source names, links or original wording are returned. Items are
+kept from the day the deployment turned news on, so older research dates may
+answer `NO_DATA`.
 
 | Param | Required | Meaning |
 | --- | --- | --- |
@@ -288,9 +292,12 @@ as `cls`, `eastmoney`, `10jqka`) and `major_news`, and drops duplicates.
 | `start_date` | yes | `YYYYMMDD` (the plugin asks for 30 days) |
 | `end_date` | yes | Research date. Only items published on or before the end of that day. |
 
-Fields: `datetime` (`YYYY-MM-DD HH:MM:SS`, required), `title` (required),
-`content` (optional; the plugin keeps 240 characters), `src` (optional source
-name). At most 20 rows, newest first. Strip HTML.
+Fields: `datetime` (`YYYY-MM-DD HH:MM:SS`, the earliest item the event rests
+on, required), `title` (required), `content` (optional summary, at most about
+200 characters; the plugin keeps 240). The service sends no `src`; the plugin
+still accepts it from other deployments. At most 20 rows, newest first. Plain
+text. The first request for a stock can take several seconds while summaries
+are written; the service answers within about 12 seconds with what is ready.
 
 ### 6.5 `GET /v1/daily_basic`: valuation and turnover
 
@@ -433,7 +440,7 @@ key stays on the account until it is revoked on the account page.
 | Daily bars | Scheduled job after 16:00 on trading days: Tushare `daily` by `trade_date`, the whole market in one call. | Closed days never change. Cache them forever, keyed by `trade_date`. |
 | Results | Daily job plus on-demand fill for a stock not yet cached. | Key `(ts_code, end_date, ann_date)`. Keep every disclosure, so the no-look-ahead rule works for past research dates. |
 | Announcements | Every 2 hours (Tushare `anns_d` updates every 2 hours). | Key by `url`. |
-| News | Every 30 minutes during trading days. | Key by `(datetime, title)`. Keep 400 days. |
+| News | Public flash feeds every 5 minutes, all day; per-stock search on request (at most every 30 minutes per stock). | Raw items stay on the service, keyed by `(datetime, title)`. Daily summaries per stock are cached; today's is redone at most every 15 minutes when new items arrive. Keep 400 days. |
 | Stock list | Daily. | |
 
 Plugin side, for reference:
@@ -602,4 +609,3 @@ interface PaymentChannel {
 - Tushare `fina_indicator`: https://tushare.pro/document/2?doc_id=79
 - Tushare `income`: https://tushare.pro/document/2?doc_id=33
 - Tushare `anns_d` (updated every 2 hours, separate permission): https://tushare.pro/document/2?doc_id=176
-- Tushare `news` (no stock filter): https://tushare.pro/document/2?doc_id=143
