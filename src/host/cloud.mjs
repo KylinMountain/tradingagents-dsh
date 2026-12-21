@@ -245,17 +245,6 @@ export function cloudBarProvider(client) {
       const inRange=bars.filter(b=>b.date>=start&&b.date<=end).sort((a,b)=>a.date.localeCompare(b.date))
       return inRange.length?inRange:null
     },
-    async snapshot(signal) {
-      const rows=await client.get('/v1/daily',{trade_date:'latest'},signal)
-      const dates=new Set(rows.map(r=>r.trade_date))
-      if(dates.size!==1)throw Error('Cloud market list is not one session')
-      const date=dashed([...dates][0])
-      if(!validDay(date))throw Error('Cloud market list has no date')
-      return {date,listed:rows.length,items:rows.flatMap(r=>{
-        const bar=dailyBar(r)
-        return bar&&validBaoSymbol(r.ts_code)&&bar.volume>0?[{symbol:r.ts_code,bar}]:[]
-      })}
-    },
   }
 }
 

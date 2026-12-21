@@ -45,11 +45,7 @@ test('the cloud address must be HTTPS (or a local test service) and is off until
 
 test('Tushare-shaped daily bars, a stable device id, and the key only when given',async t=>{
   const fields=['ts_code','trade_date','open','high','low','close','vol','amount']
-  const f=await fakeCloud(t,url=>{
-    if(url.searchParams.get('trade_date')==='latest')return [200,table(fields,[
-      ['600000.SH','20260309',10,11,9,10.5,1000,1],['000001.SZ','20260309',8,8.2,7.9,8.1,500,1],['000002.SZ','20260309',7,7,7,7,0,0]])]
-    return [200,table(fields,[['600000.SH','20260306',10,11,9,10.2,100,1],['600000.SH','20260305',9,10,8.5,9.5,200,1]])]
-  })
+  const f=await fakeCloud(t,()=>[200,table(fields,[['600000.SH','20260306',10,11,9,10.2,100,1],['600000.SH','20260305',9,10,8.5,9.5,200,1]])])
   const client=cloudClient({url:f.url,directory:f.dir})
   const provider=cloudBarProvider(client)
   assert.equal(provider.source,cloudSource)
@@ -61,11 +57,9 @@ test('Tushare-shaped daily bars, a stable device id, and the key only when given
   const saved=JSON.parse(await readFile(join(f.dir,'cloud-device.json'),'utf8'))
   assert.equal(saved.deviceId,f.seen[0].device)
   const again=cloudClient({url:f.url,directory:f.dir,key:'sk-test-0123456789abcdef'})
-  const snap=await cloudBarProvider(again).snapshot()
+  await cloudBarProvider(again).fetch({symbol:'600000.SH',start:'2026-03-01',end:'2026-03-09'})
   assert.equal(f.seen[1].device,saved.deviceId,'device id survives a restart')
   assert.equal(f.seen[1].auth,'Bearer sk-test-0123456789abcdef')
-  assert.equal(snap.date,'2026-03-09')
-  assert.deepEqual(snap.items.map(i=>i.symbol),['600000.SH','000001.SZ'])
   assert.equal(client.status().state,'ok')
 })
 
@@ -88,7 +82,7 @@ test('a refused key or spent quota is reported and the cloud rests; nothing swit
   await assert.rejects(provider.fetch({symbol:'600000.SH',start:'2026-03-01',end:'2026-03-06'}),{code:'CLOUD_UNAVAILABLE'})
   assert.equal(f.seen.length,4,'an outage is asked again next time')
   mode='plan'
-  await assert.rejects(provider.snapshot(),{code:'CLOUD_PLAN_REQUIRED'})
+  await assert.rejects(provider.fetch({symbol:'600000.SH',start:'2026-03-01',end:'2026-03-06'}),{code:'CLOUD_PLAN_REQUIRED'})
   mode='none'
   assert.equal(await provider.fetch({symbol:'600000.SH',start:'2026-03-01',end:'2026-03-06'}),null)
   assert.equal(client.status().state,'ok')

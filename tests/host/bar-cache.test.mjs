@@ -109,31 +109,3 @@ test('a sameDay provider may cache today only after 16:00 Shanghai',async t=>{
   assert.equal(read.fetched,2)
 })
 
-test('a whole-market sync adds one closed day to each symbol file and keeps the rest',async t=>{
-  let snapshot={date:'2026-03-09',listed:3,items:[
-    {symbol:'600000.SH',bar:bar('2026-03-09',12)},
-    {symbol:'000001.SZ',bar:bar('2026-03-09',8)},
-    {symbol:'000002.SZ',bar:{...bar('2026-03-09'),low:99}},
-  ]}
-  const f=await fixture(t,{days:['2026-03-05','2026-03-06'],extra:{snapshot:async()=>snapshot}})
-  await f.cache.read({symbol:'600000.SH',start:'2026-03-01',end:'2026-03-06'})
-  assert.equal(f.cache.canSnapshot(),true)
-  const result=await f.cache.syncMarket()
-  assert.deepEqual(result,{ok:true,date:'2026-03-09',listed:3,saved:2,skipped:1,failed:0,complete:true})
-  const file=JSON.parse(await readFile(join(f.dir,'fixture','600000.SH.json'),'utf8'))
-  assert.deepEqual(file.bars.map(b=>b.date),['2026-03-05','2026-03-06','2026-03-09'])
-  assert.deepEqual(file.covered,[['2026-03-01','2026-03-06'],['2026-03-09','2026-03-09']])
-  // The on-demand read then only asks for the gap the sync did not cover.
-  f.calls.length=0
-  const read=await f.cache.read({symbol:'600000.SH',start:'2026-03-01',end:'2026-03-09'})
-  assert.deepEqual(f.calls,[['600000.SH','2026-03-07','2026-03-08']])
-  assert.equal(read.bars.at(-1).close,12)
-  // A session that has not closed yet is not stored.
-  snapshot={date:'2026-03-10',items:[{symbol:'600000.SH',bar:bar('2026-03-10')}]}
-  assert.deepEqual(await f.cache.syncMarket(),{ok:false,code:'MARKET_NOT_CLOSED',date:'2026-03-10'})
-  snapshot=Promise.reject(Error('down'));snapshot.catch(()=>{})
-  assert.deepEqual(await f.cache.syncMarket(),{ok:false,code:'MARKET_SOURCE_UNAVAILABLE'})
-  const plain=await fixture(t)
-  assert.equal(plain.cache.canSnapshot(),false)
-  assert.equal((await plain.cache.syncMarket()).code,'MARKET_SYNC_UNAVAILABLE')
-})

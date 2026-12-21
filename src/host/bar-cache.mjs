@@ -13,7 +13,6 @@ import { dayOf, daysBetween, shiftDay, validBaoSymbol, validDay } from './market
 //   supports(symbol)
 //   fetch({symbol,start,end},signal) -> bars | null (no trading day in range)
 //   sameDay      optional: today's bar is final once the market has closed
-//   snapshot(signal) optional: {date,items:[{symbol,bar}]} for the whole market
 // Bars are {date,open,high,low,close,volume} in date order.
 //
 // Rules: only closed days are cached (before today in Shanghai, or today after
@@ -109,7 +108,6 @@ export function barCache({directory,provider,clock=Date.now}={}) {
       await rename(temp,final)
     }finally{await unlink(temp).catch(()=>{})}
   }
-  const canSnapshot=()=>!!folder&&!!provider?.configured()&&typeof provider.snapshot==='function'
   const closed=()=>closedThrough(clock(),{sameDay:!!provider?.sameDay})
   function queue(work) {
     const task=tail.then(work)
@@ -146,19 +144,9 @@ export function barCache({directory,provider,clock=Date.now}={}) {
     return {source:provider.source,adjustment:provider.adjustment,fetched,
       bars:cached.bars.filter(bar=>bar.date>=start&&bar.date<=end),complete:complete&&!remaining.length}
   }
-  async function put(symbol,bar) {
-    const cached=await load(symbol)
-    if(!cached.bars.some(row=>row.date===bar.date)){
-      cached.bars=[...cached.bars,bar].sort((x,y)=>x.date.localeCompare(y.date)).slice(-maxBarsPerFile)
-    }
-    cached.covered=merge([...cached.covered,[bar.date,bar.date]])
-    await save(cached)
-  }
   return {
     configured:()=>!!folder&&!!provider?.configured(),
     source:folder?provider.source:null,
-    /** Whether the provider can list the whole market in one go. */
-    canSnapshot,
     /** Cached bars in [start,end], fetching only the missing closed days first. */
     read({symbol,start,end},signal) {
       if(!folder||!validDay(start)||!validDay(end)||start>end)return Promise.resolve(null)
@@ -168,33 +156,6 @@ export function barCache({directory,provider,clock=Date.now}={}) {
       // One reader at a time: the provider allows one session, and each file
       // is read, extended and replaced as a unit.
       return queue(()=>fill(symbol,start,through,signal))
-    },
-    /**
-     * Pull the whole market's latest session in one paged list and add that
-     * day to every symbol's file. Only a closed day is stored. Symbols are
-     * written in small batches so on-demand reads are never held up for long,
-     * and one bad symbol does not stop the others.
-     */
-    async syncMarket(signal) {
-      if(!canSnapshot())return {ok:false,code:'MARKET_SYNC_UNAVAILABLE'}
-      let snap
-      try{snap=await provider.snapshot(signal)}
-      catch(error){return {ok:false,code:/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'MARKET_SOURCE_UNAVAILABLE'}}
-      if(!validDay(snap?.date)||!Array.isArray(snap.items))return {ok:false,code:'MARKET_SOURCE_UNAVAILABLE'}
-      if(snap.date>closed())return {ok:false,code:'MARKET_NOT_CLOSED',date:snap.date}
-      let saved=0,skipped=0,failed=0
-      const items=snap.items
-      for(let i=0;i<items.length;i+=50){
-        if(signal?.aborted)break
-        const batch=items.slice(i,i+50)
-        await queue(async()=>{
-          for(const item of batch){
-            if(!provider.supports(item?.symbol)||!validBars([item.bar],{start:snap.date,end:snap.date})){skipped++;continue}
-            try{await put(item.symbol,item.bar);saved++}catch{failed++}
-          }
-        })
-      }
-      return {ok:true,date:snap.date,listed:snap.listed??items.length,saved,skipped,failed,complete:!signal?.aborted}
     },
   }
 }

@@ -265,13 +265,6 @@ async function stockIndex(config,data){
 export const analystIds=['market_analyst','social_media_analyst','news_analyst','fundamentals_analyst','macro_analyst','smart_money_analyst','volume_price_analyst']
 const validAnalysts=value=>Array.isArray(value)&&value.length>=1&&value.length<=analystIds.length&&
   new Set(value).size===value.length&&value.every(id=>analystIds.includes(id))
-const syncTimePattern=/^(?:1[6-9]|2[0-3]):[0-5]\d$/
-const defaultSyncTime='16:30'
-function shanghaiClock(ms){
-  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Shanghai',weekday:'short',
-    hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(ms)).map(p=>[p.type,p.value]))
-  return {day:dayOf(ms),time:parts.hour+':'+parts.minute,weekend:parts.weekday==='Sat'||parts.weekday==='Sun'}
-}
 export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
   const base=config.dataDirectory??(typeof config.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)
     ?join(config.receiptDirectory,'data'):undefined)
@@ -300,9 +293,6 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
     accountRead=clock()
     await cloud.refreshAccount?.(AbortSignal.timeout(3_000)).catch(()=>{})
   }
-  // Optional whole-market sync: off until the owner turns it on. It only warms
-  // the same per-symbol cache that on-demand reads use.
-  let running=false,stopSync
   // Owner's choice wins; then the operator's selectedAnalysts; then all seats.
   const chosenAnalysts=db=>analystIds.filter(id=>(validAnalysts(db.analysts)?db.analysts
     :validAnalysts(config.selectedAnalysts)?config.selectedAnalysts:analystIds).includes(id))
@@ -311,13 +301,10 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
   // debateRounds, then one round (two turns), the quicker default.
   const validRounds=v=>v===1||v===2
   const chosenRounds=db=>validRounds(db.debateRounds)?db.debateRounds:validRounds(config.debateRounds)?config.debateRounds:1
-  const settings=db=>({enabled:db.marketSync?.enabled===true,
-    time:typeof db.marketSync?.time==='string'&&syncTimePattern.test(db.marketSync.time)?db.marketSync.time:defaultSyncTime})
   function view(db){
     const snapshots=db.entries.map(({metadata})=>metadata).reverse()
     return {ok:true,configured,sourceConfigured,
       bars:{configured:!!bars?.configured(),source:bars?.source??null},
-      marketSync:{available:!!bars?.canSnapshot?.(),...settings(db),running,last:db.marketSyncLast??null},
       analysts:{selected:chosenAnalysts(db),all:analystIds,saved:validAnalysts(db.analysts),rounds:chosenRounds(db)},
       cloud:cloud?{enabled:true,keyed:cloud.keyed,...(cloud.ownKey?{ownKey:true}:{}),...(cloud.email?{email:cloud.email}:{}),...cloud.status(),account:cloud.account?.()??null,
         ...(upgradeUrl?{upgradeUrl}:{})}:{enabled:false},
@@ -349,13 +336,6 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
       source='operator'
     }else if(value?.action==='import'&&Object.keys(value).sort().join()==='action,packet'){
       raw=value.packet;source='import'
-    }else if(value?.action==='market_schedule'&&Object.keys(value).sort().join()==='action,enabled,time'){
-      if(typeof value.enabled!=='boolean'||typeof value.time!=='string'||!syncTimePattern.test(value.time))
-        return {ok:false,code:'INVALID_INPUT'}
-      if(value.enabled&&!bars?.canSnapshot?.())return {ok:false,code:'MARKET_SYNC_UNAVAILABLE'}
-      db.marketSync={enabled:value.enabled,time:value.time}
-      await write(db)
-      return view(db)
     }else if(['login_code','login','logout','cloud_key'].includes(value?.action)
       &&Object.keys(value).sort().join()===({login_code:'action,email',login:'action,code,email',logout:'action',cloud_key:'action,key'})[value.action]){
       if(!cloud?.configured?.())return {ok:false,code:'CLOUD_NOT_CONFIGURED'}
@@ -378,11 +358,6 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
       db.debateRounds=value.rounds
       await write(db)
       return view(db)
-    }else if(value?.action==='market_sync'&&Object.keys(value).length===1){
-      if(!bars?.canSnapshot?.())return {ok:false,code:'MARKET_SYNC_UNAVAILABLE'}
-      if(running)return {ok:false,code:'MARKET_SYNC_RUNNING'}
-      startSync('manual')
-      return view(db)
     }else return {ok:false,code:'INVALID_INPUT'}
     const packet=packetFor(source==='operator'?operatorPacket(raw):raw,{strictChart:source==='import'})
     if(!packet||(raw.chart!=null&&!packet.chart))return fail('INVALID_PACKET')
@@ -401,21 +376,6 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
     await write(db)
     return view(db)
   }
-  function startSync(trigger){
-    running=true
-    const controller=new AbortController()
-    stopSync=()=>controller.abort()
-    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(15*60_000)])
-    const done=(async()=>{
-      let result
-      try{result=await bars.syncMarket(signal)}catch{result={ok:false,code:'MARKET_SOURCE_UNAVAILABLE'}}
-      const {ok,...rest}=result
-      const last={at:new Date(clock()).toISOString(),trigger,status:ok?'done':'failed',...rest}
-      await queued(async()=>{const db=await read();db.marketSyncLast=last;await write(db)}).catch(()=>{})
-      return last
-    })().finally(()=>{running=false;stopSync=undefined})
-    return done
-  }
   function queued(work){
     const task=tail.then(work)
     tail=task.catch(()=>{})
@@ -423,22 +383,6 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
   }
   return {
     async view(){await cloud?.signedIn?.();await refreshCloud();return view(await read())},
-    /**
-     * Called about once a minute. Runs the whole-market sync at most once a
-     * Shanghai day, on weekdays, at or after the configured time. The day is
-     * claimed before the work starts, so a crash never repeats it, and a
-     * missed day is not caught up later.
-     */
-    async tick(){
-      if(!configured||running||!bars?.canSnapshot?.())return
-      const db=await read()
-      const {enabled,time}=settings(db)
-      const now=shanghaiClock(clock())
-      if(!enabled||now.weekend||now.time<time||db.marketSyncDay===now.day)return
-      await queued(async()=>{const latest=await read();latest.marketSyncDay=now.day;await write(latest)})
-      return startSync('schedule')
-    },
-    stop(){stopSync?.()},
     /** The cloud's last outcome, for telling the owner when it fell back. */
     cloudStatus(){return cloud?.status()},
     /** Analyst seats for the next study. */
@@ -1195,12 +1139,6 @@ async function body(req,max=8192) {
 export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud) {
   const data=createDataStore(config??{},bars,{evidence,cloud})
   const service=createResearchService(ctx,config,{domain,data})
-  // Only checks the owner's whole-market schedule; does nothing while it is off.
-  const tick=()=>void data.tick().catch(()=>{})
-  const timer=setInterval(tick,60_000)
-  timer.unref?.()
-  const first=setTimeout(tick,5_000)
-  first.unref?.()
   const disposeConversation=mountConversationRoute(ctx,config,service,{authorizeModel:permittedNativeModel,body,respond})
   const disposeData=ctx.webServer.register({kind:'exact',path:dataPath,auth:'required',async handler(req,res,peer){
     if(peer?.principal?.kind!=='owner')return respond(res,403,{ok:false,code:'OWNER_REQUIRED'})
@@ -1280,6 +1218,6 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud) {
       return respond(res,503,{ok:false,code:'HOST_STATE_UNAVAILABLE',retrySafe:false})
     }
   }})
-  return ()=>{clearInterval(timer);clearTimeout(first);data.stop();service.stop()
+  return ()=>{service.stop()
     disposeConversation?.();disposeData?.();disposeResolver?.();disposeRoute?.();disposeTool?.()}
 }

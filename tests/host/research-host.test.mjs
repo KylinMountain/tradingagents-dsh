@@ -559,56 +559,6 @@ test('a reservation left by a crash ends only on an authoritative missing root',
   assert.ok(order.some(row=>row[0]==='resolve'))
 })
 
-test('whole-market sync stays off until the owner sets it, runs once a weekday after its time',async t=>{
-  const dir=await mkdtemp(join(tmpdir(),'ta-market-'))
-  t.after(async()=>{const fs=await import('node:fs/promises');await fs.rm(dir,{recursive:true,force:true})})
-  const runs=[]
-  let release
-  const bars={configured:()=>true,source:'TradingAgents Cloud',canSnapshot:()=>true,
-    async syncMarket(){runs.push(1);await new Promise(r=>{release=r});return {ok:true,date:'2026-03-09',listed:5,saved:4,skipped:1,failed:0,complete:true}}}
-  // Monday 2026-03-09, 16:10 Shanghai
-  let now=Date.parse('2026-03-09T08:10:00Z')
-  const data=createDataStore({dataDirectory:dir},bars,{clock:()=>now})
-  const view=await data.view()
-  assert.deepEqual(view.marketSync,{available:true,enabled:false,time:'16:30',running:false,last:null})
-  await data.tick()
-  assert.equal(runs.length,0)
-  assert.equal((await data.change({action:'market_schedule',enabled:true,time:'15:00'})).code,'INVALID_INPUT')
-  assert.equal((await data.change({action:'market_schedule',enabled:true,time:'16:20',extra:1})).code,'INVALID_INPUT')
-  const set=await data.change({action:'market_schedule',enabled:true,time:'16:20'})
-  assert.deepEqual([set.marketSync.enabled,set.marketSync.time],[true,'16:20'])
-  await data.tick()
-  assert.equal(runs.length,0,'before its time')
-  now=Date.parse('2026-03-09T08:25:00Z')
-  const done=data.tick()
-  await new Promise(r=>setTimeout(r,20))
-  assert.equal(runs.length,1)
-  assert.equal((await data.view()).marketSync.running,true)
-  assert.equal((await data.change({action:'market_sync'})).code,'MARKET_SYNC_RUNNING')
-  release()
-  const last=await done
-  assert.equal(last.status,'done')
-  const after=await data.view()
-  assert.equal(after.marketSync.running,false)
-  assert.deepEqual({...after.marketSync.last,at:undefined},
-    {at:undefined,trigger:'schedule',status:'done',date:'2026-03-09',listed:5,saved:4,skipped:1,failed:0,complete:true})
-  await data.tick()
-  assert.equal(runs.length,1,'once per day')
-  // Saturday: no scheduled run, manual run still allowed.
-  now=Date.parse('2026-03-14T09:00:00Z')
-  await data.tick()
-  assert.equal(runs.length,1)
-  const manual=await data.change({action:'market_sync'})
-  assert.equal(manual.marketSync.running,true)
-  await new Promise(r=>setTimeout(r,20));release()
-  // Let the manual run write its result before the directory is removed.
-  for(let i=0;i<100&&(await data.view()).marketSync.running;i++)await new Promise(r=>setTimeout(r,10))
-  assert.equal((await data.view()).marketSync.last.trigger,'manual')
-  const unavailable=createDataStore({dataDirectory:dir},{configured:()=>true,source:'Imported',canSnapshot:()=>false})
-  assert.equal((await unavailable.change({action:'market_sync'})).code,'MARKET_SYNC_UNAVAILABLE')
-  assert.equal((await unavailable.change({action:'market_schedule',enabled:true,time:'17:00'})).code,'MARKET_SYNC_UNAVAILABLE')
-  assert.equal((await unavailable.view()).marketSync.available,false)
-})
 
 test('with nothing imported, a study gathers its own evidence and records what was missing',async t=>{
   const {ctx,config}=await fixture(t)

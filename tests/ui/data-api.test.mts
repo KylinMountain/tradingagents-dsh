@@ -75,18 +75,6 @@ test('chart GET reads the requested identity and reports the last actual bar dat
   await assert.rejects(createDataClient(async()=>new Response('Forbidden',{status:403})).chart('600000.SH','2026-01-08'),(error:unknown)=>error instanceof DataRefusal&&error.denied)
 })
 
-test('whole-market sync state is read strictly and its last run reads as one line',async()=>{
-  const {parseMarketSync,marketRunText}=await import('../../src/ui/data-api.ts')
-  assert.deepEqual(parseMarketSync(undefined),{available:false,enabled:false,time:'16:30',running:false,last:null})
-  assert.equal(parseMarketSync({available:true,enabled:true,time:'09:00'}).time,'16:30')
-  const view=parseMarketSync({available:true,enabled:true,time:'17:05',running:false,last:{
-    at:'2026-03-09T09:05:00Z',trigger:'schedule',status:'done',date:'2026-03-09',listed:5300,saved:5100,skipped:200,failed:0,complete:true}})
-  assert.equal(view.time,'17:05')
-  assert.equal(marketRunText(view.last!),'2026/3/9 17:05:00 · 定时同步完成：2026-03-09 收盘数据，存入 5100 只（行情源列出 5300 只，停牌或无效的跳过）。')
-  const failed=parseMarketSync({last:{at:'2026-03-09T09:05:00Z',trigger:'manual',status:'failed',code:'MARKET_SOURCE_UNAVAILABLE'}})
-  assert.match(marketRunText(failed.last!),/手动同步没有完成：云端数据服务暂时读不到/)
-  assert.equal(parseMarketSync({last:{at:'x',trigger:'manual',status:'done'}}).last,null)
-})
 
 test('analyst seats: every seat is described and limited seats say why',async()=>{
   const {analystInfo,parseAnalysts}=await import('../../src/ui/data-api.ts')

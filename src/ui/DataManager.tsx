@@ -2,7 +2,7 @@ import {Chart} from './Chart'
 import React,{useEffect,useRef,useState} from 'react'
 import {
   analystInfo, canBuy, cloudText, coverageRows, createDataClient, DataRefusal,
-  MAX_PACKET_BYTES, type DataAction, type DataView, marketRunText, type SavedChart,
+  MAX_PACKET_BYTES, type DataAction, type DataView, type SavedChart,
 } from './data-api'
 import {dataCss} from './data-css'
 const labels:Record<string,string>={market:'日线行情',fundamentals:'公司财报',news:'资讯',smart_money:'资金流',market_analyst:'日线行情',fundamentals_analyst:'公司财报',news_analyst:'资讯',smart_money_analyst:'资金流',social_media_analyst:'舆情',macro_analyst:'宏观与行业',volume_price_analyst:'量价关系'}
@@ -40,12 +40,6 @@ export function DataManager(){
     finally{if(mounted.current&&current.current===request)setLoading(false)}
   }
   useEffect(()=>{mounted.current=true;title.current?.focus();void refresh();return()=>{mounted.current=false;current.current++;readAbort.current?.abort()}},[])
-  const syncing=!!view?.marketSync.running
-  useEffect(()=>{
-    if(!syncing)return
-    const timer=setInterval(()=>{if(!lock.current)void refresh()},3000)
-    return ()=>clearInterval(timer)
-  },[syncing])
   const [pasted,setPasted]=useState('')
   const [email,setEmail]=useState(''),[code,setCode]=useState(''),[codeTo,setCodeTo]=useState(''),[resendAt,setResendAt]=useState(0),[now,setNow]=useState(Date.now())
   useEffect(()=>{if(resendAt<=now)return;const t=setTimeout(()=>setNow(Date.now()),1000);return ()=>clearTimeout(t)},[resendAt,now])
@@ -54,9 +48,6 @@ export function DataManager(){
   const [seats,setSeats]=useState<readonly string[]>([])
   const savedSeats=view?.analysts.selected.join()
   useEffect(()=>{if(view)setSeats(view.analysts.selected)},[savedSeats])
-  const [syncEnabled,setSyncEnabled]=useState(false),[syncAt,setSyncAt]=useState('16:30')
-  const syncSaved=view?.marketSync
-  useEffect(()=>{if(syncSaved){setSyncEnabled(syncSaved.enabled);setSyncAt(syncSaved.time)}},[syncSaved?.enabled,syncSaved?.time])
   async function inspectChart(){
     if(!mounted.current||lock.current||!chartSymbol.trim()||!chartDay)return
     lock.current=true;setBusy(true)
@@ -187,20 +178,6 @@ export function DataManager(){
           <span><strong>{n===1?'一轮（默认）':'两轮'}</strong><small>{n===1?'更快，适合日常':'更充分，适合重点股票'}</small></span>
         </label>)}
       </div>
-    </section>
-    <section className="data-group" data-market-sync>
-      <div className="data-heading"><h2>全市场同步（可选）</h2></div>
-      <p className="data-meta">每个交易日收盘后，从云端一次拉取沪深全部股票当天的日线，存进同一套缓存。研究时读日线就不用再等。没开就不会运行；漏掉的日子在用到时按需补齐。</p>
-      {view&&!view.marketSync.available?<p className="data-meta">云端数据服务开通后才能使用。</p>:<>
-        <form className="data-schedule" onSubmit={e=>{e.preventDefault()
-          void run(()=>({action:'market_schedule',enabled:syncEnabled,time:syncAt}),v=>v.marketSync.enabled?'已设为每个交易日 '+v.marketSync.time+' 同步全市场。':'已关闭全市场定时同步。')}}>
-          <label className="data-checkbox"><input type="checkbox" checked={syncEnabled} onChange={e=>setSyncEnabled(e.currentTarget.checked)}/>每个交易日自动同步</label>
-          <label>时间（北京时间）<input type="time" min="16:00" max="23:59" required value={syncAt} onChange={e=>setSyncAt(e.currentTarget.value)}/></label>
-          <button disabled={!available}>保存</button>
-          <button type="button" disabled={!available||syncing} onClick={()=>void run(()=>({action:'market_sync'}),()=>'已开始同步全市场，完成后这里会显示结果。')}>现在同步一次</button>
-        </form>
-        <p className="data-meta" role="status">{syncing?'正在同步全市场…':view?.marketSync.last?marketRunText(view.marketSync.last):view?.marketSync.enabled?'还没有运行过。':''}</p>
-      </>}
     </section>
     <details className="data-group data-snapshots" data-bars>
       <summary>查看日线</summary>

@@ -142,21 +142,9 @@ Daily bars are cached per stock:
 **数据管理 → 查看日线** reads the chart for one symbol and date through the same
 cache, without creating a Session, using a model or launching a run.
 
-#### Optional whole-market sync
-
-Under **数据管理 → 全市场同步** the owner can turn on a daily sync and choose a
-time between 16:00 and 23:59 Beijing time. It is off until turned on and needs
-a plan that includes the whole-market list. On weekdays at or after that time
-it pulls the latest closed session for every listed Shanghai and Shenzhen stock
-in one request, and adds that day to each stock's cache file. Suspended stocks
-are skipped, one bad row does not affect the others, and on-demand reads keep
-running between batches. It runs at most once a Shanghai day, claims the day
-before starting, and does not catch up missed days; a missing day is filled on
-demand. **现在同步一次** runs it immediately. The timer runs only while the DSH
-Web Host is open.
-
-`dataDirectoryRoot`, `baoStockPython`, `barSource` and the previous
-market-directory schedule are no longer used and are ignored if still present.
+`dataDirectoryRoot`, `baoStockPython`, `barSource`, the previous
+market-directory schedule and the whole-market sync (`marketSync` in an older
+catalog) are no longer used and are ignored if still present.
 The old owner API actions `schedule`, `fetch_baostock` and `set_directory`
 return `INVALID_INPUT`.
 
