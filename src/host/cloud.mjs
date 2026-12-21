@@ -315,6 +315,30 @@ export function cloudEvidence(client) {
         return [{date,small:net('sm'),medium:net('md'),large:net('lg'),extraLarge:net('elg'),net:num(r.net_mf_amount)}]
       }).sort((a,b)=>b.date.localeCompare(a.date)))
     },
+    /**
+     * The market, the stock's industry and the stock among its peers at the
+     * last session on or before the research date (protocol 6.8). Computed by
+     * the service; percentages in percent, 主力 net in 万元.
+     */
+    async context({symbol,asOf},signal) {
+      const rows=await client.get('/v1/market_context',{ts_code:symbol,end_date:compact(asOf)},signal,{optional:true})
+      return tag(rows.flatMap(r=>{
+        const date=dashed(r.trade_date)
+        if(!date||date>asOf||r.ts_code!==symbol)return []
+        const n=key=>num(r[key])
+        return [{date,sessions:n('sessions'),
+          market:{count:n('mkt_count'),upPct:n('mkt_up_pct'),medianPct:n('mkt_median_pct_chg'),upBig:n('mkt_up_big'),downBig:n('mkt_down_big'),
+            upPct5:n('mkt_up_pct_5d'),ret5:n('mkt_ew_ret_5d'),ret20:n('mkt_ew_ret_20d'),vsMa20:n('mkt_ew_vs_ma20'),
+            median5:n('mkt_median_ret_5d'),median20:n('mkt_median_ret_20d')},
+          industry:{name:plain(r.industry)||undefined,count:n('ind_count'),total:n('ind_total'),upPct:n('ind_up_pct'),medianPct:n('ind_median_pct_chg'),
+            median5:n('ind_median_ret_5d'),median20:n('ind_median_ret_20d'),rank5:n('ind_rank_5d'),rank20:n('ind_rank_20d'),
+            mainNet5:n('ind_main_net_5d'),mainRank:n('ind_main_net_rank_5d'),mainTotal:n('ind_main_net_total'),mainUp:n('ind_main_net_up'),mainCount:n('ind_main_net_count'),
+            peMedian:n('ind_pe_ttm_median'),peCount:n('ind_pe_count'),pbMedian:n('ind_pb_median'),pbCount:n('ind_pb_count')},
+          stock:{ret5:n('stk_ret_5d'),ret20:n('stk_ret_20d'),rank20:n('stk_rank_20d'),rankCount:n('stk_rank_count'),
+            peers5:n('peers_median_ret_5d'),peers20:n('peers_median_ret_20d'),
+            pe:n('stk_pe_ttm'),peRank:n('stk_pe_rank'),pb:n('stk_pb'),pbRank:n('stk_pb_rank')}}]
+      }).slice(0,1))
+    },
     async stocks(signal) {
       const rows=await client.get('/v1/stock_basic',{},signal)
       return rows.flatMap(r=>validBaoSymbol(r.ts_code)&&plain(r.name)?[{symbol:r.ts_code,name:plain(r.name)}]:[])

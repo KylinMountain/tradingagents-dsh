@@ -5,7 +5,7 @@ export type ActivityLine = Readonly<{
   tools?:readonly {name:string; input:string; done:boolean}[];
 }>
 
-const kindNames:Record<string,string>={market:'日线行情',valuation:'估值',moneyflow:'资金流向',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
+const kindNames:Record<string,string>={market:'日线行情',valuation:'估值',moneyflow:'资金流向',context:'市场与行业',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
 export const stanceNames:Record<string,string>={bullish:'偏多',neutral:'中性',bearish:'偏空'}
 export const disclaimer='仅为研究参考，不构成投资建议。'
 const cloudNotes:Record<string,string>={

@@ -8,10 +8,10 @@ import { dayOf, shiftDay, validBaoSymbol, validDay } from './market-days.mjs'
 // nothing is named in a "gap" item instead of stopping the study. Results are
 // cached per symbol and research date. Imported packets still win.
 //
-// Item ids carry their kind (market-, val-, flow-, fin-, notice-, news-,
-// gap-) so each analyst can be given the kinds it works with.
-const kinds=['valuation','moneyflow','fundamentals','announcements','news']
-const kindNames={market:'日线行情',valuation:'估值',moneyflow:'资金流向',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
+// Item ids carry their kind (market-, val-, flow-, mkt-, ind-, peer-, fin-,
+// notice-, news-, gap-) so each analyst can be given the kinds it works with.
+const kinds=['valuation','moneyflow','context','fundamentals','announcements','news']
+const kindNames={market:'日线行情',valuation:'估值',moneyflow:'资金流向',context:'市场与行业',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
 const freshMs=60*60_000
 const listMaxAgeMs=7*24*60*60_000
 const noticeDays=90, newsDays=30
@@ -86,6 +86,68 @@ export function moneyflowItem(rows,source) {
     summary:'资金流向（近 '+window.length+' 个交易日，'+window.at(-1).date+' 至 '+window[0].date+(source?'，'+source:'')+'）：'+facts.join('；')+'。'}
 }
 
+const has=(...values)=>values.every(Number.isFinite)
+const sessionsOf=row=>Number.isFinite(row.sessions)?row.sessions:20
+
+/** What the whole market did up to the research session. Facts only: no label, no score. */
+export function marketContextItem(row,source) {
+  const m=row?.market
+  if(!m||!has(m.count,m.upPct))return null
+  const n=sessionsOf(row)
+  const facts=[
+    '上涨 '+fixed(m.upPct)+'%'+(has(m.medianPct)?'，涨跌中位数 '+pct(m.medianPct):''),
+    has(m.upBig,m.downBig)&&'涨幅不低于 9.8% 的 '+m.upBig+' 只、跌幅不低于 9.8% 的 '+m.downBig+' 只',
+    has(m.upPct5)&&'近 5 个交易日平均上涨占比 '+fixed(m.upPct5)+'%',
+    has(m.ret5,m.ret20)&&'全市场等权指数近 5 个交易日 '+pct(m.ret5)+'、近 '+n+' 个交易日 '+pct(m.ret20)
+      +(has(m.vsMa20)?'，收盘'+(m.vsMa20>=0?'高于':'低于')+' '+n+' 日均值 '+fixed(Math.abs(m.vsMa20))+'%':''),
+    has(m.median5,m.median20)&&'个股涨跌中位数近 5 个交易日 '+pct(m.median5)+'、近 '+n+' 个交易日 '+pct(m.median20),
+  ].filter(Boolean)
+  return {id:'mkt-'+row.date,publishedOn:row.date,
+    summary:'市场环境（'+row.date+'，沪深 '+m.count+' 只成交'+(source?'，'+source:'')+'）：'+facts.join('；')+'。'}
+}
+
+/** What the stock's industry did. Membership is today's classification, and the item says so. */
+export function industryItem(row,source) {
+  const i=row?.industry, m=row?.market??{}
+  if(!i?.name)return null
+  const head='行业（'+i.name+'，按当前行业分类'
+  if(!has(i.count))return {id:'ind-'+row.date,publishedOn:row.date,
+    summary:head+'，'+row.date+'）：这个行业当日成交的股票不足 5 只，没有行业统计和同业比较。'}
+  const n=sessionsOf(row)
+  const against=value=>has(value)?'（全市场中位数 '+pct(value)+'）':''
+  const facts=[
+    has(i.upPct)&&'当日上涨 '+fixed(i.upPct)+'%'+(has(i.medianPct)?'，涨跌中位数 '+pct(i.medianPct):''),
+    has(i.median5)&&'成员涨跌中位数近 5 个交易日 '+pct(i.median5)+against(m.median5),
+    has(i.median20)&&'近 '+n+' 个交易日 '+pct(i.median20)+against(m.median20),
+    has(i.rank5,i.rank20,i.total)&&'在 '+i.total+' 个行业中近 5 个交易日排第 '+i.rank5+'、近 '+n+' 个交易日排第 '+i.rank20,
+    has(i.mainNet5)&&'近 5 个交易日主力净流入合计 '+signedWan(i.mainNet5)
+      +(has(i.mainRank,i.mainTotal)?'，在 '+i.mainTotal+' 个行业中排第 '+i.mainRank:'')
+      +(has(i.mainUp,i.mainCount)?'，'+i.mainCount+' 只中 '+i.mainUp+' 只净流入':''),
+    has(i.peMedian)&&'市盈率 TTM 中位数 '+fixed(i.peMedian)+(has(i.peCount)?'（'+i.peCount+' 只为正）':''),
+    has(i.pbMedian)&&'市净率中位数 '+fixed(i.pbMedian),
+  ].filter(Boolean)
+  return {id:'ind-'+row.date,publishedOn:row.date,
+    summary:head+'，'+i.count+' 只成交，'+row.date+(source?'，'+source:'')+'）：'+facts.join('；')+'。'}
+}
+
+/** Where the stock stands among the members of its industry. */
+export function peerItem(row,source) {
+  const i=row?.industry, s=row?.stock
+  if(!i?.name||!s||!has(i.count))return null
+  const n=sessionsOf(row)
+  const beside=(mine,others)=>pct(mine)+(has(others)?'，同行业其他股票中位数 '+pct(others):'')
+  const facts=[
+    has(s.ret5)&&'本股近 5 个交易日 '+beside(s.ret5,s.peers5),
+    has(s.ret20)&&'近 '+n+' 个交易日 '+beside(s.ret20,s.peers20),
+    has(s.rank20,s.rankCount)&&'近 '+n+' 个交易日涨幅在行业 '+s.rankCount+' 只中排第 '+s.rank20,
+    has(s.pe,s.peRank,i.peCount)&&'市盈率 TTM '+fixed(s.pe)+'，在行业 '+i.peCount+' 只中由低到高排第 '+s.peRank,
+    has(s.pb,s.pbRank,i.pbCount)&&'市净率 '+fixed(s.pb)+'，在行业 '+i.pbCount+' 只中由低到高排第 '+s.pbRank,
+  ].filter(Boolean)
+  if(!facts.length)return null
+  return {id:'peer-'+row.date,publishedOn:row.date,
+    summary:'同业比较（'+i.name+'，按当前行业分类，'+row.date+(source?'，'+source:'')+'）：'+facts.join('；')+'。'}
+}
+
 function resultItem(row) {
   const label=row.period.endsWith('-03-31')?'一季报':row.period.endsWith('-06-30')?'半年报':row.period.endsWith('-09-30')?'三季报':row.period.endsWith('-12-31')?'年报':'报告'
   const facts=[
@@ -120,16 +182,19 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       await rename(temp,path)
     }finally{await unlink(temp).catch(()=>{})}
   }
+  // A source that has no market context is not asked for one, and none is missed.
+  const offered=kinds.filter(kind=>kind!=='context'||typeof source?.context==='function')
   async function fetchKinds({symbol,asOf},signal,onStep) {
     const out={}
     const jobs={
       valuation:()=>source.valuation({symbol,asOf},signal),
       moneyflow:()=>source.moneyflow({symbol,asOf},signal),
+      context:()=>source.context({symbol,asOf},signal),
       fundamentals:()=>source.results({symbol,asOf},signal),
       announcements:()=>source.notices({symbol,asOf,days:noticeDays},signal),
       news:()=>source.news({symbol,asOf},signal),
     }
-    for(const kind of kinds){
+    for(const kind of offered){
       try{
         const value=await jobs[kind]()
         // A source may say which provider answered (cloud or public fallback).
@@ -153,7 +218,7 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       const path=join(root,symbol,asOf+'.json')
       const today=dayOf(clock())
       let cached=await readCache(path)
-      const complete=cached&&kinds.every(kind=>cached.kinds?.[kind]?.ok)
+      const complete=cached&&offered.every(kind=>cached.kinds?.[kind]?.ok)
       const fresh=cached&&clock()-Date.parse(cached.fetchedAt)<freshMs
       if(!cached||cached.version!==1||!(fresh||complete&&asOf<today)){
         if(!source.configured())cached={kinds:{}}
@@ -176,9 +241,12 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       const kept=kind=>(cached.kinds?.[kind]?.rows??[]).filter(r=>r.date<=asOf)
       const valuation=[valuationItem(kept('valuation'),cached.kinds?.valuation?.source)].filter(Boolean)
       const flow=[moneyflowItem(kept('moneyflow'),cached.kinds?.moneyflow?.source)].filter(Boolean)
+      const around=kept('context')[0], aroundSource=cached.kinds?.context?.source
+      const context=around?[marketContextItem(around,aroundSource),industryItem(around,aroundSource),peerItem(around,aroundSource)].filter(Boolean):[]
       const gaps=[]
       const why=state=>state?.code==='CLOUD_NOT_OFFERED'?'（云端暂未提供）':state?.code==='CLOUD_PLAN_REQUIRED'?'（当前套餐不含）':'（来源暂时取不到）'
-      for(const [kind,list] of [['valuation',valuation],['moneyflow',flow],['fundamentals',results],['announcements',notices],['news',news]]){
+      for(const [kind,list] of [['valuation',valuation],['moneyflow',flow],['context',context],['fundamentals',results],['announcements',notices],['news',news]]){
+        if(!offered.includes(kind))continue
         const state=cached.kinds?.[kind]
         items.push(...list)
         coverage[kind]=list.length?'available':'missing'
@@ -213,11 +281,11 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
 
 /** Evidence ids routed to each analyst by kind; other roles see everything. */
 const routes={
-  market_analyst:['market','val'],volume_price_analyst:['market','flow'],smart_money_analyst:['flow','market'],
-  fundamentals_analyst:['fin','val','notice'],news_analyst:['news','notice'],social_media_analyst:['news','notice'],
-  macro_analyst:['news','market','fin','val'],
+  market_analyst:['market','val','mkt','ind','peer'],volume_price_analyst:['market','flow','mkt'],smart_money_analyst:['flow','market','mkt','ind'],
+  fundamentals_analyst:['fin','val','notice','ind','peer'],news_analyst:['news','notice'],social_media_analyst:['news','notice'],
+  macro_analyst:['mkt','ind','peer','news','market','fin','val'],
 }
-const kindOf=id=>/^(market|val|flow|fin|notice|news|gap)-/.exec(id)?.[1]
+const kindOf=id=>/^(market|val|flow|mkt|ind|peer|fin|notice|news|gap)-/.exec(id)?.[1]
 export function evidenceFor(role,evidence) {
   // Only auto-gathered evidence has kinds; imported packets go to everyone.
   if(!Object.hasOwn(routes,role)||!evidence.every(item=>kindOf(item.id)))return evidence

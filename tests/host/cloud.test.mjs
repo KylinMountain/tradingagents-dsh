@@ -105,7 +105,7 @@ test('a refused key or spent quota is reported and the cloud rests; nothing swit
   const got=await evidence.collect({symbol:'600000.SH',asOf:'2026-03-09',chart})
   assert.deepEqual(got.collection.map(c=>[c.kind,c.status,c.source]),
     [['market','ok',cloudSource],['valuation','unavailable',cloudSource],['moneyflow','unavailable',cloudSource],
-      ['fundamentals','unavailable',cloudSource],['announcements','unavailable',cloudSource],['news','unavailable',cloudSource]])
+      ['context','unavailable',cloudSource],['fundamentals','unavailable',cloudSource],['announcements','unavailable',cloudSource],['news','unavailable',cloudSource]])
 })
 
 test('valuation and money flow follow Tushare daily_basic and moneyflow; an endpoint not offered yet is a gap, not an outage',async t=>{
@@ -159,8 +159,69 @@ test('announcements and news turned off on the service are a named gap; the stud
   const got=await autoEvidence({directory:f.dir,source}).collect({symbol:'600000.SH',asOf:'2026-03-09',chart})
   assert.ok(got.items.some(i=>i.id==='fin-2025-09-30'))
   assert.match(got.items.at(-1).summary,/公司公告（云端暂未提供）、新闻（云端暂未提供）/)
-  assert.deepEqual(got.coverage,{market:'available',valuation:'missing',moneyflow:'missing',fundamentals:'available',announcements:'missing',news:'missing'})
+  assert.deepEqual(got.coverage,{market:'available',valuation:'missing',moneyflow:'missing',context:'missing',fundamentals:'available',announcements:'missing',news:'missing'})
   assert.equal(client.status().state,'ok')
+})
+
+test('market context is one computed row: the market, the industry and the peers, never past the research date',async t=>{
+  const fields=['ts_code','trade_date','sessions','mkt_count','mkt_up_pct','mkt_median_pct_chg','mkt_up_big','mkt_down_big','mkt_up_pct_5d',
+    'mkt_ew_ret_5d','mkt_ew_ret_20d','mkt_ew_vs_ma20','mkt_median_ret_5d','mkt_median_ret_20d','industry','ind_count','ind_total','ind_up_pct',
+    'ind_median_pct_chg','ind_median_ret_5d','ind_median_ret_20d','ind_rank_5d','ind_rank_20d','ind_main_net_5d','ind_main_net_rank_5d',
+    'ind_main_net_total','ind_main_net_up','ind_main_net_count','ind_pe_ttm_median','ind_pe_count','ind_pb_median','ind_pb_count',
+    'stk_ret_5d','stk_ret_20d','stk_rank_20d','stk_rank_count','peers_median_ret_5d','peers_median_ret_20d','stk_pe_ttm','stk_pe_rank','stk_pb','stk_pb_rank']
+  const full=['600000.SH','20260306',20,5123,62.31,0.45,54,3,51.2,1.23,-2.1,0.85,0.9,-3.4,'银行',42,110,71.43,0.3,1.8,2.6,12,40,
+    32000,9,108,25,42,5.6,40,0.62,42,2.5,6.1,7,42,1.6,2.2,6.9,30,0.71,33]
+  let row=full, offered=true
+  const f=await fakeCloud(t,url=>url.pathname!=='/v1/market_context'?[404,{code:'NO_DATA'}]:offered?[200,table(fields,[row])]:[404,{code:'NOT_FOUND'}])
+  const client=cloudClient({url:f.url,directory:f.dir})
+  const source=cloudEvidence(client)
+  const got=await source.context({symbol:'600000.SH',asOf:'2026-03-09'})
+  assert.deepEqual(f.seen.at(-1).params,{ts_code:'600000.SH',end_date:'20260309'})
+  assert.equal(got.source,cloudSource)
+  assert.deepEqual(got.rows,[{date:'2026-03-06',sessions:20,
+    market:{count:5123,upPct:62.31,medianPct:0.45,upBig:54,downBig:3,upPct5:51.2,ret5:1.23,ret20:-2.1,vsMa20:0.85,median5:0.9,median20:-3.4},
+    industry:{name:'银行',count:42,total:110,upPct:71.43,medianPct:0.3,median5:1.8,median20:2.6,rank5:12,rank20:40,
+      mainNet5:32000,mainRank:9,mainTotal:108,mainUp:25,mainCount:42,peMedian:5.6,peCount:40,pbMedian:0.62,pbCount:42},
+    stock:{ret5:2.5,ret20:6.1,rank20:7,rankCount:42,peers5:1.6,peers20:2.2,pe:6.9,peRank:30,pb:0.71,pbRank:33}}])
+  const chart={source:cloudSource,adjustment:'unadjusted',bars:[{date:'2026-03-05',open:1,high:1,low:1,close:1,volume:1},{date:'2026-03-06',open:1,high:1,low:1,close:1,volume:1}]}
+  const study=await autoEvidence({directory:f.dir,source}).collect({symbol:'600000.SH',asOf:'2026-03-09',chart})
+  const item=id=>study.items.find(i=>i.id===id)?.summary
+  assert.equal(item('mkt-2026-03-06'),'市场环境（2026-03-06，沪深 5123 只成交，TradingAgents Cloud）：上涨 62.31%，涨跌中位数 +0.45%；'
+    +'涨幅不低于 9.8% 的 54 只、跌幅不低于 9.8% 的 3 只；近 5 个交易日平均上涨占比 51.20%；'
+    +'全市场等权指数近 5 个交易日 +1.23%、近 20 个交易日 -2.10%，收盘高于 20 日均值 0.85%；个股涨跌中位数近 5 个交易日 +0.90%、近 20 个交易日 -3.40%。')
+  assert.equal(item('ind-2026-03-06'),'行业（银行，按当前行业分类，42 只成交，2026-03-06，TradingAgents Cloud）：当日上涨 71.43%，涨跌中位数 +0.30%；'
+    +'成员涨跌中位数近 5 个交易日 +1.80%（全市场中位数 +0.90%）；近 20 个交易日 +2.60%（全市场中位数 -3.40%）；'
+    +'在 110 个行业中近 5 个交易日排第 12、近 20 个交易日排第 40；近 5 个交易日主力净流入合计 +3.20 亿元，在 108 个行业中排第 9，42 只中 25 只净流入；'
+    +'市盈率 TTM 中位数 5.60（40 只为正）；市净率中位数 0.62。')
+  assert.equal(item('peer-2026-03-06'),'同业比较（银行，按当前行业分类，2026-03-06，TradingAgents Cloud）：本股近 5 个交易日 +2.50%，同行业其他股票中位数 +1.60%；'
+    +'近 20 个交易日 +6.10%，同行业其他股票中位数 +2.20%；近 20 个交易日涨幅在行业 42 只中排第 7；'
+    +'市盈率 TTM 6.90，在行业 40 只中由低到高排第 30；市净率 0.71，在行业 42 只中由低到高排第 33。')
+  assert.equal(study.coverage.context,'available')
+  assert.deepEqual(study.collection.find(c=>c.kind==='context'),{kind:'context',status:'ok',count:3,source:cloudSource})
+  // A row for a later session or another stock is dropped.
+  row=full.with(1,'20260310')
+  assert.deepEqual((await source.context({symbol:'600000.SH',asOf:'2026-03-09'})).rows,[])
+  row=full.with(0,'600001.SH')
+  assert.deepEqual((await source.context({symbol:'600000.SH',asOf:'2026-03-09'})).rows,[])
+  // An industry too small to summarise is named, and nothing is said about peers.
+  row=full.map((v,i)=>i>14?null:v)
+  const small=await autoEvidence({directory:join(f.dir,'small'),source}).collect({symbol:'600000.SH',asOf:'2026-03-09',chart})
+  assert.equal(small.items.find(i=>i.id==='ind-2026-03-06').summary,'行业（银行，按当前行业分类，2026-03-06）：这个行业当日成交的股票不足 5 只，没有行业统计和同业比较。')
+  assert.ok(!small.items.some(i=>i.id.startsWith('peer-')))
+  assert.ok(small.items.some(i=>i.id==='mkt-2026-03-06'))
+  // Without money flow and valuation the price facts still stand.
+  row=full.map((v,i)=>fields[i].includes('main_net')||/_p[eb]_/.test(fields[i])?null:v)
+  const bare=await autoEvidence({directory:join(f.dir,'bare'),source}).collect({symbol:'600000.SH',asOf:'2026-03-09',chart})
+  const industry=bare.items.find(i=>i.id==='ind-2026-03-06').summary
+  assert.match(industry,/近 20 个交易日排第 40。$/)
+  assert.doesNotMatch(industry,/主力|市盈率|市净率/)
+  assert.doesNotMatch(bare.items.find(i=>i.id==='peer-2026-03-06').summary,/市盈率|市净率/)
+  // A service from before the endpoint: a named gap, and the service is not marked down.
+  offered=false
+  await assert.rejects(source.context({symbol:'600000.SH',asOf:'2026-03-09'}),{code:'CLOUD_NOT_OFFERED'})
+  const old=await autoEvidence({directory:join(f.dir,'old'),source}).collect({symbol:'600000.SH',asOf:'2026-03-09',chart})
+  assert.match(old.items.at(-1).summary,/市场与行业（云端暂未提供）/)
+  assert.notEqual(client.status().code,'CLOUD_UNAVAILABLE')
 })
 
 test('cloud evidence follows Tushare fields and never looks past the research date',async t=>{

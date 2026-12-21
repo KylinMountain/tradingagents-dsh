@@ -159,6 +159,9 @@ directory, and pins it to the run like an imported packet:
 | Kind | What becomes evidence | Given to |
 | --- | --- | --- |
 | Daily bars | One factual summary of the pinned chart (closes, 5/20/60-day change, moving averages, range, volume) | market, volume-price, smart-money and macro analysts |
+| Market | One line on the whole market at the research session: the share of stocks that rose, the median change, moves of 9.8% or more, and the equal-weight index over 5 and 20 sessions and against its 20-session mean | market, volume-price, smart-money and macro analysts |
+| Industry | One line on the stock's industry: members' median change over 5 and 20 sessions beside the market's, its place among the industries, 主力 net over 5 sessions, median P/E and P/B | market, smart-money, fundamentals and macro analysts |
+| Peers | One line on the stock among its industry's members: its 5 and 20-session return beside the others' median, its place by return, P/E and P/B | market, fundamentals and macro analysts |
 | Reported results | Up to four periodic reports disclosed on or before the research date (revenue, net profit and their year-on-year change, EPS, ROE, gross margin) | fundamentals and macro analysts |
 | Announcements | Up to ten titles from the 90 days before the research date | fundamentals, news and sentiment analysts |
 | News | Up to eight items from the 30 days before the research date | news, sentiment and macro analysts |
@@ -171,8 +174,16 @@ shows each kind as it was gathered. If nothing at all can be gathered, no
 study starts. A cached result for a past date is reused once every kind was
 fetched; otherwise it is fetched again after an hour.
 
-They come from the cloud service's `/v1/fina_indicator`, `/v1/anns` and
-`/v1/news` endpoints. Stock names for matching questions come from its
+The market, industry and peers lines come from one computed row,
+`/v1/market_context`. They are facts for the seats to weigh: the service
+sends no market-state label and no ranking of what to prefer. Industry
+membership is today's classification, because the source keeps no history of
+it, and both lines say so; prices, money flow and valuation are the window's
+own. An industry with fewer than five traded members is named without
+figures. A service from before the endpoint gives a named gap.
+
+The rest come from the cloud service's `/v1/daily_basic`, `/v1/moneyflow`,
+`/v1/fina_indicator`, `/v1/anns` and `/v1/news` endpoints. Stock names for matching questions come from its
 `/v1/stock_basic` list and are refreshed in the background weekly; a bare
 six-digit code always works. Set `autoEvidence` to `false` on the
 `tradingagents-terminal` row to require imported packets as before.
@@ -256,11 +267,11 @@ shown to the owner only and never sent to the models.
 
 Under **数据管理 → 分析师** the owner ticks which of the seven analyst seats the
 next study uses: 市场走势, 量价关系, 基本面, 新闻, 舆情, 资金动向 and 宏观与行业.
-All are on by default and at least one must stay on. Each seat shows which kinds
-of automatic evidence it receives. 资金动向 (no fund-flow source), 舆情 (no
-forum or social-media source) and 宏观与行业 (no dedicated macro or industry
-data) are greyed with the reason but can still be ticked; their conclusions
-rest more on inference. The choice is saved in the private data catalog and
+Five are on by default (舆情 and 宏观与行业 start off) and at least one must stay on. Each seat shows which kinds
+of automatic evidence it receives. 舆情 (no forum or social-media source) and
+宏观与行业 (market and industry statistics, but no rates or policy data) are
+greyed with the reason but can still be ticked; their conclusions rest more
+on inference. The choice is saved in the private data catalog and
 fixes the roster when a study is admitted; studies already admitted keep
 theirs. An operator may set a default with `selectedAnalysts` (an array of seat
 ids) on the `tradingagents-terminal` row; the owner's saved choice wins over
