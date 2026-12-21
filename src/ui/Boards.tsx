@@ -51,7 +51,7 @@ export function Boards({ask}:{ask?:(text:string)=>void}){
       {note&&<p role="status" className="watch-note">{note}</p>}
       {members===undefined?!note&&<p role="status">正在读取成员…</p>:!members?<p className="muted">这个板块今天没有统计。</p>:<>
         <p className="muted brief-note">{basisNote(members)}这个{word}当日成交 {members.members.length} 只，按近 {members.sessions??20} 个交易日涨幅排列。这是已发生行情的统计，不是买卖建议。</p>
-        <div className="board-table" role="table" aria-label={picked+' 成员'}>
+        <div className="board-table" role="table" data-members aria-label={picked+' 成员'}>
           <div role="row" className="board-head"><span role="columnheader">股票</span><span role="columnheader">当日</span>
             <span role="columnheader">5 日</span><span role="columnheader">{members.sessions??20} 日</span><span role="columnheader">主力 5 日</span></div>
           {members.members.map(m=><div role="row" className="board-member" key={m.symbol} data-symbol={m.symbol}>

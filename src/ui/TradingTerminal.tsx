@@ -11,6 +11,13 @@ import type {TerminalHost} from './terminal-model'
 
 export type * from './terminal-model'
 
+// The terminal's views. The conversation is one of them and stays mounted behind the others,
+// so a study goes on and the reader's place is kept; the rest are pages with the whole width.
+type Page='watchlist'|'boards'|'briefs'|'history'
+type View='chat'|Page|'settings'
+const views:readonly {id:'chat'|Page;name:string}[]=[
+  {id:'chat',name:'研究'},{id:'watchlist',name:'自选股'},{id:'boards',name:'板块'},{id:'briefs',name:'今日资讯'},{id:'history',name:'历史研究'}]
+
 const examples=['分析一下贵州茅台 600519','宁德时代 300750 的基本面怎么样','平安银行 000001 最近有什么风险']
 
 function TurnView({host,turn,rail,open,fresh,onRetry,onAbandon,preview}:{
@@ -48,7 +55,7 @@ function TurnView({host,turn,rail,open,fresh,onRetry,onAbandon,preview}:{
 export function TradingTerminal({host}: {host?:TerminalHost}) {
   const {rows,ready,error,send,refresh,forbidden,preview}=useConversation(host)
   const [question,setQuestion]=useState('')
-  const [showData,setShowData]=useState(false)
+  const [view,setView]=useState<View>('chat')
   const [rail,setRail]=useState<Detail|null>(null)
   const [narrow,setNarrow]=useState(false)
   const [theme,setTheme]=useState<string|undefined>()
@@ -56,8 +63,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
   const [completed,setCompleted]=useState<Turn>()
   const activeTurns=useRef(new Set<string>())
   const shell=useRef<HTMLDivElement>(null)
-  const dataHeader=useRef<HTMLButtonElement>(null), dataReturn=useRef<HTMLButtonElement>(null)
-  const dataOpener=useRef<HTMLButtonElement|null>(null), railOpener=useRef<HTMLButtonElement|null>(null)
+  const railOpener=useRef<HTMLButtonElement|null>(null)
   const composer=useRef<HTMLTextAreaElement>(null), composing=useRef(false)
   const transcript=useRef<HTMLDivElement>(null), body=useRef<HTMLDivElement>(null)
   const sticky=useRef(true), lastScroll=useRef<ReturnType<typeof scrollPosition>|null>(null)
@@ -95,19 +101,18 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     railOpener.current=trigger
     setRail(detail)
   }
-  function openData(trigger:HTMLButtonElement){
-    dataOpener.current=trigger;setShowData(true)
+  // Without access only the conversation and the settings are there to show.
+  const shown:View=forbidden&&view!=='settings'?'chat':view
+  const away=shown!=='chat'
+  function backToChat(){
+    setView('chat')
+    window.requestAnimationFrame(()=>composer.current?.focus({preventScroll:true}))
   }
-  function closeData(){
-    setShowData(false)
-    window.requestAnimationFrame(()=>{const entry=dataOpener.current;(entry?.isConnected?entry:dataHeader.current)?.focus()})
-  }
-  useEffect(()=>{if(showData)dataReturn.current?.focus()},[showData])
 
   // Only follow live updates if the reader has not scrolled up to study an earlier report.
   useLayoutEffect(()=>{
     const node=transcript.current
-    if(!node||!body.current||showData)return
+    if(!node||!body.current||away)return
     function adjust(){
       if(!node?.clientHeight)return
       const previous=expanded.current
@@ -122,7 +127,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     const resize=new ResizeObserver(adjust)
     resize.observe(body.current);resize.observe(node);adjust()
     return ()=>resize.disconnect()
-  },[showData])
+  },[away])
   function submit(event:React.FormEvent<HTMLFormElement>){
     event.preventDefault()
     const text=composer.current?.value.trim()
@@ -159,30 +164,31 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
   const queueHint=waiting?'正在确认研究进度，可以继续提问':active?'研究进行中，可以继续提问':
     starting?'正在准备研究，可以继续提问':queued>0?'等前一项研究结束后开始':null
   return <div className="ta-terminal" ref={shell} data-theme={theme} data-narrow={narrow} onKeyDown={event=>{
-    if(!showData||event.key!=='Escape'||event.defaultPrevented||event.nativeEvent.isComposing)return
+    if(shown!=='settings'||event.key!=='Escape'||event.defaultPrevented||event.nativeEvent.isComposing)return
     const target=event.target
     if(!(target instanceof HTMLElement)||!event.currentTarget.contains(target)||
       target.closest('dialog,[role="dialog"],[role="alertdialog"],[popover],select,input,textarea,[contenteditable="true"]'))return
-    event.preventDefault();event.stopPropagation();closeData()
+    event.preventDefault();event.stopPropagation();backToChat()
   }}>
     <style>{terminalCss}</style>
-    <header className="command-bar" inert={!showData&&narrow&&!!rail}>
+    <header className="command-bar" inert={!away&&narrow&&!!rail}>
       <b className="mark" aria-hidden="true">↗</b><strong>TradingAgents</strong>
-      <span className="muted">{showData?'设置':'投研对话'}</span>
-      {showData?<button type="button" ref={dataReturn} className="history-toggle" onClick={closeData}>‹ 返回对话</button>:<>
-        <button type="button" disabled={!host||forbidden} className="history-toggle" aria-expanded={rail?.kind==='history'}
-          onClick={e=>rail?.kind==='history'?closeRail():open({kind:'history'},e.currentTarget)}>历史研究</button>
-        <button type="button" disabled={!host||forbidden} className="history-toggle" aria-expanded={rail?.kind==='watchlist'}
-          onClick={e=>rail?.kind==='watchlist'?closeRail():open({kind:'watchlist'},e.currentTarget)}>自选股</button>
-        <button type="button" disabled={!host||forbidden} className="history-toggle" aria-expanded={rail?.kind==='boards'}
-          onClick={e=>rail?.kind==='boards'?closeRail():open({kind:'boards'},e.currentTarget)}>板块</button>
-        <button type="button" disabled={!host||forbidden} className="history-toggle" aria-expanded={rail?.kind==='briefs'}
-          onClick={e=>rail?.kind==='briefs'?closeRail():open({kind:'briefs'},e.currentTarget)}>今日资讯</button>
-        <button type="button" ref={dataHeader} onClick={e=>openData(e.currentTarget)}>设置</button>
-      </>}
+      <nav className="views" aria-label="功能">
+        {views.map(item=><button type="button" key={item.id} data-view={item.id} aria-current={shown===item.id?'page':undefined}
+          disabled={item.id!=='chat'&&(!host||forbidden)} onClick={()=>setView(item.id)}>{item.name}</button>)}
+      </nav>
+      <button type="button" className="settings" data-view="settings" aria-current={shown==='settings'?'page':undefined}
+        onClick={()=>setView('settings')}>设置</button>
     </header>
-    {showData&&<DataManager/>}
-    <div className="workspace" data-rail={!!rail} hidden={showData}>
+    {shown==='settings'&&<DataManager/>}
+    {host&&shown!=='chat'&&shown!=='settings'&&<DetailRail key={shown} page host={host} detail={{kind:shown}} close={backToChat} narrow={false}
+      ask={text=>{
+        // A study asked for from a page is a message like any other, and the conversation is where it is answered.
+        if(!send(text))return
+        if(transcript.current)setFollowing(transcript.current,true)
+        setView('chat')
+      }}/>}
+    <div className="workspace" data-rail={!!rail} hidden={away}>
       <main className="chat" inert={narrow&&!!rail}>
         <div className="timeline" ref={transcript} tabIndex={0} role="region" aria-label="研究对话记录" onScroll={e=>{
           const node=e.currentTarget
@@ -246,13 +252,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
           <p className="footer">仅为研究参考，不构成投资建议，也不会替你下单。</p>
         </div></div>
       </main>
-      {host&&rail&&!forbidden&&!showData&&<DetailRail key={JSON.stringify(rail)} host={host} detail={rail} close={closeRail} narrow={narrow}
-        ask={text=>{
-          // A study asked for from the watchlist is a message like any other; on a narrow window the list gives way to it.
-          if(!send(text))return
-          if(transcript.current)setFollowing(transcript.current,true)
-          if(narrow)closeRail()
-        }}/>}
+      {host&&rail&&!forbidden&&!away&&<DetailRail key={JSON.stringify(rail)} host={host} detail={rail} close={closeRail} narrow={narrow}/>}
     </div>
   </div>
 }
