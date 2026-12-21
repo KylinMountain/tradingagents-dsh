@@ -253,6 +253,48 @@ out itself (a difference, a ratio) is not in the evidence and is marked too.
 It does not check the direction of a change stated in words, and it is worked
 out on each read from the pinned evidence, so nothing about it is stored.
 
+### Watchlist
+
+**自选股** in the header opens the owner's list of watched stocks, up to 30,
+stored as `watchlist.json` in the private data directory. A stock is added by
+name or code; a text that names several stocks is asked back.
+
+Each stock shows its last finished study (research date, stance, and 快速研究
+when nothing reviewed it) and one line on where it stands:
+
+| Line | Meaning |
+| --- | --- |
+| 还没研究过 | No finished study of the stock yet. |
+| 还没检查 | A study exists; nothing has been compared with it since. |
+| 有 N 条新资料 | The last check found N reports, announcements or news items newer than the study. They are listed under the stock. |
+| 没有新资料 | The last check found none. A kind that could not be fetched is named beside it, because something new may be hiding there. |
+| 今天的数据额度用完了… and the like | The check could not gather; the reason is the data service's. |
+| 正在研究 | A study of the stock is queued or running. |
+
+**检查变化** (one stock) and **检查全部变化** gather the day's evidence for the
+stock exactly as a new study would, and compare it with the last finished
+study:
+
+- An item counts as new when it was published after that study's research
+  date, or on it without the study having had it. Only reports,
+  announcements and news count; prices, valuation and money flow change every
+  day and are not "news".
+- The price line gives the change in close from the study's research date
+  (the session on or before it) to the latest session, and the sessions
+  between.
+- A check costs what gathering costs: one data unit per stock per day, shared
+  with a study of the same stock that day, which then reuses what was
+  gathered.
+- A check starts no study and states no view. **更新研究** sends an ordinary
+  message to the conversation ("更新研究 贵州茅台 600519，上次研究截至 …"), which
+  queues a study like any other request.
+- A check belongs to the study it was compared with. When a newer study of
+  the stock finishes, the old check is dropped.
+
+The list is served on the data route to the owner only: `GET ?watchlist=1`,
+and `POST` with `{"action":"watch","symbol"|"query"}`,
+`{"action":"unwatch","symbol"}` or `{"action":"watch_check","symbol"}`.
+
 ### Research progress
 
 While a study runs, its card shows each step as it happens: the daily bars and

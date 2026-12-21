@@ -1059,3 +1059,30 @@ test('every seat is told what it is there to do',async t=>{
   assert.match(f.prompts[f.started.findIndex(a=>a.role==='research_manager')],/research director: weigh both sides/)
   assert.match(f.prompts[f.started.findIndex(a=>a.role==='trader')],/state the research view that follows from the research director's synthesis/)
 })
+
+test('the data route serves the watchlist to the owner and leaves other actions to the data store',async t=>{
+  const {ctx,config}=await fixture(t)
+  let route
+  ctx.webServer={register(r){if(r.path.endsWith('/data'))route=r}}
+  mountResearchRoute(ctx,config)
+  async function send(payload,{query='',principal={kind:'owner'}}={}){
+    const req={method:payload?'POST':'GET',url:'/api/tradingagents/data'+query,headers:{'content-type':'application/json'},
+      async *[Symbol.asyncIterator](){yield JSON.stringify(payload)}}
+    const res={writeHead(status){this.status=status},end(str){this.body=JSON.parse(str)}}
+    await route.handler(req,res,principal&&{principal})
+    return res
+  }
+  assert.deepEqual((await send(undefined,{query:'?watchlist=1'})).body,{ok:true,watchlist:{items:[],max:30}})
+  const added=await send({action:'watch',symbol:'600519.SH'})
+  assert.equal(added.status,200)
+  assert.deepEqual(added.body.watchlist.items.map(i=>[i.symbol,i.last,i.check]),[['600519.SH',null,null]])
+  assert.deepEqual((await send(undefined,{query:'?watchlist=1'})).body.watchlist.items.map(i=>i.symbol),['600519.SH'])
+  const refused=await send({action:'watch',symbol:'nope'})
+  assert.deepEqual([refused.status,refused.body.code],[422,'WATCH_UNKNOWN_STOCK'])
+  assert.deepEqual((await send({action:'unwatch',symbol:'600519.SH'})).body.watchlist.items,[])
+  // Only the owner; and the catalog's own actions still reach the catalog.
+  assert.equal((await send({action:'watch',symbol:'600519.SH'},{principal:{kind:'guest'}})).status,403)
+  assert.equal((await send(undefined,{query:'?watchlist=1',principal:{kind:'guest'}})).status,403)
+  assert.equal((await send({action:'mode',mode:'quick'})).body.analysts.mode,'quick')
+  assert.equal((await send()).body.watchlist,undefined)
+})

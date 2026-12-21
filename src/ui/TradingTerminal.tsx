@@ -172,6 +172,8 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
       {showData?<button type="button" ref={dataReturn} className="history-toggle" onClick={closeData}>‹ 返回对话</button>:<>
         <button type="button" disabled={!host||forbidden} className="history-toggle" aria-expanded={rail?.kind==='history'}
           onClick={e=>rail?.kind==='history'?closeRail():open({kind:'history'},e.currentTarget)}>历史研究</button>
+        <button type="button" disabled={!host||forbidden} className="history-toggle" aria-expanded={rail?.kind==='watchlist'}
+          onClick={e=>rail?.kind==='watchlist'?closeRail():open({kind:'watchlist'},e.currentTarget)}>自选股</button>
         <button type="button" disabled={!host||forbidden} className="history-toggle" aria-expanded={rail?.kind==='briefs'}
           onClick={e=>rail?.kind==='briefs'?closeRail():open({kind:'briefs'},e.currentTarget)}>今日资讯</button>
         <button type="button" ref={dataHeader} onClick={e=>openData(e.currentTarget)}>设置</button>
@@ -242,7 +244,13 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
           <p className="footer">仅为研究参考，不构成投资建议，也不会替你下单。</p>
         </div></div>
       </main>
-      {host&&rail&&!forbidden&&!showData&&<DetailRail key={JSON.stringify(rail)} host={host} detail={rail} close={closeRail} narrow={narrow}/>}
+      {host&&rail&&!forbidden&&!showData&&<DetailRail key={JSON.stringify(rail)} host={host} detail={rail} close={closeRail} narrow={narrow}
+        ask={text=>{
+          // A study asked for from the watchlist is a message like any other; on a narrow window the list gives way to it.
+          if(!send(text))return
+          if(transcript.current)setFollowing(transcript.current,true)
+          if(narrow)closeRail()
+        }}/>}
     </div>
   </div>
 }

@@ -147,6 +147,22 @@ export const terminalCss = `
   .brief-card small{color:var(--muted);font-size:11px;white-space:nowrap}
   .brief-text{white-space:pre-wrap;line-height:1.7;font-size:13px;margin:8px 0 0}
   .history-row{grid-template-columns:minmax(0,1fr) auto;padding:10px 6px}.history-row span{color:var(--muted);font-size:11px}.history-row small{grid-column:1/-1}
+  .watch-add{display:flex;gap:6px;margin:10px 0 6px}.watch-add label{flex:1;min-width:0}.watch-add input{width:100%}
+  .watch-matches{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.watch-matches button{border-radius:999px;font-size:12px;padding:4px 10px}
+  .watch-note{color:var(--warning);font-size:12px;margin:4px 0}
+  .watch-bar{display:flex;align-items:center;gap:10px;margin:10px 0 2px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+  .watch-row{border-bottom:1px solid var(--line);padding:12px 2px;display:grid;gap:5px}.watch-row[aria-busy=true]{opacity:.7}
+  .watch-row header{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}.watch-row header strong{font-size:15px;white-space:nowrap}
+  .watch-row header small{white-space:nowrap}.watch-state{margin-left:auto;font-size:12px;color:var(--muted)}
+  .watch-row[data-tone=new] .watch-state{color:var(--accent);background:var(--picked);border-radius:999px;padding:2px 9px;font-weight:550}
+  .watch-row[data-tone=failed] .watch-state{color:var(--warning)}
+  .watch-last,.watch-price{font-size:12px;color:var(--muted);margin:0}
+  .watch-last .inline-control{border:0;background:transparent;color:var(--accent);padding:0;margin-left:8px;font-size:12px}.watch-last b{font-weight:600;color:var(--muted)}
+  .watch-last b[data-stance=bullish]{color:var(--up)}.watch-last b[data-stance=bearish]{color:var(--down)}
+  .watch-findings{margin:2px 0;padding:0;list-style:none;display:grid;gap:5px;font-size:13px;line-height:1.55}
+  .watch-findings li{padding-left:10px;border-left:2px solid var(--line)}.watch-findings small{display:block;font-size:11px}
+  .watch-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}.watch-actions button{font-size:12px;padding:4px 10px}
+  .watch-actions button[data-primary]{background:var(--accent);color:var(--paper);border-color:transparent}
   .sheet-shade{display:none}
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;border:0}
 }

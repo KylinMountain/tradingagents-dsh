@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { constants as fsFlags } from 'node:fs'
 import { link, mkdir, open, unlink, readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
+import { createWatchlist, watchActions } from './watchlist.mjs'
 import { mountConversationRoute } from './conversation.mjs'
 import { dayOf, shiftDay, standardClose, validBaoSymbol } from './market-days.mjs'
 import { evidenceFor as routeEvidence } from './auto-evidence.mjs'
@@ -1254,6 +1255,12 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud) {
   const data=createDataStore(config??{},bars,{evidence,cloud})
   const service=createResearchService(ctx,config,{domain,data})
   const disposeConversation=mountConversationRoute(ctx,config,service,{authorizeModel:permittedNativeModel,body,respond})
+  // The watched stocks live beside the data catalog and read studies through the service.
+  const watchBase=config?.dataDirectory??(typeof config?.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)
+    ?join(config.receiptDirectory,'data'):undefined)
+  const watchlist=createWatchlist({directory:watchBase,resolve:query=>service.resolve(query),history:()=>service.historyForConversation(),
+    read:runId=>service.read(runId),chart:(input,signal)=>data.recentChart(input,signal),
+    evidence:(input,signal)=>data.autoEvidence(input,signal),cloudStatus:()=>data.cloudStatus?.()})
   const disposeData=ctx.webServer.register({kind:'exact',path:dataPath,auth:'required',async handler(req,res,peer){
     if(peer?.principal?.kind!=='owner')return respond(res,403,{ok:false,code:'OWNER_REQUIRED'})
     try{
@@ -1262,6 +1269,10 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud) {
         if(params.size===1&&params.get('briefs')==='1'){
           try{return respond(res,200,{ok:true,briefs:await data.briefs(AbortSignal.timeout(20_000))})}
           catch(error){return respond(res,503,{ok:false,code:/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'CLOUD_UNAVAILABLE'})}
+        }
+        if(params.size===1&&params.get('watchlist')==='1'){
+          const result=await watchlist.view()
+          return respond(res,result.ok?200:422,result)
         }
         if(params.size){
           const symbol=params.get('symbol'),asOf=params.get('asOf')
@@ -1274,7 +1285,9 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud) {
         return respond(res,200,await data.view())
       }
       if(req.method==='POST'){
-        const result=await data.change(await body(req,maxPacket+256))
+        const input=await body(req,maxPacket+256)
+        // A check gathers one stock's evidence for today, as a new study would.
+        const result=watchActions.includes(input?.action)?await watchlist.change(input,AbortSignal.timeout(90_000)):await data.change(input)
         return respond(res,result.ok?200:422,result)
       }
       return respond(res,405,{ok:false,code:'METHOD_NOT_ALLOWED'})

@@ -35,6 +35,7 @@
     "src/host/reply-stream.mjs",
     "src/host/research-date.mjs",
     "src/host/research-scope.mjs",
+    "src/host/watchlist.mjs",
     "bundle/cordis.patch.yml",
     "bundle/lib/client.js",
     "bundle/lib/cordis.patch.yml",

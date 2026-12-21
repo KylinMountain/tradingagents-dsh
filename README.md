@@ -24,6 +24,7 @@ Name a stock in plain language. A team of agents reads the evidence, argues both
 | 🧑‍🤝‍🧑 **A real team, visible** | Up to seven analysts, a bull/bear debate, a research director and a review, each running as its own DSH agent. Watch who is working and open any seat’s result. |
 | ⏱️ **As deep as you need** | **快速**: the research director alone reads the evidence. **标准** (default): analysts, bull and bear, the director, one reviewer. **完整**: adds a trader and a three-way risk review, fifteen seats in all. |
 | 🧾 **Evidence you can trace** | Every claim points back to the evidence it used, and a figure that evidence does not state is marked. A study pins its evidence when it starts, so later updates never rewrite a finished report. |
+| 👀 **Watch what you follow** | Keep a list of stocks under **自选股**. One click checks what was published since each stock's last study (reports, announcements, news) and how far the price has moved, so you know which ones are worth studying again. |
 | 🛡️ **Research only** | Views are stated as 偏多, 中性 or 偏空 with their basis and risks. No orders, no price targets, no position sizes. Not investment advice. |
 
 ## How it works

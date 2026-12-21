@@ -6,6 +6,7 @@ import type {TerminalHost, TerminalRun, TerminalProduct, TerminalRunSummary} fro
 import {useResearch} from './useResearch'
 import {createDataClient,DataRefusal,type Brief} from './data-api'
 import {unreadableStudy,unreadableStudyMessage} from './conversation'
+import {Watchlist} from './Watchlist'
 import {activityLines,auditLine,disclaimer,elapsed,missingKinds,quickNote,relayOf,reportMarkdown,stanceNames,toolLabel,unverifiedIn,unverifiedNote} from './research-activity'
 
 const stages = [
@@ -29,7 +30,7 @@ const statusNames: Record<string,string> = {
 const statusLabel=(status:string)=>Object.hasOwn(statusNames,status)?statusNames[status]:'状态待确认'
 const stateDot=(status:string)=>status==='completed'?'done':status==='running'||status==='in_progress'?'live':'idle'
 
-export type Detail = {kind:'history'} | {kind:'briefs'} | {
+export type Detail = {kind:'history'} | {kind:'briefs'} | {kind:'watchlist'} | {
   kind:'run'; runId:string; stage?:string; role?:string; evidenceId?:string; fromHistory?:boolean
 }
 export type OpenDetail=(next:Detail,trigger:HTMLButtonElement)=>void
@@ -350,7 +351,7 @@ function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Det
     <p className="muted">暂时没有已发布的材料。</p>
 }
 
-export function DetailRail({host,detail,close,narrow}:{host:TerminalHost;detail:Detail;close:()=>void;narrow:boolean}){
+export function DetailRail({host,detail,close,narrow,ask}:{host:TerminalHost;detail:Detail;close:()=>void;narrow:boolean;ask?:(text:string)=>void}){
   const [path,setPath]=useState<Detail[]>([detail])
   const root=useRef<HTMLElement>(null)
   const back=useRef<HTMLButtonElement>(null), exit=useRef<HTMLButtonElement>(null)
@@ -372,7 +373,7 @@ export function DetailRail({host,detail,close,narrow}:{host:TerminalHost;detail:
     return ()=>document.removeEventListener('keydown',keyboard)
   },[narrow,close])
   const select=(next:Detail)=>setPath(old=>[...old,next])
-  const title=panel.kind==='history'?'历史研究':panel.kind==='briefs'?'今日资讯':panel.evidenceId?'证据 '+panel.evidenceId:panel.role?roleLabels[panel.role]??panel.role:
+  const title=panel.kind==='history'?'历史研究':panel.kind==='briefs'?'今日资讯':panel.kind==='watchlist'?'自选股':panel.evidenceId?'证据 '+panel.evidenceId:panel.role?roleLabels[panel.role]??panel.role:
     panel.stage?stageNames[panel.stage]:'研究详情'
   return <>
     <div className="sheet-shade" aria-hidden="true" onClick={close}/>
@@ -386,6 +387,7 @@ export function DetailRail({host,detail,close,narrow}:{host:TerminalHost;detail:
         <h2>{panel.kind==='run'&&panel.role&&!panel.evidenceId&&<RoleIcon role={panel.role}/>}{title}</h2>
         {panel.kind==='history'?<History host={host} select={runId=>select({kind:'run',runId,fromHistory:true})}/>:
           panel.kind==='briefs'?<Briefs/>:
+          panel.kind==='watchlist'?<Watchlist ask={ask} open={runId=>select({kind:'run',runId,fromHistory:true})}/>:
           <ResearchDetail host={host} panel={panel} select={select}/>}
       </div>
     </aside>
