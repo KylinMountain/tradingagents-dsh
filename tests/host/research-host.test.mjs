@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { EventEmitter } from 'node:events'
-import { analystIds, createDataStore, createResearchService, mountResearchRoute, parseProduct } from '../../src/host/research-host.mjs'
+import { analystIds, defaultAnalysts, createDataStore, createResearchService, mountResearchRoute, parseProduct } from '../../src/host/research-host.mjs'
 
 const chart={symbol:'600000.SH',asOf:'2026-01-05',source:'SYNTH only',adjustment:'unadjusted',
   bars:[{date:'2026-01-05',open:12,close:13,high:14,low:11,volume:1300}]}
@@ -603,7 +603,9 @@ test('the owner picks the analyst seats for the next study; at least one stays',
   assert.deepEqual(analystIds,defaultAnalystIds)
   const {ctx,config}=await fixture(t)
   const data=createDataStore(config)
-  assert.deepEqual((await data.view()).analysts,{selected:analystIds,all:analystIds,saved:false,rounds:1})
+  // sentiment and macro/industry start switched off until the owner chooses
+  assert.deepEqual(defaultAnalysts,['market_analyst','news_analyst','fundamentals_analyst','smart_money_analyst','volume_price_analyst'])
+  assert.deepEqual((await data.view()).analysts,{selected:defaultAnalysts,all:analystIds,saved:false,rounds:1})
   assert.deepEqual((await createDataStore({...config,selectedAnalysts:['news_analyst','market_analyst']}).view()).analysts.selected,
     ['market_analyst','news_analyst'])
   for(const selected of [[],['trader'],['news_analyst','news_analyst'],'news_analyst'])
@@ -781,7 +783,7 @@ test('a seat with no usable reply is asked once more in a fresh child, then the 
   assert.ok(actions.filter(a=>a==='release').length===2)
 })
 
-async function hostDriven(t,reply){
+async function hostDriven(t,reply,{efforts}={}){
   const domain=await import('../../src/research/run-products.mts')
   const {ctx,config,order}=await fixture(t)
   const tasks=ctx.agentTeams.listTasks()
@@ -802,12 +804,13 @@ async function hostDriven(t,reply){
   }
   ctx.sessionController.state=async()=>({cursor:2})
   ctx.sessionController.events=async()=>({records:[]})
-  const started=[]
+  const started=[],options=[],prompts=[]
   let inFlight=0,maxInFlight=0
+  ctx.llm.resolveModelInfo=async()=>efforts?{reasoning:{efforts:efforts.map(id=>({id,name:id}))}}:{}
   ctx.subagents={
     async startActivation(spec){
       const {assignment,symbol}=JSON.parse(spec.prompt[0].text.split('\n').at(-1))
-      started.push(assignment)
+      started.push(assignment);options.push(spec.agentOptions);prompts.push(spec.prompt[0].text)
       const child={id:spec.childId};live.set(child.id,child)
       inFlight++;maxInFlight=Math.max(maxInFlight,inFlight)
       const evidenceIds=['source1']
@@ -824,7 +827,7 @@ async function hostDriven(t,reply){
     },
   }
   const service=createResearchService(ctx,{...config,driver:'host'},{domain})
-  return {service,order,started,tasks,get maxInFlight(){return maxInFlight}}
+  return {service,order,started,options,prompts,tasks,get maxInFlight(){return maxInFlight}}
 }
 async function settle(service,runId,done){
   for(let i=0;i<400;i++){
@@ -883,4 +886,35 @@ test('in a parallel batch one failing analyst does not lose the others, and the 
   assert.equal(done.length,view.analysts.length-1)
   assert.equal(view.products.length,view.analysts.length-1)
   assert.ok(!f.started.some(a=>a.stage!=='analyst'))
+})
+
+test('analysts run at the lowest reasoning level the route offers; later seats keep the default',async t=>{
+  const f=await hostDriven(t,undefined,{efforts:['off','high']})
+  const {receipt}=await f.service.start(request)
+  await settle(f.service,receipt.runId,v=>v.status==='completed')
+  f.started.forEach((a,i)=>assert.deepEqual(f.options[i],a.stage==='analyst'?{reasoningEffort:'off'}:undefined,a.role))
+  // no levels offered: nothing is passed to any seat
+  const plain=await hostDriven(t)
+  const second=await plain.service.start(request)
+  await settle(plain.service,second.receipt.runId,v=>v.status==='completed')
+  assert.ok(plain.options.every(o=>o===undefined))
+  // a route without "off" uses its lowest level
+  const low=await hostDriven(t,undefined,{efforts:['low','medium','high']})
+  const third=await low.service.start(request)
+  await settle(low.service,third.receipt.runId,v=>v.status==='completed')
+  assert.deepEqual(low.options[0],{reasoningEffort:'low'})
+})
+
+test('later seats read a short form of earlier products, and every seat is asked for a short report',async t=>{
+  const long='很长的分析。'.repeat(400)
+  const f=await hostDriven(t,a=>a.stage==='analyst'?{stopReason:'completed',output:[{type:'text',text:JSON.stringify({kind:'report',text:long,evidenceIds:['source1']})}]}:undefined)
+  const {receipt}=await f.service.start(request)
+  const view=await settle(f.service,receipt.runId,v=>v.status==='completed')
+  // the owner still sees the full product
+  assert.equal(view.products.find(p=>p.stage==='analyst').text,long)
+  const later=f.prompts[f.started.findIndex(a=>a.stage==='research')]
+  const {upstream}=JSON.parse(later.split('\n').at(-1))
+  assert.ok(upstream.length>0&&upstream.every(p=>[...p.text].length<=701&&!('taskId' in p)&&!('title' in p)))
+  assert.match(f.prompts[0],/within about 500 Chinese characters/)
+  assert.match(f.prompts[f.started.findIndex(a=>a.role==='research_manager')],/within about 800 Chinese characters/)
 })
