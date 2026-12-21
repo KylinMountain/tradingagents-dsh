@@ -333,6 +333,17 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
           await writeCache(path,cached).catch(()=>{})
         }
       }
+      // A market row kept without the main indices (the request for them failed, or the row is from
+      // before they were served) is not fetched again once its day is past, so the indices alone are
+      // asked for, at most once in the time evidence stays fresh. They cost no unit.
+      const around0=cached.kinds?.context?.ok?cached.kinds.context.rows?.[0]:undefined
+      if(around0&&!(Array.isArray(around0.indices)&&around0.indices.length)&&typeof source.indices==='function'&&source.configured()
+        &&!(clock()-Date.parse(cached.indicesAskedAt??cached.fetchedAt)<freshMs)){
+        const list=await source.indices({asOf},signal).catch(()=>null)
+        cached={...cached,indicesAskedAt:new Date(clock()).toISOString(),
+          ...(Array.isArray(list)&&list.length?{kinds:{...cached.kinds,context:{...cached.kinds.context,rows:[{...around0,indices:list},...cached.kinds.context.rows.slice(1)]}}}:{})}
+        if(cached.version===1)await writeCache(path,cached).catch(()=>{})
+      }
       // The ex-rights days of the chart's range are asked for once and kept with the day's evidence.
       const start=chart?.adjustment==='unadjusted'&&Array.isArray(chart.bars)?chart.bars[0]?.date:undefined
       if(validDay(start)&&typeof source.exRights==='function'&&source.configured()&&!(cached.exRights?.start<=start)){

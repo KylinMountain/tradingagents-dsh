@@ -9,7 +9,7 @@ const day=i=>new Date(Date.parse('2026-01-01')+i*86_400_000).toISOString().slice
 const chart={symbol:'600000.SH',asOf:'2026-03-09',source:'TradingAgents Cloud',adjustment:'unadjusted',
   bars:Array.from({length:70},(_,i)=>({date:day(i),open:10+i/10,high:10.5+i/10,low:9.5+i/10,close:10+i/10,volume:1_000_000}))}
 
-async function fixture(t,{now='2026-03-10T02:00:00Z',exRights,context}={}) {
+async function fixture(t,{now='2026-03-10T02:00:00Z',exRights,context,indices}={}) {
   const dir=await mkdtemp(join(tmpdir(),'ta-evidence-'))
   t.after(()=>rm(dir,{recursive:true,force:true}))
   const calls=[]
@@ -28,6 +28,7 @@ async function fixture(t,{now='2026-03-10T02:00:00Z',exRights,context}={}) {
     async news(){calls.push('news');if(state.news==='down')throw Error('down');return state.news},
     async stocks(){calls.push('stocks');return [{symbol:'600519.SH',name:'贵州茅台'}]},
     ...(context?{async context(){calls.push('context');return [context]}}:{}),
+    ...(indices?{async indices(input){calls.push(['indices',input.asOf]);if(state.indices==='down')throw Error('down');return state.indices}}:{}),
     ...(exRights?{async exRights(input){calls.push(['exRights',input.symbol,input.start,input.end]);if(exRights==='down')throw Error('down');return exRights}}:{})}
   let clock=Date.parse(now)
   return {calls,state,cache:autoEvidence({directory:dir,source,clock:()=>clock}),setNow:v=>{clock=Date.parse(v)}}
@@ -204,6 +205,31 @@ test('the indices are one item: each index at its own session, with the figures 
   const many=indexItem({indices:Array.from({length:12},(_,i)=>index('指数'+'甲乙丙丁戊己庚辛壬癸子丑'[i]))},'TradingAgents Cloud').summary
   assert.ok(many.length<=1200&&many.endsWith('较近 60 个交易日最高收盘 -4.10%。')&&many.includes('指数甲收')&&!many.includes('指数丑收'),many)
   assert.doesNotMatch(seven,/情绪|强势|弱势|牛市|熊市|看多|看空|偏多|偏空|突破|新高|新低/)
+})
+
+test('a kept market row without the indices asks for them alone, now and then, and keeps what it gets',async t=>{
+  const row={date:'2026-03-06',sessions:20,market:breadth,kind:'concept',asOf:'2026-03-05',stock:{},boards:[]}
+  const f=await fixture(t,{context:row,indices:true})
+  // Every kind answered, so the day's evidence is kept once the day is past.
+  Object.assign(f.state,{news:[],indices:'down'})
+  const study=async()=>(await f.cache.collect({symbol:'600000.SH',asOf:'2026-03-09',chart})).items.map(i=>i.id).filter(id=>id.startsWith('mkt-'))
+  const asked=()=>f.calls.filter(call=>call[0]==='indices').length
+  // Just fetched: the source asked for the indices with the row, so they are not asked for again.
+  assert.deepEqual([await study(),asked()],[['mkt-2026-03-06'],0])
+  // Later the row is kept as it is, and the indices alone are asked for. They fail: once, not on every study.
+  f.setNow('2026-03-10T04:00:00Z')
+  assert.deepEqual([await study(),asked()],[['mkt-2026-03-06'],1])
+  assert.deepEqual([await study(),asked()],[['mkt-2026-03-06'],1])
+  // Asked again after a while, they come, with one past the research date that is not stated, and are kept.
+  f.setNow('2026-03-10T06:00:00Z')
+  f.state.indices=[index('上证指数'),index('北证50',{date:'2026-03-10'})]
+  assert.deepEqual([await study(),asked()],[['mkt-2026-03-06','mkt-idx-2026-03-06'],2])
+  f.setNow('2026-03-12T06:00:00Z')
+  f.state.indices='down'
+  assert.deepEqual([await study(),asked()],[['mkt-2026-03-06','mkt-idx-2026-03-06'],2])
+  // Nothing else was fetched again, and no unit was spent.
+  assert.equal(f.calls.filter(call=>call==='context').length,1)
+  assert.deepEqual(f.calls.filter(call=>typeof call==='string').sort(),['context','moneyflow','news','notices','results','valuation'])
 })
 
 test('a study puts the indices after the market, keeps the newest session only up to its date, and stays inside the packet',async t=>{

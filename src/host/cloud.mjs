@@ -107,14 +107,17 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
     await writeJson('cloud-key.json',value)
     saved=value;savedLoaded=true
   }
-  function fail(code,extra={}) {
+  function failed(code,extra={}) {
     status={state:'error',code,at:new Date(clock()).toISOString(),...extra}
     return Object.assign(Error(code),{code})
   }
   const restCodes=['CLOUD_QUOTA_EXHAUSTED','CLOUD_AUTH_FAILED','CLOUD_DEVICE_LIMIT']
   const resting=()=>restCodes.includes(status.code)&&clock()-Date.parse(status.at)<cooldownMs
   /** One call: the service's error codes become ours; quota headers are kept. */
-  async function call(method,path,{params={},json,bearer,signal,rest=true,signIn=false,optional=false}={}) {
+  async function call(method,path,{params={},json,bearer,signal,rest=true,signIn=false,optional=false,quiet=false}={}) {
+    // A quiet call is an extra the caller can do without: its failure is the caller's alone,
+    // and neither the service's status nor the rest after a refusal is changed by it.
+    const fail=quiet?code=>Object.assign(Error(code),{code}):failed
     if(!url)throw Object.assign(Error('CLOUD_NOT_CONFIGURED'),{code:'CLOUD_NOT_CONFIGURED'})
     // After a refused key or a spent quota, do not ask again for a while.
     if(rest&&resting())throw Object.assign(Error(status.code),{code:status.code})
@@ -181,10 +184,10 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
     async signedIn(){return !!(await loadSaved())},
     status:()=>status,
     account:()=>account,
-    async get(path,params,signal,{optional=false}={}) {
-      const result=await call('GET',path,{params,signal,optional})
+    async get(path,params,signal,{optional=false,quiet=false}={}) {
+      const result=await call('GET',path,{params,signal,optional,quiet})
       if(result.noData)return []
-      try{return tableRows(result.body)}catch{throw fail('CLOUD_UNAVAILABLE')}
+      try{return tableRows(result.body)}catch{throw quiet?Object.assign(Error('CLOUD_UNAVAILABLE'),{code:'CLOUD_UNAVAILABLE'}):failed('CLOUD_UNAVAILABLE')}
     },
     /** Current plan and what is left today, for the owner. */
     async refreshAccount(signal) {
@@ -321,6 +324,12 @@ export function briefRows(rows){
 
 export function cloudEvidence(client) {
   const tag=rows=>({rows,source:cloudSource})
+  /**
+   * The main indices at their newest session on or before the research date
+   * (protocol 6.11). The whole market's, so they cost no unit; an extra, so a
+   * failure here is the caller's alone and says nothing about the service.
+   */
+  const mainIndices=async({asOf},signal)=>indexRows(await client.get('/v1/indices',{end_date:compact(asOf)},signal,{optional:true,quiet:true}),asOf)
   return {
     source:cloudSource,
     configured:()=>client.configured(),
@@ -419,8 +428,8 @@ export function cloudEvidence(client) {
         peMedian:n(r,'brd_pe_ttm_median'),peCount:n(r,'brd_pe_count'),pbMedian:n(r,'brd_pb_median'),pbCount:n(r,'brd_pb_count'),
         rank20In:n(r,'stk_rank_20d'),rankCount:n(r,'stk_rank_count'),peers5:n(r,'peers_median_ret_5d'),peers20:n(r,'peers_median_ret_20d'),
         peRank:n(r,'stk_pe_rank'),pbRank:n(r,'stk_pb_rank')}))
-      // The whole market costs no unit. Whatever goes wrong with it, the context stands without it.
-      const indices=await client.get('/v1/indices',{end_date:compact(asOf)},signal,{optional:true}).then(list=>indexRows(list,asOf)).catch(()=>[])
+      // Whatever goes wrong with the indices, the context stands without them.
+      const indices=await mainIndices({asOf},signal).catch(()=>[])
       return tag([{date,sessions:m('sessions'),
         market:{count:m('mkt_count'),upPct:m('mkt_up_pct'),medianPct:m('mkt_median_pct_chg'),upBig:m('mkt_up_big'),downBig:m('mkt_down_big'),
           upPct5:m('mkt_up_pct_5d'),ret5:m('mkt_ew_ret_5d'),ret20:m('mkt_ew_ret_20d'),vsMa20:m('mkt_ew_vs_ma20'),
@@ -436,6 +445,12 @@ export function cloudEvidence(client) {
         stock:{ret5:m('stk_ret_5d'),ret20:m('stk_ret_20d'),pe:m('stk_pe_ttm'),pb:m('stk_pb')},
         boards,...(indices.length?{indices}:{})}])
     },
+    /**
+     * The main indices at their newest session on or before the research date
+     * (protocol 6.11). The whole market's, so they cost no unit; an extra, so a
+     * failure here says nothing about the service.
+     */
+    indices:mainIndices,
     async stocks(signal) {
       const rows=await client.get('/v1/stock_basic',{},signal)
       return rows.flatMap(r=>validBaoSymbol(r.ts_code)&&plain(r.name)?[{symbol:r.ts_code,name:plain(r.name)}]:[])

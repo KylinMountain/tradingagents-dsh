@@ -353,6 +353,16 @@ test('the market row carries turnover and the price-limit counts, and the main i
     indices=()=>reply
     assert.deepEqual(await row(),bare)
   }
+  // The indices are an extra: when they fail, the service is not marked down and nothing rests after a refusal.
+  for(const reply of [[500,{code:'INTERNAL'}],[401,{code:'AUTH_FAILED'}],[403,{code:'DEVICE_LIMIT'}],[429,{code:'QUOTA_EXHAUSTED'}],[200,{code:0,data:'x'}]]){
+    indices=()=>reply
+    assert.deepEqual(await row(),bare)
+    assert.equal(client.status().state,'ok')
+  }
+  // Asked for on their own, the failure is the caller's to see.
+  await assert.rejects(source.indices({asOf:'2026-12-21'}),{code:'CLOUD_UNAVAILABLE'})
+  assert.equal(client.status().state,'ok')
+  indices=()=>[404,{code:'NOT_FOUND'}]
   // A service from before the endpoint is not marked down, and the study has the market and the board as before.
   assert.equal(client.status().state,'ok')
   const old=await collect('old')

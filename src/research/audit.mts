@@ -19,6 +19,8 @@ export type ProductAudit = Readonly<{ figures: number; unverified: readonly Audi
 type Figure = Readonly<{ written: string; value: number; place: number; scalable: boolean }>
 
 const dates = /\d{4}\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d{1,2}|\d{4}\s*年(?:\s*\d{1,2}\s*月)?(?:\s*\d{1,2}\s*日)?|\d{1,2}\s*月\s*\d{1,2}\s*日|\d{6}\s*\.\s*(?:SH|SZ|BJ)|(?<!\d)\d{8}(?!\d)/gi
+// The digits in an index's name (沪深300, 中证A500, 科创50) are part of the name, not a figure it states.
+const indexNames = /(?:沪深|中证|上证|深证|科创|创业板|北证|国证)\s*A?\d{2,4}(?![\d.,]*\d)/g
 const number = /(?<![\d.])[+\-−–]?\s*(\d[\d,]*(?:\.\d+)?)\s*(%|％|‰|个百分点|百分点|万亿|亿|万|元|倍)?/g
 const scales = [1, 1e4, 1e-4, 1e8, 1e-8]
 
@@ -27,7 +29,7 @@ export function figuresIn(text: string, evidenceIds: readonly string[] = []): Fi
   let plain = String(text)
   // An evidence id quoted inline ("fin-2025-09-30") is a reference, not a figure.
   for (const id of [...evidenceIds].sort((a, b) => b.length - a.length)) if (id) plain = plain.split(id).join(' ')
-  plain = plain.replace(dates, ' ')
+  plain = plain.replace(dates, ' ').replace(indexNames, ' ')
   const found: Figure[] = []
   for (const match of plain.matchAll(number)) {
     const digits = match[1]!.replaceAll(',', '')
@@ -49,7 +51,7 @@ export function figuresIn(text: string, evidenceIds: readonly string[] = []): Fi
 
 function numbersIn(text: string): number[] {
   const values: number[] = []
-  for (const match of String(text).matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
+  for (const match of String(text).replace(indexNames, ' ').matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
     const value = Number(match[0].replaceAll(',', ''))
     if (Number.isFinite(value)) values.push(value)
   }
