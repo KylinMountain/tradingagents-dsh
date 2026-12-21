@@ -36,7 +36,7 @@ async function fixture(t, flags={}) {
       isEnabled:()=>true,listTasks:()=>tasks,
     },
   }
-  const config={evidenceFile,receiptDirectory:join(dir,'receipts'),driver:'coordinator',mode:flags.mode??'full',allowedProvider:'local-fixed',allowedModel:'fixture',credentialRef:'TA_LOCAL_READY'}
+  const config={evidenceFile,receiptDirectory:join(dir,'receipts'),driver:'coordinator',mode:flags.mode??'full',stance:flags.stance??true,allowedProvider:'local-fixed',allowedModel:'fixture',credentialRef:'TA_LOCAL_READY'}
   return {ctx,config,order,service:createResearchService(ctx,config)}
 }
 test('gates model and evidence before native side effects',async t=>{
@@ -628,13 +628,13 @@ test('the owner picks the analyst seats for the next study; at least one stays',
   const data=createDataStore(config)
   // sentiment and macro/industry start switched off until the owner chooses
   assert.deepEqual(defaultAnalysts,['market_analyst','news_analyst','fundamentals_analyst','smart_money_analyst','volume_price_analyst'])
-  assert.deepEqual((await data.view()).analysts,{selected:defaultAnalysts,all:analystIds,saved:false,rounds:1,mode:'full'})
+  assert.deepEqual((await data.view()).analysts,{selected:defaultAnalysts,all:analystIds,saved:false,rounds:1,mode:'full',modes:['quick','standard','full']})
   assert.deepEqual((await createDataStore({...config,selectedAnalysts:['news_analyst','market_analyst']}).view()).analysts.selected,
     ['market_analyst','news_analyst'])
   for(const selected of [[],['trader'],['news_analyst','news_analyst'],'news_analyst'])
     assert.equal((await data.change({action:'analysts',selected})).code,'INVALID_ANALYSTS')
   const saved=await data.change({action:'analysts',selected:['volume_price_analyst','fundamentals_analyst']})
-  assert.deepEqual(saved.analysts,{selected:['fundamentals_analyst','volume_price_analyst'],all:analystIds,saved:true,rounds:1,mode:'full'})
+  assert.deepEqual(saved.analysts,{selected:['fundamentals_analyst','volume_price_analyst'],all:analystIds,saved:true,rounds:1,mode:'full',modes:['quick','standard','full']})
   // debate rounds: one by default, two when the owner asks; nothing else accepted
   assert.equal(await data.debateRounds(),1)
   assert.equal((await data.change({action:'debate',rounds:2})).analysts.rounds,2)
@@ -815,9 +815,9 @@ test('a seat with no usable reply is asked once more in a fresh child, then the 
   assert.ok(actions.filter(a=>a==='release').length===2)
 })
 
-async function hostDriven(t,reply,{efforts,mode,rounds}={}){
+async function hostDriven(t,reply,{efforts,mode,rounds,stance}={}){
   const domain=await import('../../src/research/run-products.mts')
-  const {ctx,config,order}=await fixture(t,{mode})
+  const {ctx,config,order}=await fixture(t,{mode,stance})
   if(rounds)config.debateRounds=rounds
   const tasks=ctx.agentTeams.listTasks()
   const live=new Map()
@@ -849,7 +849,7 @@ async function hostDriven(t,reply,{efforts,mode,rounds}={}){
       const evidenceIds=['source1']
       const product=assignment.stage==='trader'?{kind:'proposal',proposal:{
         ref:{runId:assignment.runId,evidenceVersion:assignment.evidenceVersion,revision:assignment.revision},symbol,evidenceIds,
-        stance:'neutral',summary:'No conclusion.',basis:['Thin evidence'],risks:['Unconfirmed']}}
+        ...(stance===false?{}:{stance:'neutral'}),summary:'No conclusion.',basis:['Thin evidence'],risks:['Unconfirmed']}}
         :['risk_judge','reviewer'].includes(assignment.role)?{kind:'judgment',verdict:'pass',text:'Acceptable.',claims:[{text:'Supported.',evidenceIds}]}
         :{kind:'report',text:'Report from '+assignment.role,claims:[{text:'Observed, about 12.5%.',evidenceIds}]}
       const answer=reply?.(assignment,started)??{stopReason:'completed',output:[{type:'text',text:JSON.stringify(product)}]}
@@ -1049,6 +1049,61 @@ test('a quick study is one seat: the director reads the evidence and the report 
   // Its board has the one stage it uses.
   assert.deepEqual(f.tasks.map(t=>t.subject),['Proposal','research_manager'])
   assert.ok(f.tasks.every(t=>t.status==='completed'))
+})
+
+test('without the stance setting a study concludes no direction and the full flow is not offered',async t=>{
+  // The data store: two modes, and a full mode from the operator or from an earlier choice falls back to standard.
+  const {config}=await fixture(t,{stance:false})
+  assert.equal(config.stance,false)
+  const {stance:_,...plain}=config
+  const data=createDataStore(plain)
+  assert.deepEqual((await data.view()).analysts.modes,['quick','standard'])
+  assert.equal(await data.researchMode(),'standard')
+  assert.equal((await data.change({action:'mode',mode:'full'})).code,'INVALID_MODE')
+  assert.equal((await data.change({action:'mode',mode:'quick'})).analysts.mode,'quick')
+  for(const value of [false,'true',1])assert.deepEqual((await createDataStore({...plain,stance:value}).view()).analysts.modes,['quick','standard'])
+  const chosen=createDataStore({...plain,stance:true,receiptDirectory:join(config.receiptDirectory,'chosen')})
+  assert.equal((await chosen.change({action:'mode',mode:'full'})).analysts.mode,'full')
+  assert.equal(await createDataStore({...plain,receiptDirectory:join(config.receiptDirectory,'chosen')}).researchMode(),'standard')
+
+  // A standard study: no seat is asked for a stance, a view with one is refused, and the report has the points alone.
+  let slipped=0
+  const f=await hostDriven(t,(a)=>{
+    if(a.stage!=='trader'||slipped++)return
+    return {stopReason:'completed',output:[{type:'text',text:JSON.stringify({kind:'proposal',proposal:{
+      ref:{runId:a.runId,evidenceVersion:a.evidenceVersion,revision:a.revision},symbol:request.symbol,evidenceIds:['source1'],
+      stance:'bullish',summary:'Looks strong.',basis:['x'],risks:['y']}})}]}
+  },{stance:false})
+  const {receipt}=await f.service.start(request)
+  const view=await settle(f.service,receipt.runId,v=>v.status==='completed')
+  assert.equal(view.mode,'standard')
+  assert.ok(!f.started.some(a=>['trader','aggressive_analyst','risk_judge'].includes(a.role)))
+  for(const prompt of f.prompts){
+    assert.match(prompt,/This study concludes no direction: no seat calls the stock bullish, neutral or bearish/)
+    assert.doesNotMatch(prompt,/State any directional view|"stance":|leads with the directional view/)
+  }
+  const at=role=>f.prompts[f.started.findIndex(a=>a.role===role)]
+  const director=f.prompts.filter((_,i)=>f.started[i].stage==='trader')
+  // the first reply carried a stance and was refused; the seat was asked once more
+  assert.equal(director.length,2)
+  assert.match(director[0],/sum the research up yourself: what the evidence establishes[^\n]*Conclude no direction\./)
+  assert.match(director[0],/"summary":"what the evidence establishes and what stays unresolved, with no direction"[^\n]*no stance field/)
+  assert.match(at('bull_researcher'),/researcher for the case in favour/)
+  assert.match(at('bear_researcher'),/researcher for the case against/)
+  assert.match(at('reviewer'),/the summary must conclude no direction: revise when it calls the stock bullish, neutral or bearish/)
+  assert.match(at('market_analyst'),/text leads with what the evidence shows and the reasoning/)
+  const proposal=view.report.proposal
+  assert.deepEqual([proposal.stance,proposal.text,proposal.basis,proposal.risks],[undefined,'No conclusion.',['Thin evidence'],['Unconfirmed']])
+  assert.equal(view.products.some(p=>p.stance),false)
+  assert.equal(view.outcome,'approved_for_research')
+
+  // A quick study the same way.
+  const q=await hostDriven(t,undefined,{stance:false,mode:'quick'})
+  const quick=await settle(q.service,(await q.service.start(request)).receipt.runId,v=>v.status==='completed')
+  assert.deepEqual([quick.mode,quick.report.proposal.stance,quick.report.proposal.basis],['quick',undefined,['Thin evidence']])
+  // The operator's full mode is not honoured without the setting.
+  const full=await hostDriven(t,undefined,{stance:false,mode:'full'})
+  assert.equal((await settle(full.service,(await full.service.start(request)).receipt.runId,v=>v.status==='completed')).mode,'standard')
 })
 
 test('every seat is told what it is there to do',async t=>{

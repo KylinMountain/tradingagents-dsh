@@ -75,6 +75,26 @@ test('two debate rounds are two pairs; a reviewer may send the view back once', 
   assert.equal(readRunProducts('owner', rejected.runId, rejected).status, 'rejected')
 })
 
+test('a study that concludes no direction is quick or standard, and its view carries no stance', async () => {
+  await assert.rejects(open({ noStance: true }), /quick or standard/)
+  await assert.rejects(open({ flow: 'quick', noStance: 'yes' }), /Invalid stance setting/)
+  assert.equal(Object.hasOwn(await open({ flow: 'quick', noStance: false }), 'noStance'), false)
+  let run = await open({ flow: 'quick', noStance: true })
+  assert.equal(run.noStance, true)
+  const { stance: _, ...plain } = view(run).proposal
+  assert.throws(() => acceptProduct(run, nextAssignments(run)[0], view(run, 1, 'bullish')), /fields/)
+  run = acceptProduct(run, nextAssignments(run)[0], { kind: 'proposal', proposal: plain })
+  assert.deepEqual(readRunProducts('owner', run.runId, run).reports, { kind: 'published', proposal: plain })
+  // The standard flow the same way, through its reviewer.
+  let std = await open({ flow: 'standard', selected: ['market_analyst'], noStance: true })
+  const points = (r: RunProducts, revision: number) => { const { stance: __, ...p } = view(r, revision).proposal; return { kind: 'proposal', proposal: p } }
+  while (nextAssignments(std).length) std = hand(std, (role, revision) => role === 'research_manager' ? points(std, revision)
+    : role === 'reviewer' ? { kind: 'judgment', verdict: 'pass', text: 'Fine.', claims } : report())
+  const read = readRunProducts('owner', std.runId, std)
+  assert.equal(read.status, 'approved_for_research')
+  assert.equal(read.reports.kind === 'published' && Object.hasOwn(read.reports.proposal, 'stance'), false)
+})
+
 test('without a flow a study is the full team, as before; an unknown flow is refused', async () => {
   let run = await open({ selected: ['market_analyst'], rounds: 1 })
   assert.equal(Object.hasOwn(run, 'flow'), false)

@@ -190,7 +190,7 @@ function publishedProduct(product) {
   if(product?.kind!=='published')return
   const {id,stage,role,revision,text,evidenceIds,claims,limitations,stance,basis,risks,audit}=product
   // unverifiedFigures: figures a code check did not find in the evidence the product cites.
-  return {kind:'published',id,stage,role,revision,text,evidenceIds,...(claims&&{claims}),limitations,...(stance&&{stance,basis,risks}),
+  return {kind:'published',id,stage,role,revision,text,evidenceIds,...(claims&&{claims}),limitations,...(basis&&{...(stance&&{stance}),basis,risks}),
     ...(audit?.unverified?.length&&{unverifiedFigures:audit.unverified})}
 }
 function evidenceView(view) {
@@ -206,7 +206,7 @@ function evidenceView(view) {
       ...(report.proposal&&{proposal:publishedProduct(report.proposal)}),disclaimer:report.disclaimer}:null}
 }
 
-async function foregroundPrompt(service,store,row) {
+async function foregroundPrompt(service,store,row,statesStance) {
   const {text,createdAt}=row
   const researchDate=studyDatePolicy(text,createdAt)
   const matches=await service.resolve(text)
@@ -218,7 +218,8 @@ async function foregroundPrompt(service,store,row) {
     'For questions on earlier studies call ta_read_research with the runId, then ta_respond({}) in its own tool step. Only cite published facts and evidence. A product may list unverifiedFigures: figures a code check did not find in the evidence that product cites; when you quote one, say it was not verified. If a result is missing, explain the gap; never rerun to answer a follow-up.',
     'For a clear new study, call ta_enqueue_research with its unambiguous symbol. The Host binds researchDate.selected when the user gave a clear cutoff, even without asOf. Otherwise it binds researchDate.today, the Shanghai date at message acceptance. Omit asOf normally; never supply a different day. The latest local data date is availability, NEVER the requested date. If researchDate.code is non-null, address the date problem once instead of guessing or starting research. Do not ask the user for the data source: use the authorized sources already configured. Do not wait for the study or claim completion.',
     'When ready to answer or clarify, call ta_respond with EMPTY arguments, alone. In the next step write only the final reply directly as assistant text. Do not publish internal reasoning, drafts, tool arguments or JSON. Text written before ta_respond is not shown. Do not call any tools after ta_respond.',
-    'Describe any directional view only as 偏多, 中性 or 偏空 (bullish, neutral or bearish) with its basis and risks. Never give buy, sell or hold calls, price targets, position sizes or stop-loss levels, even if asked. When you summarize a study, end with: 仅为研究参考，不构成投资建议。',
+    statesStance?'Describe any directional view only as 偏多, 中性 or 偏空 (bullish, neutral or bearish) with its basis and risks. Never give buy, sell or hold calls, price targets, position sizes or stop-loss levels, even if asked. When you summarize a study, end with: 仅为研究参考，不构成投资建议。'
+      :'Give no directional view of a stock and no forecast of its price, in any wording, even if asked: report what a study found for and against, and leave the conclusion to the user. When a study states a stance of its own, report it as that study\'s. Never give buy, sell or hold calls, price targets, position sizes or stop-loss levels, even if asked. When you summarize a study, end with: 仅为研究参考，不构成投资建议。',
     'Only ask for clarification about a genuinely ambiguous instrument or a specific requested historical date that is ambiguous; never ask which date when none was requested. The host itself reports missing evidence. Never trade or fetch outside data.',
     JSON.stringify({text,researchDate,matches,history}),
   ].join('\n')
@@ -326,7 +327,7 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
     }
     if(!owned(ctx,agent,id))throw Error('Conversation agent unavailable')
     if(!bound)store.bind(id)
-    const text=await foregroundPrompt(service,store,store.byRpc(rpcId))
+    const text=await foregroundPrompt(service,store,store.byRpc(rpcId),config.stance===true)
     const selected=ctx.agentDefaultModel.currentSelection(),actual=agent.model.current()
     if(!selected||!await authorizeModel(ctx,config)){
       store.endTurn(rpcId,'failed',null,'AUTHORIZED_MODEL_UNAVAILABLE')

@@ -109,10 +109,12 @@ export function reportMarkdown(run:TerminalRun,label:(role:string)=>string,outco
   const lines=['# '+(run.symbol??'研究报告')+(run.asOf?' · 研究截至 '+run.asOf:''),'']
   if(run.researchQuestion)lines.push('> '+run.researchQuestion.replace(/\n+/g,' '),'')
   const proposal=report.proposal
-  if(proposal?.stance){
-    lines.push('## 研究结论：'+stanceNames[proposal.stance],'',proposal.text,'')
-    if(proposal.basis?.length)lines.push('**主要依据**','',...pointLines(proposal,'basis',proposal.basis),'')
-    if(proposal.risks?.length)lines.push('**风险点**','',...pointLines(proposal,'risk',proposal.risks),'')
+  if(proposal?.basis){
+    // Without a stance the study concluded no direction.
+    const stated=proposal.stance
+    lines.push(stated?'## 研究结论：'+stanceNames[stated]:'## 研究小结','',proposal.text,'')
+    if(proposal.basis.length)lines.push(stated?'**主要依据**':'**有利的论据**','',...pointLines(proposal,'basis',proposal.basis),'')
+    if(proposal.risks?.length)lines.push(stated?'**风险点**':'**不利的论据和风险**','',...pointLines(proposal,'risk',proposal.risks),'')
     lines.push(...checkLines(proposal))
   }
   const {synthesis,risk}=report

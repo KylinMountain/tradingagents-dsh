@@ -86,6 +86,15 @@ test('a standard report is the director\'s view and the reviewer\'s verdict; a q
   const quick=await read({...base,mode:'quick',outcome:'unreviewed',products:[view],report:{kind:'published',outcome:'unreviewed',proposal:view}})
   assert.equal(quick.mode,'quick')
   assert.equal(quick.report?.proposal?.text,'观点')
+  // A study that concluded no direction: the points without a stance are still the report.
+  const {stance:_,...points}=view
+  const plain=await read({...base,mode:'standard',outcome:'approved_for_research',products:[points,verdict],
+    report:{kind:'published',outcome:'approved_for_research',proposal:points,risk:verdict}})
+  assert.deepEqual([plain.report?.proposal?.stance,plain.report?.proposal?.basis,plain.report?.proposal?.risks],[undefined,['依据'],['风险']])
+  assert.equal(plain.products[0].stance,undefined)
+  // Points that are not whole make no report.
+  const broken={...points,basis:[]}
+  assert.equal((await read({...base,mode:'quick',outcome:'unreviewed',products:[broken],report:{kind:'published',outcome:'unreviewed',proposal:broken}})).report,null)
   assert.equal(quick.report?.risk,undefined)
   // A standard report needs its verdict; a quick one cannot claim a review; the view must be a published product.
   for(const bad of [

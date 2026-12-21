@@ -121,6 +121,11 @@ test('the relay and the copied report follow the study\'s mode',async()=>{
   const quick=reportMarkdown(run({...done,mode:'quick',report:{kind:'published',outcome:'unreviewed',proposal:view}}),label,s=>s)!
   assert.match(quick,/## 研究结论：偏多/)
   assert.ok(quick.includes(quickNote))
+  // A study that concluded no direction is a summary with the points on each side.
+  const {stance:_,...points}=view
+  const plain=reportMarkdown(run({...done,mode:'standard',report:{kind:'published',outcome:'approved_for_research',proposal:points,risk:verdict}}),label,()=>'通过')!
+  assert.match(plain,/## 研究小结\n\n观点摘要\n\n\*\*有利的论据\*\*\n\n- 依据\n\n\*\*不利的论据和风险\*\*\n\n- 风险/)
+  assert.doesNotMatch(plain,/研究结论|偏多|中性|偏空|主要依据/)
   assert.doesNotMatch(quick,/复核 ·|风控 ·/)
   assert.ok(quick.endsWith('仅为研究参考，不构成投资建议。'))
 })

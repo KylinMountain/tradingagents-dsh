@@ -21,13 +21,14 @@ export const TRADER_ROLE = {
 } as const satisfies RoleSpec
 
 export type ProposalRef = Readonly<{ runId: string; evidenceVersion: string; revision: number }>
-export type ProposalScope = ProposalRef & Readonly<{ evidenceIds: readonly string[]; symbol?: string }>
+/** `noStance`: the study concludes no direction, and a stance in its view is refused. */
+export type ProposalScope = ProposalRef & Readonly<{ evidenceIds: readonly string[]; symbol?: string; noStance?: boolean }>
 export type ResearchProposal = Readonly<{
   ref: ProposalRef
   symbol: string
   evidenceIds: readonly string[]
-  // A research view, not an instruction: 偏多 / 中性 / 偏空.
-  stance: 'bullish' | 'neutral' | 'bearish'
+  // A research view, not an instruction: 偏多 / 中性 / 偏空. Absent in a study that concludes no direction.
+  stance?: 'bullish' | 'neutral' | 'bearish'
   summary: string
   basis: readonly string[]
   risks: readonly string[]
@@ -77,14 +78,14 @@ export function assertCurrentProposalRef(input: unknown, current: ProposalRef): 
  * unknown/extra fields are rejected, including nested ref fields and action payloads.
  */
 export function validateResearchProposal(input: unknown, scope: ProposalScope): ResearchProposal {
-  const proposal = requireRecord(input, proposalKeys)
+  const proposal = requireRecord(input, scope.noStance ? proposalKeys.filter(key => key !== 'stance') : proposalKeys)
   const ref = assertCurrentProposalRef(proposal.ref, scope)
   const symbol = scope.symbol ?? 'SYNTH'
   if (!limitedText(symbol, 32) || proposal.symbol !== symbol) {
     throw new Error(scope.symbol === undefined ? 'First-stage proposals allow only SYNTH' : 'Proposal symbol does not match the frozen run')
   }
   const { stance, summary } = proposal
-  if (!stances.includes(stance as ResearchProposal['stance'])) throw new Error('Invalid research stance')
+  if (!scope.noStance && !stances.includes(stance as ResearchProposal['stance'])) throw new Error('Invalid research stance')
   if (!limitedText(summary, 2_048)) throw new Error('Invalid proposal summary')
   const evidenceIds = requireTexts(proposal.evidenceIds, 16, 128)
   const allowed = new Set(scope.evidenceIds)
@@ -96,7 +97,7 @@ export function validateResearchProposal(input: unknown, scope: ProposalScope): 
   const risks = requireTexts(proposal.risks, 6, 512)
   if (!basis.length || !risks.length) throw new Error('A research view needs its main basis and risks')
   return Object.freeze({
-    ref, symbol, stance: stance as ResearchProposal['stance'], summary,
+    ref, symbol, ...(scope.noStance ? {} : { stance: stance as ResearchProposal['stance'] }), summary,
     evidenceIds: Object.freeze(evidenceIds),
     basis: Object.freeze(basis),
     risks: Object.freeze(risks),

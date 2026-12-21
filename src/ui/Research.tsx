@@ -37,7 +37,7 @@ export type Detail = {kind:'history'} | {kind:'briefs'} | {kind:'watchlist'} | {
 export type OpenDetail=(next:Detail,trigger:HTMLButtonElement)=>void
 
 function Publication({item,run,open}:{item:TerminalProduct;run:TerminalRun;open:OpenDetail}){
-  const title=item.role==='research_manager'?item.stance?'研究总监 · 研究观点':'研究总监 · 阶段综合':item.role==='risk_judge'?'独立风控 · 最终裁决':
+  const title=item.role==='research_manager'?item.stance?'研究总监 · 研究观点':item.basis?'研究总监 · 研究小结':'研究总监 · 阶段综合':item.role==='risk_judge'?'独立风控 · 最终裁决':
     item.role==='reviewer'?'独立复核 · 裁决':
     item.role&&Object.hasOwn(roleLabels,item.role)?roleLabels[item.role]:item.title
   const links=(ids:readonly string[])=>ids.filter(id=>run.evidence?.some(e=>e.id===id)).map(id=>
@@ -58,8 +58,8 @@ function Publication({item,run,open}:{item:TerminalProduct;run:TerminalRun;open:
         {!!missed.length&&<Unverified figures={missed}/>}</li>
     })}</ol>}
     {!!own.length&&<div className="evidence-links">{own}</div>}
-    {check&&!item.stance&&<p className="audit-line" data-unverified={item.audit?.unverified.length||undefined}>{check}</p>}
-    {item.stance&&<Stance item={item}/>}
+    {check&&!item.basis&&<p className="audit-line" data-unverified={item.audit?.unverified.length||undefined}>{check}</p>}
+    {item.basis&&<Stance item={item}/>}
     {!!item.limitations?.length&&<section className="publication-limits"><p className="eyebrow">未确认 / 反证</p>
       <ul>{item.limitations.map((text,i)=><li key={i}>{text}</li>)}</ul></section>}
   </article>
@@ -70,19 +70,20 @@ function Unverified({figures}:{figures:readonly string[]}){
 }
 
 function Stance({item,hero=false}:{item:TerminalProduct;hero?:boolean}){
-  if(!item.stance)return null
+  // Without a stance the study concluded no direction: a summary and the points on each side.
+  if(!item.basis)return null
   const point=(part:'basis'|'risk')=>(text:string,i:number)=>{
     const missed=unverifiedIn(item,part,i)
     return <li key={i}>{text}{!!missed.length&&<Unverified figures={missed}/>}</li>
   }
   const inText=hero?unverifiedIn(item,'text'):[], check=auditLine(item)
   return <section className="stance" data-stance={item.stance} data-hero={hero||undefined}>
-    <p className="stance-head"><span className="eyebrow">研究结论</span><b className="stance-pill">{stanceNames[item.stance]}</b></p>
+    <p className="stance-head"><span className="eyebrow">{item.stance?'研究结论':'研究小结'}</span>{item.stance&&<b className="stance-pill">{stanceNames[item.stance]}</b>}</p>
     {hero&&<p className="report stance-summary">{item.text}</p>}
     {!!inText.length&&<Unverified figures={inText}/>}
     <div className="stance-grid">
-      {!!item.basis?.length&&<div><p className="eyebrow">主要依据</p><ul>{item.basis.map(point('basis'))}</ul></div>}
-      {!!item.risks?.length&&<div><p className="eyebrow">风险点</p><ul>{item.risks.map(point('risk'))}</ul></div>}
+      {!!item.basis?.length&&<div><p className="eyebrow">{item.stance?'主要依据':'有利的论据'}</p><ul>{item.basis.map(point('basis'))}</ul></div>}
+      {!!item.risks?.length&&<div><p className="eyebrow">{item.stance?'风险点':'不利的论据和风险'}</p><ul>{item.risks.map(point('risk'))}</ul></div>}
     </div>
     {check&&<p className="audit-line" data-unverified={item.audit?.unverified.length||undefined}>{check}</p>}
   </section>

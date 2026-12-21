@@ -26,7 +26,7 @@ export type EvidencePort = Readonly<{
  */
 export type Flow = 'standard' | 'quick'
 export const flows: readonly Flow[] = ['standard', 'quick']
-export type RunInput = Readonly<{ runId: string; symbol: string; asOf: string; selected?: readonly string[]; rounds?: number; flow?: Flow }>
+export type RunInput = Readonly<{ runId: string; symbol: string; asOf: string; selected?: readonly string[]; rounds?: number; flow?: Flow; noStance?: boolean }>
 type Stage = 'analyst' | 'research' | 'trader' | 'risk'
 /** `unreviewed`: a quick study, complete without a review. */
 type Status = 'in_progress' | 'revision_required' | 'approved_for_research' | 'revision_exhausted' | 'rejected' | 'unreviewed'
@@ -45,6 +45,12 @@ export type RunProducts = Readonly<EvidenceRequest & {
   /** Bull/bear debate rounds before the research director; older runs have none and use the default. */
   rounds?: number
   flow?: Flow
+  /**
+   * The study concludes no direction: its view is a summary with the points for
+   * and against, and a stance is refused. Only the shorter flows can be such a
+   * study; the full flow's trader and risk seats exist to state and test a stance.
+   */
+  noStance?: true
 }>
 export type RunView = Readonly<{
   runId:string; symbol:string; asOf:string; evidenceVersion:string; evidence:readonly EvidenceItem[];
@@ -68,6 +74,8 @@ export async function openRun(ownerId: string, input: RunInput, port?: EvidenceP
     throw new Error('Invalid authorized run identity')
   }
   if (input.flow !== undefined && !flows.includes(input.flow)) throw new Error('Unknown research flow')
+  if (input.noStance !== undefined && typeof input.noStance !== 'boolean') throw new Error('Invalid stance setting')
+  if (input.noStance && !input.flow) throw new Error('A study without a stance is quick or standard')
   // A quick study has no analyst seats, whatever the roster says.
   const selected = input.flow === 'quick' ? [] : [...(input.selected ?? defaultAnalystIds)]
   if (input.flow !== 'quick' && (selected.length < 1 || selected.length > defaultAnalystIds.length || new Set(selected).size !== selected.length
@@ -86,7 +94,8 @@ export async function openRun(ownerId: string, input: RunInput, port?: EvidenceP
   }))
   const evidenceVersion = createHash('sha256').update(JSON.stringify([input.symbol, input.asOf, source.version, evidence])).digest('hex')
   return Object.freeze({ ...request, evidenceVersion, evidence, selected: Object.freeze(selected),
-    ...(input.rounds && input.flow !== 'quick' ? {rounds:input.rounds} : {}), ...(input.flow ? {flow:input.flow} : {}), receipts: Object.freeze([]) })
+    ...(input.rounds && input.flow !== 'quick' ? {rounds:input.rounds} : {}), ...(input.flow ? {flow:input.flow} : {}),
+    ...(input.noStance ? {noStance:true as const} : {}), receipts: Object.freeze([]) })
 }
 
 function assignment(run: RunProducts, role: string, stage: Stage, slot: number, revision: number): Assignment {
@@ -152,7 +161,7 @@ function normalize(run: RunProducts, a: Assignment, product: unknown): Product {
   if (a.stage === 'trader') {
     if (!exact(product,['kind','proposal']) || product.kind !== 'proposal') throw new Error('Expected typed Trader proposal')
     return Object.freeze({kind:'proposal',proposal:validateResearchProposal(product.proposal,{
-      runId:run.runId,evidenceVersion:run.evidenceVersion,revision:a.revision,symbol:run.symbol,evidenceIds:allowedIds,
+      runId:run.runId,evidenceVersion:run.evidenceVersion,revision:a.revision,symbol:run.symbol,evidenceIds:allowedIds,noStance:run.noStance,
     })})
   }
   const judge = a.role === riskJudgeId || a.role === reviewerId

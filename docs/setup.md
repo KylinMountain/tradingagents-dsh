@@ -49,7 +49,7 @@ On an isolated or intended deployment profile, configure this existing row via a
   config:
     # driver: host            # default; 'coordinator' keeps the older model-driven loop
     # debateRounds: 1         # bull/bear rounds when the owner has not chosen (1 or 2)
-    # mode: standard          # quick, standard or full when the owner has not chosen
+    # mode: standard          # quick or standard when the owner has not chosen
     evidenceFile: /absolute/private/versioned-evidence.json
     receiptDirectory: /absolute/private/research-receipts
     workspaceRoot: /absolute/dedicated/research-workspace
@@ -165,8 +165,8 @@ directory, and pins it to the run like an imported packet:
 | Announcements | Up to ten titles from the 90 days before the research date | fundamentals, news and sentiment analysts |
 | News | Up to eight items from the 30 days before the research date | news, sentiment and macro analysts |
 
-The bull and bear researchers, research manager, trader and risk roles see all
-of it. Nothing dated after the research date is used. If a kind cannot be
+The researchers for and against, the research director and the reviewer see
+all of it. Nothing dated after the research date is used. If a kind cannot be
 fetched or has nothing in that window, the study still runs: an evidence item
 tells every role what is missing, the card shows it, and the progress list
 shows each kind as it was gathered. If nothing at all can be gathered, no
@@ -208,35 +208,36 @@ already admitted keep theirs.
 
 | Mode | Seats, in working order | Model calls (five analysts, one round) |
 | --- | --- | --- |
-| 快速 `quick` | The research director reads the evidence and states the view. | 1 |
-| 标准 `standard` (default) | Analysts together; bull and bear together; the research director states the view; one reviewer. | 9, in four steps |
-| 完整 `full` | Analysts together; bull, then bear; the research director's synthesis; the trader's view; three risk seats in turn; the risk judge. | 13, in nine steps |
+| 快速 `quick` | The research director reads the evidence and sums it up. | 1 |
+| 标准 `standard` (default) | Analysts together; the researchers for and against together; the research director's summary; one reviewer. | 9, in four steps |
 
 - In a standard study neither side of the debate reads the other's reply of
   the same round; with two rounds each answers the other's first reply. The
-  reviewer returns pass, revise or reject. A revise sends the view back to the
-  research director once, as the risk judge does with the trader in a full
-  study.
+  reviewer returns pass, revise or reject. A revise sends the summary back to
+  the research director once.
 - A quick study has no analysts, no debate and no review. Its outcome is
   **快速研究 · 未复核**, its report says what it went without, and the figure
   check below still runs. The analyst and debate settings do not apply to it.
-- The native Team board has the same four stages (Analysis, Research,
-  Proposal, Risk review) in a standard and a full study; a quick study has
-  Proposal alone.
+- The native Team board has four stages (Analysis, Research, Proposal, Risk
+  review) in a standard study; a quick study has Proposal alone.
 
 Every seat's prompt now opens with one line on what that seat is there to do.
 Before, a seat knew only its role id.
 
 ### Conclusions and wording
 
-The conclusion is a research view, not an instruction: 偏多 (bullish),
-中性 (neutral) or 偏空 (bearish), with its main basis and its main risks. It is
-the trader's in a full study and the research director's otherwise. Every
-role is told never to give buy, sell or hold calls, price targets, position
-sizes or stop-loss levels, and the view's output schema has no field for them.
-Every published
-report ends with "仅为研究参考，不构成投资建议。" Earlier studies, from before
-stances existed, keep their original summary.
+A study concludes no direction. The research director's summary (研究小结)
+says what the evidence establishes and what stays unresolved, then lists the
+points in favour (有利的论据) and the points against with the risks
+(不利的论据和风险). No seat calls the stock bullish, neutral or bearish or
+forecasts its price: every prompt says so, the summary's output schema has no
+field for a stance and a reply that carries one is refused, and the reviewer
+sends back a summary that concludes a direction in its wording. That last
+check is a model's reading, not a code check. Every role is also told never
+to give buy, sell or hold calls, price targets, position sizes or stop-loss
+levels. Every published report ends with "仅为研究参考，不构成投资建议。"
+The conversation assistant follows the same rule when it answers about a
+study.
 
 ### Claims and the figure check
 
@@ -270,7 +271,7 @@ out on each read from the pinned evidence, so nothing about it is stored.
 stored as `watchlist.json` in the private data directory. A stock is added by
 name or code; a text that names several stocks is asked back.
 
-Each stock shows its last finished study (research date, stance, and 快速研究
+Each stock shows its last finished study (research date, and 快速研究
 when nothing reviewed it) and one line on where it stands:
 
 | Line | Meaning |
@@ -357,7 +358,7 @@ on inference. The choice is saved in the private data catalog and
 fixes the roster when a study is admitted; studies already admitted keep
 theirs. An operator may set a default with `selectedAnalysts` (an array of seat
 ids) on the `tradingagents-terminal` row; the owner's saved choice wins over
-it. The bull and bear researchers, research manager, trader and risk roles
+it. The researchers for and against, the research director and the reviewer
 always take part.
 
 ### Research materials

@@ -4,7 +4,9 @@ export type SavedChart=TerminalChart&{lastBarDate:string;snapshotVersion?:string
 export const MAX_PACKET_BYTES=48_000
 export type Snapshot={symbol:string;asOf:string;version:string;importedAt:string;source:'operator'|'import'|'baostock';coverage:Record<string,'available'|'missing'>;hasChart:boolean}
 export type ResearchMode='quick'|'standard'|'full'
-export type AnalystChoice={selected:readonly string[];all:readonly string[];saved:boolean;rounds:1|2;mode:ResearchMode}
+const allModes:readonly ResearchMode[]=['quick','standard','full']
+/** `modes`: the modes this Host offers. */
+export type AnalystChoice={selected:readonly string[];all:readonly string[];saved:boolean;rounds:1|2;mode:ResearchMode;modes:readonly ResearchMode[]}
 export type CloudAccount={plan?:string;planName?:string;limit?:number;remaining?:number;resetAt?:string;expiresAt?:string;
   promo?:boolean;purchasable?:boolean;marketList?:boolean;earlyUser?:boolean;discountPercent?:number;email?:string}
 export type CloudState={enabled:boolean;keyed:boolean;ownKey?:boolean;email?:string;state:'unused'|'ok'|'error'|'off';code?:string;at?:string;resetAt?:string;limit?:number;remaining?:number;
@@ -95,7 +97,9 @@ export function parseAnalysts(raw:unknown):AnalystChoice{
   const ids=(v:unknown)=>Array.isArray(v)?[...new Set(v.filter((id):id is string=>str(id)&&analystPattern.test(id)))]:[]
   const all=ids(a?.all)
   return {all,selected:ids(a?.selected).filter(id=>all.includes(id)),saved:a?.saved===true,rounds:a?.rounds===2?2:1,
-    mode:a?.mode==='quick'||a?.mode==='full'?a.mode:'standard'}
+    mode:a?.mode==='quick'||a?.mode==='full'?a.mode:'standard',
+    // A Host from before it said which modes it offers has all three.
+    modes:Array.isArray(a?.modes)?allModes.filter(mode=>(a.modes as unknown[]).includes(mode)):allModes}
 }
 const count=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0?v:undefined
 export function parseDataView(raw:unknown):DataView {

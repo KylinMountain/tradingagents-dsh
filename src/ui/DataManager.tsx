@@ -12,7 +12,7 @@ const sourceName=(source:string)=>source==='baostock'?'旧版行情快照':sourc
 const timeText=(value:string)=>new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})
 const errorText=(e:unknown)=>e instanceof Error?e.message:'暂未收到确认。'
 const researchModes:readonly {id:ResearchMode;name:string;short:string;note:string}[]=[
-  {id:'quick',name:'快速',short:'快速',note:'研究总监一席直接读证据并给出观点，不经复核，最快'},
+  {id:'quick',name:'快速',short:'快速',note:'研究总监一席直接读证据并写出小结，不经复核，最快'},
   {id:'standard',name:'标准（默认）',short:'标准',note:'分析师、多空研究员、研究总监，加一位独立复核'},
   {id:'full',name:'完整',short:'完整',note:'再加交易员和三方风控，共 15 席，最慢'},
 ]
@@ -163,7 +163,7 @@ export function DataManager(){
       <div className="data-heading"><h2>研究模式</h2></div>
       <p className="data-meta">决定下一次研究用多少席位。席位越多越慢，也越费模型额度。已经开始的研究不受影响。</p>
       <div className="debate-rounds" role="radiogroup" aria-label="研究模式">
-        {researchModes.map(m=><label key={m.id} className="debate-choice">
+        {researchModes.filter(m=>!view||view.analysts.modes.includes(m.id)).map(m=><label key={m.id} className="debate-choice">
           <input type="radio" name="research-mode" checked={view?.analysts.mode===m.id} disabled={!available}
             onChange={()=>void run(()=>({action:'mode',mode:m.id}),v=>'已保存：下次研究用'+(researchModes.find(x=>x.id===v.analysts.mode)?.short??'')+'模式。')}/>
           <span><strong>{m.name}</strong><small>{m.note}</small></span>

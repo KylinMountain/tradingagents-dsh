@@ -82,7 +82,9 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
     const points=(value:unknown)=>Array.isArray(value)&&value.length>=1&&value.length<=6&&
       value.every((item):item is string=>typeof item==='string'&&!!item.trim()&&item.length<=512)?value:undefined
     const stance=['bullish','neutral','bearish'].includes(row.stance as string)?row.stance as TerminalProduct['stance']:undefined
-    const basis=stance&&points(row.basis), risks=stance&&points(row.risks)
+    // A study that concludes no direction has the points without a stance; a stance that is not one of the three voids them.
+    const whole=stance||row.stance===undefined
+    const basis=whole&&points(row.basis), risks=whole&&points(row.risks)
     // Claims are shown only when every one is whole and cites evidence of this run.
     const claimRows=Array.isArray(row.claims)&&row.claims.length>=1&&row.claims.length<=8?row.claims.map(item=>{
       const claim=object(item), ids=strings(claim?.evidenceIds)
@@ -101,7 +103,7 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
       findings?.every((f):f is TerminalFinding=>!!f)?{figures:check.figures as number,unverified:findings}:undefined
     return [{stage:row.stage as TerminalProduct['stage'],title:row.title,text:row.text,id:stringValue(row.id),taskId:stringValue(row.taskId),
       evidenceIds:[...new Set(references)],limitations,role:stringValue(row.role),revision:revisionValue(row.revision),
-      ...(stance&&basis&&risks?{stance,basis,risks}:{}),...(claims?{claims}:{}),...(audit?{audit}:{})}]
+      ...(basis&&risks?{...(stance?{stance}:{}),basis,risks}:{}),...(claims?{claims}:{}),...(audit?{audit}:{})}]
   }
   const products=Array.isArray(v.products)?v.products.flatMap(published):[]
   const rawReport=object(v.report)
@@ -116,7 +118,7 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
   const settledReport=v.stage==='complete'&&v.status==='completed'&&rawReport?.kind==='published'&&
     typeof v.outcome==='string'&&rawReport.outcome===v.outcome&&
     (mode==='quick'?['unreviewed']:['approved_for_research','rejected','revision_exhausted']).includes(v.outcome)
-  const stated=(role:string)=>proposal?.stage==='trader'&&proposal.role===role&&!!proposal.stance&&products.some(p=>p.id===proposal.id&&p.stance===proposal.stance)
+  const stated=(role:string)=>proposal?.stage==='trader'&&proposal.role===role&&!!proposal.basis&&products.some(p=>p.id===proposal.id&&p.stance===proposal.stance)
   const judged=(role:string)=>risk?.stage==='risk'&&risk.role===role&&sameProduct(risk)
   const report=!settledReport?null
     :mode==='full'?synthesis?.stage==='research'&&synthesis.role==='research_manager'&&sameProduct(synthesis)&&risk&&judged('risk_judge')
