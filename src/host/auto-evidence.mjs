@@ -8,10 +8,10 @@ import { dayOf, shiftDay, validBaoSymbol, validDay } from './market-days.mjs'
 // nothing is named in a "gap" item instead of stopping the study. Results are
 // cached per symbol and research date. Imported packets still win.
 //
-// Item ids carry their kind (market-, val-, flow-, mkt-, ind-, peer-, fin-,
+// Item ids carry their kind (market-, val-, flow-, mkt-, brd-, fin-,
 // notice-, news-, gap-) so each analyst can be given the kinds it works with.
 const kinds=['valuation','moneyflow','context','fundamentals','announcements','news']
-const kindNames={market:'日线行情',valuation:'估值',moneyflow:'资金流向',context:'市场与行业',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
+const kindNames={market:'日线行情',valuation:'估值',moneyflow:'资金流向',context:'市场与板块',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
 const freshMs=60*60_000
 const listMaxAgeMs=7*24*60*60_000
 const noticeDays=90, newsDays=30
@@ -106,46 +106,73 @@ export function marketContextItem(row,source) {
     summary:'市场环境（'+row.date+'，沪深 '+m.count+' 只成交'+(source?'，'+source:'')+'）：'+facts.join('；')+'。'}
 }
 
-/** What the stock's industry did. Membership is today's classification, and the item says so. */
-export function industryItem(row,source) {
-  const i=row?.industry, m=row?.market??{}
-  if(!i?.name)return null
-  const head='行业（'+i.name+'，按当前行业分类'
-  if(!has(i.count))return {id:'ind-'+row.date,publishedOn:row.date,
-    summary:head+'，'+row.date+'）：这个行业当日成交的股票不足 5 只，没有行业统计和同业比较。'}
-  const n=sessionsOf(row)
-  const against=value=>has(value)?'（全市场中位数 '+pct(value)+'）':''
-  const facts=[
-    has(i.upPct)&&'当日上涨 '+fixed(i.upPct)+'%'+(has(i.medianPct)?'，涨跌中位数 '+pct(i.medianPct):''),
-    has(i.median5)&&'成员涨跌中位数近 5 个交易日 '+pct(i.median5)+against(m.median5),
-    has(i.median20)&&'近 '+n+' 个交易日 '+pct(i.median20)+against(m.median20),
-    has(i.rank5,i.rank20,i.total)&&'在 '+i.total+' 个行业中近 5 个交易日排第 '+i.rank5+'、近 '+n+' 个交易日排第 '+i.rank20,
-    has(i.mainNet5)&&'近 5 个交易日主力净流入合计 '+signedWan(i.mainNet5)
-      +(has(i.mainRank,i.mainTotal)?'，在 '+i.mainTotal+' 个行业中排第 '+i.mainRank:'')
-      +(has(i.mainUp,i.mainCount)?'，'+i.mainCount+' 只中 '+i.mainUp+' 只净流入':''),
-    has(i.peMedian)&&'市盈率 TTM 中位数 '+fixed(i.peMedian)+(has(i.peCount)?'（'+i.peCount+' 只为正）':''),
-    has(i.pbMedian)&&'市净率中位数 '+fixed(i.pbMedian),
-  ].filter(Boolean)
-  return {id:'ind-'+row.date,publishedOn:row.date,
-    summary:head+'，'+i.count+' 只成交，'+row.date+(source?'，'+source:'')+'）：'+facts.join('；')+'。'}
+const maxBoards=5, leadBoards=3
+/**
+ * Which of a stock's boards get an item of their own. The service sends them
+ * strongest first. A large stock sits in a dozen concepts or more, and the
+ * strongest are often the widest and loosest (新能源汽车 holds a thousand
+ * stocks), so the leading three are kept and the rest of the room goes to the
+ * narrowest, which say most about this stock. The order stays the service's.
+ */
+function chosenBoards(all) {
+  if(all.length<=maxBoards)return all
+  const rest=all.slice(leadBoards)
+  const narrow=rest.filter(b=>has(b.count)).sort((a,b)=>a.count-b.count).slice(0,maxBoards-leadBoards)
+  const keep=new Set([...all.slice(0,leadBoards),...narrow])
+  for(const b of rest)if(keep.size<maxBoards)keep.add(b)
+  return all.filter(b=>keep.has(b))
 }
 
-/** Where the stock stands among the members of its industry. */
-export function peerItem(row,source) {
-  const i=row?.industry, s=row?.stock
-  if(!i?.name||!s||!has(i.count))return null
-  const n=sessionsOf(row)
-  const beside=(mine,others)=>pct(mine)+(has(others)?'，同行业其他股票中位数 '+pct(others):'')
-  const facts=[
-    has(s.ret5)&&'本股近 5 个交易日 '+beside(s.ret5,s.peers5),
-    has(s.ret20)&&'近 '+n+' 个交易日 '+beside(s.ret20,s.peers20),
-    has(s.rank20,s.rankCount)&&'近 '+n+' 个交易日涨幅在行业 '+s.rankCount+' 只中排第 '+s.rank20,
-    has(s.pe,s.peRank,i.peCount)&&'市盈率 TTM '+fixed(s.pe)+'，在行业 '+i.peCount+' 只中由低到高排第 '+s.peRank,
-    has(s.pb,s.pbRank,i.pbCount)&&'市净率 '+fixed(s.pb)+'，在行业 '+i.pbCount+' 只中由低到高排第 '+s.pbRank,
-  ].filter(Boolean)
-  if(!facts.length)return null
-  return {id:'peer-'+row.date,publishedOn:row.date,
-    summary:'同业比较（'+i.name+'，按当前行业分类，'+row.date+(source?'，'+source:'')+'）：'+facts.join('；')+'。'}
+/**
+ * The boards the stock is in, one item each: what the board did, and where
+ * the stock stands among its members. A board is a concept (同花顺概念) when
+ * the service has concept members, the stock's industry otherwise. Either
+ * way the membership is a snapshot, and the item says of when. A stock in
+ * more boards than get an item also gets one line that names them all.
+ */
+export function boardItems(row,source) {
+  if(!row?.date)return []
+  const concept=row.kind==='concept', word=concept?'概念':'行业'
+  const basis=concept?'同花顺概念，'+(row.asOf?'成分截至 '+row.asOf:'按当前成分'):'按当前行业分类'
+  const all=Array.isArray(row.boards)?row.boards:[]
+  if(!all.length){
+    if(concept)return [{id:'brd-'+row.date,publishedOn:row.date,
+      summary:'所属概念（'+basis+'，'+row.date+'）：这只股票不在任何有统计的概念里（成员过少、过多或不是题材的概念不统计），没有概念统计和同概念比较。'}]
+    return row.named?[{id:'brd-'+row.date,publishedOn:row.date,
+      summary:'行业（'+row.named+'，'+basis+'，'+row.date+'）：这个行业近期有成交的股票不足 5 只，没有行业统计和同业比较。'}]:[]
+  }
+  const n=sessionsOf(row), m=row.market??{}, s=row.stock??{}
+  const shown=chosenBoards(all), more=all.length>shown.length
+  const among=more?'；该股在 '+all.length+' 个'+word+'里，这里详列近 '+n+' 个交易日最强的 '+leadBoards+' 个和成员最少的 '+(shown.length-leadBoards)+' 个，全部见'+word+'一览':''
+  const against=value=>has(value)?'（全市场中位数 '+pct(value)+'）':''
+  const beside=(mine,others)=>pct(mine)+(has(others)?'，其他成员中位数 '+pct(others):'')
+  const overview=more?[{id:'brd-all-'+row.date,publishedOn:row.date,
+    summary:clip('所属'+word+'一览（'+basis+'，'+row.date+(source?'，'+source:'')+'）：该股在 '+all.length+' 个有统计的'+word+'里，按近 '+n+' 个交易日成员涨跌中位数由强到弱：'
+      +all.map(b=>b.name+'（'+[has(b.rank20,b.total)&&'第 '+b.rank20+'/'+b.total,has(b.median20)&&pct(b.median20),has(b.count)&&b.count+' 只'].filter(Boolean).join('，')+'）').join('、')+'。',1200)}]:[]
+  return [...overview,...shown.map((b,i)=>{
+    const facts=[
+      has(b.upPct)&&'当日上涨 '+fixed(b.upPct)+'%'+(has(b.medianPct)?'，涨跌中位数 '+pct(b.medianPct):'')
+        +(b.upBig>0?'，'+b.upBig+' 只涨幅不低于 9.8%':''),
+      has(b.median5)&&'成员涨跌中位数近 5 个交易日 '+pct(b.median5)+against(m.median5),
+      has(b.median20)&&'近 '+n+' 个交易日 '+pct(b.median20)+against(m.median20),
+      has(b.rank5,b.rank20,b.total)&&'在 '+b.total+' 个'+word+'中近 5 个交易日排第 '+b.rank5+'、近 '+n+' 个交易日排第 '+b.rank20,
+      has(b.mainNet5)&&'近 5 个交易日主力净流入合计 '+signedWan(b.mainNet5)
+        +(has(b.mainRank,b.mainTotal)?'，在 '+b.mainTotal+' 个'+word+'中排第 '+b.mainRank:'')
+        +(has(b.mainUp,b.mainCount)?'，'+b.mainCount+' 只中 '+b.mainUp+' 只净流入':'')
+        // One stock often accounts for a board's whole sum; say how much, and when it is this stock.
+        +(has(b.mainTop)?'，其中净额最大的一只为 '+signedWan(b.mainTop)+(b.mainTopSelf?'（就是本股）':''):''),
+      has(b.peMedian)&&'市盈率 TTM 中位数 '+fixed(b.peMedian)+(has(b.peCount)?'（'+b.peCount+' 只为正）':''),
+      has(b.pbMedian)&&'市净率中位数 '+fixed(b.pbMedian),
+      has(s.ret5)&&'本股近 5 个交易日 '+beside(s.ret5,b.peers5),
+      has(s.ret20)&&'本股近 '+n+' 个交易日 '+beside(s.ret20,b.peers20),
+      has(b.rank20In,b.rankCount)&&'本股近 '+n+' 个交易日涨幅在 '+b.rankCount+' 只成员中排第 '+b.rank20In,
+      has(s.pe,b.peRank,b.peCount)&&'本股市盈率 TTM '+fixed(s.pe)+'，在 '+b.peCount+' 只中由低到高排第 '+b.peRank,
+      has(s.pb,b.pbRank,b.pbCount)&&'本股市净率 '+fixed(s.pb)+'，在 '+b.pbCount+' 只中由低到高排第 '+b.pbRank,
+    ].filter(Boolean)
+    // A concept from an uploaded file has no index code; its place in the list keeps the id its own.
+    return {id:'brd-'+(concept?safeId(b.code??'')||row.date+'-'+(i+1):row.date),publishedOn:row.date,
+      summary:clip(word+'（'+b.name+'，'+basis+'，'+b.count+' 只成交，'+row.date+(source?'，'+source:'')+among+'）：'+facts.join('；')+'。',1200)}
+  })]
 }
 
 function resultItem(row) {
@@ -242,7 +269,7 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       const valuation=[valuationItem(kept('valuation'),cached.kinds?.valuation?.source)].filter(Boolean)
       const flow=[moneyflowItem(kept('moneyflow'),cached.kinds?.moneyflow?.source)].filter(Boolean)
       const around=kept('context')[0], aroundSource=cached.kinds?.context?.source
-      const context=around?[marketContextItem(around,aroundSource),industryItem(around,aroundSource),peerItem(around,aroundSource)].filter(Boolean):[]
+      const context=around?[marketContextItem(around,aroundSource),...boardItems(around,aroundSource)].filter(Boolean):[]
       const gaps=[]
       const why=state=>state?.code==='CLOUD_NOT_OFFERED'?'（云端暂未提供）':state?.code==='CLOUD_PLAN_REQUIRED'?'（当前套餐不含）':'（来源暂时取不到）'
       for(const [kind,list] of [['valuation',valuation],['moneyflow',flow],['context',context],['fundamentals',results],['announcements',notices],['news',news]]){
@@ -281,11 +308,11 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
 
 /** Evidence ids routed to each analyst by kind; other roles see everything. */
 const routes={
-  market_analyst:['market','val','mkt','ind','peer'],volume_price_analyst:['market','flow','mkt'],smart_money_analyst:['flow','market','mkt','ind'],
-  fundamentals_analyst:['fin','val','notice','ind','peer'],news_analyst:['news','notice'],social_media_analyst:['news','notice'],
-  macro_analyst:['mkt','ind','peer','news','market','fin','val'],
+  market_analyst:['market','val','mkt','brd'],volume_price_analyst:['market','flow','mkt'],smart_money_analyst:['flow','market','mkt','brd'],
+  fundamentals_analyst:['fin','val','notice','brd'],news_analyst:['news','notice'],social_media_analyst:['news','notice'],
+  macro_analyst:['mkt','brd','news','market','fin','val'],
 }
-const kindOf=id=>/^(market|val|flow|mkt|ind|peer|fin|notice|news|gap)-/.exec(id)?.[1]
+const kindOf=id=>/^(market|val|flow|mkt|brd|fin|notice|news|gap)-/.exec(id)?.[1]
 export function evidenceFor(role,evidence) {
   // Only auto-gathered evidence has kinds; imported packets go to everyone.
   if(!Object.hasOwn(routes,role)||!evidence.every(item=>kindOf(item.id)))return evidence

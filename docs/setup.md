@@ -160,8 +160,7 @@ directory, and pins it to the run like an imported packet:
 | --- | --- | --- |
 | Daily bars | One factual summary of the pinned chart (closes, 5/20/60-day change, moving averages, range, volume) | market, volume-price, smart-money and macro analysts |
 | Market | One line on the whole market at the research session: the share of stocks that rose, the median change, moves of 9.8% or more, and the equal-weight index over 5 and 20 sessions and against its 20-session mean | market, volume-price, smart-money and macro analysts |
-| Industry | One line on the stock's industry: members' median change over 5 and 20 sessions beside the market's, its place among the industries, 主力 net over 5 sessions, median P/E and P/B | market, smart-money, fundamentals and macro analysts |
-| Peers | One line on the stock among its industry's members: its 5 and 20-session return beside the others' median, its place by return, P/E and P/B | market, fundamentals and macro analysts |
+| Boards | One item per board the stock is in, up to five (and one line naming them all when there are more): the board's members' median change over 5 and 20 sessions beside the market's, how many rose 9.8% or more, its place among the boards, 主力 net over 5 sessions and how much of it is one stock's, median P/E and P/B; then the stock inside the board: its return beside the other members' median, and its place by return, P/E and P/B | market, smart-money, fundamentals and macro analysts |
 | Reported results | Up to four periodic reports disclosed on or before the research date (revenue, net profit and their year-on-year change, EPS, ROE, gross margin) | fundamentals and macro analysts |
 | Announcements | Up to ten titles from the 90 days before the research date | fundamentals, news and sentiment analysts |
 | News | Up to eight items from the 30 days before the research date | news, sentiment and macro analysts |
@@ -174,13 +173,25 @@ shows each kind as it was gathered. If nothing at all can be gathered, no
 study starts. A cached result for a past date is reused once every kind was
 fetched; otherwise it is fetched again after an hour.
 
-The market, industry and peers lines come from one computed row,
-`/v1/market_context`. They are facts for the seats to weigh: the service
-sends no market-state label and no ranking of what to prefer. Industry
-membership is today's classification, because the source keeps no history of
-it, and both lines say so; prices, money flow and valuation are the window's
-own. An industry with fewer than five traded members is named without
-figures. A service from before the endpoint gives a named gap.
+The market and board items come from `/v1/market_context`, which answers
+with one row per board. A board is a concept (同花顺概念) when the cloud
+service holds concept members, and the stock's industry otherwise; the item
+says which. A stock sits in many concepts, a large one in a dozen or more:
+the service orders them by their 20-session strength, and the plugin gives
+five an item of their own, the three strongest and the two with the fewest
+members. The strongest are often the widest and loosest (新能源汽车 holds a
+thousand stocks); the narrow ones say most about this stock. One more line
+lists every concept with its rank, its members' median change and its size.
+Concepts with too few or too many members, and lists that are not themes
+(融资融券, 沪股通, 同花顺's own indices), are left out.
+
+They are facts for the seats to weigh: the service sends no market-state
+label and no ranking of what to prefer. Membership is a snapshot, not
+history: a concept item states the day its members were taken, an industry
+item says it is today's classification; prices, money flow and valuation are
+the window's own. A stock in no such concept, or in an industry too small to
+summarise, gets one item that says so. A service from before the endpoint
+gives a named gap.
 
 The rest come from the cloud service's `/v1/daily_basic`, `/v1/moneyflow`,
 `/v1/fina_indicator`, `/v1/anns` and `/v1/news` endpoints. Stock names for matching questions come from its

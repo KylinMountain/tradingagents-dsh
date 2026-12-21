@@ -39,13 +39,13 @@ const statesView=a=>a.stage==='trader'
 // What each seat is there to do, in one line. A seat is a fresh child that
 // otherwise knows only its role id.
 const seatBriefs={
-  market_analyst:'market analyst: read the price trend, moving averages, range and valuation level, set them beside the market and the industry when that evidence is supplied, and say what they imply.',
+  market_analyst:'market analyst: read the price trend, moving averages, range and valuation level, set them beside the market and the boards the stock is in (concepts, or its industry) when that evidence is supplied, and say what they imply.',
   volume_price_analyst:'volume and price analyst: relate volume, turnover and money flow to the price moves.',
   smart_money_analyst:'money-flow analyst: read main-force and large-order net flow, how long it has lasted and whether it agrees with price.',
   fundamentals_analyst:'fundamentals analyst: growth, profitability, cash and valuation from the reported results, and announcements that change them.',
   news_analyst:'news analyst: which recent news and announcements matter for the company, and in which direction.',
   social_media_analyst:'sentiment analyst: the mood that news and announcements suggest. These are proxies, not a survey of posts; say so.',
-  macro_analyst:'macro and industry analyst: what the evidence says about the wider market, the industry and the company\'s place among its peers. Past strength of an industry is background, not a forecast. Say plainly when the evidence says nothing.',
+  macro_analyst:'macro and board analyst: what the evidence says about the wider market, the concepts or the industry the stock belongs to, where money is going among them, and the company\'s place among each board\'s members. Past strength of a board is background, not a forecast, and a board\'s money flow is often one stock\'s. Say plainly when the evidence says nothing.',
   bull_researcher:'bull researcher: make the strongest bullish case the evidence and the analysts support, and answer the bear case when one is supplied.',
   bear_researcher:'bear researcher: make the strongest bearish case the evidence and the analysts support, and answer the bull case when one is supplied.',
   research_manager:'research director: weigh both sides, say which arguments hold, and keep what stays unresolved.',

@@ -89,15 +89,15 @@ test('nothing gathered means no study; stock names refresh in the background',as
 })
 
 test('each analyst gets the kinds it works with; imported packets go to everyone',()=>{
-  const items=['market-2026-03-09','mkt-2026-03-09','ind-2026-03-09','peer-2026-03-09','flow-2026-03-09','fin-2025-09-30','notice-AN1','news-N1','gap-2026-03-09'].map(id=>({id,summary:id}))
+  const items=['market-2026-03-09','mkt-2026-03-09','brd-885001TI','brd-885002TI','flow-2026-03-09','fin-2025-09-30','notice-AN1','news-N1','gap-2026-03-09'].map(id=>({id,summary:id}))
   const ids=role=>evidenceFor(role,items).map(i=>i.id)
-  assert.deepEqual(ids('market_analyst'),['market-2026-03-09','mkt-2026-03-09','ind-2026-03-09','peer-2026-03-09','gap-2026-03-09'])
-  assert.deepEqual(ids('fundamentals_analyst'),['ind-2026-03-09','peer-2026-03-09','fin-2025-09-30','notice-AN1','gap-2026-03-09'])
+  assert.deepEqual(ids('market_analyst'),['market-2026-03-09','mkt-2026-03-09','brd-885001TI','brd-885002TI','gap-2026-03-09'])
+  assert.deepEqual(ids('fundamentals_analyst'),['brd-885001TI','brd-885002TI','fin-2025-09-30','notice-AN1','gap-2026-03-09'])
   assert.deepEqual(ids('news_analyst'),['notice-AN1','news-N1','gap-2026-03-09'])
-  // The market's line goes to the seats that read prices and money; the industry's to those who compare.
+  // The market's line goes to the seats that read prices and money; the boards' to those who compare.
   assert.deepEqual(ids('volume_price_analyst'),['market-2026-03-09','mkt-2026-03-09','flow-2026-03-09','gap-2026-03-09'])
-  assert.deepEqual(ids('smart_money_analyst'),['market-2026-03-09','mkt-2026-03-09','ind-2026-03-09','flow-2026-03-09','gap-2026-03-09'])
-  assert.deepEqual(ids('macro_analyst'),['market-2026-03-09','mkt-2026-03-09','ind-2026-03-09','peer-2026-03-09','fin-2025-09-30','news-N1','gap-2026-03-09'])
+  assert.deepEqual(ids('smart_money_analyst'),['market-2026-03-09','mkt-2026-03-09','brd-885001TI','brd-885002TI','flow-2026-03-09','gap-2026-03-09'])
+  assert.deepEqual(ids('macro_analyst'),['market-2026-03-09','mkt-2026-03-09','brd-885001TI','brd-885002TI','fin-2025-09-30','news-N1','gap-2026-03-09'])
   assert.deepEqual(ids('bull_researcher'),items.map(i=>i.id))
   assert.deepEqual(evidenceFor('news_analyst',items.filter(i=>!/^(news|notice)/.test(i.id))).length,items.length-2)
   const imported=[{id:'source1',summary:'x'},{id:'market-1',summary:'y'}]

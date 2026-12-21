@@ -21,13 +21,13 @@ const str=(v:unknown):v is string=>typeof v==='string'
 const statuses=['saved','unchanged','historical_duplicate','failed']
 // What each analyst seat is given by the automatic evidence, and what it lacks.
 export const analystInfo:Readonly<Record<string,{label:string;data:string;limit?:string}>>={
-  market_analyst:{label:'市场走势',data:'日线行情、估值、市场环境、行业与同业'},
+  market_analyst:{label:'市场走势',data:'日线行情、估值、市场环境、所属板块（概念或行业）'},
   volume_price_analyst:{label:'量价关系',data:'日线行情、资金流向、市场环境'},
-  fundamentals_analyst:{label:'基本面',data:'财务业绩、估值、公司公告、行业与同业'},
+  fundamentals_analyst:{label:'基本面',data:'财务业绩、估值、公司公告、所属板块（概念或行业）'},
   news_analyst:{label:'新闻',data:'新闻、公司公告'},
-  smart_money_analyst:{label:'资金动向',data:'资金流向、日线行情、市场环境、行业'},
+  smart_money_analyst:{label:'资金动向',data:'资金流向、日线行情、市场环境、所属板块（概念或行业）'},
   social_media_analyst:{label:'舆情',data:'新闻、公司公告',limit:'没有股吧、社交媒体数据源，只能从新闻和公告推断。'},
-  macro_analyst:{label:'宏观与行业',data:'市场环境、行业与同业、日线行情、估值、财务业绩、新闻',limit:'有全市场和行业的行情统计，没有利率、政策等宏观数据。'},
+  macro_analyst:{label:'宏观与行业',data:'市场环境、所属板块（概念或行业）、日线行情、估值、财务业绩、新闻',limit:'有全市场和板块的行情与资金统计，没有利率、政策等宏观数据。'},
 }
 const analystPattern=/^[a-z_]{1,40}$/
 // The purchase page lives on the data service; open only its own https page.

@@ -316,28 +316,36 @@ export function cloudEvidence(client) {
       }).sort((a,b)=>b.date.localeCompare(a.date)))
     },
     /**
-     * The market, the stock's industry and the stock among its peers at the
-     * last session on or before the research date (protocol 6.8). Computed by
-     * the service; percentages in percent, 主力 net in 万元.
+     * The market, the boards the stock is in and the stock inside each, at the
+     * last session on or before the research date (protocol 6.8). A board is a
+     * concept when the service holds concept members, the industry otherwise;
+     * the service sends one row per board, the strongest first. Percentages
+     * in percent, 主力 net in 万元.
      */
     async context({symbol,asOf},signal) {
       const rows=await client.get('/v1/market_context',{ts_code:symbol,end_date:compact(asOf)},signal,{optional:true})
-      return tag(rows.flatMap(r=>{
-        const date=dashed(r.trade_date)
-        if(!date||date>asOf||r.ts_code!==symbol)return []
-        const n=key=>num(r[key])
-        return [{date,sessions:n('sessions'),
-          market:{count:n('mkt_count'),upPct:n('mkt_up_pct'),medianPct:n('mkt_median_pct_chg'),upBig:n('mkt_up_big'),downBig:n('mkt_down_big'),
-            upPct5:n('mkt_up_pct_5d'),ret5:n('mkt_ew_ret_5d'),ret20:n('mkt_ew_ret_20d'),vsMa20:n('mkt_ew_vs_ma20'),
-            median5:n('mkt_median_ret_5d'),median20:n('mkt_median_ret_20d')},
-          industry:{name:plain(r.industry)||undefined,count:n('ind_count'),total:n('ind_total'),upPct:n('ind_up_pct'),medianPct:n('ind_median_pct_chg'),
-            median5:n('ind_median_ret_5d'),median20:n('ind_median_ret_20d'),rank5:n('ind_rank_5d'),rank20:n('ind_rank_20d'),
-            mainNet5:n('ind_main_net_5d'),mainRank:n('ind_main_net_rank_5d'),mainTotal:n('ind_main_net_total'),mainUp:n('ind_main_net_up'),mainCount:n('ind_main_net_count'),
-            peMedian:n('ind_pe_ttm_median'),peCount:n('ind_pe_count'),pbMedian:n('ind_pb_median'),pbCount:n('ind_pb_count')},
-          stock:{ret5:n('stk_ret_5d'),ret20:n('stk_ret_20d'),rank20:n('stk_rank_20d'),rankCount:n('stk_rank_count'),
-            peers5:n('peers_median_ret_5d'),peers20:n('peers_median_ret_20d'),
-            pe:n('stk_pe_ttm'),peRank:n('stk_pe_rank'),pb:n('stk_pb'),pbRank:n('stk_pb_rank')}}]
-      }).slice(0,1))
+      const first=rows[0], date=dashed(first?.trade_date)
+      if(!date||date>asOf||first.ts_code!==symbol)return tag([])
+      const n=(r,key)=>num(r[key])
+      const m=key=>n(first,key)
+      const boards=rows.filter(r=>r.ts_code===symbol&&r.trade_date===first.trade_date&&plain(r.board)&&Number.isFinite(num(r.brd_count))).map(r=>({
+        code:plain(r.board_code)||undefined,name:plain(r.board),count:n(r,'brd_count'),total:n(r,'brd_total'),
+        upPct:n(r,'brd_up_pct'),medianPct:n(r,'brd_median_pct_chg'),upBig:n(r,'brd_up_big'),
+        median5:n(r,'brd_median_ret_5d'),median20:n(r,'brd_median_ret_20d'),rank5:n(r,'brd_rank_5d'),rank20:n(r,'brd_rank_20d'),
+        mainNet5:n(r,'brd_main_net_5d'),mainRank:n(r,'brd_main_net_rank_5d'),mainTotal:n(r,'brd_main_net_total'),mainUp:n(r,'brd_main_net_up'),mainCount:n(r,'brd_main_net_count'),
+        mainTop:n(r,'brd_main_net_top'),mainTopSelf:r.brd_main_net_top_code===symbol,
+        peMedian:n(r,'brd_pe_ttm_median'),peCount:n(r,'brd_pe_count'),pbMedian:n(r,'brd_pb_median'),pbCount:n(r,'brd_pb_count'),
+        rank20In:n(r,'stk_rank_20d'),rankCount:n(r,'stk_rank_count'),peers5:n(r,'peers_median_ret_5d'),peers20:n(r,'peers_median_ret_20d'),
+        peRank:n(r,'stk_pe_rank'),pbRank:n(r,'stk_pb_rank')}))
+      return tag([{date,sessions:m('sessions'),
+        market:{count:m('mkt_count'),upPct:m('mkt_up_pct'),medianPct:m('mkt_median_pct_chg'),upBig:m('mkt_up_big'),downBig:m('mkt_down_big'),
+          upPct5:m('mkt_up_pct_5d'),ret5:m('mkt_ew_ret_5d'),ret20:m('mkt_ew_ret_20d'),vsMa20:m('mkt_ew_vs_ma20'),
+          median5:m('mkt_median_ret_5d'),median20:m('mkt_median_ret_20d')},
+        kind:first.board_kind==='concept'?'concept':'industry',asOf:dashed(first.board_as_of),
+        // an industry too small to summarise is still named
+        named:boards.length?undefined:plain(first.board)||undefined,
+        stock:{ret5:m('stk_ret_5d'),ret20:m('stk_ret_20d'),pe:m('stk_pe_ttm'),pb:m('stk_pb')},
+        boards}])
     },
     async stocks(signal) {
       const rows=await client.get('/v1/stock_basic',{},signal)
