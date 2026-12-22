@@ -561,9 +561,23 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
     change(value){return queued(()=>change(value))},
   }
 }
+const routeKeys=['allowedProvider','allowedModel','credentialRef']
+/** Whether the row pins the model route. Naming any of the three is a pin, and then all three must hold. */
+export const pinsRoute=config=>routeKeys.some(key=>config?.[key]!==undefined&&config[key]!==null)
+// With no pin a study uses the model the owner chose in DSH, when DSH can
+// route to it: the provider is registered and lists that model, which is what
+// DSH's own model selector offers. A catalog that cannot be read is a refusal.
+async function routable(ctx,selected){
+  if(typeof selected.provider!=='string'||typeof selected.model!=='string')return false
+  if(!ctx.llm.listProviders().some(provider=>provider.id===selected.provider))return false
+  try{return (await ctx.llm.listModels(selected.provider)).some(model=>model?.id===selected.model)}
+  catch{return false}
+}
 async function permittedNativeModel(ctx,config) {
   const selected=ctx.agentDefaultModel?.currentSelection()
-  if (!selected || selected.provider!==config.allowedProvider || selected.model!==config.allowedModel) return false
+  if(!selected)return false
+  if(!pinsRoute(config))return routable(ctx,selected)
+  if (selected.provider!==config.allowedProvider || selected.model!==config.allowedModel) return false
   if(typeof config.credentialRef!=='string' || !/^[A-Z_][A-Z0-9_]{1,99}$/.test(config.credentialRef)) return false
   if(!ctx.llm.listProviders().some(provider=>provider.id===selected.provider)) return false
   return (await ctx.get('credentials')?.describe(config.credentialRef))?.configured===true

@@ -95,33 +95,15 @@ dsh plugin --profile desktop add tradingagents-dsh
 
 For DSH Web, use `--profile web`.
 
-### 2. Let it run studies
+### 2. Ask
 
-The panel opens straight away, but it starts no study until DSH's own configuration says where studies are kept and which model they may use. Add one row to the profile's patch file, `~/.dsh/profiles/desktop/cordis.patch.yml` (`profiles/web` for DSH Web), and restart DSH:
+Open **TradingAgents** in the sidebar and type a stock: “分析一下宁德时代”. There is nothing to configure: a study runs on the model DSH is set to. If DSH has no working model yet, the panel says so; sign in or add a key in DSH first.
 
-```yaml
-- id: tradingagents-terminal
-  config:
-    receiptDirectory: /Users/you/TradingAgents/receipts   # finished studies and the conversation
-    workspaceRoot: /Users/you/TradingAgents/workspace     # where the research agents work
-    allowedProvider: deepseek-official                    # the provider DSH is set to
-    allowedModel: deepseek-flash                          # the model DSH is set to
-    credentialRef: DEEPSEEK_API_KEY                       # the name of that provider's credential in DSH
-```
-
-- Both paths are absolute. Keep `receiptDirectory` outside `workspaceRoot`.
-- `allowedProvider` and `allowedModel` must match the model DSH is set to; the `agent-default-model` row of the same file shows both. If you switch DSH to another model, change them here too: the plugin runs on that one route and declines every other.
-- `credentialRef` is the credential's name, never its value.
-
-[docs/setup.md](docs/setup.md) covers the other settings, none of which is needed to start.
-
-### 3. Ask
-
-Open **TradingAgents** in the sidebar and type a stock: “分析一下宁德时代”.
+Studies, the conversation and cached data are kept on your computer in `~/.dsh/data/tradingagents`. To keep them somewhere else, or to hold studies to one model whatever DSH is switched to, see [docs/setup.md](docs/setup.md#where-studies-are-kept-and-which-model-runs-them).
 
 ### Updating
 
-- **Update:** remove the plugin and add it again. Your studies stay in `receiptDirectory`.
+- **Update:** remove the plugin and add it again. Your studies stay where they are.
 - **A mirror that lags:** a registry mirror can take a while to carry a new version. The package attached to each [GitHub release](https://github.com/KylinMountain/tradingagents-dsh/releases) is the same one, with its SHA-256:
 
   ```sh
@@ -154,7 +136,7 @@ Market data comes from **TradingAgents Cloud**, a data service that follows Tush
 - **Cached locally.** Daily bars are kept per stock on your computer; only missing closed days are fetched again.
 - **Honest limits.** A spent quota or an expired sign-in stops a study and says why. If only part of the evidence is missing, the study runs and names what it went without.
 
-**What leaves your computer.** Requests to the data service carry the stock code, the dates and a random id for this computer, plus your plan's key if you signed in; signing in sends your email address. Your questions and the reports are not sent to it; they go only to the model DSH is set to, and the finished studies stay in `receiptDirectory`.
+**What leaves your computer.** Requests to the data service carry the stock code, the dates and a random id for this computer, plus your plan's key if you signed in; signing in sends your email address. Your questions and the reports are not sent to it; they go only to the model DSH is set to, and the finished studies stay on your computer.
 
 ## Documentation
 

@@ -28,6 +28,7 @@ The build produces `bundle/lib/client.js`, the conversation and native Team pres
 
 - `npm test` from the repository root checks the domain, admission/deduplication, accepted role products and client boundaries.
 - Installed DSH Web 0.3.0-rc.2 was used in disposable, loopback-only profiles. The real sidebar and authenticated endpoint were exercised; a configured isolated run reached the native Risk Judge with a deterministic local test adapter. This does not test an external model, live market data or investment quality.
+- An empty row was exercised in a disposable DSH Web 0.3.0-rc.2 profile with no model credential: the conversation store, the watchlist and the data cache were created under `$DSH_HOME/data/tradingagents`, and a study was declined for want of a model. A study started from an empty row on a working model is covered by `npm test` only.
 - Desktop installation was not exercised. The legacy website, scheduler, and API were not changed. No model credential, evidence file, fixture provider, or local receipt record is distributed in the tarball.
 
 ## One conversation, separate research runs
@@ -42,7 +43,14 @@ Market prices are separate from research evidence. The chart labels its own last
 
 The owner-only conversation database lives in `receiptDirectory/conversation.sqlite`. Preserve it together with the native DSH profile and research receipts if you move the setup. Exact duplicates reuse their receipt. The queue pins authorized evidence when it accepts a study and admits at most one active study for this conversation. It progresses while the Host runs. On restart, the Host matches native receipts before advancing; an uncertain start never triggers an automatic rerun. Existing studies remain visible. `GET /api/tradingagents/research?runId=…` reads the report; the previous direct research POST no longer starts work.
 
-On an isolated or intended deployment profile, configure this existing row via an operator-owned patch (all paths are absolute). Keep the receipt directory private and outside the agents’ workspace. The allowlist pins the **existing DSH-selected route**; it does not select an alternate model, add a second settings surface, or change DSH credentials. The profile patch contains the name of the existing credential reference, never its value.
+### Where studies are kept and which model runs them
+
+A plugin added from the plugin page has an empty `tradingagents-terminal` row, and runs with it.
+
+- **Where.** With no `receiptDirectory` in the row, everything goes under DSH's home, `$DSH_HOME/data/tradingagents` (`~/.dsh/data/tradingagents` unless `DSH_HOME` is set): `receipts/` holds the finished studies and `conversation.sqlite`, `receipts/data/` the cached market data, the watchlist and this computer's id for the data service, and `workspace/` is the folder the research agents work in. The agents' folder is beside the receipts, never around them. Folders are made on first use, readable by the owner alone.
+- **Which model.** With none of `allowedProvider`, `allowedModel` and `credentialRef` in the row, a study uses the model DSH is set to, provided DSH can route to it: the provider is registered and lists that model, which is what DSH's own model selector offers. If DSH has no such model, or its catalog cannot be read, the study is declined (`AUTHORIZED_MODEL_UNAVAILABLE`) before anything is fetched or started. Switching DSH to another model moves later studies to it.
+
+An operator may instead write the row (all paths are absolute). A row that names `receiptDirectory` is used as written and nothing is filled in for it: a `workspaceRoot` left out then means the agents work where DSH opens a new session, and a `receiptDirectory` that is not an absolute path is refused (`RECEIPT_STORE_UNCONFIGURED`) rather than replaced. Keep the receipt directory private and outside the agents’ workspace. Naming any of the three route settings pins the route, and then all three must hold: the allowlist pins the **existing DSH-selected route**; it does not select an alternate model, add a second settings surface, or change DSH credentials. The profile patch contains the name of the existing credential reference, never its value.
 
 ```yaml
 - id: tradingagents-terminal

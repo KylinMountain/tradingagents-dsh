@@ -28,6 +28,7 @@
     "src/host/auto-evidence.mjs",
     "src/host/bar-cache.mjs",
     "src/host/cloud.mjs",
+    "src/host/defaults.mjs",
     "src/host/market-days.mjs",
     "src/host/research-host.mjs",
     "src/host/conversation.mjs",
