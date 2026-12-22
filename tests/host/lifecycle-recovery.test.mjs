@@ -70,7 +70,7 @@ async function fixture(t,{route=false}={}){
         roleStarts.push(childId)
         agents.set(childId,{id:childId,parent})
         return {childId,result:Promise.resolve({stopReason:'completed',output:[{type:'text',
-          text:JSON.stringify({kind:'report',text:'Synthetic analyst result.',claims:[{text:'Synthetic.',evidenceIds:['synthetic']}]})}]}),
+          text:JSON.stringify({kind:'report',text:'Synthetic analyst result.',claims:[{text:'Synthetic.',evidenceIds:['synthetic'],horizon:'short'}]})}]}),
         dispose:async()=>{agents.delete(childId)}}
       }},
     sessionController:{
@@ -289,7 +289,7 @@ test('a healthy role waits for passive inspection, then runs; a cancelled waiter
   assert.equal(f.roleStarts.length,0)
   resume.resolve()
   assert.equal(await settling,undefined)
-  assert.deepEqual(await valid,{status:'accepted',role:'market_analyst'})
+  assert.deepEqual(await valid,{status:'accepted',role:'desk_analyst'})
   assert.equal(f.roleStarts.length,1)
   assert.equal((await f.service.read(receipt.runId)).products.length,1)
 })

@@ -104,6 +104,8 @@ export const terminalCss = `
   .stance[data-hero] .stance-pill{font-size:18px;padding:4px 18px}
   .stance-summary{font-size:15px;line-height:1.7;margin-bottom:14px;display:grid;gap:7px;overflow-wrap:anywhere}
   .stance-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px 26px}
+  .horizon+.horizon{margin-top:18px}.horizon-head{margin:0 0 8px;font-size:15px;font-weight:600}.horizon-facts{margin-bottom:12px}.horizon-facts .claims{margin-top:6px}
+  .publication>.horizon-head{margin:12px 0 0}
   .stance-grid>div{border-top:2px solid var(--line);padding-top:8px}
   .stance ul{margin:6px 0;padding-left:18px;overflow-wrap:anywhere}.stance li+li{margin-top:6px}
   .market-day{margin-block:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}

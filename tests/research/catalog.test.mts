@@ -1,16 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { composeTradingTeam, renderRoleAssignment } from '../../src/research/compose.mts'
-import { tradingRoles, defaultAnalystIds } from '../../src/research/catalog.mts'
+import { tradingRoles, defaultAnalystIds, deskAnalystId } from '../../src/research/catalog.mts'
 
-test('seven API-default analysts, eight downstream seats and the standard flow\'s reviewer', () => {
+test('seven analysts by desk, the one analyst of a study by horizon, eight downstream seats and the reviewer', () => {
   assert.equal(defaultAnalystIds.length,7)
-  assert.equal(tradingRoles.length,16)
+  // The one analyst is not a seat to choose among the seven: it always has its preset.
+  assert.ok(!defaultAnalystIds.includes(deskAnalystId))
+  assert.equal(tradingRoles.length,17)
   assert.equal(tradingRoles.at(-1)?.id,'reviewer')
   const rows = composeTradingTeam(tradingRoles,defaultAnalystIds)[0].insert
-  assert.equal(rows.length,17)
+  assert.equal(rows.length,18)
   const delegation = rows[0].config.plugins
-  assert.equal(delegation.length,16)
+  assert.equal(delegation.length,17)
+  assert.ok(rows.some(row => row.id === 'ta-' + deskAnalystId))
   assert.ok(delegation.every(row => row.config.provider === 'spawn' && row.config.agentPreset &&
     row.config.maxDepth === 1 && !('allowedAgentPresets' in row.config)))
 })
@@ -18,7 +21,8 @@ test('seven API-default analysts, eight downstream seats and the standard flow\'
 test('only selected analyst seats get DSH presets / tools; downstream seats remain', () => {
   const rows = composeTradingTeam(tradingRoles,['market_analyst'])[0].insert
   const names = rows[0].config.plugins.map(row => row.id)
-  assert.equal(names.length,10)
+  assert.equal(names.length,11)
+  assert.ok(names.includes('ta_delegate_' + deskAnalystId))
   assert.ok(names.includes('ta_delegate_reviewer'))
   assert.ok(names.includes('ta_delegate_market_analyst'))
   assert.ok(names.includes('ta_delegate_risk_judge'))

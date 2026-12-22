@@ -11,7 +11,7 @@ import {Boards} from './Boards'
 import {Loading} from './Loading'
 import {TeamFlow} from './TeamFlow'
 import {seatLine,type SeatLive} from './seat-stream'
-import {activityLines,auditLine,disclaimer,elapsed,missingKinds,quickNote,relayOf,reportMarkdown,stanceNames,teamFlow,toolLabel,uncitedIn,uncitedNote,unverifiedIn,unverifiedNote} from './research-activity'
+import {activityLines,auditLine,claimGroups,disclaimer,elapsed,horizonFacts,horizonNames,horizonNote,missingKinds,pointGroups,quickNote,relayOf,reportMarkdown,stanceNames,teamFlow,toolLabel,uncitedIn,uncitedNote,unverifiedIn,unverifiedNote} from './research-activity'
 import {evidenceLabel,evidenceParts,evidenceShelf,marketDay,sentences} from './report-view'
 
 const stages = [
@@ -40,26 +40,35 @@ export type Detail = {kind:'history'} | {kind:'briefs'} | {kind:'watchlist'} | {
 }
 export type OpenDetail=(next:Detail,trigger:HTMLButtonElement)=>void
 
+// A reference is shown by what the evidence is; its id stays on the button for whoever needs it.
+const evidenceLinks=(ids:readonly string[],item:TerminalProduct,run:TerminalRun,open:OpenDetail)=>ids.flatMap(id=>run.evidence?.find(e=>e.id===id)??[]).map(found=>
+  <button type="button" key={found.id} data-evidence-id={found.id} title={found.id}
+    onClick={e=>open({kind:'run',runId:run.runId,stage:item.stage,evidenceId:found.id},e.currentTarget)}>{evidenceLabel(found)}</button>)
+// A seat's claims with their references. By horizon they come under the horizon each speaks to; `only` keeps one horizon's.
+function Claims({item,run,open,only}:{item:TerminalProduct;run:TerminalRun;open:OpenDetail;only?:string}){
+  const groups=claimGroups(item).filter(group=>!only||group.horizon===only)
+  return <>{groups.map((group,g)=><React.Fragment key={group.horizon??g}>
+    {group.horizon&&!only&&<p className="horizon-head" data-horizon={group.horizon}>{horizonNames[group.horizon]}</p>}
+    <ol className="claims" data-claims>{group.claims.map(({claim,index})=>
+      <li key={index}><span>{claim.text}</span>
+        <span className="evidence-links">{evidenceLinks(claim.evidenceIds,item,run,open)}</span>
+        <Unverified item={item} part="claim" index={index}/></li>)}</ol>
+  </React.Fragment>)}</>
+}
+
 function Publication({item,run,open}:{item:TerminalProduct;run:TerminalRun;open:OpenDetail}){
   const title=item.role==='research_manager'?item.stance?'研究总监 · 研究观点':item.basis?'研究总监 · 研究小结':'研究总监 · 阶段综合':item.role==='risk_judge'?'独立风控 · 最终裁决':
     item.role==='reviewer'?'独立复核 · 裁决':
     item.role&&Object.hasOwn(roleLabels,item.role)?roleLabels[item.role]:item.title
-  // A reference is shown by what the evidence is; its id stays on the button for whoever needs it.
-  const links=(ids:readonly string[])=>ids.flatMap(id=>run.evidence?.find(e=>e.id===id)??[]).map(found=>
-    <button type="button" key={found.id} data-evidence-id={found.id} title={found.id}
-      onClick={e=>open({kind:'run',runId:run.runId,stage:item.stage,evidenceId:found.id},e.currentTarget)}>{evidenceLabel(found)}</button>)
   // Each claim shows its own references; the product's row keeps only those no claim carries.
   const inClaims=new Set(item.claims?.flatMap(claim=>claim.evidenceIds))
-  const own=links(item.evidenceIds.filter(id=>!inClaims.has(id)))
+  const own=evidenceLinks(item.evidenceIds.filter(id=>!inClaims.has(id)),item,run,open)
   const check=auditLine(item)
   return <article className="publication">
     <h3>{title}</h3><p className="report">{item.text}</p>
     <Unverified item={item} part="text"/>
     {item.revision!==undefined&&<small>修订 {item.revision}</small>}
-    {!!item.claims?.length&&<ol className="claims" data-claims>{item.claims.map((claim,i)=>
-      <li key={i}><span>{claim.text}</span>
-        <span className="evidence-links">{links(claim.evidenceIds)}</span>
-        <Unverified item={item} part="claim" index={i}/></li>)}</ol>}
+    <Claims item={item} run={run} open={open}/>
     {!!own.length&&<div className="evidence-links">{own}</div>}
     {check&&!item.basis&&<p className="audit-line" data-unverified={untraced(item)||undefined}>{check}</p>}
     {item.basis&&<Stance item={item}/>}
@@ -76,19 +85,28 @@ function Unverified({item,part,index}:{item:TerminalProduct;part:'text'|'claim'|
 }
 const untraced=(item:TerminalProduct)=>item.audit?.unverified.filter(f=>!f.elsewhere).length
 
-function Stance({item,hero=false}:{item:TerminalProduct;hero?:boolean}){
+function Stance({item,hero=false,run,open}:{item:TerminalProduct;hero?:boolean;run?:TerminalRun;open?:OpenDetail}){
   // Without a stance the study concluded no direction: a summary and the points on each side.
   if(!item.basis)return null
-  const point=(part:'basis'|'risk')=>(text:string,i:number)=><li key={i}>{text}<Unverified item={item} part={part} index={i}/></li>
+  const point=(part:'basis'|'risk')=>({text,index}:{text:string;index:number})=><li key={index}>{text}<Unverified item={item} part={part} index={index}/></li>
   const check=auditLine(item)
+  // By horizon the report sets each horizon out whole: what the analyst established there, then the points on each side.
+  const facts=hero&&run?horizonFacts(run):undefined
   return <section className="stance" data-stance={item.stance} data-hero={hero||undefined}>
     <p className="stance-head"><span className="eyebrow">{item.stance?'研究结论':'研究小结'}</span>{item.stance&&<b className="stance-pill">{stanceNames[item.stance]}</b>}</p>
     {hero&&<div className="stance-summary">{sentences(item.text).map((line,i)=><p key={i}>{line}</p>)}</div>}
     {hero&&<Unverified item={item} part="text"/>}
-    <div className="stance-grid">
-      {!!item.basis?.length&&<div><p className="eyebrow">{item.stance?'主要依据':'有利的论据'}</p><ul>{item.basis.map(point('basis'))}</ul></div>}
-      {!!item.risks?.length&&<div><p className="eyebrow">{item.stance?'风险点':'不利的论据和风险'}</p><ul>{item.risks.map(point('risk'))}</ul></div>}
-    </div>
+    {pointGroups(item).map((group,g)=><div className="horizon" key={group.horizon??g} data-horizon={group.horizon}>
+      {group.horizon&&<h4 className="horizon-head">{horizonNames[group.horizon]}</h4>}
+      {group.horizon&&facts&&run&&open&&facts.claims?.some(claim=>claim.horizon===group.horizon)&&<div className="horizon-facts" data-facts>
+        <p className="eyebrow">资料显示</p><Claims item={facts} run={run} open={open} only={group.horizon}/></div>}
+      <div className="stance-grid">
+        {!!group.basis.length&&<div><p className="eyebrow">{item.stance?'主要依据':'有利的论据'}</p><ul>{group.basis.map(point('basis'))}</ul></div>}
+        {!!group.risks.length&&<div><p className="eyebrow">{item.stance?'风险点':'不利的论据和风险'}</p><ul>{group.risks.map(point('risk'))}</ul></div>}
+        {group.horizon&&!group.basis.length&&<div><p className="eyebrow">{item.stance?'主要依据':'有利的论据'}</p><p className="muted">这个维度上，资料里没有明显有利的论据。</p></div>}
+        {group.horizon&&!group.risks.length&&<div><p className="eyebrow">{item.stance?'风险点':'不利的论据和风险'}</p><p className="muted">这个维度上，资料里没有明显不利的论据。</p></div>}
+      </div>
+    </div>)}
     {check&&<p className="audit-line" data-unverified={untraced(item)||undefined}>{check}</p>}
   </section>
 }
@@ -164,8 +182,8 @@ function Report({run,open,arrived=false,reveal}:{run:TerminalRun;open:OpenDetail
   },[arrived,shown,reveal])
   if(!report||!shown)return null
   return <section className="finished" ref={head} data-published-report data-arrived={arrived||undefined}>
-    <div className="report-head"><h2>研究报告</h2><ReportActions run={run}/></div>
-    {report.proposal&&<Stance item={report.proposal} hero/>}
+    <div className="report-head"><h2>研究报告{horizonNote(run)&&<small className="muted" data-horizons> · {horizonNote(run)}</small>}</h2><ReportActions run={run}/></div>
+    {report.proposal&&<Stance item={report.proposal} hero run={run} open={open}/>}
     <MarketDay run={run} open={open}/>
     {report.synthesis&&<Publication item={report.synthesis} run={run} open={open}/>}
     {report.risk?<Publication item={report.risk} run={run} open={open}/>:

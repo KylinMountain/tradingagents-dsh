@@ -36,7 +36,36 @@ export const modesFor=config=>statesStance(config)?researchModes:researchModes.f
 const validMode=(value,config)=>modesFor(config).includes(value)
 const owner='dsh-owner'
 export const disclaimer='仅为研究参考，不构成投资建议。'
-const knownRoles=new Set(['market_analyst','social_media_analyst','news_analyst','fundamentals_analyst','macro_analyst',
+// How far ahead a study looks; the domain's horizons, short first. A study by
+// horizon has one analyst who reads everything in place of the analysts by
+// desk, and keeps its claims and its points apart by horizon.
+export const horizonIds=['short','long']
+export const validHorizons=value=>Array.isArray(value)&&value.length>=1&&value.length<=horizonIds.length&&
+  new Set(value).size===value.length&&value.every(id=>horizonIds.includes(id))
+const inHorizonOrder=chosen=>horizonIds.filter(id=>chosen.includes(id))
+// A question that names a horizon is about that one, whatever the setting says.
+// 中期 alone is left out: it is also an interim report or dividend.
+const shortWords=/短线|短期|超短|日内|波段/, longWords=/中长期|中长线|中线|长期|长线|长远/
+export function horizonsAsked(question){
+  if(typeof question!=='string')return undefined
+  const asked=[...(shortWords.test(question)?['short']:[]),...(longWords.test(question)?['long']:[])]
+  return asked.length?asked:undefined
+}
+const horizonNames={short:'the short term (the coming days to a few weeks)',long:'the medium and long term (the coming quarters and beyond)'}
+const horizonTurnsOn={
+  short:'price and volume, money flow, news and announcements as catalysts, and the market and the boards the stock moves with',
+  long:'reported results and their trend, valuation, the industry and the company\'s place in it, and announcements that change the business',
+}
+// What every seat of a study by horizon is told about the horizons.
+function horizonBrief(horizons,noStance){
+  const each=horizons.map(id=>'"'+id+'" is '+horizonNames[id]+', which turns on '+horizonTurnsOn[id]).join('; ')
+  return (horizons.length>1
+    ? 'This study is organised by horizon, because the horizons are different questions answered from different evidence: '+each+'. Keep them apart: a fact that matters at one horizon is not an argument at the other, and a point in favour at one does not answer a point against at the other.'
+    : 'This study looks at one horizon only: '+each+'. Leave out what bears only on another horizon.')
+    +' When the evidence says little about a horizon, say so; do not fill it.'
+    +(noStance?' No horizon is summed up as bullish, neutral or bearish either.':'')
+}
+const knownRoles=new Set(['desk_analyst','market_analyst','social_media_analyst','news_analyst','fundamentals_analyst','macro_analyst',
   'smart_money_analyst','volume_price_analyst','bull_researcher','bear_researcher','research_manager','trader',
   'aggressive_analyst','neutral_analyst','conservative_analyst','risk_judge','reviewer'])
 const judges=new Set(['risk_judge','reviewer'])
@@ -46,6 +75,7 @@ const statesView=a=>a.stage==='trader'
 // What each seat is there to do, in one line. A seat is a fresh child that
 // otherwise knows only its role id.
 const seatBriefs={
+  desk_analyst:'analyst: read all the evidence and set out what it establishes, horizon by horizon: the facts that matter at each, with how the stock moved against the market, the indices and its boards over the same sessions when that evidence is supplied. That is what happened, not a forecast. Take no side and draw no conclusion: the cases for and against are other seats\'.',
   market_analyst:'market analyst: read the price trend, moving averages, range and valuation level, set them beside the market (how many stocks rose, the turnover, the stocks at their price limit and how the limit-ups of the session before fared), the main indices and the boards the stock is in (concepts, or its industry) when that evidence is supplied, state whether the stock moved with or against each of them over the same sessions, and say what they imply. That is what happened, not a forecast.',
   volume_price_analyst:'volume and price analyst: relate volume, turnover and money flow to the price moves.',
   smart_money_analyst:'money-flow analyst: read main-force and large-order net flow, how long it has lasted and whether it agrees with price.',
@@ -72,23 +102,34 @@ const plainBriefs={
 // In the shorter flows the research director states the view itself.
 const directorView='research director: weigh the evidence and the outputs before you, then state the research view yourself: the stance, a summary of the reasoning, the main basis and the main risks. On a revision, answer the reviewer\'s judgment on the earlier view.'
 const plainDirector='research director: weigh the evidence and the outputs before you, then sum the research up yourself: what the evidence establishes, the main points in favour, the main points against and the risks, and what stays unresolved. Conclude no direction. On a revision, answer the reviewer\'s judgment on the earlier summary.'
-const seatBrief=(a,noStance)=>'Your seat is the '+(a.role==='research_manager'&&statesView(a)?noStance?plainDirector:directorView
-  :noStance&&plainBriefs[a.role]||seatBriefs[a.role])
+// What a seat does differently in a study by horizon.
+const horizonDuty=a=>statesView(a)
+  ? ' Give the points in favour and against at each horizon separately, in views, and use the summary to say what the evidence establishes at each horizon and where the horizons pull apart, such as a business that is improving while money leaves the stock.'
+  : a.stage==='research'?' Make the case at each horizon on that horizon\'s evidence.'
+  : judges.has(a.role)?' Check too that each point sits under the horizon its evidence bears on.':''
+const seatBrief=(a,noStance,horizons)=>'Your seat is the '+(a.role==='research_manager'&&statesView(a)?noStance?plainDirector:directorView
+  :noStance&&plainBriefs[a.role]||seatBriefs[a.role])+(horizons?horizonDuty(a):'')
 // How long each seat's report should be: enough for its job, short enough to
 // keep the replies and every later prompt quick.
-function reportLength(a,noStance){
+// Two horizons are two readings, so a seat that covers both gets half as much room again.
+function reportLength(a,noStance,horizons){
   const {role}=a
-  const n=statesView(a)?role==='trader'?300:600:role==='research_manager'?800:judges.has(role)?400:500
+  const base=statesView(a)?role==='trader'?300:600:role==='research_manager'?800:judges.has(role)?400:role==='desk_analyst'?700:500
+  const n=horizons?.length>1&&!judges.has(role)?base*1.5:base
   return statesView(a)
     ? 'Keep the proposal summary within about '+n+' Chinese characters, and each basis or risk to one sentence.'
-    : 'Keep text and claims together within about '+n+' Chinese characters: text leads with '+(noStance?'what the evidence shows':'the directional view')+' and the reasoning; claims are the three to six facts that decide it, one sentence each.'
+    : 'Keep text and claims together within about '+n+' Chinese characters: text leads with '+(noStance?'what the evidence shows':'the directional view')+' and the reasoning; claims are the '+
+      (horizons&&!judges.has(role)?'two to five facts that decide it at each horizon':'three to six facts that decide it')+', one sentence each.'
 }
 // What a later seat reads of the seats before it: each product in full,
 // without the task ids and display fields only the owner's view uses. The
 // figure check travels with a product only when it found something.
 function upstreamFor(run,audit){
-  return projectProducts(run,undefined,audit).map(({kind,id,taskId,title,audit:check,...p})=>
-    check?.unverified.length?{...p,unverifiedFigures:check.unverified}:p)
+  return projectProducts(run,undefined,audit).map(({kind,id,taskId,title,audit:check,...p})=>{
+    // By horizon the points are read under their horizon, not twice.
+    if(p.views){delete p.basis;delete p.risks}
+    return check?.unverified.length?{...p,unverifiedFigures:check.unverified}:p
+  })
 }
 // `audit` checks a product's figures against the evidence it cites. It is
 // worked out on every read from the pinned evidence, never stored, so
@@ -102,6 +143,8 @@ function projectProducts(run, roleTasks, audit) {
     const view=proposal&&['bullish','neutral','bearish'].includes(proposal.stance)
       ?{stance:proposal.stance,basis:proposal.basis,risks:proposal.risks}
       :proposal&&run.noStance?{basis:proposal.basis,risks:proposal.risks}:{}
+    // By horizon the same points are also sent apart, horizon by horizon.
+    if(view.basis&&proposal.views)view.views=proposal.views
     let check
     try{check=audit?.(product,run.evidence)}catch{}
     return {kind:'published',id:assignment.key,taskId:roleTasks?.[assignment.key]?.taskId,stage:assignment.stage,role:assignment.role,
@@ -406,13 +449,15 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
   // debateRounds, then one round (two turns), the quicker default.
   const validRounds=v=>v===1||v===2
   const chosenRounds=db=>validRounds(db.debateRounds)?db.debateRounds:validRounds(config.debateRounds)?config.debateRounds:1
+  // The horizons the next study looks at: owner's choice, then the operator's horizons, then both.
+  const chosenHorizons=db=>inHorizonOrder(validHorizons(db.horizons)?db.horizons:validHorizons(config.horizons)?config.horizons:horizonIds)
   // How much of the team the next study uses: owner's choice, then the operator's mode, then standard.
   const chosenMode=db=>validMode(db.mode,config)?db.mode:validMode(config.mode,config)?config.mode:defaultMode
   function view(db){
     const snapshots=db.entries.map(({metadata})=>metadata).reverse()
     return {ok:true,configured,sourceConfigured,
       bars:{configured:!!bars?.configured(),source:bars?.source??null},
-      analysts:{selected:chosenAnalysts(db),all:analystIds,saved:validAnalysts(db.analysts),rounds:chosenRounds(db),mode:chosenMode(db),modes:modesFor(config)},
+      analysts:{selected:chosenAnalysts(db),all:analystIds,saved:validAnalysts(db.analysts),rounds:chosenRounds(db),mode:chosenMode(db),modes:modesFor(config),horizons:chosenHorizons(db)},
       cloud:cloud?{enabled:true,keyed:cloud.keyed,...(cloud.ownKey?{ownKey:true}:{}),...(cloud.email?{email:cloud.email}:{}),...cloud.status(),account:cloud.account?.()??null,
         ...(upgradeUrl?{upgradeUrl}:{})}:{enabled:false},
       latest:snapshots[0]??null,snapshots,lastAttempt:db.lastAttempt,
@@ -458,6 +503,11 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
     }else if(value?.action==='analysts'&&Object.keys(value).sort().join()==='action,selected'){
       if(!validAnalysts(value.selected))return {ok:false,code:'INVALID_ANALYSTS'}
       db.analysts=analystIds.filter(id=>value.selected.includes(id))
+      await write(db)
+      return view(db)
+    }else if(value?.action==='horizons'&&Object.keys(value).sort().join()==='action,selected'){
+      if(!validHorizons(value.selected))return {ok:false,code:'INVALID_HORIZONS'}
+      db.horizons=inHorizonOrder(value.selected)
       await write(db)
       return view(db)
     }else if(value?.action==='debate'&&Object.keys(value).sort().join()==='action,rounds'){
@@ -535,6 +585,11 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
     async debateRounds(){
       try{return chosenRounds(await read())}
       catch{return validRounds(config.debateRounds)?config.debateRounds:1}
+    },
+    /** The horizons the next study looks at. */
+    async horizons(){
+      try{return chosenHorizons(await read())}
+      catch{return inHorizonOrder(validHorizons(config.horizons)?config.horizons:horizonIds)}
     },
     /** quick, standard or full, for the next study. */
     async researchMode(){
@@ -885,8 +940,11 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       if(!await authorizeModel(ctx,config))return sourceUnavailable('AUTHORIZED_MODEL_UNAVAILABLE')
       const chosen=await data.researchMode?.()??config.mode
       const mode=validMode(chosen,config)?chosen:defaultMode
+      // The shorter flows are organised by horizon: the ones the question names, else the owner's choice.
+      // The full flow keeps its analysts by desk.
+      const horizons=mode==='full'?undefined:horizonsAsked(input.question)??await data.horizons?.()??horizonIds
       const run=domain?await domain.openRun(owner,{runId,symbol:input.symbol,asOf:input.asOf,selected:await data.selectedAnalysts?.()??config.selectedAnalysts,rounds:await data.debateRounds?.(),
-        ...(mode==='full'?{}:{flow:mode}),...(statesStance(config)?{}:{noStance:true})},{
+        ...(mode==='full'?{}:{flow:mode,horizons}),...(statesStance(config)?{}:{noStance:true})},{
         read:async()=>({version:evidence.version,items:researchItems(evidence)}),
       }):undefined
       const row={...input, question:undefined,researchQuestion:input.question, inputFingerprint:hash(input),runId,
@@ -1022,15 +1080,23 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
           bind(entry())
           await persist()
           const noStance=row.run.noStance===true
+          const horizons=row.run.horizons?.length?row.run.horizons:undefined
+          const horizonChoice=horizons?.map(id=>'"'+id+'"').join('|')
+          // In a view by horizon the points sit under their horizon, one entry for each.
+          const pointSchema=(basis,risks)=>horizons
+            ? '"views":['+horizons.map(id=>'{"horizon":"'+id+'","basis":["'+basis+' at this horizon, 0 to 4"],"risks":["'+risks+' at this horizon, 0 to 4"]}').join(',')+']'
+            : '"basis":["'+basis+', 1 to 6"],"risks":["'+risks+', 1 to 6"]'
+          const pointRule=horizons?' One views entry for each horizon, each with at least one point, and at least one point in favour and one against in all; no basis or risks outside views.':''
+          const claimSchema='"claims":[{"text":"...","evidenceIds":["..."]'+(horizons&&!judges.has(a.role)?',"horizon":'+horizonChoice:'')+'}]'
           // How many evidence ids the view is asked to keep to (a few more are still accepted).
           const evidenceCap=domain.askProposalEvidence??20
           const productSchema=statesView(a)&&noStance
-            ? 'Return exactly {"kind":"proposal","proposal":{"ref":{"runId":...,"evidenceVersion":...,"revision":...},"symbol":...,"evidenceIds":["ids of the evidence the summary rests on, 1 to '+evidenceCap+'"],"summary":"what the evidence establishes and what stays unresolved, with no direction","basis":["main points in favour, 1 to 6"],"risks":["main points against and risks, 1 to 6"]}}; no stance field, no executable actions or order fields.'
+            ? 'Return exactly {"kind":"proposal","proposal":{"ref":{"runId":...,"evidenceVersion":...,"revision":...},"symbol":...,"evidenceIds":["ids of the evidence the summary rests on, 1 to '+evidenceCap+'"],"summary":"what the evidence establishes and what stays unresolved, with no direction",'+pointSchema('main points in favour','main points against and risks')+'}}; no stance field, no executable actions or order fields.'+pointRule
             : statesView(a)
-            ? 'Return exactly {"kind":"proposal","proposal":{"ref":{"runId":...,"evidenceVersion":...,"revision":...},"symbol":...,"evidenceIds":["ids of the evidence the view rests on, 1 to '+evidenceCap+'"],"stance":"bullish"|"neutral"|"bearish","summary":"...","basis":["main reasons, 1 to 6"],"risks":["main risks, 1 to 6"]}}; no executable actions or order fields.'
+            ? 'Return exactly {"kind":"proposal","proposal":{"ref":{"runId":...,"evidenceVersion":...,"revision":...},"symbol":...,"evidenceIds":["ids of the evidence the view rests on, 1 to '+evidenceCap+'"],"stance":"bullish"|"neutral"|"bearish","summary":"...",'+pointSchema('main reasons','main risks')+'}}; no executable actions or order fields.'+pointRule
             : judges.has(a.role)
-              ? 'Return {"kind":"judgment","verdict":"pass"|"revise"|"reject","text":"...","claims":[{"text":"...","evidenceIds":["..."]}]}.'
-              : 'Return {"kind":"report","text":"...","claims":[{"text":"...","evidenceIds":["..."]}]}.'
+              ? 'Return {"kind":"judgment","verdict":"pass"|"revise"|"reject","text":"...",'+claimSchema+'}.'
+              : 'Return {"kind":"report","text":"...",'+claimSchema+'}.'
           // A phase sees admitted prior products, never other draft prompts.
           const upstream=a.stage==='analyst'?[]:upstreamFor(row.run,domain.auditProduct)
           const basePrompt=[
@@ -1038,15 +1104,18 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
             noStance
               ? 'This is research for reference, not investment advice. This study concludes no direction: no seat calls the stock bullish, neutral or bearish in any wording, and none forecasts its price. Seats set out and weigh what the evidence supports for and against; the conclusion is the reader\'s. Never give buy, sell or hold calls, price targets, position sizes or stop-loss levels.'
               : 'This is research for reference, not investment advice. State any directional view only as bullish, neutral or bearish. Never give buy, sell or hold calls, price targets, position sizes or stop-loss levels.',
-            seatBrief(a,noStance),
+            ...(horizons?[horizonBrief(horizons,noStance)]:[]),
+            seatBrief(a,noStance,horizons),
             productSchema,
             ...(statesView(a)?[]:[
-              'claims: one to eight factual statements your text rests on. Each is one sentence and lists, in evidenceIds, the one to four evidence items that state it. Copy every figure exactly as its evidence item gives it; a figure you worked out yourself must say so and name the figures it came from.',
+              'claims: '+(horizons&&!judges.has(a.role)
+                ? 'the factual statements your text rests on, two to five for each horizon'+(horizons.length>1?', each naming in horizon the one it bears on':'')+'.'
+                : 'one to eight factual statements your text rests on.')+' Each is one sentence and lists, in evidenceIds, the one to four evidence items that state it. Copy every figure exactly as its evidence item gives it; a figure you worked out yourself must say so and name the figures it came from.',
               'The JSON may additionally include limitations: up to three plain-text evidence gaps (256 characters each), only when supported by the supplied evidence. Omit when not known.']),
             ...(upstream.some(p=>p.unverifiedFigures)?['An earlier output may list unverifiedFigures: figures a code check did not find in the evidence that output cites. One with elsewhere is stated by the evidence items named there, which that output did not cite: cite them if you use the figure. Rely on any other only if you find it in the evidence yourself'+
               (a.stage==='risk'?', and weigh them in your review.':'.')]:[]),
             'Keep your private deliberation short: the reply has an output limit. Reply with the JSON object only, with no code fence and no text before or after it.',
-            reportLength(a,noStance),
+            reportLength(a,noStance,horizons),
           ]
           const payload=JSON.stringify({assignment:a,symbol:row.symbol,asOf:row.asOf,subject:subjectFor(row),evidence:routeEvidence(a.role,row.run.evidence),upstream})
           try{
@@ -1282,7 +1351,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         tools:await childTools(seat.childId),
       }:null
       return {...receipt(row),live:working,coverage:object(row.coverage)?row.coverage:null,status:row.status==='failed'?'failed':uncertain?'reconciliation_needed':settled?'completed':tasks.some(task=>task.status==='in_progress')?'running':row.status==='completed'?'unavailable':row.status,
-        tasks,stage:view?.stage,...(mode?{mode}:{}),nativePhase,outcome:settled?view.status:undefined,pendingRoles:view?.pendingRoles,evidence:row.run?.evidence??[],
+        tasks,stage:view?.stage,...(mode?{mode}:{}),...(row.run?.horizons?{horizons:row.run.horizons}:{}),nativePhase,outcome:settled?view.status:undefined,pendingRoles:view?.pendingRoles,evidence:row.run?.evidence??[],
         products,report,analysts,snapshotSha256:row.snapshotSha256,timeline:row.timeline??[],evidencePlan:row.run?{status:'authorized',version:row.evidenceVersion,items:row.run.evidence}:undefined,researchQuestion:subjectBound(row)?row.researchQuestion:undefined,chart:row.chart??null}
 
     },

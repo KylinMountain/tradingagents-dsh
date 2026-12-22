@@ -1,4 +1,5 @@
 import type { RoleSpec } from './contract.mts'
+import { inHorizonOrder, type Horizon } from './horizon.mts'
 
 export const TRADER_ROLE = {
   id: 'trader',
@@ -22,7 +23,10 @@ export const TRADER_ROLE = {
 
 export type ProposalRef = Readonly<{ runId: string; evidenceVersion: string; revision: number }>
 /** `noStance`: the study concludes no direction, and a stance in its view is refused. */
-export type ProposalScope = ProposalRef & Readonly<{ evidenceIds: readonly string[]; symbol?: string; noStance?: boolean }>
+/** `horizons`: the view sets out its points horizon by horizon, one entry for each of these. */
+export type ProposalScope = ProposalRef & Readonly<{ evidenceIds: readonly string[]; symbol?: string; noStance?: boolean; horizons?: readonly Horizon[] }>
+/** The points for and against at one horizon. One side may be empty when the evidence gives it nothing. */
+export type HorizonView = Readonly<{ horizon: Horizon; basis: readonly string[]; risks: readonly string[] }>
 export type ResearchProposal = Readonly<{
   ref: ProposalRef
   symbol: string
@@ -32,6 +36,8 @@ export type ResearchProposal = Readonly<{
   summary: string
   basis: readonly string[]
   risks: readonly string[]
+  /** A study organised by horizon: the same points, kept apart by horizon. `basis` and `risks` are these in order. */
+  views?: readonly HorizonView[]
 }>
 export const stances = ['bullish', 'neutral', 'bearish'] as const
 
@@ -61,6 +67,24 @@ function requireRecord(input: unknown, keys: readonly string[]): Record<string, 
 export const askProposalEvidence = 20
 export const maxProposalEvidence = 32
 const maxPoints = 8
+// By horizon a view is asked for one to four points a side at each, and may bring six.
+const maxHorizonPoints = 6
+const viewKeys = ['horizon', 'basis', 'risks']
+
+function requireViews(input: unknown, horizons: readonly Horizon[]): HorizonView[] {
+  if (!Array.isArray(input) || input.length !== horizons.length) throw new Error('A view by horizon has one entry for each horizon of the study')
+  const found = new Map<Horizon, HorizonView>()
+  for (const item of Array.from(input)) {
+    const view = requireRecord(item, viewKeys)
+    const horizon = view.horizon as Horizon
+    if (!horizons.includes(horizon) || found.has(horizon)) throw new Error('Unknown or repeated horizon in the view')
+    const basis = requireTexts(view.basis, maxHorizonPoints, 512, horizon + ' basis')
+    const risks = requireTexts(view.risks, maxHorizonPoints, 512, horizon + ' risks')
+    if (!basis.length && !risks.length) throw new Error('A horizon of the view has no points')
+    found.set(horizon, Object.freeze({ horizon, basis: Object.freeze(basis), risks: Object.freeze(risks) }))
+  }
+  return inHorizonOrder(horizons).map(horizon => found.get(horizon)!)
+}
 
 function requireTexts(input: unknown, maxItems: number, maxText: number, name = 'list'): string[] {
   if (!Array.isArray(input)) throw new Error('Invalid research list: ' + name + ' is not a list')
@@ -89,7 +113,11 @@ export function assertCurrentProposalRef(input: unknown, current: ProposalRef): 
  * unknown/extra fields are rejected, including nested ref fields and action payloads.
  */
 export function validateResearchProposal(input: unknown, scope: ProposalScope): ResearchProposal {
-  const proposal = requireRecord(input, scope.noStance ? proposalKeys.filter(key => key !== 'stance') : proposalKeys)
+  const byHorizon = !!scope.horizons?.length
+  const proposal = requireRecord(input, [
+    ...proposalKeys.filter(key => !(scope.noStance && key === 'stance') && !(byHorizon && (key === 'basis' || key === 'risks'))),
+    ...(byHorizon ? ['views'] : []),
+  ])
   const ref = assertCurrentProposalRef(proposal.ref, scope)
   const symbol = scope.symbol ?? 'SYNTH'
   if (!limitedText(symbol, 32) || proposal.symbol !== symbol) {
@@ -105,13 +133,15 @@ export function validateResearchProposal(input: unknown, scope: ProposalScope): 
     || new Set(evidenceIds).size !== evidenceIds.length) {
     throw new Error('Proposal requires unique references to frozen evidence')
   }
-  const basis = requireTexts(proposal.basis, maxPoints, 512, 'basis')
-  const risks = requireTexts(proposal.risks, maxPoints, 512, 'risks')
+  const views = byHorizon ? requireViews(proposal.views, scope.horizons!) : undefined
+  const basis = views ? views.flatMap(view => view.basis) : requireTexts(proposal.basis, maxPoints, 512, 'basis')
+  const risks = views ? views.flatMap(view => view.risks) : requireTexts(proposal.risks, maxPoints, 512, 'risks')
   if (!basis.length || !risks.length) throw new Error('A research view needs its main basis and risks')
   return Object.freeze({
     ref, symbol, ...(scope.noStance ? {} : { stance: stance as ResearchProposal['stance'] }), summary,
     evidenceIds: Object.freeze(evidenceIds),
     basis: Object.freeze(basis),
     risks: Object.freeze(risks),
+    ...(views ? { views: Object.freeze(views) } : {}),
   })
 }

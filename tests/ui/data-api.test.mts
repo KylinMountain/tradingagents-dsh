@@ -83,9 +83,14 @@ test('analyst seats: every seat is described and limited seats say why',async()=
   assert.deepEqual(Object.entries(analystInfo).filter(([,v])=>v.limit).map(([k])=>k).sort(),
     ['macro_analyst','social_media_analyst'])
   assert.deepEqual(parseAnalysts({selected:['news_analyst','x-bad','other'],all:['news_analyst','market_analyst'],saved:true}),
-    {selected:['news_analyst'],all:['news_analyst','market_analyst'],saved:true,rounds:1,mode:'standard',modes:['quick','standard','full']})
+    {selected:['news_analyst'],all:['news_analyst','market_analyst'],saved:true,rounds:1,mode:'standard',modes:['quick','standard','full'],horizons:['short','long']})
   assert.equal(parseAnalysts({selected:[],all:[],rounds:2}).rounds,2)
-  assert.deepEqual(parseAnalysts(null),{selected:[],all:[],saved:false,rounds:1,mode:'standard',modes:['quick','standard','full']})
+  assert.deepEqual(parseAnalysts(null),{selected:[],all:[],saved:false,rounds:1,mode:'standard',modes:['quick','standard','full'],horizons:['short','long']})
+  // The horizons of the next study, short first; a Host that names none it knows looks at both.
+  assert.deepEqual([['long'],['long','short'],['week'],[],'short'].map(horizons=>parseAnalysts({horizons}).horizons),
+    [['long'],['short','long'],['short','long'],['short','long'],['short','long']])
+  const {horizonInfo}=await import('../../src/ui/data-api.ts')
+  assert.deepEqual(Object.keys(horizonInfo),(await import('../../src/research/horizon.mts')).horizonIds)
   // The modes the Host offers; one that says nothing offers all three.
   assert.deepEqual(parseAnalysts({modes:['standard','quick','deep']}).modes,['quick','standard'])
   assert.deepEqual(parseAnalysts({modes:'full'}).modes,['quick','standard','full'])

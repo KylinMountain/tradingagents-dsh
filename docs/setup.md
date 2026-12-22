@@ -29,6 +29,7 @@ The build produces `bundle/lib/client.js`, the conversation and native Team pres
 - `npm test` from the repository root checks the domain, admission/deduplication, accepted role products and client boundaries.
 - Installed DSH Web 0.3.0-rc.2 was used in disposable, loopback-only profiles. The real sidebar and authenticated endpoint were exercised; a configured isolated run reached the native Risk Judge with a deterministic local test adapter. This does not test an external model, live market data or investment quality.
 - An empty row was exercised in a disposable DSH Web 0.3.0-rc.2 profile with no model credential: the conversation store, the watchlist and the data cache were created under `$DSH_HOME/data/tradingagents`, and a study was declined for want of a model. A study started from an empty row on a working model is covered by `npm test` only.
+- A study by horizon was not run on a model here. `npm test` covers its flow, prompts and validation; the settings page was exercised in a disposable DSH Web 0.3.0-rc.2 profile, and the report page was looked at with an earlier study's receipt re-sorted by hand into horizons.
 - Desktop installation was not exercised. The legacy website, scheduler, and API were not changed. No model credential, evidence file, fixture provider, or local receipt record is distributed in the tarball.
 
 ## One conversation, separate research runs
@@ -58,6 +59,7 @@ An operator may instead write the row (all paths are absolute). A row that names
     # driver: host            # default; 'coordinator' keeps the older model-driven loop
     # debateRounds: 1         # bull/bear rounds when the owner has not chosen (1 or 2)
     # mode: standard          # quick or standard when the owner has not chosen
+    # horizons: [short, long] # the horizons a study looks at when the owner has not chosen
     evidenceFile: /absolute/private/versioned-evidence.json
     receiptDirectory: /absolute/private/research-receipts
     workspaceRoot: /absolute/dedicated/research-workspace
@@ -167,17 +169,16 @@ that stock and research date, the host gathers evidence as the study is
 admitted, caches it under `evidence/<SYMBOL>/<date>.json` in the private data
 directory, and pins it to the run like an imported packet:
 
-| Kind | What becomes evidence | Given to |
-| --- | --- | --- |
-| Daily bars | One factual summary of the pinned chart (closes, 5/20/60-day change, moving averages, range, volume) | market, volume-price, smart-money and macro analysts |
-| Market | One line on the whole market at the research session: the share of stocks that rose, the median change, moves of 9.8% or more, turnover, the stocks at their price limit, and the equal-weight index over 5 and 20 sessions and against its 20-session mean; and one line on the main indices | market, volume-price, smart-money and macro analysts |
-| Boards | One item per board the stock is in, up to twenty (and lines naming them all when there are more): the board's members' median change over 5 and 20 sessions beside the market's, how many rose 9.8% or more, its place among the boards, 主力 net over 5 sessions and how much of it is one stock's, median P/E and P/B; then the stock inside the board: its return beside the other members' median, and its place by return, P/E and P/B | market, smart-money, fundamentals and macro analysts |
-| Reported results | Up to four periodic reports disclosed on or before the research date (revenue, net profit and their year-on-year change, EPS, ROE, gross margin) | fundamentals and macro analysts |
-| Announcements | Up to ten titles from the 90 days before the research date | fundamentals, news and sentiment analysts |
-| News | Up to eight items from the 30 days before the research date | news, sentiment and macro analysts |
+| Kind | What becomes evidence |
+| --- | --- |
+| Daily bars | One factual summary of the pinned chart (closes, 5/20/60-day change, moving averages, range, volume) |
+| Market | One line on the whole market at the research session: the share of stocks that rose, the median change, moves of 9.8% or more, turnover, the stocks at their price limit, and the equal-weight index over 5 and 20 sessions and against its 20-session mean; and one line on the main indices |
+| Boards | One item per board the stock is in, up to twenty (and lines naming them all when there are more): the board's members' median change over 5 and 20 sessions beside the market's, how many rose 9.8% or more, its place among the boards, 主力 net over 5 sessions and how much of it is one stock's, median P/E and P/B; then the stock inside the board: its return beside the other members' median, and its place by return, P/E and P/B |
+| Reported results | Up to four periodic reports disclosed on or before the research date (revenue, net profit and their year-on-year change, EPS, ROE, gross margin) |
+| Announcements | Up to ten titles from the 90 days before the research date |
+| News | Up to eight items from the 30 days before the research date |
 
-The researchers for and against, the research director and the reviewer see
-all of it. Nothing dated after the research date is used. If a kind cannot be
+Every seat sees all of it. Nothing dated after the research date is used. If a kind cannot be
 fetched or has nothing in that window, the study still runs: an evidence item
 tells every role what is missing, the card shows it, and the progress list
 shows each kind as it was gathered. If nothing at all can be gathered, no
@@ -244,18 +245,20 @@ study uses. An operator may set a default with `mode` on the
 `tradingagents-terminal` row; the owner's saved choice wins over it. Studies
 already admitted keep theirs.
 
-| Mode | Seats, in working order | Model calls (five analysts, one round) |
+| Mode | Seats, in working order | Model calls (one round) |
 | --- | --- | --- |
 | 快速 `quick` | The research director reads the evidence and sums it up. | 1 |
-| 标准 `standard` (default) | Analysts together; the researchers for and against together; the research director's summary; one reviewer. | 9, in four steps |
+| 标准 `standard` (default) | One analyst, who reads all the evidence; the researchers for and against together; the research director's summary; one reviewer. | 5, in four steps |
 
 - In a standard study neither side of the debate reads the other's reply of
   the same round; with two rounds each answers the other's first reply. The
   reviewer returns pass, revise or reject. A revise sends the summary back to
   the research director once.
-- A quick study has no analysts, no debate and no review. Its outcome is
+- A quick study has no analyst, no debate and no review. Its outcome is
   **快速研究 · 未复核**, its report says what it went without, and the figure
-  check below still runs. The analyst and debate settings do not apply to it.
+  check below still runs. The debate setting does not apply to it.
+- A study started before this version keeps the seats it was admitted with,
+  the analysts by desk included, and is read as before.
 - The native Team board has four stages (Analysis, Research, Proposal, Risk
   review) in a standard study; a quick study has Proposal alone.
 
@@ -390,19 +393,38 @@ each role handed in. The list collapses into **研究过程** once the study end
 It is read from the run receipt and the working role's own session log; it is
 shown to the owner only and never sent to the models.
 
-### Choosing analysts
+### Horizons
 
-Under **数据管理 → 分析师** the owner ticks which of the seven analyst seats the
-next study uses: 市场走势, 量价关系, 基本面, 新闻, 舆情, 资金动向 and 宏观与行业.
-Five are on by default (舆情 and 宏观与行业 start off) and at least one must stay on. Each seat shows which kinds
-of automatic evidence it receives. 舆情 (no forum or social-media source) and
-宏观与行业 (market and industry statistics, but no rates or policy data) are
-greyed with the reason but can still be ticked; their conclusions rest more
-on inference. The choice is saved in the private data catalog and
-fixes the roster when a study is admitted; studies already admitted keep
-theirs. An operator may set a default with `selectedAnalysts` (an array of seat
-ids) on the `tradingagents-terminal` row; the owner's saved choice wins over
-it. The researchers for and against, the research director and the reviewer
+A study is organised by horizon, because the short term and the medium and
+long term are different questions answered from different evidence:
+
+| Horizon | Looks ahead | Turns on |
+| --- | --- | --- |
+| 短期 `short` | the coming days to a few weeks | price and volume, money flow, news and announcements as catalysts, the market and the boards the stock moves with |
+| 中长期 `long` | the coming quarters and beyond | reported results and their trend, valuation, the industry and the company's place in it, announcements that change the business |
+
+Under **设置 → 分析维度** the owner ticks which the next study looks at; both
+are on by default and one must stay on. A question that names a horizon
+(短线, 短期, 波段; 中长期, 长期, 长线) gets a study of that horizon whatever the
+setting says. An operator may set a default with `horizons` (for example
+`[short]`) on the `tradingagents-terminal` row; the owner's saved choice wins
+over it. The choice is fixed when a study is admitted.
+
+What it changes:
+
+- Every seat is told the horizons and to keep them apart: a fact that matters
+  at one is not an argument at the other.
+- The analyst and the researchers name, on each claim, the horizon it speaks
+  to. With two horizons a reply whose claims name none is refused like any
+  other unusable reply: asked once more, then the study stops.
+- The research director's summary carries its points under each horizon
+  (`views`), with at least one point at every horizon. The report shows, for
+  each horizon, what the analyst established there, then the points in favour
+  and against.
+- A study still concludes no direction: no horizon is summed up as bullish,
+  neutral or bearish.
+
+The researchers for and against, the research director and the reviewer
 always take part.
 
 ### Research materials

@@ -95,6 +95,70 @@ test('a study that concludes no direction is quick or standard, and its view car
   assert.equal(read.reports.kind === 'published' && Object.hasOwn(read.reports.proposal, 'stance'), false)
 })
 
+test('a study by horizon has one analyst, claims that name their horizon and a view kept apart by horizon', async () => {
+  await assert.rejects(open({ horizons: ['short'] }), /quick or standard/)
+  for (const wrong of [[], ['short', 'short'], ['week'], 'short', ['short', 'long', 'short']])
+    await assert.rejects(open({ flow: 'standard', horizons: wrong }), /short term/)
+  // The roster is the one analyst whatever was selected, and the horizons are kept short first.
+  let run = await open({ flow: 'standard', selected: ['market_analyst', 'news_analyst'], horizons: ['long', 'short'], noStance: true, rounds: 1 })
+  assert.deepEqual(run.selected, ['desk_analyst'])
+  assert.deepEqual(run.horizons, ['short', 'long'])
+  assert.deepEqual(roles(run), ['desk_analyst'])
+  const tagged = (...horizons: string[]) => ({ kind: 'report', text: 'Report.', claims: horizons.map(horizon => ({ text: 'Observed.', evidenceIds: ['e1'], horizon })) })
+  const analyst = nextAssignments(run)[0]
+  // With two horizons a claim that names none cannot be sorted, and one that names another is not of this study.
+  assert.throws(() => acceptProduct(run, analyst, report()), /Invalid claims/)
+  assert.throws(() => acceptProduct(run, analyst, tagged('short', 'week')), /Invalid claims/)
+  assert.throws(() => acceptProduct(run, analyst, tagged(...Array(13).fill('short'))), /Invalid claims/)
+  run = acceptProduct(run, analyst, tagged(...Array(6).fill('short'), ...Array(6).fill('long')))
+  assert.equal(run.receipts[0].product.kind === 'report' && run.receipts[0].product.claims?.[11].horizon, 'long')
+  assert.deepEqual(roles(run), ['bull_researcher', 'bear_researcher'])
+  run = hand(run, () => tagged('short', 'long'))
+  assert.deepEqual(roles(run), ['research_manager'])
+  const ref = { runId: run.runId, evidenceVersion: run.evidenceVersion, revision: 1 }
+  const byHorizon = (views: unknown) => ({ kind: 'proposal', proposal: { ref, symbol: run.symbol, evidenceIds: ['e1'], summary: 'Summary.', views } })
+  const short = { horizon: 'short', basis: ['Flow in.'], risks: ['Thin volume.'] }, long = { horizon: 'long', basis: ['Margin up.'], risks: [] }
+  const director = nextAssignments(run)[0]
+  // One entry for each horizon of the study, no flat lists beside them, and no horizon left without a point.
+  assert.throws(() => acceptProduct(run, director, byHorizon([short])), /one entry for each horizon/)
+  assert.throws(() => acceptProduct(run, director, byHorizon([short, { ...short }])), /Unknown or repeated horizon/)
+  assert.throws(() => acceptProduct(run, director, byHorizon([short, { horizon: 'long', basis: [], risks: [] }])), /no points/)
+  assert.throws(() => acceptProduct(run, director, { kind: 'proposal', proposal: { ...byHorizon([short, long]).proposal, basis: ['x'], risks: ['y'] } }), /Unexpected or missing/)
+  assert.throws(() => acceptProduct(run, director, byHorizon([short, { ...long, basis: Array(7).fill('Point.') }])), /at most 6/)
+  run = acceptProduct(run, director, byHorizon([long, short]))
+  const stated = run.receipts.at(-1)!.product
+  assert.ok(stated.kind === 'proposal')
+  // The views are stored short first, and the flat lists every older reader uses are the same points in that order.
+  assert.deepEqual(stated.proposal.views, [short, long])
+  assert.deepEqual(stated.proposal.basis, ['Flow in.', 'Margin up.'])
+  assert.deepEqual(stated.proposal.risks, ['Thin volume.'])
+  // The reviewer's claims need no horizon: a judgment is about the view as a whole.
+  assert.deepEqual(roles(run), ['reviewer'])
+  run = hand(run, () => ({ kind: 'judgment', verdict: 'pass', text: 'Fine.', claims }))
+  const read = readRunProducts('owner', run.runId, run)
+  assert.equal(read.status, 'approved_for_research')
+  assert.deepEqual(read.reports.kind === 'published' && 'proposal' in read.reports && read.reports.proposal.views, [short, long])
+})
+
+test('with one horizon a claim is of that horizon, and a quick study by horizon is the director alone', async () => {
+  let run = await open({ flow: 'standard', horizons: ['long'], noStance: true })
+  assert.deepEqual(run.horizons, ['long'])
+  run = hand(run, report)
+  assert.equal(run.receipts[0].product.kind === 'report' && run.receipts[0].product.claims?.[0].horizon, 'long')
+  let quick = await open({ flow: 'quick', horizons: ['short'], noStance: true })
+  assert.deepEqual(quick.selected, [])
+  assert.deepEqual(roles(quick), ['research_manager'])
+  const proposal = { ref: { runId: quick.runId, evidenceVersion: quick.evidenceVersion, revision: 1 }, symbol: quick.symbol, evidenceIds: ['e1'],
+    summary: 'Summary.', views: [{ horizon: 'short', basis: ['For.'], risks: ['Against.'] }] }
+  assert.throws(() => acceptProduct(quick, nextAssignments(quick)[0], { kind: 'proposal', proposal: { ...proposal, views: [{ horizon: 'long', basis: ['For.'], risks: [] }] } }), /Unknown or repeated horizon/)
+  quick = acceptProduct(quick, nextAssignments(quick)[0], { kind: 'proposal', proposal })
+  assert.equal(readRunProducts('owner', quick.runId, quick).status, 'unreviewed')
+  // A study from before horizons takes no horizon on a claim.
+  const old = await open({ flow: 'standard', selected: ['market_analyst'] })
+  assert.deepEqual(old.selected, ['market_analyst'])
+  assert.throws(() => acceptProduct(old, nextAssignments(old)[0], { kind: 'report', text: 'Report.', claims: [{ ...claims[0], horizon: 'short' }] }), /Invalid claims/)
+})
+
 test('without a flow a study is the full team, as before; an unknown flow is refused', async () => {
   let run = await open({ selected: ['market_analyst'], rounds: 1 })
   assert.equal(Object.hasOwn(run, 'flow'), false)

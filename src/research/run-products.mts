@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { defaultAnalystIds } from './catalog.mts'
+import { defaultAnalystIds, deskAnalystId } from './catalog.mts'
+import { inHorizonOrder, validHorizons, type Horizon } from './horizon.mts'
 import { defaultResearchRounds, missingConfigResearchRounds, nextResearchRole } from './research.mts'
 import { nextRiskRole, reviewerId, riskJudgeId, riskOutcome } from './risk.mts'
 import { validateResearchProposal, type ResearchProposal } from './trader.mts'
@@ -7,6 +8,8 @@ import type { Claim } from './audit.mts'
 
 export { auditProduct } from './audit.mts'
 export { askProposalEvidence } from './trader.mts'
+export { horizonIds, validHorizons, type Horizon } from './horizon.mts'
+export { deskAnalystId } from './catalog.mts'
 
 export type EvidenceItem = Readonly<{ id: string; summary: string }>
 export type EvidenceRequest = Readonly<{ ownerId: string; runId: string; symbol: string; asOf: string }>
@@ -24,10 +27,14 @@ export type EvidencePort = Readonly<{
  *   no analysts, no debate and no review.
  * Stages keep their names: in both, the director's view is the `trader`
  * (proposal) stage and the reviewer is the `risk` stage.
+ *
+ * A study with `horizons` is organised by horizon. Its standard flow has one
+ * analyst, who reads all the evidence, in place of the analysts by desk; every
+ * claim names its horizon and the view keeps its points apart by horizon.
  */
 export type Flow = 'standard' | 'quick'
 export const flows: readonly Flow[] = ['standard', 'quick']
-export type RunInput = Readonly<{ runId: string; symbol: string; asOf: string; selected?: readonly string[]; rounds?: number; flow?: Flow; noStance?: boolean }>
+export type RunInput = Readonly<{ runId: string; symbol: string; asOf: string; selected?: readonly string[]; rounds?: number; flow?: Flow; noStance?: boolean; horizons?: readonly Horizon[] }>
 type Stage = 'analyst' | 'research' | 'trader' | 'risk'
 /** `unreviewed`: a quick study, complete without a review. */
 type Status = 'in_progress' | 'revision_required' | 'approved_for_research' | 'revision_exhausted' | 'rejected' | 'unreviewed'
@@ -52,6 +59,8 @@ export type RunProducts = Readonly<EvidenceRequest & {
    * study; the full flow's trader and risk seats exist to state and test a stance.
    */
   noStance?: true
+  /** The horizons the study looks at, short first. Studies from before horizons have none. */
+  horizons?: readonly Horizon[]
 }>
 export type RunView = Readonly<{
   runId:string; symbol:string; asOf:string; evidenceVersion:string; evidence:readonly EvidenceItem[];
@@ -77,9 +86,12 @@ export async function openRun(ownerId: string, input: RunInput, port?: EvidenceP
   if (input.flow !== undefined && !flows.includes(input.flow)) throw new Error('Unknown research flow')
   if (input.noStance !== undefined && typeof input.noStance !== 'boolean') throw new Error('Invalid stance setting')
   if (input.noStance && !input.flow) throw new Error('A study without a stance is quick or standard')
-  // A quick study has no analyst seats, whatever the roster says.
-  const selected = input.flow === 'quick' ? [] : [...(input.selected ?? defaultAnalystIds)]
-  if (input.flow !== 'quick' && (selected.length < 1 || selected.length > defaultAnalystIds.length || new Set(selected).size !== selected.length
+  if (input.horizons !== undefined && !validHorizons(input.horizons)) throw new Error('Choose the short term, the medium and long term, or both')
+  if (input.horizons && !input.flow) throw new Error('A study by horizon is quick or standard')
+  const horizons = input.horizons ? inHorizonOrder(input.horizons) : undefined
+  // A quick study has no analyst seats, whatever the roster says, and a study by horizon has the one who reads everything.
+  const selected = input.flow === 'quick' ? [] : horizons ? [deskAnalystId] : [...(input.selected ?? defaultAnalystIds)]
+  if (input.flow !== 'quick' && !horizons && (selected.length < 1 || selected.length > defaultAnalystIds.length || new Set(selected).size !== selected.length
     || selected.some(role => !defaultAnalystIds.includes(role)))) throw new Error('Select one to seven distinct enabled analysts')
   if (input.rounds !== undefined && input.rounds !== 1 && input.rounds !== 2) throw new Error('Debate rounds must be 1 or 2')
   const request = Object.freeze({ ownerId, runId: input.runId, symbol: input.symbol, asOf: input.asOf })
@@ -96,7 +108,7 @@ export async function openRun(ownerId: string, input: RunInput, port?: EvidenceP
   const evidenceVersion = createHash('sha256').update(JSON.stringify([input.symbol, input.asOf, source.version, evidence])).digest('hex')
   return Object.freeze({ ...request, evidenceVersion, evidence, selected: Object.freeze(selected),
     ...(input.rounds && input.flow !== 'quick' ? {rounds:input.rounds} : {}), ...(input.flow ? {flow:input.flow} : {}),
-    ...(input.noStance ? {noStance:true as const} : {}), receipts: Object.freeze([]) })
+    ...(input.noStance ? {noStance:true as const} : {}), ...(horizons ? {horizons:Object.freeze(horizons)} : {}), receipts: Object.freeze([]) })
 }
 
 function assignment(run: RunProducts, role: string, stage: Stage, slot: number, revision: number): Assignment {
@@ -162,7 +174,7 @@ function normalize(run: RunProducts, a: Assignment, product: unknown): Product {
   if (a.stage === 'trader') {
     if (!exact(product,['kind','proposal']) || product.kind !== 'proposal') throw new Error('Expected typed Trader proposal')
     return Object.freeze({kind:'proposal',proposal:validateResearchProposal(product.proposal,{
-      runId:run.runId,evidenceVersion:run.evidenceVersion,revision:a.revision,symbol:run.symbol,evidenceIds:allowedIds,noStance:run.noStance,
+      runId:run.runId,evidenceVersion:run.evidenceVersion,revision:a.revision,symbol:run.symbol,evidenceIds:allowedIds,noStance:run.noStance,horizons:run.horizons,
     })})
   }
   const judge = a.role === riskJudgeId || a.role === reviewerId
@@ -184,10 +196,21 @@ function normalize(run: RunProducts, a: Assignment, product: unknown): Product {
   let claims: readonly Claim[] | undefined
   if (structured) {
     const proposed = product.claims
-    if (!Array.isArray(proposed) || proposed.length < 1 || proposed.length > 8
-      || !proposed.every(claim => obj(claim) && exact(claim,['text','evidenceIds']) && text(claim.text,512) && references(claim.evidenceIds,1,4)))
+    // By horizon a claim names the horizon it speaks to. The seats whose claims
+    // the report sorts by horizon must name it; with one horizon there is only one it can be.
+    const known = run.horizons ?? []
+    const sorted = known.length > 0 && !judge
+    const horizonOf = (claim: Record<string, unknown>): Horizon | undefined =>
+      Object.hasOwn(claim,'horizon') ? claim.horizon as Horizon : sorted && known.length === 1 ? known[0] : undefined
+    if (!Array.isArray(proposed) || proposed.length < 1 || proposed.length > (sorted ? 12 : 8)
+      || !proposed.every(claim => obj(claim) && exact(claim,Object.hasOwn(claim,'horizon') ? ['text','evidenceIds','horizon'] : ['text','evidenceIds'])
+        && text(claim.text,512) && references(claim.evidenceIds,1,4)
+        && (Object.hasOwn(claim,'horizon') ? known.includes(claim.horizon as Horizon) : !sorted || known.length === 1)))
       throw new Error('Invalid claims or claim references')
-    claims = Object.freeze(proposed.map(claim => Object.freeze({text:claim.text as string,evidenceIds:Object.freeze([...claim.evidenceIds as string[]])})))
+    claims = Object.freeze(proposed.map(claim => {
+      const horizon = horizonOf(claim)
+      return Object.freeze({text:claim.text as string,evidenceIds:Object.freeze([...claim.evidenceIds as string[]]),...(horizon ? {horizon} : {})})
+    }))
   }
   const evidenceIds = [...new Set([...(claims ?? []).flatMap(claim => claim.evidenceIds), ...own])]
   let limitations: readonly string[] | undefined
