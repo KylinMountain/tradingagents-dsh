@@ -3,9 +3,10 @@ name: Release
 # Releases page. The tag sets the version: the workflow builds, tests and
 # packs the plugin as that version and attaches the npm tarball that
 # `dsh plugin add` installs, and its SHA-256, to the release (creating the
-# release when there is none yet). When the repository has an NPM_TOKEN
-# secret it also publishes that version to npm as tradingagents-dsh, once.
-# Running twice for one tag is safe.
+# release when there is none yet). Once tradingagents-dsh is on npm it also
+# publishes that version there, once, by trusted publishing: npm accepts this
+# workflow's OIDC identity, so the repository stores no npm token
+# (docs/releasing.md). Running twice for one tag is safe.
 # "Run workflow" with a tag rebuilds an existing release with this
 # workflow, for a tag made before a fix here.
 on:
@@ -38,7 +39,7 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version-file: .node-version
-          cache: npm
+          registry-url: https://registry.npmjs.org
       - name: Version from the tag
         env:
           INPUT_TAG: ${{ inputs.tag }}
@@ -97,19 +98,24 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --title "$TAG" --verify-tag $prerelease \
             --notes-file dist/notes.md
       - name: Publish to npm
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          if [ -z "$NPM_TOKEN" ]; then
-            echo "No NPM_TOKEN secret: skipping npm publish."
-            exit 0
+          if ! seen="$(npm view tradingagents-dsh name 2>&1)"; then
+            if printf '%s' "$seen" | grep -q E404; then
+              echo "::notice::tradingagents-dsh is not on npm yet: skipping. Its first version is published by hand (docs/releasing.md)."
+              exit 0
+            fi
+            printf '%s\n' "$seen"
+            exit 1
           fi
           if npm view "tradingagents-dsh@$VERSION" version >/dev/null 2>&1; then
             echo "tradingagents-dsh@$VERSION is already on npm: skipping."
             exit 0
           fi
-          printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$RUNNER_TEMP/.npmrc"
+          npm_version="$(npm --version)"
+          if ! node -e 'const [a,b,c]=process.argv[1].split(".").map(Number);process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)' "$npm_version"; then
+            echo "::error::npm $npm_version cannot publish by trusted publishing, which needs 11.5.1 or later"
+            exit 1
+          fi
           dist_tag=latest
           case "$VERSION" in *-*) dist_tag=next ;; esac
-          NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/.npmrc" npm publish "dist/tradingagents-dsh-$VERSION.tgz" \
-            --provenance --access public --tag "$dist_tag"
+          npm publish "dist/tradingagents-dsh-$VERSION.tgz" --provenance --access public --tag "$dist_tag"
