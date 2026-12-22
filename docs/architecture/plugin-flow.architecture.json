@@ -14,7 +14,7 @@
       "id": "panel",
       "type": "frontend",
       "label": "TradingAgents panel",
-      "sublabel": "DSH Web sidebar",
+      "sublabel": "DSH sidebar",
       "pos": [
         40,
         200
@@ -58,7 +58,7 @@
       "id": "cloud",
       "type": "cloud",
       "label": "TradingAgents Cloud",
-      "sublabel": "bars · results · flows · news",
+      "sublabel": "bars · flows · boards · news",
       "pos": [
         290,
         520
@@ -71,9 +71,9 @@
     {
       "id": "coordinator",
       "type": "backend",
-      "label": "Coordinator",
-      "sublabel": "ta-coordinator · root",
-      "tag": "ta_research_step",
+      "label": "Study team",
+      "sublabel": "ta-coordinator · Team lead",
+      "tag": "driven by the host",
       "pos": [
         550,
         200
@@ -101,7 +101,7 @@
       "id": "seats",
       "type": "backend",
       "label": "Research seats",
-      "sublabel": "analysts · debate · trader · risk",
+      "sublabel": "analysts · debate · director · review",
       "tag": "one child each",
       "pos": [
         810,
@@ -192,7 +192,7 @@
       "id": "spawn",
       "from": "coordinator",
       "to": "seats",
-      "label": "spawn seat",
+      "label": "start seats",
       "variant": "emphasis"
     },
     {
@@ -240,9 +240,9 @@
     },
     {
       "dot": "violet",
-      "title": "A team, one seat at a time",
+      "title": "A team, step by step",
       "items": [
-        "Each seat is a fresh DSH child agent",
+        "Seats of one step run together, each a fresh DSH child agent",
         "A reply counts only after it is checked"
       ]
     },
