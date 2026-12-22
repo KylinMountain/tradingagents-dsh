@@ -48,18 +48,11 @@ export const dataCss=`
   .data-accent{color:var(--paper);background:var(--accent);border-color:var(--accent)}
   .data-error{color:var(--warning);margin-bottom:12px}
   .data-upgrade{font-size:14px;color:var(--accent);margin-left:auto}
-  .analyst-list{display:grid;gap:8px;margin-block:10px}
-  .analyst-row{display:flex;gap:10px;align-items:flex-start;font-size:14px}
-  .analyst-row span{display:grid;gap:2px}
-  .analyst-row small{color:var(--muted);font-size:12px}
-  .analyst-row[data-limited] strong{color:var(--muted)}
-  .analyst-row .analyst-limit{font-style:italic}
   .debate-rounds{display:flex;gap:10px;flex-wrap:wrap}
   .debate-choice{display:flex;gap:8px;align-items:flex-start;font-size:14px;border:1px solid var(--line,#e5e7eb);border-radius:8px;padding:8px 12px;cursor:pointer}
   .debate-choice:has(input:checked){border-color:var(--accent,#6366f1)}
   .debate-choice span{display:grid;gap:2px}
   .debate-choice small{color:var(--muted);font-size:12px}
-  .analyst-list button{justify-self:start}
 }
 .ta-terminal .workspace[hidden]{display:none}
 `

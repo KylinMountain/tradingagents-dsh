@@ -23,8 +23,9 @@ const stages = Object.freeze(['Analysis', 'Research', 'Proposal', 'Risk review']
 const stageNames={analyst:stages[0],research:stages[1],trader:stages[2],risk:stages[3]}
 // A quick study is the research director alone, so its board has one stage.
 const stagesOf=run=>run?.flow==='quick'?[stages[2]]:stages
-// How much of the team a study uses. 'full' is the fifteen-seat flow, which
-// the domain knows as a run without a flow.
+// How much of the team a study uses. 'full' is the nine-seat flow (the analyst,
+// a debate in turns, the director, the trader, three risk seats and their judge),
+// which the domain knows as a run without a flow.
 export const researchModes=['quick','standard','full']
 export const defaultMode='standard'
 // Whether a study concludes a direction (偏多, 中性 or 偏空). Off unless the
@@ -74,15 +75,9 @@ const judges=new Set(['risk_judge','reviewer'])
 const statesView=a=>a.stage==='trader'
 // What each seat is there to do, in one line. A seat is a fresh child that
 // otherwise knows only its role id.
+// The analysts by desk of earlier studies have none: no study is opened with them now.
 const seatBriefs={
   desk_analyst:'analyst: read all the evidence and set out what it establishes, horizon by horizon: the facts that matter at each, with how the stock moved against the market, the indices and its boards over the same sessions when that evidence is supplied. That is what happened, not a forecast. Take no side and draw no conclusion: the cases for and against are other seats\'.',
-  market_analyst:'market analyst: read the price trend, moving averages, range and valuation level, set them beside the market (how many stocks rose, the turnover, the stocks at their price limit and how the limit-ups of the session before fared), the main indices and the boards the stock is in (concepts, or its industry) when that evidence is supplied, state whether the stock moved with or against each of them over the same sessions, and say what they imply. That is what happened, not a forecast.',
-  volume_price_analyst:'volume and price analyst: relate volume, turnover and money flow to the price moves.',
-  smart_money_analyst:'money-flow analyst: read main-force and large-order net flow, how long it has lasted and whether it agrees with price.',
-  fundamentals_analyst:'fundamentals analyst: growth, profitability, cash and valuation from the reported results, and announcements that change them.',
-  news_analyst:'news analyst: which recent news and announcements matter for the company, and in which direction.',
-  social_media_analyst:'sentiment analyst: the mood that news and announcements suggest. These are proxies, not a survey of posts; say so.',
-  macro_analyst:'macro and board analyst: what the evidence says about the wider market, the concepts or the industry the stock belongs to, where money is going among them, and the company\'s place among each board\'s members. Past strength of a board is background, not a forecast, and a board\'s money flow is often one stock\'s. Say plainly when the evidence says nothing.',
   bull_researcher:'bull researcher: make the strongest bullish case the evidence and the analysts support, and answer the bear case when one is supplied.',
   bear_researcher:'bear researcher: make the strongest bearish case the evidence and the analysts support, and answer the bull case when one is supplied.',
   research_manager:'research director: weigh both sides, say which arguments hold, and keep what stays unresolved.',
@@ -105,8 +100,10 @@ const plainDirector='research director: weigh the evidence and the outputs befor
 // What a seat does differently in a study by horizon.
 const horizonDuty=a=>statesView(a)
   ? ' Give the points in favour and against at each horizon separately, in views, and use the summary to say what the evidence establishes at each horizon and where the horizons pull apart, such as a business that is improving while money leaves the stock.'
+  : a.role==='research_manager'?' Weigh the two sides at each horizon separately; one side may hold at one horizon and the other at the other.'
   : a.stage==='research'?' Make the case at each horizon on that horizon\'s evidence.'
-  : judges.has(a.role)?' Check too that each point sits under the horizon its evidence bears on.':''
+  : judges.has(a.role)?' Check too that each point sits under the horizon its evidence bears on.'
+  : a.stage==='risk'?' Test the view at each horizon on that horizon\'s evidence.':''
 const seatBrief=(a,noStance,horizons)=>'Your seat is the '+(a.role==='research_manager'&&statesView(a)?noStance?plainDirector:directorView
   :noStance&&plainBriefs[a.role]||seatBriefs[a.role])+(horizons?horizonDuty(a):'')
 // How long each seat's report should be: enough for its job, short enough to
@@ -405,13 +402,6 @@ async function stockIndex(config,data){
 // Research evidence packets are imported or read on request. Daily bars are
 // not synchronised ahead of time: they are read through the bar cache when a
 // chart or a study needs them, and only missing closed days are fetched.
-// The analyst seats an owner can switch on or off, in roster order.
-export const analystIds=['market_analyst','social_media_analyst','news_analyst','fundamentals_analyst','macro_analyst','smart_money_analyst','volume_price_analyst']
-// On until the owner chooses: sentiment and macro/industry have no dedicated
-// source yet and mostly restate the news seat, so they start switched off.
-export const defaultAnalysts=analystIds.filter(id=>id!=='social_media_analyst'&&id!=='macro_analyst')
-const validAnalysts=value=>Array.isArray(value)&&value.length>=1&&value.length<=analystIds.length&&
-  new Set(value).size===value.length&&value.every(id=>analystIds.includes(id))
 export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
   const base=config.dataDirectory??(typeof config.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)
     ?join(config.receiptDirectory,'data'):undefined)
@@ -440,9 +430,6 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
     accountRead=clock()
     await cloud.refreshAccount?.(AbortSignal.timeout(3_000)).catch(()=>{})
   }
-  // Owner's choice wins; then the operator's selectedAnalysts; then all seats.
-  const chosenAnalysts=db=>analystIds.filter(id=>(validAnalysts(db.analysts)?db.analysts
-    :validAnalysts(config.selectedAnalysts)?config.selectedAnalysts:defaultAnalysts).includes(id))
   let briefCache, boardCache, marketCache
   const memberCache=new Map()
   // Bull/bear rounds for the next study: owner's choice, then the operator's
@@ -457,7 +444,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
     const snapshots=db.entries.map(({metadata})=>metadata).reverse()
     return {ok:true,configured,sourceConfigured,
       bars:{configured:!!bars?.configured(),source:bars?.source??null},
-      analysts:{selected:chosenAnalysts(db),all:analystIds,saved:validAnalysts(db.analysts),rounds:chosenRounds(db),mode:chosenMode(db),modes:modesFor(config),horizons:chosenHorizons(db)},
+      analysts:{rounds:chosenRounds(db),mode:chosenMode(db),modes:modesFor(config),horizons:chosenHorizons(db)},
       cloud:cloud?{enabled:true,keyed:cloud.keyed,...(cloud.ownKey?{ownKey:true}:{}),...(cloud.email?{email:cloud.email}:{}),...cloud.status(),account:cloud.account?.()??null,
         ...(upgradeUrl?{upgradeUrl}:{})}:{enabled:false},
       latest:snapshots[0]??null,snapshots,lastAttempt:db.lastAttempt,
@@ -499,11 +486,6 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
         else await cloud.login(value.email,value.code,signal)
       }catch(error){return {ok:false,code:/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'CLOUD_UNAVAILABLE'}}
       accountRead=clock()
-      return view(db)
-    }else if(value?.action==='analysts'&&Object.keys(value).sort().join()==='action,selected'){
-      if(!validAnalysts(value.selected))return {ok:false,code:'INVALID_ANALYSTS'}
-      db.analysts=analystIds.filter(id=>value.selected.includes(id))
-      await write(db)
       return view(db)
     }else if(value?.action==='horizons'&&Object.keys(value).sort().join()==='action,selected'){
       if(!validHorizons(value.selected))return {ok:false,code:'INVALID_HORIZONS'}
@@ -547,11 +529,6 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
     async view(){await cloud?.signedIn?.();await refreshCloud();return view(await read())},
     /** The cloud's last outcome, for telling the owner when it fell back. */
     cloudStatus(){return cloud?.status()},
-    /** Analyst seats for the next study. */
-    async selectedAnalysts(){
-      try{return chosenAnalysts(await read())}
-      catch{return validAnalysts(config.selectedAnalysts)?config.selectedAnalysts:undefined}
-    },
     /** The cloud's shared news briefs, read at most every five minutes. */
     async briefs(signal){
       if(!cloud?.configured?.())return []
@@ -981,11 +958,10 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       if(!await authorizeModel(ctx,config))return sourceUnavailable('AUTHORIZED_MODEL_UNAVAILABLE')
       const chosen=await data.researchMode?.()??config.mode
       const mode=validMode(chosen,config)?chosen:defaultMode
-      // The shorter flows are organised by horizon: the ones the question names, else the owner's choice.
-      // The full flow keeps its analysts by desk.
-      const horizons=mode==='full'?undefined:horizonsAsked(input.question)??await data.horizons?.()??horizonIds
-      const run=domain?await domain.openRun(owner,{runId,symbol:input.symbol,asOf:input.asOf,selected:await data.selectedAnalysts?.()??config.selectedAnalysts,rounds:await data.debateRounds?.(),
-        ...(mode==='full'?{}:{flow:mode,horizons}),...(statesStance(config)?{}:{noStance:true})},{
+      // Every study is organised by horizon, with the one analyst: the horizons the question names, else the owner's choice.
+      const horizons=horizonsAsked(input.question)??await data.horizons?.()??horizonIds
+      const run=domain?await domain.openRun(owner,{runId,symbol:input.symbol,asOf:input.asOf,rounds:await data.debateRounds?.(),
+        ...(mode==='full'?{}:{flow:mode}),horizons,...(statesStance(config)?{}:{noStance:true})},{
         read:async()=>({version:evidence.version,items:researchItems(evidence)}),
       }):undefined
       const row={...input, question:undefined,researchQuestion:input.question, inputFingerprint:hash(input),runId,

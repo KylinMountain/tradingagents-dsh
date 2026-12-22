@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { composeTradingTeam } from '../src/research/compose.mts'
-import { tradingRoles, defaultAnalystIds } from '../src/research/catalog.mts'
+import { tradingRoles } from '../src/research/catalog.mts'
 import { join } from 'node:path'
 
 const cwd = fileURLToPath(new URL('..', import.meta.url))
@@ -19,7 +19,9 @@ writeFileSync(join(cwd, 'bundle/lib/client.js'),
   + ',factory:require=>{const module={exports:{}};const exports=module.exports;\n'
   + output.stdout + '\nreturn module.exports},meta:()=>({})});\n')
 
-const teamPatch = composeTradingTeam(tradingRoles, defaultAnalystIds)
+// No analyst by desk gets a preset: a study has the one analyst who reads everything,
+// and that seat is not of the analyst team.
+const teamPatch = composeTradingTeam(tradingRoles, [])
 for (const preset of teamPatch[0].insert) {
   const coordinator = preset.id === 'ta-coordinator'
   preset.config.plugins.push({

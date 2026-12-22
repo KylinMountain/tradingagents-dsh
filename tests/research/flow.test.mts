@@ -96,7 +96,9 @@ test('a study that concludes no direction is quick or standard, and its view car
 })
 
 test('a study by horizon has one analyst, claims that name their horizon and a view kept apart by horizon', async () => {
-  await assert.rejects(open({ horizons: ['short'] }), /quick or standard/)
+  // Any flow can be by horizon: the full flow too has the one analyst then.
+  assert.deepEqual([(await open({ horizons: ['long', 'short'] })).selected, (await open({ horizons: ['long', 'short'] })).horizons, (await open({ horizons: ['short'] })).flow],
+    [['desk_analyst'], ['short', 'long'], undefined])
   for (const wrong of [[], ['short', 'short'], ['week'], 'short', ['short', 'long', 'short']])
     await assert.rejects(open({ flow: 'standard', horizons: wrong }), /short term/)
   // The roster is the one analyst whatever was selected, and the horizons are kept short first.

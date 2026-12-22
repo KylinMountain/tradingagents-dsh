@@ -36,7 +36,7 @@ export type TerminalRun = TerminalRunSummary & Readonly<{
   chart?:TerminalChart|null; researchQuestion?:string; analysts?:readonly TerminalAnalyst[]; timeline?:readonly TerminalEvent[]; live?:TerminalLive|null; coverage?:Readonly<Record<string,'available'|'missing'>>|null;
   /** The horizons the study looks at; a study from before horizons has none. */
   horizons?:readonly Horizon[];
-  /** quick: the research director alone, not reviewed. standard: one reviewer. full: the fifteen-seat team. */
+  /** quick: the research director alone, not reviewed. standard: one reviewer. full: the nine-seat team, with a trader and risk seats. */
   mode?:'quick'|'standard'|'full';
   /** A full study has the synthesis and the judge's verdict; a standard one the view and the reviewer's verdict; a quick one the view alone. */
   report?: {kind:'published';outcome:string;synthesis?:TerminalProduct;risk?:TerminalProduct;proposal?:TerminalProduct}|null;

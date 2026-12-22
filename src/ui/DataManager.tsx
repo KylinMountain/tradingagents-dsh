@@ -1,7 +1,7 @@
 import {Chart} from './Chart'
 import React,{useEffect,useRef,useState} from 'react'
 import {
-  analystInfo, canBuy, cloudText, coverageRows, createDataClient, DataRefusal, horizonInfo,
+  canBuy, cloudText, coverageRows, createDataClient, DataRefusal, horizonInfo,
   MAX_PACKET_BYTES, type DataAction, type DataView, type ResearchMode, type SavedChart,
 } from './data-api'
 import {dataCss} from './data-css'
@@ -15,7 +15,7 @@ const errorText=(e:unknown)=>e instanceof Error?e.message:'暂未收到确认。
 const researchModes:readonly {id:ResearchMode;name:string;short:string;note:string}[]=[
   {id:'quick',name:'快速',short:'快速',note:'研究总监一席直接读证据并写出小结，不经复核，最快'},
   {id:'standard',name:'标准（默认）',short:'标准',note:'一位分析师读全部资料，多空研究员各写一边，研究总监综合，再加一位独立复核，共 5 席'},
-  {id:'full',name:'完整',short:'完整',note:'按分工设多位分析师，再加交易员和三方风控，共 15 席，最慢'},
+  {id:'full',name:'完整',short:'完整',note:'在标准之上，多空轮流辩论，再加交易员和三方风控及其裁决，共 9 席，最慢'},
 ]
 
 export function DataManager(){
@@ -52,9 +52,6 @@ export function DataManager(){
   useEffect(()=>{if(resendAt<=now)return;const t=setTimeout(()=>setNow(Date.now()),1000);return ()=>clearTimeout(t)},[resendAt,now])
   const wait=Math.max(0,Math.ceil((resendAt-now)/1000))
   function sendCode(to:string){void run(()=>({action:'login_code',email:to}),()=>{setCodeTo(to);setCode('');setResendAt(Date.now()+60_000);setNow(Date.now());return '验证码已发到 '+to+'，10 分钟内有效。没收到可以看看垃圾邮件。'})}
-  const [seats,setSeats]=useState<readonly string[]>([])
-  const savedSeats=view?.analysts.selected.join()
-  useEffect(()=>{if(view)setSeats(view.analysts.selected)},[savedSeats])
   async function inspectChart(){
     if(!mounted.current||lock.current||!chartSymbol.trim()||!chartDay)return
     lock.current=true;setBusy(true)
@@ -196,24 +193,6 @@ export function DataManager(){
         </label>)}
       </div>
     </section>
-    {/* The analysts by desk belong to the full flow, which is offered only where a study states a stance. */}
-    {view?.analysts.modes.includes('full')&&<section className="data-group" data-analysts>
-      <div className="data-heading"><h2>分析师</h2></div>
-      <p className="data-meta">只在完整模式下生效：勾选要用的分析师，至少保留一位。已经开始的研究不受影响。灰色的分析师缺少专门的数据源，结论会更依赖推断。</p>
-      <form className="analyst-list" onSubmit={e=>{e.preventDefault()
-        void run(()=>({action:'analysts',selected:seats}),v=>'已保存：下次研究用 '+v.analysts.selected.length+' 位分析师。')}}>
-        {(view?.analysts.all??[]).map(id=>{
-          const info=Object.hasOwn(analystInfo,id)?analystInfo[id]:{label:id,data:'全部资料'}
-          const on=seats.includes(id)
-          return <label key={id} className="analyst-row" data-limited={!!info.limit||undefined}>
-            <input type="checkbox" checked={on} disabled={on&&seats.length===1}
-              onChange={e=>{const checked=e.currentTarget.checked;setSeats(list=>checked?[...list,id]:list.filter(x=>x!==id))}}/>
-            <span><strong>{info.label}</strong><small>自动数据：{info.data}</small>{info.limit&&<small className="analyst-limit">{info.limit}</small>}</span>
-          </label>
-        })}
-        <button disabled={!available||!seats.length||seats.slice().sort().join()===view?.analysts.selected.slice().sort().join()}>保存</button>
-      </form>
-    </section>}
     <details className="data-group data-snapshots" data-bars>
       <summary>查看日线</summary>
       <form className="data-schedule" onSubmit={e=>{e.preventDefault();void inspectChart()}}>

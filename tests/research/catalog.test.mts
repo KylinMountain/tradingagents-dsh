@@ -28,7 +28,10 @@ test('only selected analyst seats get DSH presets / tools; downstream seats rema
   assert.ok(names.includes('ta_delegate_risk_judge'))
   assert.ok(!names.includes('ta_delegate_news_analyst'))
   assert.ok(!rows.some(row => row.id === 'ta-social_media_analyst'))
-  assert.throws(() => composeTradingTeam(tradingRoles,[]))
+  // With none selected, as the plugin is built, no analyst by desk has a preset and the one analyst still does.
+  const built = composeTradingTeam(tradingRoles,[])[0].insert[0].config.plugins.map(row => row.id)
+  assert.equal(built.length,10)
+  assert.ok(built.includes('ta_delegate_' + deskAnalystId) && !built.some(id => /_(market|news|fundamentals|macro|smart_money|volume_price|social_media)_analyst$/.test(id)))
   assert.throws(() => composeTradingTeam(tradingRoles,['trader']))
 })
 

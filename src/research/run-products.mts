@@ -28,9 +28,11 @@ export type EvidencePort = Readonly<{
  * Stages keep their names: in both, the director's view is the `trader`
  * (proposal) stage and the reviewer is the `risk` stage.
  *
- * A study with `horizons` is organised by horizon. Its standard flow has one
+ * A study with `horizons` is organised by horizon, in any flow. It has one
  * analyst, who reads all the evidence, in place of the analysts by desk; every
  * claim names its horizon and the view keeps its points apart by horizon.
+ * Every study the Host opens is one; the analysts by desk remain for studies
+ * admitted before horizons, which are read as they were written.
  */
 export type Flow = 'standard' | 'quick'
 export const flows: readonly Flow[] = ['standard', 'quick']
@@ -87,9 +89,9 @@ export async function openRun(ownerId: string, input: RunInput, port?: EvidenceP
   if (input.noStance !== undefined && typeof input.noStance !== 'boolean') throw new Error('Invalid stance setting')
   if (input.noStance && !input.flow) throw new Error('A study without a stance is quick or standard')
   if (input.horizons !== undefined && !validHorizons(input.horizons)) throw new Error('Choose the short term, the medium and long term, or both')
-  if (input.horizons && !input.flow) throw new Error('A study by horizon is quick or standard')
   const horizons = input.horizons ? inHorizonOrder(input.horizons) : undefined
-  // A quick study has no analyst seats, whatever the roster says, and a study by horizon has the one who reads everything.
+  // A quick study has no analyst seats, and a study by horizon has the one who reads everything. The Host opens no
+  // other kind; a run without horizons, with its analysts by desk, is the shape of studies from before them.
   const selected = input.flow === 'quick' ? [] : horizons ? [deskAnalystId] : [...(input.selected ?? defaultAnalystIds)]
   if (input.flow !== 'quick' && !horizons && (selected.length < 1 || selected.length > defaultAnalystIds.length || new Set(selected).size !== selected.length
     || selected.some(role => !defaultAnalystIds.includes(role)))) throw new Error('Select one to seven distinct enabled analysts')
