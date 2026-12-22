@@ -2,6 +2,7 @@ import React,{useEffect,useMemo,useState} from 'react'
 import {basisNote,boardSorts,createBoardClient,kindWord,signedPct,signedYi,sortBoards,studyRequest,tone,
   type Board,type BoardList,type BoardMembers,type BoardSort} from './board-api'
 import {createWatchClient} from './watch-api'
+import {Loading} from './Loading'
 
 const shownAtFirst=60
 
@@ -49,9 +50,9 @@ export function Boards({ask}:{ask?:(text:string)=>void}){
       <p className="board-back"><button type="button" className="subtle" onClick={()=>{setPicked(undefined);setMembers(undefined);setNote('')}}>← 全部板块</button></p>
       <h3 className="board-title">{picked}</h3>
       {note&&<p role="status" className="watch-note">{note}</p>}
-      {members===undefined?!note&&<p role="status">正在读取成员…</p>:!members?<p className="muted">这个板块今天没有统计。</p>:<>
+      {members===undefined?!note&&<Loading label="正在读取成员…" rows={6}/>:!members?<p className="muted">这个板块今天没有统计。</p>:<>
         <p className="muted brief-note">{basisNote(members)}这个{word}当日成交 {members.members.length} 只，按近 {members.sessions??20} 个交易日涨幅排列。这是已发生行情的统计，不是买卖建议。</p>
-        <div className="board-table" role="table" aria-label={picked+' 成员'}>
+        <div className="board-table" role="table" data-members aria-label={picked+' 成员'}>
           <div role="row" className="board-head"><span role="columnheader">股票</span><span role="columnheader">当日</span>
             <span role="columnheader">5 日</span><span role="columnheader">{members.sessions??20} 日</span><span role="columnheader">主力 5 日</span></div>
           {members.members.map(m=><div role="row" className="board-member" key={m.symbol} data-symbol={m.symbol}>
@@ -73,7 +74,7 @@ export function Boards({ask}:{ask?:(text:string)=>void}){
   }
   return <>
     {note&&<p role="status" className="watch-note">{note}</p>}
-    {list===undefined?!note&&<p role="status">正在读取板块…</p>:!list||!list.boards.length?<p className="muted">今天还没有板块统计。</p>:<>
+    {list===undefined?!note&&<Loading label="正在读取板块…" rows={8}/>:!list||!list.boards.length?<p className="muted">今天还没有板块统计。</p>:<>
       <p className="muted brief-note">{basisNote(list)}共 {list.boards.length} 个{kindWord(list.kind)}，数字是成员涨跌的中位数和主力净额合计。这是已发生行情的统计，不是买卖建议。</p>
       <div className="board-bar">
         <div role="group" aria-label="排序">{boardSorts.map(s=>

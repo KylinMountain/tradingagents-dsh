@@ -20,11 +20,17 @@ export function parseReplyUpdate(data:string):ReplyUpdate|null {
   }catch{return null}
 }
 
-/** Native Web and dsh-app://app share fetch credentials and streaming Response bodies. */
-export async function readReplyStream(
-  request:typeof fetch,emit:(event:ReplyUpdate)=>void,signal:AbortSignal,
+export const readReplyStream=(request:typeof fetch,emit:(event:ReplyUpdate)=>void,signal:AbortSignal)=>
+  readEventStream(request,endpoint,data=>{const update=parseReplyUpdate(data);if(update)emit(update)},signal)
+
+/**
+ * Reads one server-sent event stream, handing each message's data to `emit`.
+ * Native Web and dsh-app://app share fetch credentials and streaming Response bodies.
+ */
+export async function readEventStream(
+  request:typeof fetch,path:string,emit:(data:string)=>void,signal:AbortSignal,
 ):Promise<ReplyStreamEnd>{
-  const res=await request(endpoint,{headers:{Accept:'text/event-stream'},signal,
+  const res=await request(path,{headers:{Accept:'text/event-stream'},signal,
     cache:'no-store',credentials:'same-origin',redirect:'error'})
   const mime=res.headers.get('Content-Type')?.split(';',1)[0].trim().toLowerCase()
   if(!res.ok||mime!=='text/event-stream'||!res.body){
@@ -46,10 +52,7 @@ export async function readReplyStream(
         const line=buffer.slice(offset,end).replace(/\r$/,'')
         offset=end+1
         if(line===''){
-          if(data&&(!eventType||eventType==='message')){
-            const update=parseReplyUpdate(data)
-            if(update&&!signal.aborted)emit(update)
-          }
+          if(data&&(!eventType||eventType==='message')&&!signal.aborted)emit(data)
           data='';eventType=''
         }else if(line.startsWith('data:')){
           data+=(data?'\n':'')+line.slice(5).replace(/^ /,'')

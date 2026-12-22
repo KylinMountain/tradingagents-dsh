@@ -1,4 +1,4 @@
-import React, {useEffect,useLayoutEffect,useRef,useState} from 'react'
+import React, {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {DataManager} from './DataManager'
 import {terminalCss} from './terminal-css'
 import {isResearchSendKey} from './client-api'
@@ -6,15 +6,26 @@ import {abandonable,localTurn,pendingConfirmation,turnLabel,unreadableHistory,un
 import {followAfterScroll,scrollPosition} from './conversation-scroll'
 import {liveReplyFor,type ReplyPreview} from './reply-stream'
 import {useConversation} from './useConversation'
+import {useSeatStream} from './useSeatStream'
+import {SeatTicker} from './SeatTicker'
+import type {SeatLive} from './seat-stream'
 import {DetailRail, ResearchCard, type Detail, type OpenDetail} from './Research'
 import type {TerminalHost} from './terminal-model'
 
 export type * from './terminal-model'
 
+// The terminal's views. The conversation is one of them and stays mounted behind the others,
+// so a study goes on and the reader's place is kept; the rest are pages with the whole width.
+type Page='watchlist'|'boards'|'briefs'|'history'
+type View='chat'|Page|'settings'
+const views:readonly {id:'chat'|Page;name:string}[]=[
+  {id:'chat',name:'研究'},{id:'watchlist',name:'自选股'},{id:'boards',name:'板块'},{id:'briefs',name:'今日资讯'},{id:'history',name:'历史研究'}]
+
 const examples=['分析一下贵州茅台 600519','宁德时代 300750 的基本面怎么样','平安银行 000001 最近有什么风险']
 
-function TurnView({host,turn,rail,open,fresh,onRetry,onAbandon,preview}:{
-  host:TerminalHost;turn:Turn;rail:Detail|null;open:OpenDetail;fresh:boolean;onRetry:()=>void;onAbandon:()=>void;preview:ReplyPreview|null
+function TurnView({host,turn,rail,open,fresh,arrived,reveal,seats,onRetry,onAbandon,preview}:{
+  host:TerminalHost;turn:Turn;rail:Detail|null;open:OpenDetail;fresh:boolean;arrived:boolean;reveal:(node:HTMLElement)=>void
+  seats:readonly SeatLive[];onRetry:()=>void;onAbandon:()=>void;preview:ReplyPreview|null
 }){
   const [abandoning,setAbandoning]=useState(false)
   const status=turn.status
@@ -39,7 +50,7 @@ function TurnView({host,turn,rail,open,fresh,onRetry,onAbandon,preview}:{
             onClick={()=>{setAbandoning(true);void host.abandon!(turn.requestId).catch(()=>{}).finally(()=>{setAbandoning(false);onAbandon()})}}>放弃这次研究</button>}
         </p>}
         {turn.runId&&!unreadable&&<ResearchCard host={host} runId={turn.runId} status={status} rail={rail}
-          open={open} fresh={fresh}/>}
+          open={open} fresh={fresh} arrived={arrived} reveal={reveal} seats={seats}/>}
       </div></div>
     </section>
   </section>
@@ -48,7 +59,7 @@ function TurnView({host,turn,rail,open,fresh,onRetry,onAbandon,preview}:{
 export function TradingTerminal({host}: {host?:TerminalHost}) {
   const {rows,ready,error,send,refresh,forbidden,preview}=useConversation(host)
   const [question,setQuestion]=useState('')
-  const [showData,setShowData]=useState(false)
+  const [view,setView]=useState<View>('chat')
   const [rail,setRail]=useState<Detail|null>(null)
   const [narrow,setNarrow]=useState(false)
   const [theme,setTheme]=useState<string|undefined>()
@@ -56,8 +67,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
   const [completed,setCompleted]=useState<Turn>()
   const activeTurns=useRef(new Set<string>())
   const shell=useRef<HTMLDivElement>(null)
-  const dataHeader=useRef<HTMLButtonElement>(null), dataReturn=useRef<HTMLButtonElement>(null)
-  const dataOpener=useRef<HTMLButtonElement|null>(null), railOpener=useRef<HTMLButtonElement|null>(null)
+  const railOpener=useRef<HTMLButtonElement|null>(null)
   const composer=useRef<HTMLTextAreaElement>(null), composing=useRef(false)
   const transcript=useRef<HTMLDivElement>(null), body=useRef<HTMLDivElement>(null)
   const sticky=useRef(true), lastScroll=useRef<ReturnType<typeof scrollPosition>|null>(null)
@@ -95,19 +105,27 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     railOpener.current=trigger
     setRail(detail)
   }
-  function openData(trigger:HTMLButtonElement){
-    dataOpener.current=trigger;setShowData(true)
+  // A report that has just come in: stop following the foot of the conversation and put its head at the top.
+  // One jump, not a glide, so the follow rule sees a reader who has left the foot.
+  const reveal=useCallback((target:HTMLElement)=>{
+    const node=transcript.current
+    if(!node||!node.clientHeight)return
+    setFollowing(node,false)
+    node.scrollTop=Math.max(0,node.scrollTop+target.getBoundingClientRect().top-node.getBoundingClientRect().top-12)
+    lastScroll.current=scrollPosition(node)
+  },[])
+  // Without access only the conversation and the settings are there to show.
+  const shown:View=forbidden&&view!=='settings'?'chat':view
+  const away=shown!=='chat'
+  function backToChat(){
+    setView('chat')
+    window.requestAnimationFrame(()=>composer.current?.focus({preventScroll:true}))
   }
-  function closeData(){
-    setShowData(false)
-    window.requestAnimationFrame(()=>{const entry=dataOpener.current;(entry?.isConnected?entry:dataHeader.current)?.focus()})
-  }
-  useEffect(()=>{if(showData)dataReturn.current?.focus()},[showData])
 
   // Only follow live updates if the reader has not scrolled up to study an earlier report.
   useLayoutEffect(()=>{
     const node=transcript.current
-    if(!node||!body.current||showData)return
+    if(!node||!body.current||away)return
     function adjust(){
       if(!node?.clientHeight)return
       const previous=expanded.current
@@ -122,7 +140,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     const resize=new ResizeObserver(adjust)
     resize.observe(body.current);resize.observe(node);adjust()
     return ()=>resize.disconnect()
-  },[showData])
+  },[away])
   function submit(event:React.FormEvent<HTMLFormElement>){
     event.preventDefault()
     const text=composer.current?.value.trim()
@@ -156,33 +174,36 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
   const starting=rows.some(row=>row.status==='starting')
   const queued=rows.filter(row=>row.status==='queued').length
   const waiting=rows.some(pendingConfirmation)||(queued>0&&rows.some(unreadableHistory))
+  // What the working seats think and write, live; only while a study is under way.
+  const seats=useSeatStream(forbidden?undefined:host,active||starting)
   const queueHint=waiting?'正在确认研究进度，可以继续提问':active?'研究进行中，可以继续提问':
     starting?'正在准备研究，可以继续提问':queued>0?'等前一项研究结束后开始':null
   return <div className="ta-terminal" ref={shell} data-theme={theme} data-narrow={narrow} onKeyDown={event=>{
-    if(!showData||event.key!=='Escape'||event.defaultPrevented||event.nativeEvent.isComposing)return
+    if(shown!=='settings'||event.key!=='Escape'||event.defaultPrevented||event.nativeEvent.isComposing)return
     const target=event.target
     if(!(target instanceof HTMLElement)||!event.currentTarget.contains(target)||
       target.closest('dialog,[role="dialog"],[role="alertdialog"],[popover],select,input,textarea,[contenteditable="true"]'))return
-    event.preventDefault();event.stopPropagation();closeData()
+    event.preventDefault();event.stopPropagation();backToChat()
   }}>
     <style>{terminalCss}</style>
-    <header className="command-bar" inert={!showData&&narrow&&!!rail}>
+    <header className="command-bar" inert={!away&&narrow&&!!rail}>
       <b className="mark" aria-hidden="true">↗</b><strong>TradingAgents</strong>
-      <span className="muted">{showData?'设置':'投研对话'}</span>
-      {showData?<button type="button" ref={dataReturn} className="history-toggle" onClick={closeData}>‹ 返回对话</button>:<>
-        <button type="button" disabled={!host||forbidden} className="history-toggle" aria-expanded={rail?.kind==='history'}
-          onClick={e=>rail?.kind==='history'?closeRail():open({kind:'history'},e.currentTarget)}>历史研究</button>
-        <button type="button" disabled={!host||forbidden} className="history-toggle" aria-expanded={rail?.kind==='watchlist'}
-          onClick={e=>rail?.kind==='watchlist'?closeRail():open({kind:'watchlist'},e.currentTarget)}>自选股</button>
-        <button type="button" disabled={!host||forbidden} className="history-toggle" aria-expanded={rail?.kind==='boards'}
-          onClick={e=>rail?.kind==='boards'?closeRail():open({kind:'boards'},e.currentTarget)}>板块</button>
-        <button type="button" disabled={!host||forbidden} className="history-toggle" aria-expanded={rail?.kind==='briefs'}
-          onClick={e=>rail?.kind==='briefs'?closeRail():open({kind:'briefs'},e.currentTarget)}>今日资讯</button>
-        <button type="button" ref={dataHeader} onClick={e=>openData(e.currentTarget)}>设置</button>
-      </>}
+      <nav className="views" aria-label="功能">
+        {views.map(item=><button type="button" key={item.id} data-view={item.id} aria-current={shown===item.id?'page':undefined}
+          disabled={item.id!=='chat'&&(!host||forbidden)} onClick={()=>setView(item.id)}>{item.name}</button>)}
+      </nav>
+      <button type="button" className="settings" data-view="settings" aria-current={shown==='settings'?'page':undefined}
+        onClick={()=>setView('settings')}>设置</button>
     </header>
-    {showData&&<DataManager/>}
-    <div className="workspace" data-rail={!!rail} hidden={showData}>
+    {shown==='settings'&&<DataManager/>}
+    {host&&shown!=='chat'&&shown!=='settings'&&<DetailRail key={shown} page host={host} detail={{kind:shown}} close={backToChat} narrow={false}
+      ask={text=>{
+        // A study asked for from a page is a message like any other, and the conversation is where it is answered.
+        if(!send(text))return
+        if(transcript.current)setFollowing(transcript.current,true)
+        setView('chat')
+      }}/>}
+    <div className="workspace" data-rail={!!rail} hidden={away}>
       <main className="chat" inert={narrow&&!!rail}>
         <div className="timeline" ref={transcript} tabIndex={0} role="region" aria-label="研究对话记录" onScroll={e=>{
           const node=e.currentTarget
@@ -205,7 +226,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
               setFirstVisible(rows[Math.max(0,first-20)].requestId)
             }}>显示更早的消息</button>}
             {host&&displayed.map(turn=><TurnView key={turn.requestId} host={host} turn={turn} rail={rail} open={open}
-              fresh={!error} preview={preview?.requestId===turn.requestId?preview:null} onRetry={()=>send(turn.text,turn.requestId)} onAbandon={refresh}/>)}
+              fresh={!error} arrived={completed?.requestId===turn.requestId} reveal={reveal} seats={seats} preview={preview?.requestId===turn.requestId?preview:null} onRetry={()=>send(turn.text,turn.requestId)} onAbandon={refresh}/>)}
             {!displayed.length&&<div className="overview welcome">
               <b className="mark" aria-hidden="true">↗</b>
               <h1>想研究哪只股票？</h1>
@@ -224,7 +245,8 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
           </div>
         </div>
         <div className="composer"><div className="composer-inner">
-          {completed&&!error&&<p className="research-complete" role="status">{completed.symbol?completed.symbol+' ':''}的研究完成了，报告在上面。</p>}
+          {completed&&!error&&<p className="research-complete" role="status">{completed.symbol?completed.symbol+' ':''}的研究完成了，已翻到报告开头。</p>}
+          {!error&&<SeatTicker seats={seats}/>}
           {error?<div role="alert" className="feedback">{error} <button type="button" onClick={refresh}>刷新</button></div>:
             queueHint&&<div className="queue-note" role="status">{queueHint}
               {queued>0&&<span>还有 {queued} 项在排队</span>}</div>}
@@ -246,13 +268,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
           <p className="footer">仅为研究参考，不构成投资建议，也不会替你下单。</p>
         </div></div>
       </main>
-      {host&&rail&&!forbidden&&!showData&&<DetailRail key={JSON.stringify(rail)} host={host} detail={rail} close={closeRail} narrow={narrow}
-        ask={text=>{
-          // A study asked for from the watchlist is a message like any other; on a narrow window the list gives way to it.
-          if(!send(text))return
-          if(transcript.current)setFollowing(transcript.current,true)
-          if(narrow)closeRail()
-        }}/>}
+      {host&&rail&&!forbidden&&!away&&<DetailRail key={JSON.stringify(rail)} host={host} detail={rail} close={closeRail} narrow={narrow}/>}
     </div>
   </div>
 }

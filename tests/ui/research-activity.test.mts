@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {activityLines,elapsed,relayOf,seatName,toolLabel} from '../../src/ui/research-activity.ts'
+import {activityLines,elapsed,relayOf,seatName,teamFlow,toolLabel} from '../../src/ui/research-activity.ts'
 import type {TerminalRun} from '../../src/ui/terminal-model.ts'
 
 const label=(role:string)=>({market_analyst:'市场走势',bull_researcher:'多头研究'} as Record<string,string>)[role]??role
@@ -163,4 +163,32 @@ test('the relay names who holds the baton now, in working order, and what it is 
   // A finished study has every seat done and nobody working.
   const done=relayOf(run({status:'completed',analysts}),label)
   assert.ok(done.finished&&done.seats.every(s=>s.state==='done')&&!done.current)
+})
+
+test('the team is a graph: analysts, the two sides, then each seat alone, with an edge flowing into the seat at work',()=>{
+  const analysts=[{role:'market_analyst',status:'completed'},{role:'news_analyst',status:'completed'}]
+  const working=teamFlow(run({mode:'standard',analysts,live:{role:'bull_researcher',since:at,tools:[]},
+    products:[{stage:'analyst',title:'t',role:'market_analyst',text:'均线向上，量能放大。后面还有一句',evidenceIds:[]}],
+    timeline:[{id:'1',kind:'role_published',at,role:'news_analyst',stage:'analyst',excerpt:'这段时间没有新闻；所以不作判断'},
+      {id:'2',kind:'role_claimed',at,role:'bull_researcher',stage:'research'}]}),label)
+  assert.deepEqual(working.columns.map(c=>[c.title,c.nodes.map(n=>n.role+':'+n.state+':'+n.stage)]),[
+    ['分析团队',['market_analyst:done:analyst','news_analyst:done:analyst']],
+    ['多空辩论',['bull_researcher:live:research','bear_researcher:wait:research']],
+    ['综合观点',['research_manager:wait:trader']],
+    ['独立复核',['reviewer:wait:risk']]])
+  // A seat that handed in shows the first clause of what it said; one at work or waiting shows none.
+  assert.deepEqual(working.columns[0].nodes.map(n=>n.excerpt),['均线向上，量能放大','这段时间没有新闻'])
+  assert.equal(working.columns[1].nodes[0].excerpt,undefined)
+  const edge=(from:string,to:string)=>working.edges.find(e=>e.from===from&&e.to===to)
+  assert.deepEqual(edge('market_analyst','bull_researcher'),{from:'market_analyst',to:'bull_researcher',kind:'feed',state:'flowing'})
+  assert.equal(edge('market_analyst','bear_researcher')!.state,'idle')
+  assert.deepEqual(edge('bull_researcher','bear_researcher'),{from:'bull_researcher',to:'bear_researcher',kind:'debate',state:'flowing'})
+  assert.equal(edge('bull_researcher','research_manager')!.state,'idle')
+  assert.equal(working.edges.length,2*2+1+2+1)
+  // A finished study has every edge done; a quick one is a single seat with nothing to connect.
+  const finished=teamFlow(run({mode:'full',status:'completed',analysts}),label)
+  assert.ok(finished.edges.every(e=>e.state==='done'))
+  assert.deepEqual(finished.columns.map(c=>c.title),['分析团队','多空辩论','综合观点','交易方案','风控裁决'])
+  const quick=teamFlow(run({mode:'quick',analysts:[]}),label)
+  assert.deepEqual([quick.columns.length,quick.edges.length],[1,0])
 })

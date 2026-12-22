@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {stanceNames} from './research-activity'
+import {Loading} from './Loading'
 import {createWatchClient,findingLabel,updateRequest,watchCaveat,watchPrice,watchState,WatchAmbiguous,
   type WatchAction,type WatchItem,type WatchMatch,type Watchlist as List} from './watch-api'
 
@@ -60,7 +61,7 @@ export function Watchlist({open,ask}:{open:(runId:string)=>void;ask?:(text:strin
       {matches.map(m=><button type="button" key={m.symbol} disabled={working} onClick={()=>void add({action:'watch',symbol:m.symbol})}>{m.name} {m.symbol}</button>)}
     </div>}
     {note&&<p role="status" className="watch-note">{note}</p>}
-    {!list?!note&&<p role="status">正在读取自选股…</p>:!items.length?<p className="muted">还没有自选股。</p>:<>
+    {!list?!note&&<Loading label="正在读取自选股…"/>:!items.length?<p className="muted">还没有自选股。</p>:<>
       <div className="watch-bar">
         <button type="button" disabled={working} onClick={()=>void checkAll(items)}>检查全部变化</button>
         <span className="muted" role="status">{progress?'正在检查 '+Math.min(progress.done+1,progress.total)+' / '+progress.total+'…':items.length+' / '+list.max+' 只'}</span>

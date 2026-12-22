@@ -33,6 +33,7 @@
     "src/host/conversation.mjs",
     "src/host/conversation-store.mjs",
     "src/host/reply-stream.mjs",
+    "src/host/seat-stream.mjs",
     "src/host/research-date.mjs",
     "src/host/research-scope.mjs",
     "src/host/watchlist.mjs",

@@ -183,3 +183,51 @@ export function relayOf(run:TerminalRun,label:(role:string)=>string):Relay{
   }
   return {seats,current,gathering,finished,since:current?run.live?.since:undefined,lines:lines.slice(-3)}
 }
+
+export type FlowNode=RelaySeat&{stage:string;excerpt?:string}
+export type FlowEdge={from:string;to:string;kind:'feed'|'pass'|'debate';state:'idle'|'flowing'|'done'}
+export type TeamFlow={columns:{id:string;title:string;nodes:FlowNode[]}[];edges:FlowEdge[]}
+const columnTitles:Record<string,string>={analysts:'分析团队',debate:'多空辩论',research_manager:'综合观点',trader:'交易方案',reviewer:'独立复核',risk_judge:'风控裁决'}
+const seatStages:Record<string,string>={bull_researcher:'research',bear_researcher:'research',research_manager:'trader',trader:'trader',reviewer:'risk',risk_judge:'risk'}
+const firstClause=(text:string,max=46)=>{
+  const clause=text.replace(/\s+/g,' ').trim().split(/[。；\n]/)[0]
+  return clause.length>max?clause.slice(0,max)+'…':clause
+}
+
+/**
+ * The team as a graph: the analysts in one column, the two sides of the
+ * debate in the next, then each seat that hands on alone. An edge is flowing
+ * while the seat it leads to works on what the seat before it handed in.
+ */
+export function teamFlow(run:TerminalRun,label:(role:string)=>string):TeamFlow{
+  const {seats}=relayOf(run,label)
+  const stages=new Map<string,string>(), excerpts=new Map<string,string>()
+  for(const e of run.timeline??[]){
+    if(!e.role)continue
+    if(e.stage)stages.set(e.role,e.stage)
+    if(e.kind==='role_published'&&e.excerpt)excerpts.set(e.role,e.excerpt)
+  }
+  for(const product of run.products??[])if(product.role&&product.text)excerpts.set(product.role,product.text)
+  // A card is narrow and its column says what the seat is, so it carries the short name.
+  const node=(seat:RelaySeat):FlowNode=>({...seat,label:label(seat.role),stage:stages.get(seat.role)??(analystRole(seat.role)?'analyst':seatStages[seat.role]??'analyst'),
+    excerpt:seat.state==='done'&&excerpts.has(seat.role)?firstClause(excerpts.get(seat.role)!):undefined})
+  const columns:TeamFlow['columns']=[]
+  for(const seat of seats){
+    const id=analystRole(seat.role)?'analysts':seat.role==='bull_researcher'||seat.role==='bear_researcher'?'debate':seat.role
+    const last=columns.at(-1)
+    if(last?.id===id)last.nodes.push(node(seat))
+    else columns.push({id,title:columnTitles[id]??seat.label,nodes:[node(seat)]})
+  }
+  const edges:FlowEdge[]=[]
+  columns.forEach((column,i)=>{
+    if(column.id==='debate'&&column.nodes.length===2){
+      const [a,b]=column.nodes
+      edges.push({from:a.role,to:b.role,kind:'debate',state:a.state==='done'&&b.state==='done'?'done':a.state==='live'||b.state==='live'?'flowing':'idle'})
+    }
+    const next=columns[i+1]
+    if(!next)return
+    for(const from of column.nodes)for(const to of next.nodes)edges.push({from:from.role,to:to.role,kind:column.id==='analysts'?'feed':'pass',
+      state:from.state!=='done'||to.state==='wait'?'idle':to.state==='live'?'flowing':'done'})
+  })
+  return {columns,edges}
+}

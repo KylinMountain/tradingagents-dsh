@@ -8,7 +8,11 @@ import {createDataClient,DataRefusal,type Brief} from './data-api'
 import {unreadableStudy,unreadableStudyMessage} from './conversation'
 import {Watchlist} from './Watchlist'
 import {Boards} from './Boards'
-import {activityLines,auditLine,disclaimer,elapsed,missingKinds,quickNote,relayOf,reportMarkdown,stanceNames,toolLabel,uncitedIn,uncitedNote,unverifiedIn,unverifiedNote} from './research-activity'
+import {Loading} from './Loading'
+import {TeamFlow} from './TeamFlow'
+import {seatLine,type SeatLive} from './seat-stream'
+import {activityLines,auditLine,disclaimer,elapsed,missingKinds,quickNote,relayOf,reportMarkdown,stanceNames,teamFlow,toolLabel,uncitedIn,uncitedNote,unverifiedIn,unverifiedNote} from './research-activity'
+import {evidenceLabel,evidenceParts,evidenceShelf,marketDay,sentences} from './report-view'
 
 const stages = [
   { id: 'analyst', name: '资料分析' },
@@ -40,9 +44,10 @@ function Publication({item,run,open}:{item:TerminalProduct;run:TerminalRun;open:
   const title=item.role==='research_manager'?item.stance?'研究总监 · 研究观点':item.basis?'研究总监 · 研究小结':'研究总监 · 阶段综合':item.role==='risk_judge'?'独立风控 · 最终裁决':
     item.role==='reviewer'?'独立复核 · 裁决':
     item.role&&Object.hasOwn(roleLabels,item.role)?roleLabels[item.role]:item.title
-  const links=(ids:readonly string[])=>ids.filter(id=>run.evidence?.some(e=>e.id===id)).map(id=>
-    <button type="button" key={id} data-evidence-id={id}
-      onClick={e=>open({kind:'run',runId:run.runId,stage:item.stage,evidenceId:id},e.currentTarget)}>证据 {id}</button>)
+  // A reference is shown by what the evidence is; its id stays on the button for whoever needs it.
+  const links=(ids:readonly string[])=>ids.flatMap(id=>run.evidence?.find(e=>e.id===id)??[]).map(found=>
+    <button type="button" key={found.id} data-evidence-id={found.id} title={found.id}
+      onClick={e=>open({kind:'run',runId:run.runId,stage:item.stage,evidenceId:found.id},e.currentTarget)}>{evidenceLabel(found)}</button>)
   // Each claim shows its own references; the product's row keeps only those no claim carries.
   const inClaims=new Set(item.claims?.flatMap(claim=>claim.evidenceIds))
   const own=links(item.evidenceIds.filter(id=>!inClaims.has(id)))
@@ -78,7 +83,7 @@ function Stance({item,hero=false}:{item:TerminalProduct;hero?:boolean}){
   const check=auditLine(item)
   return <section className="stance" data-stance={item.stance} data-hero={hero||undefined}>
     <p className="stance-head"><span className="eyebrow">{item.stance?'研究结论':'研究小结'}</span>{item.stance&&<b className="stance-pill">{stanceNames[item.stance]}</b>}</p>
-    {hero&&<p className="report stance-summary">{item.text}</p>}
+    {hero&&<div className="stance-summary">{sentences(item.text).map((line,i)=><p key={i}>{line}</p>)}</div>}
     {hero&&<Unverified item={item} part="text"/>}
     <div className="stance-grid">
       {!!item.basis?.length&&<div><p className="eyebrow">{item.stance?'主要依据':'有利的论据'}</p><ul>{item.basis.map(point('basis'))}</ul></div>}
@@ -86,6 +91,38 @@ function Stance({item,hero=false}:{item:TerminalProduct;hero?:boolean}){
     </div>
     {check&&<p className="audit-line" data-unverified={untraced(item)||undefined}>{check}</p>}
   </section>
+}
+
+/**
+ * The market on the study's day beside the report, as the analysts were given
+ * it: the indices' closes and the first facts of the market item. Figures
+ * only; the colour follows the sign of a change, as on any quote board.
+ */
+function MarketDay({run,open}:{run:TerminalRun;open:OpenDetail}){
+  const day=marketDay(run)
+  if(!day)return null
+  const show=(id:string)=>(e:React.MouseEvent<HTMLButtonElement>)=>open({kind:'run',runId:run.runId,evidenceId:id},e.currentTarget)
+  return <section className="market-day" aria-label="当日市场" data-market-day={day.date}>
+    <p className="market-day-head"><span className="eyebrow">当日市场</span>{day.date&&<small><time dateTime={day.date}>{day.date}</time></small>}
+      {day.marketId&&<button type="button" className="link-button" data-evidence-id={day.marketId} onClick={show(day.marketId)}>{day.more?'全部 '+(day.facts.length+day.more)+' 项 ›':'详情 ›'}</button>}</p>
+    {!!day.indices.length&&day.indexId&&<div className="index-tiles">{day.indices.map(tile=>
+      <button type="button" key={tile.name} data-evidence-id={day.indexId} data-tone={tile.tone} onClick={show(day.indexId!)}>
+        <small>{tile.name}</small><strong>{tile.close}</strong>{tile.pct&&<span>{tile.pct}</span>}</button>)}</div>}
+    {!!day.facts.length&&<ul className="market-facts">{day.facts.map((fact,i)=><li key={i}>{fact}</li>)}</ul>}
+  </section>
+}
+
+/** Everything the study was given, by what it is about. Each opens its own text. */
+function Sources({run,open}:{run:TerminalRun;open:OpenDetail}){
+  const shelf=evidenceShelf(run)
+  if(!shelf.length)return null
+  const count=shelf.reduce((sum,group)=>sum+group.items.length,0)
+  return <details className="sources" data-sources>
+    <summary>本次用到的资料 · {count} 条</summary>
+    {shelf.map(group=><div className="sources-row" key={group.family}><small>{group.name}</small>
+      <span className="evidence-links">{group.items.map(item=><button type="button" key={item.id} data-evidence-id={item.id} title={item.id}
+        onClick={e=>open({kind:'run',runId:run.runId,evidenceId:item.id},e.currentTarget)}>{item.label}</button>)}</span></div>)}
+  </details>
 }
 
 function ReportActions({run}:{run:TerminalRun}){
@@ -114,15 +151,26 @@ function ReportActions({run}:{run:TerminalRun}){
   </div>
 }
 
-function Report({run,open}:{run:TerminalRun;open:OpenDetail}){
+function Report({run,open,arrived=false,reveal}:{run:TerminalRun;open:OpenDetail;arrived?:boolean;reveal?:(node:HTMLElement)=>void}){
   const report=run.report
-  if(!report||run.stage!=='complete'||run.status!=='completed')return null
-  return <section className="finished" data-published-report>
-    <div className="report-head"><h2>研究报告</h2><span className="badge">{statusLabel(report.outcome)}</span><ReportActions run={run}/></div>
+  const shown=!!report&&run.stage==='complete'&&run.status==='completed'
+  const head=useRef<HTMLElement>(null), brought=useRef(false)
+  // A study that ends while it is watched leaves the reader at the foot of a long report:
+  // the conversation brings its head into view, once.
+  useEffect(()=>{
+    if(!arrived||!shown||brought.current||!head.current||!reveal)return
+    brought.current=true
+    reveal(head.current)
+  },[arrived,shown,reveal])
+  if(!report||!shown)return null
+  return <section className="finished" ref={head} data-published-report data-arrived={arrived||undefined}>
+    <div className="report-head"><h2>研究报告</h2><ReportActions run={run}/></div>
     {report.proposal&&<Stance item={report.proposal} hero/>}
+    <MarketDay run={run} open={open}/>
     {report.synthesis&&<Publication item={report.synthesis} run={run} open={open}/>}
     {report.risk?<Publication item={report.risk} run={run} open={open}/>:
       run.mode==='quick'&&<p className="muted" data-unreviewed>{quickNote}</p>}
+    <Sources run={run} open={open}/>
     <p className="disclaimer" data-disclaimer>{disclaimer}</p>
   </section>
 }
@@ -196,37 +244,23 @@ function RelayStrip({run,running}:{run:TerminalRun;running:boolean}){
     const timer=setInterval(()=>setNow(Date.now()),1000)
     return ()=>clearInterval(timer)
   },[running])
-  if(!relay.seats.length||!running&&!relay.finished)return null
-  const doneCount=relay.seats.filter(s=>s.state==='done').length
+  // This line says what is happening now; once nothing is, the team's graph and the report say the rest.
+  if(!relay.seats.length||!running)return null
   const time=elapsed(relay.since,now)
-  return <section className="relay" aria-label="研究接力" data-finished={relay.finished||undefined}>
-    <ol className="relay-track" style={{'--relay-done':doneCount/relay.seats.length} as React.CSSProperties}>
-      <li className="relay-seat" data-state={relay.gathering?'live':'done'} title="取资料">
-        <span className="relay-dot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Zm0 0v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" fill="none" stroke="currentColor" strokeWidth="1.7"/></svg></span>
-        <span className="sr-only">取资料{relay.gathering?'（进行中）':'（完成）'}</span>
-      </li>
-      {relay.seats.map(seat=><li key={seat.role} className="relay-seat" data-state={seat.state} title={seat.label}>
-        <span className="relay-dot"><RoleIcon role={seat.role}/></span>
-        <span className="sr-only">{seat.label}{seat.state==='done'?'（完成）':seat.state==='live'?'（进行中）':'（等待）'}</span>
-      </li>)}
-      <li className="relay-seat relay-goal" data-state={relay.finished?'done':'wait'} title="研究报告">
-        <span className="relay-dot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/></svg></span>
-        <span className="sr-only">研究报告</span>
-      </li>
-    </ol>
+  return <section className="relay" aria-label="研究接力">
     <div className="relay-now" role="status" aria-live="polite">
       {handoff&&<p className="relay-handoff" key={handoff.n}><span>{handoff.from}</span><i aria-hidden="true"/><span>{handoff.to}</span></p>}
-      {relay.finished?<p className="relay-line" key="done"><strong>研究完成</strong>，各位的结论已汇成下面的报告。</p>
-        :relay.gathering?<p className="relay-line" key="gathering"><span className="relay-live-dot" aria-hidden="true"/><strong>正在取资料</strong>：行情、财报、估值、资金流向、公告和新闻</p>
+      {relay.gathering?<p className="relay-line" key="gathering"><span className="relay-live-dot" aria-hidden="true"/><strong>正在取资料</strong>：行情、财报、估值、资金流向、公告和新闻</p>
         :relay.current?<p className="relay-line" key={relay.current.role}><span className="relay-live-dot" aria-hidden="true"/><strong>{relay.current.label}</strong>正在研究{time?<span className="muted"> · 已用 {time}</span>:'…'}</p>
         :<p className="relay-line" key="between"><span className="relay-live-dot" aria-hidden="true"/>正在交给下一位…</p>}
-      {!relay.finished&&!!relay.lines.length&&<ul className="relay-steps">{relay.lines.map(line=><li key={line.id}>{line.text}</li>)}</ul>}
+      {!!relay.lines.length&&<ul className="relay-steps">{relay.lines.map(line=><li key={line.id}>{line.text}</li>)}</ul>}
     </div>
   </section>
 }
 
-export function ResearchCard({host,runId,status,rail,open,fresh}:{
-  host:TerminalHost;runId:string;status:string;rail:Detail|null;open:OpenDetail;fresh:boolean
+export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,reveal,seats}:{
+  host:TerminalHost;runId:string;status:string;rail:Detail|null;open:OpenDetail;fresh:boolean;arrived?:boolean;reveal?:(node:HTMLElement)=>void
+  seats?:readonly SeatLive[]
 }){
   const {run,error,reload}=useResearch(host,runId,status)
   if(!run)return error?<p className="muted" role="status">{error} <button type="button" onClick={reload}>重新读取</button></p>
@@ -235,10 +269,37 @@ export function ResearchCard({host,runId,status,rail,open,fresh}:{
   const roster=run.analysts??[]
   const done=roster.filter(r=>r.status==='completed').length
   const live=roster.filter(r=>stateDot(r.status)==='live').length
-  const active=rail?.kind==='run'&&rail.runId===runId?rail.stage:undefined
+  // A reference opened from the report is not a stage being read.
+  const reading=rail?.kind==='run'&&rail.runId===runId&&!rail.evidenceId?rail:undefined
+  const active=reading&&!reading.role?reading.stage:undefined
   const waiting=status==='reconciliation_needed'||run.status==='reconciliation_needed'
   const visibleStatus=waiting?'reconciliation_needed':run.status
   const running=fresh&&!error&&!waiting&&(run.status==='running'||run.status==='in_progress')&&!researchRunIsSettled(status)
+  const reported=!!run.report&&run.stage==='complete'&&run.status==='completed'
+  const flow=teamFlow(run,roleName)
+  // Each working seat's card shows the end of what it is writing, as it comes.
+  const writing=Object.fromEntries((seats??[]).filter(seat=>seat.runId===runId).map(seat=>[seat.role,seatLine(seat.text)]))
+  const team=flow.columns.some(column=>column.nodes.length)&&<TeamFlow flow={flow} active={reading?.role} arrived={arrived} writing={writing}
+    open={(node,trigger)=>open({kind:'run',runId,stage:node.stage,role:node.role},trigger)}/>
+  const stageList=<nav className="phases" aria-label="研究阶段">
+    {stagesOf(run).map((stage,i)=>{
+      const native=run.nativePhase?.stage===stage.id?run.nativePhase:run.tasks?.find(t=>t.title===nativeTitles[stage.id])
+      const current=run.stage===stage.id
+      const taskStatus=waiting&&stateDot(native?.status??'pending')==='live'?'reconciliation_needed':native?.status
+      const spinning=researchPhaseIsRunning(run.status,taskStatus,current,running)
+      const state=stage.id==='analyst'&&roster.length?'已完成 '+done+'/'+roster.length+' 席':taskStatus?statusLabel(taskStatus):'待确认'
+      return <button type="button" key={stage.id} data-stage={stage.id} data-native-current={current&&!!native}
+        data-native-running={spinning} aria-pressed={active===stage.id}
+        onClick={e=>open({kind:'run',runId,stage:stage.id},e.currentTarget)}>
+        <span className="index">0{i+1}</span><strong>{stage.name}</strong>
+        <span className="phase-status"><i aria-hidden="true" className={stateDot(taskStatus??'pending')}/>{state}</span>
+        <span className="phase-meta">{stage.id==='analyst'&&spinning&&live?live+' 席进行中':''}</span>
+        <span aria-hidden="true">↗</span>
+      </button>
+    })}
+  </nav>
+  const process=<Progress run={run} open={!waiting&&!researchRunIsSettled(status)&&['queued','running','in_progress'].includes(run.status)}/>
+  const gaps=!!missingKinds(run).length&&<p className="muted" data-evidence-gaps>本次研究缺少：{missingKinds(run).join('、')}。分析师已被告知，结论里会说明。</p>
   return <>
     <div className="research-title" data-root-session-id={run.rootSessionId}>
       <strong>{run.symbol}</strong><ResearchDate value={run.asOf}/>
@@ -248,27 +309,19 @@ export function ResearchCard({host,runId,status,rail,open,fresh}:{
     </div>
     {error&&<p role="status" className="muted">{error}</p>}
     <RelayStrip run={run} running={running}/>
+    {!reported&&team}
     <MarketPreview run={run}/>
-    <nav className="phases" aria-label="研究阶段">
-      {stagesOf(run).map((stage,i)=>{
-        const native=run.nativePhase?.stage===stage.id?run.nativePhase:run.tasks?.find(t=>t.title===nativeTitles[stage.id])
-        const current=run.stage===stage.id
-        const taskStatus=waiting&&stateDot(native?.status??'pending')==='live'?'reconciliation_needed':native?.status
-        const spinning=researchPhaseIsRunning(run.status,taskStatus,current,running)
-        return <button type="button" key={stage.id} data-stage={stage.id} data-native-current={current&&!!native}
-          data-native-running={spinning} aria-pressed={active===stage.id}
-          onClick={e=>open({kind:'run',runId,stage:stage.id},e.currentTarget)}>
-          <span className="index">0{i+1}</span><strong>{stage.name}</strong>
-          <span className="phase-status"><i aria-hidden="true" className={stateDot(taskStatus??'pending')}/>
-            {stage.id==='analyst'&&roster.length?'已完成 '+done+'/'+roster.length+' 席':taskStatus?statusLabel(taskStatus):'待确认'}</span>
-          <span className="phase-meta">{stage.id==='analyst'&&spinning&&live?live+' 席进行中':''}</span>
-          <span aria-hidden="true">↗</span>
-        </button>
-      })}
-    </nav>
-    <Progress run={run} open={!waiting&&!researchRunIsSettled(status)&&['queued','running','in_progress'].includes(run.status)}/>
-    {!!missingKinds(run).length&&<p className="muted" data-evidence-gaps>本次研究缺少：{missingKinds(run).join('、')}。分析师已被告知，结论里会说明。</p>}
-    <Report run={run} open={open}/>
+    {/* The stages as rows are for a study that stopped short; one at work or finished is shown as its team. */}
+    {!reported&&!running&&stageList}
+    {!reported&&process}
+    {gaps}
+    <Report run={run} open={open} arrived={arrived} reveal={reveal}/>
+    {/* Once the report is out it comes first; the team that wrote it stays below it, each seat a tap away. */}
+    {reported&&<section className="study-foot" aria-label="研究过程">
+      <p className="eyebrow">研究团队 · 点开任一席看它的材料</p>
+      {team}
+      {process}
+    </section>}
     {run.status==='completed'&&!run.report&&<p className="muted">研究已结束，暂时没有可核实的报告。</p>}
   </>
 }
@@ -284,7 +337,7 @@ function History({host,select}:{host:TerminalHost;select:(id:string)=>void}){
   },[host,epoch])
   return <>
     <button type="button" className="subtle" onClick={()=>setEpoch(x=>x+1)}>刷新历史</button>
-    {failed?<p role="status">暂时读不到历史，请稍后重试。</p>:!items?<p role="status">正在读取历史…</p>:
+    {failed?<p role="status">暂时读不到历史，请稍后重试。</p>:!items?<Loading label="正在读取历史…"/>:
       !items.length?<p className="muted">这里还没有研究记录。</p>:
       items.map(item=><button type="button" className="history-row" key={item.runId} data-run-id={item.runId}
         onClick={()=>select(item.runId)}><strong>{item.symbol??'研究'}</strong>
@@ -307,7 +360,7 @@ function Briefs(){
   return <>
     <p className="muted brief-note">每天 08:30、11:40、15:30、21:30 各整理一次，所有人看到的是同一份。只写事实，不构成投资建议。</p>
     <button type="button" className="subtle" onClick={()=>setEpoch(x=>x+1)}>刷新</button>
-    {failed?<p role="status">{failed}</p>:!items?<p role="status">正在读取资讯…</p>:
+    {failed?<p role="status">{failed}</p>:!items?<Loading label="正在读取资讯…" rows={8}/>:
       !items.length?<p className="muted">还没有资讯。云端开通新闻后，下一个整理时间点会生成第一份。</p>:
       items.map(item=><article className="brief-card" key={item.slot}>
         <header><strong>{item.title}</strong><small>{item.kind} · {item.slot.slice(5)}</small></header>
@@ -320,9 +373,20 @@ function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Det
   const {runId,stage,role,evidenceId}=panel
   const {run,error,reload}=useResearch(host,runId)
   if(error)return <p role="status">{error} <button type="button" onClick={reload}>重新读取</button></p>
-  if(!run)return <p role="status">正在读取…</p>
+  if(!run)return <Loading label="正在读取…" rows={5}/>
   if(unreadableStudy(run))return <p className="muted" role="status">{unreadableStudyMessage}</p>
-  if(evidenceId)return <p className="report">{run.evidence?.find(item=>item.id===evidenceId)?.summary??'暂时无法读取此证据。'}</p>
+  if(evidenceId){
+    const found=run.evidence?.find(item=>item.id===evidenceId)
+    if(!found)return <p className="report">暂时无法读取此证据。</p>
+    const parts=evidenceParts(found.summary)
+    return <article className="evidence-card" data-evidence-id={found.id}>
+      <h3>{evidenceLabel(found)}</h3>
+      {parts.meta&&<p className="muted">{parts.meta}</p>}
+      {parts.facts.length>1?<ul className="evidence-facts">{parts.facts.map((fact,i)=><li key={i}>{fact}</li>)}</ul>
+        :<p className="report">{parts.facts[0]??found.summary}</p>}
+      <small className="muted">编号 {found.id}</small>
+    </article>
+  }
   const open:OpenDetail=next=>{if(next.kind==='run')select({...panel,evidenceId:next.evidenceId})}
   if(!stage)return <>
     <div className="research-title"><p className="badge">{statusLabel(run.outcome??run.status)}</p><ResearchDate value={run.asOf}/></div>
@@ -352,46 +416,64 @@ function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Det
     <p className="muted">暂时没有已发布的材料。</p>
 }
 
-export function DetailRail({host,detail,close,narrow,ask}:{host:TerminalHost;detail:Detail;close:()=>void;narrow:boolean;ask?:(text:string)=>void}){
+/**
+ * A panel with its own way back. Beside the conversation it is the detail of
+ * a study (a sheet over it on a narrow window); as a page it is one of the
+ * terminal's views, with the whole width to itself.
+ */
+export function DetailRail({host,detail,close,narrow,ask,page=false}:{host:TerminalHost;detail:Detail;close:()=>void;narrow:boolean;ask?:(text:string)=>void;page?:boolean}){
   const [path,setPath]=useState<Detail[]>([detail])
   const root=useRef<HTMLElement>(null)
   const back=useRef<HTMLButtonElement>(null), exit=useRef<HTMLButtonElement>(null)
   const panel=path[path.length-1]
+  const deep=path.length>1
   useEffect(()=>{(back.current??exit.current)?.focus()},[panel])
   useEffect(()=>{
     function keyboard(e:KeyboardEvent){
-      if(e.key==='Escape'&&(narrow||root.current?.contains(document.activeElement))){e.preventDefault();close();return}
-      if(e.key!=='Tab'||!narrow)return
+      const inside=root.current?.contains(document.activeElement)
+      if(e.key==='Escape'&&!e.defaultPrevented){
+        if(page){
+          // A page leaves one level at a time, and never while something is being typed.
+          const target=e.target
+          if(!inside||!(target instanceof HTMLElement)||target.closest('input,textarea,select,[contenteditable="true"]'))return
+          e.preventDefault()
+          if(deep)setPath(old=>old.slice(0,-1));else close()
+        }else if(narrow||inside){e.preventDefault();close()}
+        return
+      }
+      if(e.key!=='Tab'||!narrow||page)return
       const tabs=Array.from(root.current?.querySelectorAll<HTMLElement>('button:not([disabled]),a[href],summary')??[]).filter(el=>el.getClientRects().length)
       const first=tabs[0],last=tabs.at(-1)
       if(!first||!last)return
-      const contains=root.current?.contains(document.activeElement)
-      if(!contains||(e.shiftKey&&document.activeElement===first)||(!e.shiftKey&&document.activeElement===last)){
+      if(!inside||(e.shiftKey&&document.activeElement===first)||(!e.shiftKey&&document.activeElement===last)){
         e.preventDefault();(e.shiftKey?last:first).focus()
       }
     }
     document.addEventListener('keydown',keyboard)
     return ()=>document.removeEventListener('keydown',keyboard)
-  },[narrow,close])
+  },[narrow,close,page,deep])
   const select=(next:Detail)=>setPath(old=>[...old,next])
-  const title=panel.kind==='history'?'历史研究':panel.kind==='briefs'?'今日资讯':panel.kind==='watchlist'?'自选股':panel.kind==='boards'?'板块':panel.evidenceId?'证据 '+panel.evidenceId:panel.role?roleLabels[panel.role]??panel.role:
+  const title=panel.kind==='history'?'历史研究':panel.kind==='briefs'?'今日资讯':panel.kind==='watchlist'?'自选股':panel.kind==='boards'?'板块':panel.evidenceId?'资料':panel.role?roleLabels[panel.role]??panel.role:
     panel.stage?stageNames[panel.stage]:'研究详情'
+  const content=<>
+    <div className="rail-top">
+      {deep?<button type="button" ref={back} className="subtle" onClick={()=>setPath(old=>old.slice(0,-1))}>‹ 返回</button>:
+        !page&&<small className="eyebrow">{panel.kind!=='run'?'投研对话':panel.evidenceId?'研究用到的资料':panel.stage?'阶段详情 / 0'+(stageIndex(panel.stage)+1):'投研对话'}</small>}
+      {!page&&<button type="button" ref={exit} aria-label="关闭详情" onClick={close}>×</button>}
+    </div>
+    <div className="detail-content" key={title}>
+      {/* An item of evidence is headed by its own name. */}
+      {!(panel.kind==='run'&&panel.evidenceId)&&<h2>{panel.kind==='run'&&panel.role&&<RoleIcon role={panel.role}/>}{title}</h2>}
+      {panel.kind==='history'?<History host={host} select={runId=>select({kind:'run',runId,fromHistory:true})}/>:
+        panel.kind==='briefs'?<Briefs/>:
+        panel.kind==='watchlist'?<Watchlist ask={ask} open={runId=>select({kind:'run',runId,fromHistory:true})}/>:
+        panel.kind==='boards'?<Boards ask={ask}/>:
+        <ResearchDetail host={host} panel={panel} select={select}/>}
+    </div>
+  </>
+  if(page)return <section className="detail-page" ref={root} aria-label={title} data-view={detail.kind}><div className="page-body">{content}</div></section>
   return <>
     <div className="sheet-shade" aria-hidden="true" onClick={close}/>
-    <aside className="detail-rail" ref={root} role={narrow?'dialog':undefined} aria-modal={narrow||undefined} aria-label={title}>
-      <div className="rail-top">
-        {path.length>1?<button type="button" ref={back} className="subtle" onClick={()=>setPath(old=>old.slice(0,-1))}>‹ 返回</button>:
-          <small className="eyebrow">{panel.kind==='run'&&panel.stage?'阶段详情 / 0'+(stageIndex(panel.stage)+1):'投研对话'}</small>}
-        <button type="button" ref={exit} aria-label="关闭详情" onClick={close}>×</button>
-      </div>
-      <div className="detail-content" key={title}>
-        <h2>{panel.kind==='run'&&panel.role&&!panel.evidenceId&&<RoleIcon role={panel.role}/>}{title}</h2>
-        {panel.kind==='history'?<History host={host} select={runId=>select({kind:'run',runId,fromHistory:true})}/>:
-          panel.kind==='briefs'?<Briefs/>:
-          panel.kind==='watchlist'?<Watchlist ask={ask} open={runId=>select({kind:'run',runId,fromHistory:true})}/>:
-          panel.kind==='boards'?<Boards ask={ask}/>:
-          <ResearchDetail host={host} panel={panel} select={select}/>}
-      </div>
-    </aside>
+    <aside className="detail-rail" ref={root} role={narrow?'dialog':undefined} aria-modal={narrow||undefined} aria-label={title}>{content}</aside>
   </>
 }
