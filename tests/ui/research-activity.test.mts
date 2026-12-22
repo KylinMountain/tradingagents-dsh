@@ -229,11 +229,18 @@ test('the team is a graph: analysts, the two sides, then each seat alone, with a
 
 test('what a seat read on demand is a line of the study, by kind',()=>{
   const lines=activityLines(run({timeline:[
-    {id:'1',kind:'evidence_read',at,role:'desk_analyst',category:'flow',count:1},
+    {id:'1',kind:'evidence_read',at,role:'desk_analyst',category:'flow',count:2},
     {id:'2',kind:'evidence_read',at,role:'desk_analyst',category:'news',count:3},
     {id:'3',kind:'evidence_unread',at,role:'desk_analyst'},
+    {id:'4',kind:'evidence_read',at,role:'desk_analyst',category:'bars',count:1},
+    {id:'5',kind:'evidence_read',at,role:'desk_analyst',category:'fin',count:2},
+    {id:'6',kind:'evidence_read',at,role:'desk_analyst',category:'brd',count:4},
+    {id:'7',kind:'evidence_read',at,role:'desk_analyst',category:'tape',count:1},
   ]}),label)
-  assert.deepEqual(lines.map(l=>l.text),[label('desk_analyst')+' 取用资金流向 1 条',label('desk_analyst')+' 取用新闻 3 条',label('desk_analyst')+' 没有另取资料，后面各席改读全部资料'])
+  // Prices, money flow and the market are stretches of sessions and are not counted; the rest are counted in their own unit.
+  const who=label('desk_analyst')
+  assert.deepEqual(lines.map(l=>l.text),[who+' 取用资金流向',who+' 取用新闻 3 条',who+' 没有另取资料，后面各席改读全部资料',
+    who+' 取用逐日行情',who+' 取用财务业绩 2 期',who+' 取用所属板块 4 个',who+' 取用tape 1 条'])
   assert.equal(toolLabel('ta_evidence'),'取资料 · ta_evidence')
 })
 

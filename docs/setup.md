@@ -31,7 +31,7 @@ The build produces `bundle/lib/client.js`, the conversation and native Team pres
 - An empty row was exercised in a disposable DSH Web 0.3.0-rc.2 profile with no model credential: the conversation store, the watchlist and the data cache were created under `$DSH_HOME/data/tradingagents`, and a study was declined for want of a model. A study started from an empty row on a working model is covered by `npm test` only.
 - The market strip was looked at in the same disposable profile against a local data service from before protocol §6.12: the indices are that service's, and the line of the day's figures was drawn from made-up values.
 - A study by horizon was not run on a model here. `npm test` covers its flow, prompts and validation; the settings page was exercised in a disposable DSH Web 0.3.0-rc.2 profile, and the report page was looked at with an earlier study's receipt re-sorted by hand into horizons.
-- An analyst reading evidence on demand was not run on a model here, and no child agent has called `ta_evidence` in a real DSH: `npm test` covers the split, the readings, what later seats are handed and the tool scope, with the tool called by the test in the seat's place. That a child is shown a tool the plugin registers and may call it once its preset's guard allows was read from the DSH 0.3.0-rc.4 tools service, not observed.
+- An analyst reading evidence on demand was not run on a model here, and no child agent has called `ta_evidence` in a real DSH: `npm test` covers the split, the readings, what later seats are handed and the tool scope, with the tool called by the test in the seat's place. The day-by-day tables were checked the same way and on made-up bars and flows; none was built from the live service's rows here. That a child is shown a tool the plugin registers and may call it once its preset's guard allows was read from the DSH 0.3.0-rc.4 tools service, not observed.
 - Desktop installation was not exercised. The legacy website, scheduler, and API were not changed. No model credential, evidence file, fixture provider, or local receipt record is distributed in the tarball.
 
 ## One conversation, separate research runs
@@ -234,6 +234,17 @@ size's buys and sells are counted by order amount, so the sizes net to zero
 and the small and medium orders only mirror the main ones; the item says so
 rather than presenting them as a second signal.
 
+The price summary and the money flow item each add up a stretch of sessions.
+Beside them a study carries the same sessions one by one, for a question that
+turns on which day something happened: the last 20 sessions of the chart
+(`bars-`: open, high, low, close, the change on the session before and the
+volume) and the sessions the money flow item adds up (`flow-days-`: the main
+orders' net inflow and its two sizes). A table is one item with the newest
+session first, and goes on in a second item only when its rows are too long
+for one. They are made from what a study already fetches, so they cost no
+request. A stock in more boards than fit has one board fewer with an item of
+its own for them.
+
 The rest come from the cloud service's `/v1/daily_basic`, `/v1/moneyflow`,
 `/v1/fina_indicator`, `/v1/anns` and `/v1/news` endpoints. Stock names for matching questions come from its
 `/v1/stock_basic` list and are refreshed in the background weekly; a bare
@@ -292,7 +303,8 @@ they were.
 
 The Host then checks figures without a model. A figure is a number with a
 decimal point, a percent sign or a money or multiple unit (亿, 万, 元, 倍);
-dates, stock codes and bare counts such as "近 5 日" are left alone. A claim's
+dates, stock codes and bare counts such as "近 5 日" are left alone, and a date
+written out in the evidence (2026-12-18) is not a number it states. A claim's
 figures must appear in the evidence that claim cites; the figures in `text`,
 anywhere in the evidence the product cites; the view's summary, basis and
 risks, in the proposal's evidence. Rounding is allowed to the precision the
@@ -456,13 +468,15 @@ long-term one, and what does not bear on the question gets in the way.
 
 - **The analyst starts with a base**: the price summary, the valuation, the
   newest reported results and the note on what could not be gathered.
-- **The rest is on a shelf**, listed by kind with one line an item: money
-  flow (`flow`), the market and the indices (`mkt`), the boards (`brd`),
-  earlier results (`fin`), announcements (`notice`) and news (`news`). A line
-  says what an item is (a heading, an announcement's title, a headline), not
-  what it says.
+- **The rest is on a shelf**, listed by kind with one line an item: the
+  day-by-day prices (`bars`), money flow with its day-by-day table (`flow`),
+  the market and the indices (`mkt`), the boards (`brd`), earlier results
+  (`fin`), announcements (`notice`) and news (`news`). A line says what an
+  item is (a heading, an announcement's title, a headline), not what it says.
 - **The analyst reads what the question turns on** with the `ta_evidence`
-  tool, by kind or by id. The tool reads the study's own packet and nothing
+  tool, by kind or by id. One call may name several kinds and returns every
+  item of each in full, so twenty sessions of prices or of money flow are one
+  call and one item, not twenty. The tool reads the study's own packet and nothing
   else; it is shown to the analyst's preset alone and answers only the child
   that is at work on that study.
 - **Later seats are handed what was read**: the base, plus every item the
@@ -471,7 +485,8 @@ long-term one, and what does not bear on the question gets in the way.
   whole packet; the study's steps say so.
 - **Nothing about the record changes.** The study's evidence, its version, the
   ids a claim may cite and the figure check are those of the whole packet.
-  **研究过程** shows what the analyst read, by kind.
+  **研究过程** shows what the analyst read, by kind, with a count where an
+  item is one board, reporting period, announcement or news item.
 
 A quick study has no analyst and its director is handed everything. So is
 every seat of a study from an imported packet, whose items have no kinds. An

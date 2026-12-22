@@ -9,10 +9,12 @@ import type {TerminalEvidence,TerminalRun} from './terminal-model'
 
 type Family='stock'|'market'|'news'|'other'
 type Kind=Readonly<{prefix:string;name:string;family:Family}>
-// The Host's own ids. The longer prefix first: mkt-idx- is not a mkt- item.
+// The Host's own ids. The longer prefix first: mkt-idx- is not a mkt- item, nor flow-days- a flow- one.
 const kinds:readonly Kind[]=[
   {prefix:'market-',name:'日线行情',family:'stock'},
+  {prefix:'bars-',name:'逐日行情',family:'stock'},
   {prefix:'val-',name:'估值',family:'stock'},
+  {prefix:'flow-days-',name:'资金流向逐日',family:'stock'},
   {prefix:'flow-',name:'资金流向',family:'stock'},
   {prefix:'fin-',name:'财报',family:'stock'},
   {prefix:'mkt-idx-',name:'主要指数',family:'market'},
@@ -66,7 +68,8 @@ export function evidenceLabel(item:TerminalEvidence):string{
     const headline=facts[0]?.split('。')[0]??''
     return headline?kind.name+' · '+clipped(headline,14):kind.name
   }
-  return kind.name
+  // A day-by-day table too long for one item goes on in a second.
+  return meta.startsWith('续 ')?kind.name+'（续）':kind.name
 }
 
 export type Shelf=readonly Readonly<{family:string;name:string;items:readonly Readonly<{id:string;label:string}>[]}>[]

@@ -51,7 +51,9 @@ export function figuresIn(text: string, evidenceIds: readonly string[] = []): Fi
 
 function numbersIn(text: string): number[] {
   const values: number[] = []
-  for (const match of String(text).replace(indexNames, ' ').matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
+  // A date in the evidence is not a figure it states: the day of the month would pass for any small whole number.
+  // Only a date written out in full is taken for one, so a price before a fall ("1448.5 -0.40%") is left alone.
+  for (const match of String(text).replace(/(?<![\d.])(?:19|20)\d{2}-\d{2}-\d{2}(?![\d.])/g, ' ').replace(indexNames, ' ').matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
     const value = Number(match[0].replaceAll(',', ''))
     if (Number.isFinite(value)) values.push(value)
   }

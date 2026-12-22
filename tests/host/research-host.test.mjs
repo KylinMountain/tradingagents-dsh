@@ -1048,6 +1048,36 @@ const kinded=[
 const payloadOf=prompt=>JSON.parse(prompt.split('\n').at(-1))
 const said=(claims)=>({stopReason:'completed',output:[{type:'text',text:JSON.stringify({kind:'report',text:'What the evidence shows.',claims})}]})
 
+test('one reading returns every session of the day-by-day tables: twenty days are not twenty calls',async t=>{
+  const tables=[
+    kinded[0],
+    {id:'bars-2026-12-21',summary:'逐日行情（2026-12-18 至 2026-12-21，2 个交易日，TradingAgents Cloud，不复权；由近到远，每日为开盘、最高、最低、收盘、涨跌幅、成交量）：2026-12-21 9.9 10.1 9.8 10 +1.01% 120 万股；2026-12-18 9.8 10 9.7 9.9 — 100 万股。'},
+    kinded[1],kinded[2],
+    {id:'flow-days-2026-12-21',summary:'资金流向逐日（2026-12-18 至 2026-12-21，2 个交易日；由近到远，主力为大单与特大单净流入之和）：2026-12-21 主力 +800 万元（特大单 +500 万元、大单 +300 万元）；2026-12-18 主力 -200 万元（特大单 -300 万元、大单 +100 万元）。'},
+    ...kinded.slice(3),
+  ]
+  let reading
+  const f=await hostDriven(t,(a,_,seat)=>{
+    if(a.role!=='desk_analyst')return undefined
+    reading=seat.read({kinds:['bars','flow']})
+    return said([{text:'It closed at 10 on a rise of 1.01%.',evidenceIds:['bars-2026-12-21'],horizon:'short'},{text:'Main orders bought 800 万元 that day.',evidenceIds:['flow-days-2026-12-21'],horizon:'short'},
+      {text:'Revenue was 9.00 亿元.',evidenceIds:['fin-2026-09-30'],horizon:'long'}])
+  },{mode:'standard',items:tables})
+  const {receipt}=await f.service.start(request)
+  const view=await settle(f.service,receipt.runId,v=>v.status==='completed')
+  // The tables are on the shelf, the prices under a kind of their own and the money flow beside its summary; the summaries are as before.
+  const first=payloadOf(f.prompts[0])
+  assert.deepEqual(first.evidence.map(item=>item.id),['market-2026-12-21','val-2026-12-21','fin-2026-09-30'])
+  assert.deepEqual(first.shelf.slice(0,2).map(group=>[group.kind,group.name,group.items.map(item=>item.id)]),[
+    ['bars','逐日行情',['bars-2026-12-21']],['flow','资金流向',['flow-2026-12-21','flow-days-2026-12-21']]])
+  assert.match(f.prompts[0],/An item covers a stretch of sessions, not one day[^\n]*give every session of the last twenty in one item[^\n]*one call can name several and returns each in full/)
+  // One call, both kinds, each table whole.
+  assert.deepEqual(reading.items,[tables[1],tables[3],tables[4]])
+  assert.deepEqual(view.timeline.filter(e=>e.kind==='evidence_read').map(e=>[e.category,e.count]),[['bars',1],['flow',2]])
+  assert.deepEqual(payloadOf(f.prompts[f.started.findIndex(a=>a.role==='research_manager')]).evidence.map(item=>item.id),
+    ['market-2026-12-21','bars-2026-12-21','val-2026-12-21','flow-2026-12-21','flow-days-2026-12-21','fin-2026-09-30'])
+})
+
 test('the analyst is handed a base and reads the rest on demand; later seats are handed what was read',async t=>{
   let readings
   const f=await hostDriven(t,(a,_,seat)=>{

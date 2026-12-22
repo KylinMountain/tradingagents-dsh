@@ -8,9 +8,10 @@ import { dayOf, shiftDay, validBaoSymbol, validDay } from './market-days.mjs'
 // nothing is named in a "gap" item instead of stopping the study. Results are
 // cached per symbol and research date. Imported packets still win.
 //
-// Item ids carry their kind (market-, val-, flow-, mkt-, brd-, fin-,
-// notice-, news-, gap-) so each analyst can be given the kinds it works with.
-// The main indices are a second market item (mkt-idx-) and go where it goes.
+// Item ids carry their kind (market-, bars-, val-, flow-, mkt-, brd-, fin-,
+// notice-, news-, gap-) so a seat can be given the kinds it works with.
+// The main indices are a second market item (mkt-idx-) and go where it goes;
+// the day-by-day money flow (flow-days-) goes with the money flow.
 const kinds=['valuation','moneyflow','context','fundamentals','announcements','news']
 const kindNames={market:'日线行情',valuation:'估值',moneyflow:'资金流向',context:'市场与板块',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
 const freshMs=60*60_000
@@ -121,6 +122,52 @@ export function moneyflowItem(rows,source) {
 }
 
 const has=(...values)=>values.every(Number.isFinite)
+
+// Day-by-day tables. A summary item says what a stretch of sessions adds up to; a table gives each
+// session, for a seat whose question turns on which day something happened. The newest session is
+// first. An item is at most 1,200 characters, so a table that is longer goes on in a second item.
+const tableDays=20, maxSummary=1200
+function tableItems(id,publishedOn,head,rows,line) {
+  const items=[]
+  for(let from=0;from<rows.length;){
+    let to=rows.length
+    const text=()=>head(rows.slice(from,to),items.length)+'：'+rows.slice(from,to).map(line).join('；')+'。'
+    while(to-from>1&&text().length>maxSummary)to--
+    items.push({id:id+(items.length?'-'+(items.length+1):''),publishedOn,summary:clip(text(),maxSummary)})
+    from=to
+  }
+  return items
+}
+
+/**
+ * The last 20 sessions of the chart, a session each: open, high, low, close, the change on the
+ * session before and the volume. The change allows for an ex-rights day the way the summary does,
+ * and the row of such a day says so; the prices are as traded.
+ */
+export function barDayItems(chart,exRights) {
+  const bars=chart?.bars
+  if(!Array.isArray(bars)||bars.length<2)return []
+  const known=chart.adjustment==='unadjusted'&&Array.isArray(exRights)?exRights.filter(day=>day?.preClose>0):[]
+  const from=Math.max(0,bars.length-tableDays)
+  const rows=bars.slice(from).map((bar,i)=>({bar,change:from+i>0?pct(movePct(bars,from+i-1,from+i,known)):'—',
+    exRight:from+i>0&&known.some(day=>day.date===bar.date)})).reverse()
+  const last=bars.at(-1).date
+  return tableItems('bars-'+last,last,
+    (part,i)=>'逐日行情（'+(i?'续 '+(i+1)+'，':'')+part.at(-1).bar.date+' 至 '+part[0].bar.date+'，'+part.length+' 个交易日，'+chart.source+'，'
+      +(chart.adjustment==='unadjusted'?'不复权':chart.adjustment)+'；由近到远，每日为开盘、最高、最低、收盘、涨跌幅、成交量）',
+    rows,({bar,change,exRight})=>[bar.date,bar.open,bar.high,bar.low,bar.close,change,(bar.volume/1e4).toFixed(0)+' 万股'].join(' ')
+      +(exRight?'（除权除息日，涨跌幅按调整后的前收盘计）':''))
+}
+
+/** The sessions the money flow item adds up, a session each: the main orders' net inflow and its two sizes. */
+export function moneyflowDayItems(rows,source) {
+  const window=rows.slice(0,tableDays).filter(r=>Number.isFinite(r.large)||Number.isFinite(r.extraLarge))
+  if(window.length<2)return []
+  return tableItems('flow-days-'+window[0].date,window[0].date,
+    (part,i)=>'资金流向逐日（'+(i?'续 '+(i+1)+'，':'')+part.at(-1).date+' 至 '+part[0].date+'，'+part.length+' 个交易日'+(source?'，'+source:'')+'；由近到远，主力为大单与特大单净流入之和）',
+    window,r=>r.date+' 主力 '+signedWan((r.large??0)+(r.extraLarge??0))+(has(r.large,r.extraLarge)?'（特大单 '+signedWan(r.extraLarge)+'、大单 '+signedWan(r.large)+'）':''))
+}
+
 const sessionsOf=row=>Number.isFinite(row.sessions)?row.sessions:20
 
 /** The market item's facts, one to an entry, in the order they are stated. Empty when the service sent no market. */
@@ -189,8 +236,8 @@ export function indexItem(row,source) {
 }
 
 // A study's evidence is at most 50 items and 48,000 bytes with its chart. The other kinds take up
-// to 28 items (the two market items among them), which leaves a stock's boards 22: 20 with details
-// and two lines that name them all. The boards are given the places and the bytes that are left.
+// to 28 items (the two market items among them) and the day-by-day tables two or so more, which
+// leaves a stock's boards about 20: those with details and the lines that name them all. The boards are given the places and the bytes that are left.
 const maxItems=50, maxBoards=20, packetBytes=44_000, boardBytes=26_000
 const bytesOf=value=>Buffer.byteLength(JSON.stringify(value??null))
 /**
@@ -363,7 +410,8 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       const exRights=cached.exRights?.start<=start?cached.exRights.days.filter(day=>day?.date<=asOf):undefined
       const items=[], coverage={}, collection=[]
       const market=marketSummary(chart,exRights)
-      if(market)items.push(market)
+      const days=market?barDayItems(chart,exRights):[]
+      if(market)items.push(market,...days)
       coverage.market=market?'available':'missing'
       collection.push({kind:'market',status:market?'ok':'missing',count:market?chart.bars.length:0,source:chart?.source})
       const results=(cached.kinds?.fundamentals?.rows??[]).filter(r=>r.published<=asOf).slice(0,maxResults).map(resultItem).filter(Boolean)
@@ -374,13 +422,14 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
         .map(r=>({id:'news-'+safeId(r.id),publishedOn:r.date,summary:clip('新闻（'+r.date+(r.source?'，'+r.source:'')+'）：'+r.title+(r.text?'。'+clip(r.text,240):''),600)}))
       const kept=kind=>(cached.kinds?.[kind]?.rows??[]).filter(r=>r.date<=asOf)
       const valuation=[valuationItem(kept('valuation'),cached.kinds?.valuation?.source)].filter(Boolean)
-      const flow=[moneyflowItem(kept('moneyflow'),cached.kinds?.moneyflow?.source)].filter(Boolean)
+      const flowSummary=moneyflowItem(kept('moneyflow'),cached.kinds?.moneyflow?.source)
+      const flow=flowSummary?[flowSummary,...moneyflowDayItems(kept('moneyflow'),cached.kinds?.moneyflow?.source)]:[]
       const around=kept('context')[0], aroundSource=cached.kinds?.context?.source
       const whole=around?[marketContextItem(around,aroundSource),
         indexItem({indices:Array.isArray(around.indices)?around.indices.filter(x=>x?.date<=asOf):[]},aroundSource)].filter(Boolean):[]
       // The boards take what the packet has left once the chart and the other kinds are in:
       // the bytes, and the places short of one for the note on what is missing.
-      const others=[market,...valuation,...flow,...results,...notices,...news,...whole].filter(Boolean)
+      const others=[market,...days,...valuation,...flow,...results,...notices,...news,...whole].filter(Boolean)
       const roomLeft=Math.min(boardBytes,packetBytes-bytesOf(chart)-bytesOf(others))
       const context=around?[...whole,...boardItems(around,aroundSource,roomLeft,maxItems-others.length-1)]:[]
       const gaps=[]
@@ -421,11 +470,11 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
 
 /** Evidence ids routed to each analyst by kind; other roles see everything. */
 const routes={
-  market_analyst:['market','val','mkt','brd'],volume_price_analyst:['market','flow','mkt'],smart_money_analyst:['flow','market','mkt','brd'],
+  market_analyst:['market','bars','val','mkt','brd'],volume_price_analyst:['market','bars','flow','mkt'],smart_money_analyst:['flow','market','mkt','brd'],
   fundamentals_analyst:['fin','val','notice','brd'],news_analyst:['news','notice'],social_media_analyst:['news','notice'],
   macro_analyst:['mkt','brd','news','market','fin','val'],
 }
-const kindOf=id=>/^(market|val|flow|mkt|brd|fin|notice|news|gap)-/.exec(id)?.[1]
+const kindOf=id=>/^(market|bars|val|flow|mkt|brd|fin|notice|news|gap)-/.exec(id)?.[1]
 export function evidenceFor(role,evidence) {
   // Only auto-gathered evidence has kinds; imported packets go to everyone.
   if(!Object.hasOwn(routes,role)||!evidence.every(item=>kindOf(item.id)))return evidence
@@ -438,22 +487,23 @@ export function evidenceFor(role,evidence) {
 // Reading on demand. A seat that reads on demand starts with the items every study needs and a
 // list of the rest, and asks for what its question turns on. The study's evidence is the same
 // packet either way; what changes is how much of it is put in front of a seat.
-const shelfKinds=['flow','mkt','brd','fin','notice','news']
-const shelfNames={flow:'资金流向',mkt:'市场环境与指数',brd:'所属板块',fin:'财务业绩',notice:'公司公告',news:'新闻'}
+const shelfKinds=['bars','flow','mkt','brd','fin','notice','news']
+const shelfNames={bars:'逐日行情',flow:'资金流向',mkt:'市场环境与指数',brd:'所属板块',fin:'财务业绩',notice:'公司公告',news:'新闻'}
 export const shelfKindIds=shelfKinds
 // What an item is, without what it says: the heading before its facts, and for news its headline.
 function shelfTitle(kind,summary){
   const at=summary.indexOf('：')
   if(kind==='notice'||at<0)return clip(summary,90)
-  if(kind!=='news')return clip(summary.slice(0,at),90)
+  // A heading is the Host's own and short; a table's also says what a row holds.
+  if(kind!=='news')return clip(summary.slice(0,at),120)
   const rest=summary.slice(at+1), end=rest.indexOf('。')
   return clip(summary.slice(0,at+1)+(end<0?rest:rest.slice(0,end)),90)
 }
 /**
  * Splits a study's evidence into what a seat is handed at the start and what it may ask for.
  * Handed: the price summary, the valuation, the newest reported results and the note on what is
- * missing. On the shelf, by kind, one line an item: money flow, the market and the indices, the
- * boards, earlier results, announcements and news. Returns undefined for an imported packet, whose
+ * missing. On the shelf, by kind, one line an item: the day-by-day prices, money flow with its
+ * day-by-day table, the market and the indices, the boards, earlier results, announcements and news. Returns undefined for an imported packet, whose
  * items have no kinds, and when nothing would be left on the shelf: such evidence goes whole.
  */
 export function shelve(evidence){

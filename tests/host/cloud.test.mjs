@@ -335,7 +335,8 @@ test('the market row carries turnover and the price-limit counts, and the main i
   const collect=name=>autoEvidence({directory:join(f.dir,name),source}).collect({symbol:'600000.SH',asOf:'2026-12-21',chart})
   const study=await collect('full')
   // The index item follows the market item, and both are the market's kind.
-  assert.deepEqual(study.items.map(i=>i.id),['market-2026-12-21','mkt-2026-12-21','mkt-idx-2026-12-21','brd-2026-12-21','gap-2026-12-21'])
+  assert.deepEqual(study.items.map(i=>i.id),['market-2026-12-21','bars-2026-12-21','mkt-2026-12-21','mkt-idx-2026-12-21','brd-2026-12-21','gap-2026-12-21'])
+  study.items.splice(1,1)
   assert.equal(study.items[1].summary,'市场环境（2026-12-21，沪深 5123 只成交，TradingAgents Cloud）：上涨 62.31%，涨跌中位数 +0.45%；'
     +'涨幅不低于 9.8% 的 54 只、跌幅不低于 9.8% 的 3 只；两市成交额 12345 亿元，近 5 个交易日日均 11800 亿元、近 20 个交易日日均 10901 亿元；'
     +'收盘涨停 62 只、跌停 3 只（前一交易日涨停 45 只、跌停 12 只），盘中触及涨停但收盘未封住的 18 只；'
@@ -367,7 +368,7 @@ test('the market row carries turnover and the price-limit counts, and the main i
   // A service from before the endpoint is not marked down, and the study has the market and the board as before.
   assert.equal(client.status().state,'ok')
   const old=await collect('old')
-  assert.deepEqual(old.items.map(i=>i.id),['market-2026-12-21','mkt-2026-12-21','brd-2026-12-21','gap-2026-12-21'])
+  assert.deepEqual(old.items.map(i=>i.id),['market-2026-12-21','bars-2026-12-21','mkt-2026-12-21','brd-2026-12-21','gap-2026-12-21'])
   assert.doesNotMatch(old.items.at(-1).summary,/指数|市场与板块/)
   assert.equal(old.coverage.context,'available')
   // A service that does not answer in time: the same.

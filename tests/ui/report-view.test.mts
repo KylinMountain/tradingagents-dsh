@@ -35,6 +35,10 @@ test('an item is called by what it is, not by its id',()=>{
   assert.equal(evidenceLabel(daily),'日线行情')
   assert.equal(evidenceLabel({id:'val-2026-11-20',summary:'估值（2026-11-20）：市盈率 TTM 12.02。'}),'估值')
   assert.equal(evidenceLabel({id:'flow-2026-11-20',summary:'资金流向（近 20 个交易日）：主力净流入 +13.34 亿元。'}),'资金流向')
+  // The day-by-day tables are named apart from the summaries they sit beside; a table's second item says it goes on.
+  assert.equal(evidenceLabel({id:'flow-days-2026-11-20',summary:'资金流向逐日（2026-10-23 至 2026-11-20，20 个交易日；由近到远，主力为大单与特大单净流入之和）：2026-11-20 主力 +800 万元。'}),'资金流向逐日')
+  assert.equal(evidenceLabel({id:'bars-2026-11-20',summary:'逐日行情（2026-11-09 至 2026-11-20，10 个交易日，TradingAgents Cloud，不复权；由近到远，每日为开盘、最高、最低、收盘、涨跌幅、成交量）：2026-11-20 16.8 17 16.7 16.9 +0.60% 100 万股。'}),'逐日行情')
+  assert.equal(evidenceLabel({id:'bars-2026-11-20-2',summary:'逐日行情（续 2，2026-10-23 至 2026-11-06，10 个交易日，TradingAgents Cloud，不复权；由近到远，每日为开盘、最高、最低、收盘、涨跌幅、成交量）：2026-11-06 16.8 17 16.7 16.9 +0.60% 100 万股。'}),'逐日行情（续）')
   assert.equal(evidenceLabel(marketItem),'大盘')
   assert.equal(evidenceLabel(indices),'主要指数')
   assert.equal(evidenceLabel(board),'概念 · 动力电池回收')

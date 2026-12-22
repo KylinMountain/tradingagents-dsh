@@ -54,8 +54,12 @@ export function missingKinds(run:TerminalRun){
 const stageNames:Record<string,string>={analyst:'资料分析',research:'多空辩论',trader:'形成观点',risk:'复核裁决'}
 const toolNames:Record<string,string>={team_task_get:'查看任务',team_task_list:'查看任务列表',ta_research_step:'派出下一位分析师',ta_evidence:'取资料'}
 // The kinds of evidence a seat reads on demand, as the Host names them.
-const shelfNames:Record<string,string>={flow:'资金流向',mkt:'市场环境与指数',brd:'所属板块',fin:'财务业绩',notice:'公司公告',news:'新闻'}
+const shelfNames:Record<string,string>={bars:'逐日行情',flow:'资金流向',mkt:'市场环境与指数',brd:'所属板块',fin:'财务业绩',notice:'公司公告',news:'新闻'}
 export const shelfName=(kind:string)=>Object.hasOwn(shelfNames,kind)?shelfNames[kind]:kind
+// An item of prices, money flow or the market covers a stretch of sessions, so counting those items
+// says nothing; the other kinds are a board, a reporting period, an announcement or a news item each.
+const shelfUnits:Record<string,string>={brd:'个',fin:'期',notice:'条',news:'条'}
+const readCount=(kind:string,count:number)=>Object.hasOwn(shelfUnits,kind)?' '+count+' '+shelfUnits[kind]:Object.hasOwn(shelfNames,kind)?'':' '+count+' 条'
 export const toolLabel=(name:string)=>Object.hasOwn(toolNames,name)?toolNames[name]+' · '+name:name
 
 function stageText(stage:string|undefined,round:number|undefined){
@@ -89,7 +93,7 @@ export function activityLines(run:TerminalRun,label:(role:string)=>string,now=Da
       case 'evidence_collected':text='取'+kindName(e.category??'')+'：'+(e.outcome==='ok'?(e.count??0)+' 条'+(e.source?'（'+e.source+'）':'')
         :e.outcome==='none'?'这段时间没有':'来源暂时取不到，研究照常进行');break
       case 'cloud_error':text=cloudNote(e.code);break
-      case 'evidence_read':text=who+' 取用'+shelfName(e.category??'')+' '+(e.count??0)+' 条';break
+      case 'evidence_read':text=who+' 取用'+shelfName(e.category??'')+readCount(e.category??'',e.count??0);break
       case 'evidence_unread':text=who+' 没有另取资料，后面各席改读全部资料';break
       case 'native_root_ready':text='研究团队就绪';break
       case 'queued':text='排队等待开始';break
