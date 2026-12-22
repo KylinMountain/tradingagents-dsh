@@ -12,8 +12,8 @@ import { dayOf, validBaoSymbol, validDay } from './market-days.mjs'
 // pasted. Either way the plugin only ever sends Bearer <key>. It is the default and only automatic source: when it cannot
 // answer, the study says why. Nothing switches to another source by itself.
 
-/** Set to the service address once it is live; the cloud then becomes the default source. */
-export const defaultCloudUrl=undefined
+/** The live service. An operator's `cloudUrl` replaces it, for a test service or another deployment. */
+export const defaultCloudUrl='https://ta.xiruistar.cn'
 export const cloudSource='TradingAgents Cloud'
 
 const loopback=/^(?:localhost|127\.0\.0\.1|\[::1\])$/

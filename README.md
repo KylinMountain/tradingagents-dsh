@@ -78,7 +78,7 @@ Market data comes from the **TradingAgents Cloud** data service, which follows T
 - **Cached locally.** Daily bars are kept per stock; only missing closed days are fetched.
 - **Honest gaps.** A spent quota or expired sign-in stops a study with that reason. If only part of the evidence is missing, the study runs and says what is missing.
 
-The plugin connects to the service at `cloudUrl` (see [docs/setup.md](docs/setup.md#data-management)); the service itself is maintained separately.
+The plugin connects to the service at `https://ta.xiruistar.cn` unless an operator sets `cloudUrl` (see [docs/setup.md](docs/setup.md#data-management)); the service itself is maintained separately.
 
 ## Documentation
 
