@@ -31,6 +31,7 @@ The build produces `bundle/lib/client.js`, the conversation and native Team pres
 - An empty row was exercised in a disposable DSH Web 0.3.0-rc.2 profile with no model credential: the conversation store, the watchlist and the data cache were created under `$DSH_HOME/data/tradingagents`, and a study was declined for want of a model. A study started from an empty row on a working model is covered by `npm test` only.
 - The market strip was looked at in the same disposable profile against a local data service from before protocol §6.12: the indices are that service's, and the line of the day's figures was drawn from made-up values.
 - A study by horizon was not run on a model here. `npm test` covers its flow, prompts and validation; the settings page was exercised in a disposable DSH Web 0.3.0-rc.2 profile, and the report page was looked at with an earlier study's receipt re-sorted by hand into horizons.
+- An analyst reading evidence on demand was not run on a model here, and no child agent has called `ta_evidence` in a real DSH: `npm test` covers the split, the readings, what later seats are handed and the tool scope, with the tool called by the test in the seat's place. That a child is shown a tool the plugin registers and may call it once its preset's guard allows was read from the DSH 0.3.0-rc.4 tools service, not observed.
 - Desktop installation was not exercised. The legacy website, scheduler, and API were not changed. No model credential, evidence file, fixture provider, or local receipt record is distributed in the tarball.
 
 ## One conversation, separate research runs
@@ -249,7 +250,7 @@ already admitted keep theirs.
 | Mode | Seats, in working order | Model calls (one round) |
 | --- | --- | --- |
 | 快速 `quick` | The research director reads the evidence and sums it up. | 1 |
-| 标准 `standard` (default) | One analyst, who reads all the evidence; the researchers for and against together; the research director's summary; one reviewer. | 5, in four steps |
+| 标准 `standard` (default) | One analyst, who reads the evidence the question needs (see *Reading evidence on demand*); the researchers for and against together; the research director's summary; one reviewer. | 5, in four steps |
 
 - In a standard study neither side of the debate reads the other's reply of
   the same round; with two rounds each answers the other's first reply. The
@@ -444,6 +445,38 @@ What it changes:
 
 The researchers for and against, the research director and the reviewer
 always take part.
+
+### Reading evidence on demand
+
+A study's evidence is gathered once, when it starts, as before: the same
+requests, the same cache and the same use of the day's quota. What changed is
+how much of it is put in front of a seat. Handing every seat everything puts
+results in front of a short-term question and board tables in front of a
+long-term one, and what does not bear on the question gets in the way.
+
+- **The analyst starts with a base**: the price summary, the valuation, the
+  newest reported results and the note on what could not be gathered.
+- **The rest is on a shelf**, listed by kind with one line an item: money
+  flow (`flow`), the market and the indices (`mkt`), the boards (`brd`),
+  earlier results (`fin`), announcements (`notice`) and news (`news`). A line
+  says what an item is (a heading, an announcement's title, a headline), not
+  what it says.
+- **The analyst reads what the question turns on** with the `ta_evidence`
+  tool, by kind or by id. The tool reads the study's own packet and nothing
+  else; it is shown to the analyst's preset alone and answers only the child
+  that is at work on that study.
+- **Later seats are handed what was read**: the base, plus every item the
+  analyst read or cited, and they are told so. An analyst that hands in having
+  read nothing more leaves them nothing to go on, so they are then handed the
+  whole packet; the study's steps say so.
+- **Nothing about the record changes.** The study's evidence, its version, the
+  ids a claim may cite and the figure check are those of the whole packet.
+  **研究过程** shows what the analyst read, by kind.
+
+A quick study has no analyst and its director is handed everything. So is
+every seat of a study from an imported packet, whose items have no kinds. An
+operator may set `evidenceReading: all` on the `tradingagents-terminal` row to
+have every seat handed everything, as before.
 
 ### Research materials
 

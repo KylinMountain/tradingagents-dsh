@@ -15,7 +15,7 @@ async function fixture(t, flags={}) {
   t.after(async()=>{const fs=await import('node:fs/promises');await fs.rm(dir,{recursive:true,force:true})})
   const evidenceFile=join(dir,'pack.json')
   await writeFile(evidenceFile,JSON.stringify({symbol:request.symbol,asOf:request.asOf,version:'immutable-pack-1',
-    items:[{id:'source1',summary:'Synthetic fixture; not real market data.'}],chart:flags.chart}))
+    items:flags.items??[{id:'source1',summary:'Synthetic fixture; not real market data.'}],chart:flags.chart}))
   const order=[], tasks=[]
   const root={model:{current:()=>({provider:'local-fixed',model:'fixture'})}}
   const ctx={
@@ -854,10 +854,11 @@ test('a seat with no usable reply is asked once more in a fresh child, then the 
   assert.ok(actions.filter(a=>a==='release').length===2)
 })
 
-async function hostDriven(t,reply,{efforts,mode,rounds,stance}={}){
+async function hostDriven(t,reply,{efforts,mode,rounds,stance,items,evidenceReading}={}){
   const domain=await import('../../src/research/run-products.mts')
-  const {ctx,config,order}=await fixture(t,{mode,stance})
+  const {ctx,config,order}=await fixture(t,{mode,stance,items})
   if(rounds)config.debateRounds=rounds
+  if(evidenceReading)config.evidenceReading=evidenceReading
   const tasks=ctx.agentTeams.listTasks()
   const live=new Map()
   const create=ctx.sessionController.create
@@ -881,11 +882,11 @@ async function hostDriven(t,reply,{efforts,mode,rounds,stance}={}){
   ctx.llm.resolveModelInfo=async()=>efforts?{reasoning:{efforts:efforts.map(id=>({id,name:id}))}}:{}
   ctx.subagents={
     async startActivation(spec){
-      const {assignment,symbol}=JSON.parse(spec.prompt[0].text.split('\n').at(-1))
+      const {assignment,symbol,evidence}=JSON.parse(spec.prompt[0].text.split('\n').at(-1))
       started.push(assignment);options.push(spec.agentOptions);prompts.push(spec.prompt[0].text)
       const child={id:spec.childId};live.set(child.id,child)
       inFlight++;maxInFlight=Math.max(maxInFlight,inFlight)
-      const evidenceIds=['source1']
+      const evidenceIds=[evidence[0].id]
       // A study by horizon tells every seat which horizons it has; the reply then has the shape it is asked for.
       const horizons=['short','long'].filter(id=>spec.prompt[0].text.includes('"'+id+'" is the '))
       const points=horizons.length
@@ -896,7 +897,8 @@ async function hostDriven(t,reply,{efforts,mode,rounds,stance}={}){
         ...(stance===false?{}:{stance:'neutral'}),summary:'No conclusion.',...points}}
         :['risk_judge','reviewer'].includes(assignment.role)?{kind:'judgment',verdict:'pass',text:'Acceptable.',claims:[{text:'Supported.',evidenceIds}]}
         :{kind:'report',text:'Report from '+assignment.role,claims:[{text:'Observed, about 12.5%.',evidenceIds,...(horizons.length?{horizon:horizons[0]}:{})}]}
-      const answer=reply?.(assignment,started)??{stopReason:'completed',output:[{type:'text',text:JSON.stringify(product)}]}
+      // A seat may read the study's evidence while it works, as its child.
+      const answer=reply?.(assignment,started,{child,read:args=>service.readEvidence(child,args)})??{stopReason:'completed',output:[{type:'text',text:JSON.stringify(product)}]}
       return {childId:child.id,get result(){
         // settle on a later tick so concurrent seats overlap
         return new Promise(resolve=>setTimeout(()=>{inFlight--;live.delete(child.id);resolve(answer)},5))
@@ -1031,6 +1033,86 @@ test('a seat reply without claims is unusable: asked once more, then the study s
   assert.equal(retried.length,1)
   assert.match(f.prompts.findLast(p=>JSON.parse(p.split('\n').at(-1)).assignment.role==='desk_analyst'),/previous attempt for this seat returned no usable reply/)
   assert.equal(f.started.filter(a=>a.stage!=='analyst').length,0)
+})
+
+const kinded=[
+  {id:'market-2026-12-21',summary:'收盘 10.00 元。'},
+  {id:'val-2026-12-21',summary:'估值（2026-12-21）：市盈率 TTM 20.00。'},
+  {id:'flow-2026-12-21',summary:'资金流向（近 20 个交易日）：主力净流入 +1.00 亿元。'},
+  {id:'fin-2026-09-30',summary:'2026 年三季报（截至 2026-09-30）：营业总收入 9.00 亿元。'},
+  {id:'fin-2026-06-30',summary:'2026 年半年报（截至 2026-06-30）：营业总收入 6.00 亿元。'},
+  {id:'notice-1',summary:'公告（2026-12-01，回购）：关于回购股份的公告'},
+  {id:'news-1',summary:'新闻（2026-12-18，财联社）：行业会议召开。与会者众多。'},
+  {id:'news-2',summary:'新闻（2026-12-20，财联社）：公司中标大单。金额 12 亿元。'},
+]
+const payloadOf=prompt=>JSON.parse(prompt.split('\n').at(-1))
+const said=(claims)=>({stopReason:'completed',output:[{type:'text',text:JSON.stringify({kind:'report',text:'What the evidence shows.',claims})}]})
+
+test('the analyst is handed a base and reads the rest on demand; later seats are handed what was read',async t=>{
+  let readings
+  const f=await hostDriven(t,(a,_,seat)=>{
+    if(a.role!=='desk_analyst')return undefined
+    readings=[seat.read({kinds:['flow'],ids:['news-2','nope']}),seat.read({kinds:['flow','tape']})]
+    for(const wrong of [{},{kinds:'flow'},{kinds:[],ids:[]},{kinds:['flow'],all:true},null])assert.throws(()=>seat.read(wrong),/Name the kinds or the ids/)
+    // Another agent is refused, whatever it names.
+    assert.throws(()=>f.service.readEvidence({id:'someone-else'},{kinds:['flow']}),/No study is reading evidence through this agent/)
+    // It cites one item it read and one it knows from its line on the shelf.
+    return said([{text:'Money came in.',evidenceIds:['flow-2026-12-21'],horizon:'short'},{text:'A buyback was announced.',evidenceIds:['notice-1'],horizon:'long'}])
+  },{mode:'standard',items:kinded})
+  const {receipt}=await f.service.start(request)
+  const view=await settle(f.service,receipt.runId,v=>v.status==='completed')
+  // The analyst starts with the price, the valuation and the newest results, and a line for each item of the rest.
+  const first=payloadOf(f.prompts[0])
+  assert.deepEqual(first.evidence.map(item=>item.id),['market-2026-12-21','val-2026-12-21','fin-2026-09-30'])
+  assert.deepEqual(first.shelf.map(group=>[group.kind,group.name,group.items.map(item=>item.id)]),[
+    ['flow','资金流向',['flow-2026-12-21']],['fin','财务业绩',['fin-2026-06-30']],['notice','公司公告',['notice-1']],['news','新闻',['news-1','news-2']]])
+  assert.deepEqual(first.shelf.at(-1).items[1],{id:'news-2',title:'新闻（2026-12-20，财联社）：公司中标大单'})
+  assert.match(f.prompts[0],/the only tool you use is ta_evidence[^\n]*\n[^\n]*listed in shelf, by kind[^\n]*call ta_evidence with the kinds[^\n]*Read what the horizons of this study turn on and leave the rest/)
+  assert.doesNotMatch(f.prompts[0],/or fetch data/)
+  // A reading returns the items whole, and says what it could not find.
+  assert.deepEqual(readings[0].items,[kinded[2],kinded[7]])
+  assert.deepEqual(readings[0].unknown,['nope'])
+  assert.deepEqual([readings[1].items.map(item=>item.id),readings[1].unknown],[['flow-2026-12-21'],['tape']])
+  // Later seats are handed the base and what was read or cited, in the packet's order, and no shelf.
+  for(const role of ['bull_researcher','bear_researcher','research_manager','reviewer']){
+    const prompt=f.prompts[f.started.findIndex(a=>a.role===role)], later=payloadOf(prompt)
+    assert.deepEqual(later.evidence.map(item=>item.id),['market-2026-12-21','val-2026-12-21','flow-2026-12-21','fin-2026-09-30','notice-1','news-2'],role)
+    assert.ok(!('shelf' in later),role)
+    assert.match(prompt,/The evidence before you is what the analyst read for this study/)
+    assert.match(prompt,/Do not place orders or fetch data\./)
+  }
+  // The owner sees what was read, by kind, once each.
+  assert.deepEqual(view.timeline.filter(e=>e.kind==='evidence_read').map(e=>[e.role,e.category,e.count]),[['desk_analyst','flow',1],['desk_analyst','news',1]])
+  assert.ok(!view.timeline.some(e=>e.kind==='evidence_unread'))
+  // The study's evidence is still the whole packet, and a seat that has handed in reads no more.
+  assert.equal(view.evidence.length,kinded.length)
+  assert.throws(()=>f.service.readEvidence({id:f.started[0].runId},{kinds:['flow']}),/No study is reading evidence/)
+})
+
+test('an analyst that reads nothing more leaves the later seats the whole packet; a quick study and an operator\'s setting hand everything over',async t=>{
+  const f=await hostDriven(t,undefined,{mode:'standard',items:kinded})
+  const {receipt}=await f.service.start(request)
+  const view=await settle(f.service,receipt.runId,v=>v.status==='completed')
+  assert.deepEqual(payloadOf(f.prompts[0]).evidence.length,3)
+  assert.deepEqual(view.timeline.filter(e=>e.kind==='evidence_unread').map(e=>e.role),['desk_analyst'])
+  for(const prompt of f.prompts.slice(1)){
+    assert.equal(payloadOf(prompt).evidence.length,kinded.length)
+    assert.doesNotMatch(prompt,/what the analyst read/)
+  }
+  // The operator may have every seat handed everything, as before.
+  const all=await hostDriven(t,undefined,{mode:'standard',items:kinded,evidenceReading:'all'})
+  const second=await all.service.start(request)
+  const whole=await settle(all.service,second.receipt.runId,v=>v.status==='completed')
+  assert.equal(payloadOf(all.prompts[0]).evidence.length,kinded.length)
+  assert.ok(!('shelf' in payloadOf(all.prompts[0])))
+  assert.match(all.prompts[0],/Do not place orders or fetch data\./)
+  assert.ok(!whole.timeline.some(e=>e.kind.startsWith('evidence_read')||e.kind==='evidence_unread'))
+  // A quick study has no analyst: its director is handed everything.
+  const quick=await hostDriven(t,undefined,{mode:'quick',items:kinded})
+  const third=await quick.service.start(request)
+  await settle(quick.service,third.receipt.runId,v=>v.status==='completed')
+  assert.equal(payloadOf(quick.prompts[0]).evidence.length,kinded.length)
+  assert.match(quick.prompts[0],/Do not place orders or fetch data\./)
 })
 
 test('a standard study: one analyst, bull and bear together, the director states the view, one reviewer',async t=>{

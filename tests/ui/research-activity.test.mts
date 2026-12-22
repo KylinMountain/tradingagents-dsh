@@ -226,3 +226,14 @@ test('the team is a graph: analysts, the two sides, then each seat alone, with a
   const quick=teamFlow(run({mode:'quick',analysts:[]}),label)
   assert.deepEqual([quick.columns.length,quick.edges.length],[1,0])
 })
+
+test('what a seat read on demand is a line of the study, by kind',()=>{
+  const lines=activityLines(run({timeline:[
+    {id:'1',kind:'evidence_read',at,role:'desk_analyst',category:'flow',count:1},
+    {id:'2',kind:'evidence_read',at,role:'desk_analyst',category:'news',count:3},
+    {id:'3',kind:'evidence_unread',at,role:'desk_analyst'},
+  ]}),label)
+  assert.deepEqual(lines.map(l=>l.text),[label('desk_analyst')+' 取用资金流向 1 条',label('desk_analyst')+' 取用新闻 3 条',label('desk_analyst')+' 没有另取资料，后面各席改读全部资料'])
+  assert.equal(toolLabel('ta_evidence'),'取资料 · ta_evidence')
+})
+

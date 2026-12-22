@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { autoEvidence, boardItems, evidenceFor, indexItem, marketContextItem, marketSummary, moneyflowItem, movePct } from '../../src/host/auto-evidence.mjs'
+import { autoEvidence, boardItems, evidenceFor, indexItem, marketContextItem, marketSummary, moneyflowItem, movePct, shelfKindOf, shelve } from '../../src/host/auto-evidence.mjs'
 
 const day=i=>new Date(Date.parse('2026-01-01')+i*86_400_000).toISOString().slice(0,10)
 const chart={symbol:'600000.SH',asOf:'2026-03-09',source:'TradingAgents Cloud',adjustment:'unadjusted',
@@ -294,3 +294,38 @@ test('each analyst gets the kinds it works with; imported packets go to everyone
   const imported=[{id:'source1',summary:'x'},{id:'market-1',summary:'y'}]
   assert.equal(evidenceFor('market_analyst',imported),imported)
 })
+
+test('evidence is split into what a seat is handed and what it may ask for, a line an item',()=>{
+  const items=[
+    {id:'market-2026-03-09',summary:'收盘 16.90 元。'},
+    {id:'val-2026-03-09',summary:'估值（2026-03-09）：市盈率 TTM 20.00。'},
+    {id:'flow-2026-03-09',summary:'资金流向（近 20 个交易日，2026-02-06 至 2026-03-09）：主力净流入 +1.00 亿元。'},
+    {id:'mkt-2026-03-09',summary:'市场环境（2026-03-09，沪深 5000 只成交）：上涨 60.00%。'},
+    {id:'mkt-idx-2026-03-09',summary:'指数（2026-03-09）：上证指数收 3000.00 点。'},
+    {id:'brd-885001',summary:'概念（固态电池，同花顺概念，按当前成分，120 只成交，2026-03-09）：当日上涨 70.00%。'},
+    {id:'fin-2025-12-31',summary:'2025 年年报（截至 2025-12-31，2026-03-01 披露）：营业总收入 9.00 亿元。'},
+    {id:'fin-2025-09-30',summary:'2025 年三季报（截至 2025-09-30，2025-10-28 披露）：营业总收入 6.00 亿元。'},
+    {id:'notice-a1',summary:'公告（2026-03-02，回购）：关于回购股份的公告'},
+    {id:'news-n1',summary:'新闻（2026-03-08，财联社）：公司中标大单。金额 12 亿元，占去年收入 8%。'},
+    {id:'gap-2026-03-09',summary:'自动取证说明：本次没有估值。'},
+  ]
+  const {base,shelf}=shelve(items)
+  // Handed over: the price, the valuation, the newest results and the note on what is missing.
+  assert.deepEqual(base.map(item=>item.id),['market-2026-03-09','val-2026-03-09','fin-2025-12-31','gap-2026-03-09'])
+  assert.deepEqual(shelf.map(group=>[group.kind,group.name,group.items.map(item=>item.id)]),[
+    ['flow','资金流向',['flow-2026-03-09']],['mkt','市场环境与指数',['mkt-2026-03-09','mkt-idx-2026-03-09']],['brd','所属板块',['brd-885001']],
+    ['fin','财务业绩',['fin-2025-09-30']],['notice','公司公告',['notice-a1']],['news','新闻',['news-n1']]])
+  // A line says what an item is and gives none of its figures; an announcement's line is its title, a news item's its headline.
+  const title=id=>shelf.flatMap(group=>group.items).find(item=>item.id===id).title
+  assert.equal(title('flow-2026-03-09'),'资金流向（近 20 个交易日，2026-02-06 至 2026-03-09）')
+  assert.equal(title('fin-2025-09-30'),'2025 年三季报（截至 2025-09-30，2025-10-28 披露）')
+  assert.equal(title('notice-a1'),'公告（2026-03-02，回购）：关于回购股份的公告')
+  assert.equal(title('news-n1'),'新闻（2026-03-08，财联社）：公司中标大单')
+  assert.ok(shelf.flatMap(group=>group.items).every(item=>item.title.length<=90))
+  assert.deepEqual(['flow-1','mkt-idx-1','market-1','val-1','gap-1','source1'].map(shelfKindOf),['flow','mkt',undefined,undefined,undefined,undefined])
+  // An imported packet has no kinds and goes whole, and so does evidence with nothing to leave on the shelf.
+  assert.equal(shelve([...items,{id:'source1',summary:'x'}]),undefined)
+  assert.equal(shelve(items.filter(item=>['market-2026-03-09','val-2026-03-09','fin-2025-12-31'].includes(item.id))),undefined)
+  assert.equal(shelve(undefined),undefined)
+})
+

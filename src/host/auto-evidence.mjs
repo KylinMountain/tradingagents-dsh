@@ -434,3 +434,38 @@ export function evidenceFor(role,evidence) {
   if(!own.length)return evidence
   return [...own,...evidence.filter(item=>kindOf(item.id)==='gap')]
 }
+
+// Reading on demand. A seat that reads on demand starts with the items every study needs and a
+// list of the rest, and asks for what its question turns on. The study's evidence is the same
+// packet either way; what changes is how much of it is put in front of a seat.
+const shelfKinds=['flow','mkt','brd','fin','notice','news']
+const shelfNames={flow:'资金流向',mkt:'市场环境与指数',brd:'所属板块',fin:'财务业绩',notice:'公司公告',news:'新闻'}
+export const shelfKindIds=shelfKinds
+// What an item is, without what it says: the heading before its facts, and for news its headline.
+function shelfTitle(kind,summary){
+  const at=summary.indexOf('：')
+  if(kind==='notice'||at<0)return clip(summary,90)
+  if(kind!=='news')return clip(summary.slice(0,at),90)
+  const rest=summary.slice(at+1), end=rest.indexOf('。')
+  return clip(summary.slice(0,at+1)+(end<0?rest:rest.slice(0,end)),90)
+}
+/**
+ * Splits a study's evidence into what a seat is handed at the start and what it may ask for.
+ * Handed: the price summary, the valuation, the newest reported results and the note on what is
+ * missing. On the shelf, by kind, one line an item: money flow, the market and the indices, the
+ * boards, earlier results, announcements and news. Returns undefined for an imported packet, whose
+ * items have no kinds, and when nothing would be left on the shelf: such evidence goes whole.
+ */
+export function shelve(evidence){
+  if(!Array.isArray(evidence)||!evidence.every(item=>kindOf(item.id)))return undefined
+  const newest=evidence.find(item=>kindOf(item.id)==='fin')
+  const kept=item=>item!==newest&&shelfKinds.includes(kindOf(item.id))
+  const shelf=shelfKinds.map(kind=>({kind,name:shelfNames[kind],
+    items:evidence.filter(item=>kept(item)&&kindOf(item.id)===kind).map(item=>({id:item.id,title:shelfTitle(kind,item.summary)}))}))
+    .filter(group=>group.items.length)
+  if(!shelf.length)return undefined
+  return {base:evidence.filter(item=>!kept(item)),shelf}
+}
+/** The shelf kind of an evidence id, or undefined for one that is always handed over. */
+export const shelfKindOf=id=>shelfKinds.includes(kindOf(id))?kindOf(id):undefined
+

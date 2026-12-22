@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { composeTradingTeam } from '../src/research/compose.mts'
-import { tradingRoles } from '../src/research/catalog.mts'
+import { deskAnalystId, tradingRoles } from '../src/research/catalog.mts'
 import { join } from 'node:path'
 
 const cwd = fileURLToPath(new URL('..', import.meta.url))
@@ -26,7 +26,8 @@ for (const preset of teamPatch[0].insert) {
   const coordinator = preset.id === 'ta-coordinator'
   preset.config.plugins.push({
     id: 'ta-research-scope', name: manifest.name + '/research-scope',
-    config: coordinator ? {role:'coordinator',delegationTools:[]} : {role:'seat'},
+    // The analyst reads the study's evidence on demand; no other seat is shown that tool.
+    config: coordinator ? {role:'coordinator',delegationTools:[]} : preset.id === 'ta-' + deskAnalystId ? {role:'seat',evidence:true} : {role:'seat'},
   })
 }
 teamPatch[0].insert.push({
