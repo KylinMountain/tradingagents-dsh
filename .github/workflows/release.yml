@@ -118,4 +118,5 @@ jobs:
           fi
           dist_tag=latest
           case "$VERSION" in *-*) dist_tag=next ;; esac
-          npm publish "dist/tradingagents-dsh-$VERSION.tgz" --provenance --access public --tag "$dist_tag"
+          # ./ makes it a file: npm reads a bare dist/<name>.tgz as a GitHub user/repo.
+          npm publish "./dist/tradingagents-dsh-$VERSION.tgz" --provenance --access public --tag "$dist_tag"
