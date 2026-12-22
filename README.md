@@ -44,13 +44,19 @@ Your DSH model does the thinking: the plugin uses the model route DSH is already
 
 ## Install
 
-Requires DeepSeek Harness Web (tested with **0.3.0-rc.2**). DSH installs plugins through pnpm, by package address. Take the tarball from a [GitHub Release](https://github.com/KylinMountain/tradingagents-dsh/releases) (each one carries `tradingagents-dsh-<version>.tgz` and its SHA-256):
+Requires DeepSeek Harness Web (tested with **0.3.0-rc.2**). The plugin is on npm as [`tradingagents-dsh`](https://www.npmjs.com/package/tradingagents-dsh):
 
 ```sh
-dsh plugin --profile web add https://github.com/KylinMountain/tradingagents-dsh/releases/download/v<version>/tradingagents-dsh-<version>.tgz
+dsh plugin --profile web add tradingagents-dsh
 ```
 
-Then open **TradingAgents** in the DSH sidebar. Publishing to npm (`dsh plugin --profile web add tradingagents-dsh`) is wired into the release workflow but not switched on yet.
+Then open **TradingAgents** in the DSH sidebar.
+
+Each [GitHub Release](https://github.com/KylinMountain/tradingagents-dsh/releases) carries the same package as a file, `tradingagents-dsh-<version>.tgz` with its SHA-256, and as `tradingagents-dsh.tgz`, a name that does not change. To install the latest release from GitHub:
+
+```sh
+dsh plugin --profile web add https://github.com/KylinMountain/tradingagents-dsh/releases/latest/download/tradingagents-dsh.tgz
+```
 
 <details>
 <summary>Build from source</summary>
