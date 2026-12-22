@@ -28,9 +28,10 @@ async function fakeCloud(t,handler,headers={}) {
   return {seen,dir,url:'http://127.0.0.1:'+server.address().port}
 }
 
-test('the cloud address must be HTTPS (or a local test service) and is off until set',()=>{
-  assert.equal(defaultCloudUrl,undefined)
-  assert.equal(cloudUrl({}),undefined)
+test('the cloud address is the live service unless set, and must be HTTPS (or a local test service)',()=>{
+  assert.equal(defaultCloudUrl,'https://ta.xiruistar.cn')
+  assert.equal(cloudUrl({}),defaultCloudUrl)
+  assert.equal(cloudUrl(undefined),defaultCloudUrl)
   assert.equal(cloudUrl({cloudUrl:'https://data.example.com/'}),'https://data.example.com')
   assert.equal(cloudUrl({cloudUrl:'http://data.example.com'}),undefined)
   assert.equal(cloudUrl({cloudUrl:'https://u:p@data.example.com'}),undefined)

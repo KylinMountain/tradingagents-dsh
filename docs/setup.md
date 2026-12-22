@@ -117,9 +117,12 @@ answer, the plugin says why instead of switching to another source.
   **退出登录** forgets the key here, and the computer goes back to the free
   quota. An operator may also set `cloudKey` on the `tradingagents-terminal`
   row; it is used only when the owner has no key on that computer.
-- **Until the service is live:** `defaultCloudUrl` in `src/host/cloud.mjs` is
-  unset, so studies without an imported packet are refused with "云端数据服务还没有开通".
-  For development, set `cloudUrl` to a test service (HTTPS, or `http://127.0.0.1`).
+- **Where it is:** the plugin connects to `https://ta.xiruistar.cn`
+  (`defaultCloudUrl` in `src/host/cloud.mjs`) with nothing to set. An operator
+  may set `cloudUrl` to another deployment or, for development, to a test
+  service (HTTPS, or `http://127.0.0.1`). An address that is not accepted leaves
+  the service off, and studies without an imported packet are refused with
+  "云端数据服务还没开通".
 - **When it cannot answer:** a spent quota or an expired sign-in stops the study with
   that reason and the upgrade hint. An outage stops a study that got nothing.
   If only part failed, the study runs and the progress list says what is missing.
