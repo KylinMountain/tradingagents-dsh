@@ -3,7 +3,8 @@ name: Release
 # Releases page. The tag sets the version: the workflow builds, tests and
 # packs the plugin as that version and attaches the npm tarball that
 # `dsh plugin add` installs, and its SHA-256, to the release (creating the
-# release when there is none yet). Once tradingagents-dsh is on npm it also
+# release when there is none yet), and the same tarball once more under a
+# name without the version. Once tradingagents-dsh is on npm it also
 # publishes that version there, once, by trusted publishing: npm accepts this
 # workflow's OIDC identity, so the repository stores no npm token
 # (docs/releasing.md). Running twice for one tag is safe.
@@ -67,13 +68,17 @@ jobs:
           test -f "$file"
           sha256sum "$file" > "$file.sha256"
           cat "$file.sha256"
+          # The same bytes under a name without the version, so that
+          # releases/latest/download/tradingagents-dsh.tgz is always the latest release.
+          cp "$file" tradingagents-dsh.tgz
       - name: Create or update the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           file="dist/tradingagents-dsh-$VERSION.tgz"
+          unversioned="dist/tradingagents-dsh.tgz"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$file" "$file.sha256" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" "$file" "$file.sha256" "$unversioned" --repo "$GITHUB_REPOSITORY" --clobber
             exit 0
           fi
           prerelease=""
@@ -94,7 +99,7 @@ jobs:
             echo
             echo "SHA-256: \`$(cut -d' ' -f1 "$file.sha256")\`"
           } > dist/notes.md
-          gh release create "$TAG" "$file" "$file.sha256" \
+          gh release create "$TAG" "$file" "$file.sha256" "$unversioned" \
             --repo "$GITHUB_REPOSITORY" --title "$TAG" --verify-tag $prerelease \
             --notes-file dist/notes.md
       - name: Publish to npm
