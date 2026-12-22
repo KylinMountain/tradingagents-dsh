@@ -12,7 +12,7 @@ import {Loading} from './Loading'
 import {TeamFlow} from './TeamFlow'
 import {seatLine,type SeatLive} from './seat-stream'
 import {activityLines,auditLine,claimGroups,disclaimer,elapsed,horizonFacts,horizonNames,horizonNote,missingKinds,pointGroups,quickNote,relayOf,reportMarkdown,stanceNames,teamFlow,toolLabel,uncitedIn,uncitedNote,unverifiedIn,unverifiedNote} from './research-activity'
-import {evidenceLabel,evidenceParts,evidenceShelf,marketDay,sentences} from './report-view'
+import {evidenceLabel,evidenceParts,evidenceShelf,sentences} from './report-view'
 
 const stages = [
   { id: 'analyst', name: '资料分析' },
@@ -111,25 +111,6 @@ function Stance({item,hero=false,run,open}:{item:TerminalProduct;hero?:boolean;r
   </section>
 }
 
-/**
- * The market on the study's day beside the report, as the analysts were given
- * it: the indices' closes and the first facts of the market item. Figures
- * only; the colour follows the sign of a change, as on any quote board.
- */
-function MarketDay({run,open}:{run:TerminalRun;open:OpenDetail}){
-  const day=marketDay(run)
-  if(!day)return null
-  const show=(id:string)=>(e:React.MouseEvent<HTMLButtonElement>)=>open({kind:'run',runId:run.runId,evidenceId:id},e.currentTarget)
-  return <section className="market-day" aria-label="当日市场" data-market-day={day.date}>
-    <p className="market-day-head"><span className="eyebrow">当日市场</span>{day.date&&<small><time dateTime={day.date}>{day.date}</time></small>}
-      {day.marketId&&<button type="button" className="link-button" data-evidence-id={day.marketId} onClick={show(day.marketId)}>{day.more?'全部 '+(day.facts.length+day.more)+' 项 ›':'详情 ›'}</button>}</p>
-    {!!day.indices.length&&day.indexId&&<div className="index-tiles">{day.indices.map(tile=>
-      <button type="button" key={tile.name} data-evidence-id={day.indexId} data-tone={tile.tone} onClick={show(day.indexId!)}>
-        <small>{tile.name}</small><strong>{tile.close}</strong>{tile.pct&&<span>{tile.pct}</span>}</button>)}</div>}
-    {!!day.facts.length&&<ul className="market-facts">{day.facts.map((fact,i)=><li key={i}>{fact}</li>)}</ul>}
-  </section>
-}
-
 /** Everything the study was given, by what it is about. Each opens its own text. */
 function Sources({run,open}:{run:TerminalRun;open:OpenDetail}){
   const shelf=evidenceShelf(run)
@@ -156,7 +137,7 @@ function ReportActions({run}:{run:TerminalRun}){
     if(!text)return
     const url=URL.createObjectURL(new Blob([text],{type:'text/markdown;charset=utf-8'}))
     const a=document.createElement('a')
-    a.href=url;a.download=(run.symbol??'研究')+'-'+(run.asOf??'')+'.md'
+    a.href=url;a.download=(run.name??run.symbol??'研究')+'-'+(run.asOf??'')+'.md'
     document.body.append(a);a.click();a.remove()
     setTimeout(()=>URL.revokeObjectURL(url),1000)
     setNote('已下载')
@@ -184,7 +165,6 @@ function Report({run,open,arrived=false,reveal}:{run:TerminalRun;open:OpenDetail
   return <section className="finished" ref={head} data-published-report data-arrived={arrived||undefined}>
     <div className="report-head"><h2>研究报告{horizonNote(run)&&<small className="muted" data-horizons> · {horizonNote(run)}</small>}</h2><ReportActions run={run}/></div>
     {report.proposal&&<Stance item={report.proposal} hero run={run} open={open}/>}
-    <MarketDay run={run} open={open}/>
     {report.synthesis&&<Publication item={report.synthesis} run={run} open={open}/>}
     {report.risk?<Publication item={report.risk} run={run} open={open}/>:
       run.mode==='quick'&&<p className="muted" data-unreviewed>{quickNote}</p>}
@@ -320,7 +300,7 @@ export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,re
   const gaps=!!missingKinds(run).length&&<p className="muted" data-evidence-gaps>本次研究缺少：{missingKinds(run).join('、')}。分析师已被告知，结论里会说明。</p>
   return <>
     <div className="research-title" data-root-session-id={run.rootSessionId}>
-      <strong>{run.symbol}</strong><ResearchDate value={run.asOf}/>
+      <strong>{run.name??run.symbol}</strong>{run.name&&<small className="stock-code">{run.symbol}</small>}<ResearchDate value={run.asOf}/>
       <span className="badge" role="status" data-status={visibleStatus}>
         {running?(runningPhrases[run.stage]??'正在研究'):statusLabel(waiting?visibleStatus:run.outcome??visibleStatus)}
       </span>
@@ -344,6 +324,12 @@ export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,re
   </>
 }
 
+/** When a study was asked for, in the reader's own day: 12-22 14:05. */
+const startedLabel=(at:string)=>{
+  const d=new Date(at), two=(n:number)=>String(n).padStart(2,'0')
+  return two(d.getMonth()+1)+'-'+two(d.getDate())+' '+two(d.getHours())+':'+two(d.getMinutes())
+}
+
 function History({host,select}:{host:TerminalHost;select:(id:string)=>void}){
   const [items,setItems]=useState<readonly TerminalRunSummary[]>()
   const [failed,setFailed]=useState(false),[epoch,setEpoch]=useState(0)
@@ -357,11 +343,38 @@ function History({host,select}:{host:TerminalHost;select:(id:string)=>void}){
     <button type="button" className="subtle" onClick={()=>setEpoch(x=>x+1)}>刷新历史</button>
     {failed?<p role="status">暂时读不到历史，请稍后重试。</p>:!items?<Loading label="正在读取历史…"/>:
       !items.length?<p className="muted">这里还没有研究记录。</p>:
-      items.map(item=><button type="button" className="history-row" key={item.runId} data-run-id={item.runId}
-        onClick={()=>select(item.runId)}><strong>{item.symbol??'研究'}</strong>
-        <span>{unreadableStudy(item)?'记录暂时读不到':'上次记录 · '+statusLabel(historyDisplayState(item,null,false).status)}</span>
-        <ResearchDate value={item.asOf}/></button>)}
+      items.map(item=>{
+        const status=unreadableStudy(item)?undefined:historyDisplayState(item,null,false).status
+        return <button type="button" className="history-row" key={item.runId} data-run-id={item.runId} onClick={()=>select(item.runId)}>
+          <strong>{item.name??item.symbol??'研究'}{item.name&&<small className="stock-code">{item.symbol}</small>}</strong>
+          <span className="history-status" data-status={status}>{status?statusLabel(status):'记录暂时读不到'}</span>
+          {item.question&&<p className="history-question">{item.question}</p>}
+          <small className="history-when"><ResearchDate value={item.asOf}/>{item.startedAt&&<> · {startedLabel(item.startedAt)}发起</>}</small>
+        </button>
+      })}
   </>
+}
+
+/**
+ * A brief as it is written: numbered section titles (一、要闻), items that open
+ * with a dot, and plain lines. Shown as headings and lists so forty items are
+ * not one block of text; nothing is reworded.
+ */
+function BriefText({content}:{content:string}){
+  const blocks:{title?:string;items:string[];lines:string[]}[]=[]
+  for(const raw of content.split('\n')){
+    const line=raw.trim()
+    if(!line)continue
+    if(/^[一二三四五六七八九十]+、/.test(line)){blocks.push({title:line,items:[],lines:[]});continue}
+    if(!blocks.length)blocks.push({items:[],lines:[]})
+    const item=/^[·•\-]\s*(.+)$/.exec(line)
+    if(item)blocks.at(-1)!.items.push(item[1]);else blocks.at(-1)!.lines.push(line)
+  }
+  return <div className="brief-text">{blocks.map((block,i)=><section key={i}>
+    {block.title&&<h3>{block.title}</h3>}
+    {block.lines.map((line,j)=><p key={j}>{line}</p>)}
+    {!!block.items.length&&<ul>{block.items.map((item,j)=><li key={j}>{item}</li>)}</ul>}
+  </section>)}</div>
 }
 
 // The cloud's shared briefs: written four times a day, the same for everyone.
@@ -381,8 +394,8 @@ function Briefs(){
     {failed?<p role="status">{failed}</p>:!items?<Loading label="正在读取资讯…" rows={8}/>:
       !items.length?<p className="muted">还没有资讯。云端开通新闻后，下一个整理时间点会生成第一份。</p>:
       items.map(item=><article className="brief-card" key={item.slot}>
-        <header><strong>{item.title}</strong><small>{item.kind} · {item.slot.slice(5)}</small></header>
-        <p className="brief-text">{item.content}</p>
+        <header><strong>{item.title}</strong><small>{item.slot.slice(11)||item.slot.slice(5)} 整理</small></header>
+        <BriefText content={item.content}/>
       </article>)}
   </>
 }

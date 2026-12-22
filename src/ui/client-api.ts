@@ -33,6 +33,12 @@ type Submission = {symbol:string;asOf:string;question:string;requestId:string}
 const nonempty=(value:unknown):value is string=>typeof value==='string'&&value.length>0&&value.length<=250
 const object=(value:unknown):Record<string,unknown>|null=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:null
 const stringValue=(value:unknown)=>typeof value==='string'?value:undefined
+/** The stock's name, when the Host knows one that says more than the code. */
+const stockName=(row:Record<string,unknown>)=>{
+  // The exchange pads a short name with spaces (五 粮 液); nobody writes it so.
+  const name=typeof row.name==='string'?row.name.replace(/(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fffA-Za-zＡ-Ｚ])/g,'').trim().slice(0,20):''
+  return name&&name!==row.symbol?{name}:{}
+}
 const strings=(value:unknown):string[]=>Array.isArray(value)?value.filter((item):item is string=>typeof item==='string'):[]
 const isoDay=(value:unknown):value is string=>{
   if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false
@@ -173,7 +179,7 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
   const phaseTask=rawPhase&&tasks.find(task=>task.id===rawPhase.taskId&&task.status===rawPhase.status&&task.revision===rawPhase.revision)
   const nativePhase=phaseTask&&typeof rawPhase?.stage==='string'&&rawPhase.stage===v.stage?
     {stage:rawPhase.stage,taskId:phaseTask.id,status:phaseTask.status,revision:phaseTask.revision}:undefined
-  return {runId,rootSessionId:stringValue(v.rootSessionId),symbol:stringValue(v.symbol),asOf:isoDay(v.asOf)?v.asOf:undefined,status:v.status,code:stringValue(v.code),outcome:stringValue(v.outcome),stage:stringValue(v.stage)??'unknown',
+  return {runId,rootSessionId:stringValue(v.rootSessionId),symbol:stringValue(v.symbol),...stockName(v),asOf:isoDay(v.asOf)?v.asOf:undefined,status:v.status,code:stringValue(v.code),outcome:stringValue(v.outcome),stage:stringValue(v.stage)??'unknown',
     evidenceVersion:stringValue(v.evidenceVersion),pendingRoles:strings(v.pendingRoles),evidence,products,tasks,nativePhase,mode,
     ...(Array.isArray(v.horizons)&&v.horizons.length>0&&v.horizons.every(horizon)?{horizons:horizonIds.filter(id=>(v.horizons as unknown[]).includes(id))}:{}),
     report, analysts, timeline, live, coverage, researchQuestion:stringValue(v.researchQuestion),chart:readRunChart(v.chart,v.symbol,v.asOf),
@@ -244,8 +250,10 @@ export function createTerminalHost(
       return v.runs.flatMap(item=>{
         const row=object(item)
         if(!row||!nonempty(row.runId))return []
-        return [{runId:row.runId,rootSessionId:nonempty(row.rootSessionId)?row.rootSessionId:undefined,symbol:stringValue(row.symbol),asOf:stringValue(row.asOf),status:stringValue(row.status)??'unavailable',
-          ...(typeof row.code==='string'&&{code:row.code})}]
+        return [{runId:row.runId,rootSessionId:nonempty(row.rootSessionId)?row.rootSessionId:undefined,symbol:stringValue(row.symbol),...stockName(row),asOf:stringValue(row.asOf),status:stringValue(row.status)??'unavailable',
+          ...(typeof row.code==='string'&&{code:row.code}),
+          ...(typeof row.startedAt==='string'&&Number.isFinite(Date.parse(row.startedAt))&&{startedAt:row.startedAt}),
+          ...(nonempty(row.researchQuestion)&&{question:row.researchQuestion.slice(0,200)})}]
       })
     },
     async recover(requestId:string){

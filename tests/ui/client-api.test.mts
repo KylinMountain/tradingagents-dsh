@@ -133,6 +133,18 @@ test('a standard report is the director\'s view and the reviewer\'s verdict; a q
   ])assert.equal((await read(bad)).report,null)
 })
 
+test('a listed study carries the stock\'s name, when it was asked for and what was asked',async()=>{
+  const api=createTerminalHost(async()=>read({ok:true,runs:[
+    {runId:'r1',status:'completed',symbol:'000858.SZ',name:'五 粮 液',asOf:'2026-12-18',startedAt:'2026-12-22T07:37:00.000Z',researchQuestion:'研究五粮液，重点看现金流'},
+    // A name that only repeats the code says nothing; a time that is not one and an empty question are left out.
+    {runId:'r2',status:'failed',symbol:'600519.SH',name:'600519.SH',startedAt:'昨天',researchQuestion:''},
+    {runId:'r3',status:'queued',symbol:'000002.SZ',name:'万 科Ａ'}]}))
+  assert.deepEqual((await api.list()).map(({runId,name,startedAt,question})=>({runId,name,startedAt,question})),[
+    {runId:'r1',name:'五粮液',startedAt:'2026-12-22T07:37:00.000Z',question:'研究五粮液，重点看现金流'},
+    {runId:'r2',name:undefined,startedAt:undefined,question:undefined},
+    {runId:'r3',name:'万科Ａ',startedAt:undefined,question:undefined}])
+})
+
 test('decoded host list and read promote only matching fresh history status',async()=>{
   const queued={runId:'r1',rootSessionId:'root1',status:'queued'}
   const api=createTerminalHost(async(url)=>String(url).endsWith('?runId=r1')

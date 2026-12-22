@@ -4,6 +4,9 @@ import {Loading} from './Loading'
 import {createWatchClient,findingLabel,updateRequest,watchCaveat,watchPrice,watchState,WatchAmbiguous,
   type WatchAction,type WatchItem,type WatchMatch,type Watchlist as List} from './watch-api'
 
+// A check can turn up a dozen items; the newest few say whether to look, and the rest are one click away.
+const findingsShown=3
+
 /**
  * The watched stocks. A check compares today's evidence with each stock's
  * last study; it starts nothing. Updating a study is a message to the
@@ -16,6 +19,7 @@ export function Watchlist({open,ask}:{open:(runId:string)=>void;ask?:(text:strin
   const [matches,setMatches]=useState<readonly WatchMatch[]>([])
   const [busy,setBusy]=useState<string>()          // the symbol being worked on, or 'add'
   const [progress,setProgress]=useState<{done:number;total:number}>()
+  const [all,setAll]=useState<ReadonlySet<string>>(new Set())   // the stocks whose findings are all shown
   const stop=useRef<AbortController>()
   useEffect(()=>{
     const controller=new AbortController()
@@ -75,11 +79,15 @@ export function Watchlist({open,ask}:{open:(runId:string)=>void;ask?:(text:strin
           {item.last&&<p className="watch-last">上次研究 {item.last.asOf}
             {item.last.stance&&<> · <b data-stance={item.last.stance}>{stanceNames[item.last.stance]}</b></>}
             {item.last.mode==='quick'&&' · 快速研究，未复核'}
+            {price&&' · '+price}
             <button type="button" className="inline-control" onClick={()=>open(item.last!.runId)}>查看</button></p>}
-          {price&&<p className="watch-price">{price}</p>}
+          {!item.last&&price&&<p className="watch-price">{price}</p>}
           {!!check?.items.length&&<ul className="watch-findings">
-            {check.items.map(f=><li key={f.id}><small>{findingLabel(f.kind)} · {f.date.slice(5)}</small>{f.text}</li>)}
+            {check.items.slice(0,all.has(item.symbol)?undefined:findingsShown).map(f=><li key={f.id}><small>{findingLabel(f.kind)} · {f.date.slice(5)}</small>{f.text}</li>)}
           </ul>}
+          {!!check&&check.items.length>findingsShown&&<button type="button" className="subtle watch-more" aria-expanded={all.has(item.symbol)}
+            onClick={()=>setAll(shown=>{const next=new Set(shown);next.has(item.symbol)?next.delete(item.symbol):next.add(item.symbol);return next})}>
+            {all.has(item.symbol)?'收起':'还有 '+(check.items.length-findingsShown)+' 条'}</button>}
           {caveat&&<p className="muted">{caveat}</p>}
           <div className="watch-actions">
             {ask&&<button type="button" disabled={item.running} data-primary={state.tone==='new'||state.tone==='never'||undefined}

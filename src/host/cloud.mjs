@@ -292,6 +292,33 @@ export function boardMemberRows(rows){
 
 // Fields a service may not send yet are left out, so its rows stay as they were.
 const known=object=>Object.fromEntries(Object.entries(object).filter(([,value])=>value!==undefined))
+/**
+ * The market's own figures, from a row that carries the mkt_* columns: a
+ * stock's context (protocol 6.8) or the market's row (6.12). Percentages in
+ * percent, turnover in 亿元.
+ */
+function marketFigures(row){
+  const m=key=>num(row[key])
+  return {count:m('mkt_count'),upPct:m('mkt_up_pct'),medianPct:m('mkt_median_pct_chg'),upBig:m('mkt_up_big'),downBig:m('mkt_down_big'),
+    upPct5:m('mkt_up_pct_5d'),ret5:m('mkt_ew_ret_5d'),ret20:m('mkt_ew_ret_20d'),vsMa20:m('mkt_ew_vs_ma20'),
+    median5:m('mkt_median_ret_5d'),median20:m('mkt_median_ret_20d'),
+    ...known({amount:m('mkt_amount'),amountAvg5:m('mkt_amount_avg_5d'),amountAvg20:m('mkt_amount_avg_20d'),
+      limitUp:m('mkt_limit_up'),limitDown:m('mkt_limit_down'),limitBroken:m('mkt_limit_broken'),
+      limitUpPrev:m('mkt_limit_up_prev'),limitDownPrev:m('mkt_limit_down_prev'),
+      streak2:m('mkt_streak_2'),streak3:m('mkt_streak_3'),streakMax:m('mkt_streak_max'),streakTop:plain(row.mkt_streak_top).slice(0,40)||undefined,
+      prevUpCount:m('mkt_prev_up_count'),prevUpAvg:m('mkt_prev_up_avg'),prevUpUpPct:m('mkt_prev_up_up_pct')})}
+}
+
+/**
+ * The market at its last closed session on or before a date, about no one
+ * stock (protocol 6.12). null when the service sent no row for it.
+ */
+export function marketDayRow(rows,asOf){
+  const first=Array.isArray(rows)?rows[0]:undefined, date=dashed(first?.trade_date)
+  if(!date||date>asOf||!Number.isFinite(num(first.mkt_count)))return null
+  return {date,sessions:num(first.sessions),market:marketFigures(first)}
+}
+
 const maxIndices=10
 /**
  * The main indices (上证指数, 沪深300, …), each at its newest session on or
@@ -431,14 +458,7 @@ export function cloudEvidence(client) {
       // Whatever goes wrong with the indices, the context stands without them.
       const indices=await mainIndices({asOf},signal).catch(()=>[])
       return tag([{date,sessions:m('sessions'),
-        market:{count:m('mkt_count'),upPct:m('mkt_up_pct'),medianPct:m('mkt_median_pct_chg'),upBig:m('mkt_up_big'),downBig:m('mkt_down_big'),
-          upPct5:m('mkt_up_pct_5d'),ret5:m('mkt_ew_ret_5d'),ret20:m('mkt_ew_ret_20d'),vsMa20:m('mkt_ew_vs_ma20'),
-          median5:m('mkt_median_ret_5d'),median20:m('mkt_median_ret_20d'),
-          ...known({amount:m('mkt_amount'),amountAvg5:m('mkt_amount_avg_5d'),amountAvg20:m('mkt_amount_avg_20d'),
-            limitUp:m('mkt_limit_up'),limitDown:m('mkt_limit_down'),limitBroken:m('mkt_limit_broken'),
-            limitUpPrev:m('mkt_limit_up_prev'),limitDownPrev:m('mkt_limit_down_prev'),
-            streak2:m('mkt_streak_2'),streak3:m('mkt_streak_3'),streakMax:m('mkt_streak_max'),streakTop:plain(first.mkt_streak_top).slice(0,40)||undefined,
-            prevUpCount:m('mkt_prev_up_count'),prevUpAvg:m('mkt_prev_up_avg'),prevUpUpPct:m('mkt_prev_up_up_pct')})},
+        market:marketFigures(first),
         kind:first.board_kind==='concept'?'concept':'industry',asOf:dashed(first.board_as_of),
         // an industry too small to summarise is still named
         named:boards.length?undefined:plain(first.board)||undefined,

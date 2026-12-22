@@ -143,7 +143,7 @@ const pointLines=(item:TerminalProduct,part:'basis'|'risk',points:readonly Index
 export function reportMarkdown(run:TerminalRun,label:(role:string)=>string,outcome:(status:string)=>string):string|null{
   const report=run.report
   if(!report)return null
-  const lines=['# '+(run.symbol??'研究报告')+(run.asOf?' · 研究截至 '+run.asOf:'')+(horizonNote(run)?' · '+horizonNote(run):''),'']
+  const lines=['# '+(run.name?run.name+' '+run.symbol:run.symbol??'研究报告')+(run.asOf?' · 研究截至 '+run.asOf:'')+(horizonNote(run)?' · '+horizonNote(run):''),'']
   if(run.researchQuestion)lines.push('> '+run.researchQuestion.replace(/\n+/g,' '),'')
   const proposal=report.proposal
   if(proposal?.basis){

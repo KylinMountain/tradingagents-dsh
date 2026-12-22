@@ -1,6 +1,6 @@
 import type {ConversationPort} from './conversation'
 export type TerminalReceipt = Readonly<{runId:string; rootSessionId:string; messageId?:string; status?:string}>
-export type TerminalRunSummary = Readonly<{runId:string; rootSessionId?:string; symbol?:string; asOf?:string; status:string; code?:string}>
+export type TerminalRunSummary = Readonly<{runId:string; rootSessionId?:string; symbol?:string; name?:string; asOf?:string; status:string; code?:string; startedAt?:string; question?:string}>
 export type TerminalEvidence = Readonly<{id:string; summary:string}>
 /** How far ahead a study looks: the short term, or the medium and long term. */
 export type Horizon = 'short'|'long'

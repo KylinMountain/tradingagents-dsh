@@ -6,8 +6,8 @@ import { createWatchlist, watchActions } from './watchlist.mjs'
 import { mountConversationRoute } from './conversation.mjs'
 import { seatStream, seatStreamPath } from './seat-stream.mjs'
 import { dayOf, shiftDay, standardClose, validBaoSymbol } from './market-days.mjs'
-import { evidenceFor as routeEvidence } from './auto-evidence.mjs'
-import { boardMemberRows, boardRows, briefRows } from './cloud.mjs'
+import { evidenceFor as routeEvidence, marketFacts } from './auto-evidence.mjs'
+import { boardMemberRows, boardRows, briefRows, indexRows, marketDayRow } from './cloud.mjs'
 
 export const researchPath = '/api/tradingagents/research'
 export const stockResolverPath = researchPath+'/resolve'
@@ -443,7 +443,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
   // Owner's choice wins; then the operator's selectedAnalysts; then all seats.
   const chosenAnalysts=db=>analystIds.filter(id=>(validAnalysts(db.analysts)?db.analysts
     :validAnalysts(config.selectedAnalysts)?config.selectedAnalysts:defaultAnalysts).includes(id))
-  let briefCache, boardCache
+  let briefCache, boardCache, marketCache
   const memberCache=new Map()
   // Bull/bear rounds for the next study: owner's choice, then the operator's
   // debateRounds, then one round (two turns), the quicker default.
@@ -570,6 +570,31 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
       if(boardCache&&clock()-boardCache.at<300_000)return boardCache.view
       const view=boardRows(await cloud.get('/v1/boards',{end_date:shanghaiToday().replaceAll('-','')},signal,{optional:true}))
       boardCache={at:clock(),view}
+      return view
+    },
+    /**
+     * The market at its last closed session, for the strip above every page:
+     * the main indices and the market's own figures, both about no one stock,
+     * so neither spends a unit. Read at most every five minutes. Either half
+     * stands without the other (a service from before the market's own row
+     * gives the indices alone); null when the service has neither.
+     */
+    async market(signal){
+      if(!cloud?.configured?.())return null
+      if(marketCache&&clock()-marketCache.at<300_000)return marketCache.view
+      const today=shanghaiToday(), params={end_date:today.replaceAll('-','')}
+      const [listed,own]=await Promise.allSettled([
+        cloud.get('/v1/indices',params,signal,{optional:true,quiet:true}),
+        cloud.get('/v1/market',params,signal,{optional:true,quiet:true})])
+      // Nothing answered: the service is the problem, and the next read asks again.
+      if(listed.status==='rejected'&&own.status==='rejected'&&listed.reason?.code!=='CLOUD_NOT_OFFERED')throw listed.reason
+      const indices=listed.status==='fulfilled'?indexRows(listed.value,today).map(({name,date,close,pct})=>({name,date,close,...(Number.isFinite(pct)?{pct}:{})})):[]
+      const day=own.status==='fulfilled'?marketDayRow(own.value,today):null
+      const pick=(m,keys)=>Object.fromEntries(keys.filter(key=>Number.isFinite(m[key])).map(key=>[key,m[key]]))
+      const date=day?.date??indices.reduce((latest,x)=>x.date>latest?x.date:latest,'')
+      const view=date?{date,indices,
+        ...(day?{figures:pick(day.market,['upPct','medianPct','amount','limitUp','limitDown']),facts:marketFacts(day)}:{})}:null
+      marketCache={at:clock(),view}
       return view
     },
     async boardMembers(name,signal){
@@ -760,6 +785,22 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
   const dir=config.receiptDirectory
   const store=typeof dir==='string' && isAbsolute(dir) ? makeStore(dir) : undefined
   const ready=()=>store?.init()
+  // A stock's name beside its code wherever a study is shown, from the index
+  // questions are matched against; read at most once a minute.
+  let naming
+  const stockNamer=()=>{
+    if(naming&&clock()-naming.at<60_000)return naming.read
+    const read=stockIndex(config,data).catch(()=>[]).then(rows=>{
+      const names=new Map()
+      for(const row of rows){
+        const name=stockLabel(row?.name)
+        if(name&&typeof row.symbol==='string'&&!names.has(row.symbol))names.set(row.symbol,name)
+      }
+      return symbol=>names.has(symbol)?{name:names.get(symbol)}:{}
+    })
+    naming={at:clock(),read}
+    return read
+  }
   // A display chart may predate the requested research. Only its own
   // accepted date travels with it, and it never becomes analyst evidence.
   async function displayChart(input,evidence){
@@ -1350,7 +1391,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         since:row.timeline?.findLast(e=>e.kind==='role_claimed'&&e.taskId===seat.taskId)?.at,
         tools:await childTools(seat.childId),
       }:null
-      return {...receipt(row),live:working,coverage:object(row.coverage)?row.coverage:null,status:row.status==='failed'?'failed':uncertain?'reconciliation_needed':settled?'completed':tasks.some(task=>task.status==='in_progress')?'running':row.status==='completed'?'unavailable':row.status,
+      return {...receipt(row),...(await stockNamer())(row.symbol),live:working,coverage:object(row.coverage)?row.coverage:null,status:row.status==='failed'?'failed':uncertain?'reconciliation_needed':settled?'completed':tasks.some(task=>task.status==='in_progress')?'running':row.status==='completed'?'unavailable':row.status,
         tasks,stage:view?.stage,...(mode?{mode}:{}),...(row.run?.horizons?{horizons:row.run.horizons}:{}),nativePhase,outcome:settled?view.status:undefined,pendingRoles:view?.pendingRoles,evidence:row.run?.evidence??[],
         products,report,analysts,snapshotSha256:row.snapshotSha256,timeline:row.timeline??[],evidencePlan:row.run?{status:'authorized',version:row.evidenceVersion,items:row.run.evidence}:undefined,researchQuestion:subjectBound(row)?row.researchQuestion:undefined,chart:row.chart??null}
 
@@ -1367,10 +1408,16 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       if(row?.code===unreadableCode)return {...row,requestId}
       return row?.requestId===requestId?receipt(row):undefined
     },
+    // Every study, the newest first, each with the stock's name, when it was
+    // asked for and what was asked: a list of codes alone tells nobody which is
+    // which. The route serves it to the owner alone, who asked the questions.
     async list() {
       if(!store)return []
       await ready()
-      return (await store.all()).filter(Boolean).map(receipt)
+      const named=await stockNamer()
+      return (await store.all()).filter(Boolean).map(row=>row.code===unreadableCode?receipt(row):
+        {...receipt(row),...named(row.symbol),startedAt:historyTime(row),...(subjectBound(row)&&{researchQuestion:row.researchQuestion})})
+        .sort((a,b)=>(b.startedAt??'').localeCompare(a.startedAt??'')||b.runId.localeCompare(a.runId))
     },
     // Whether this Host has the run's coordinator loaded. A cold root does not
     // resume by itself, so only a loaded one can still be doing Team work.
@@ -1438,6 +1485,10 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud) {
         const params=new URL(req.url??dataPath,'http://localhost').searchParams
         if(params.size===1&&params.get('briefs')==='1'){
           try{return respond(res,200,{ok:true,briefs:await data.briefs(AbortSignal.timeout(20_000))})}
+          catch(error){return respond(res,503,{ok:false,code:/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'CLOUD_UNAVAILABLE'})}
+        }
+        if(params.size===1&&params.get('market')==='1'){
+          try{return respond(res,200,{ok:true,market:await data.market(AbortSignal.timeout(20_000))})}
           catch(error){return respond(res,503,{ok:false,code:/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'CLOUD_UNAVAILABLE'})}
         }
         // The boards of the day and one board's members: the service's statistics, as it sends them.

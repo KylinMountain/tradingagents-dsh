@@ -29,6 +29,7 @@ The build produces `bundle/lib/client.js`, the conversation and native Team pres
 - `npm test` from the repository root checks the domain, admission/deduplication, accepted role products and client boundaries.
 - Installed DSH Web 0.3.0-rc.2 was used in disposable, loopback-only profiles. The real sidebar and authenticated endpoint were exercised; a configured isolated run reached the native Risk Judge with a deterministic local test adapter. This does not test an external model, live market data or investment quality.
 - An empty row was exercised in a disposable DSH Web 0.3.0-rc.2 profile with no model credential: the conversation store, the watchlist and the data cache were created under `$DSH_HOME/data/tradingagents`, and a study was declined for want of a model. A study started from an empty row on a working model is covered by `npm test` only.
+- The market strip was looked at in the same disposable profile against a local data service from before protocol §6.12: the indices are that service's, and the line of the day's figures was drawn from made-up values.
 - A study by horizon was not run on a model here. `npm test` covers its flow, prompts and validation; the settings page was exercised in a disposable DSH Web 0.3.0-rc.2 profile, and the report page was looked at with an earlier study's receipt re-sorted by hand into horizons.
 - Desktop installation was not exercised. The legacy website, scheduler, and API were not changed. No model credential, evidence file, fixture provider, or local receipt record is distributed in the tarball.
 
@@ -353,6 +354,23 @@ study:
 The list is served on the data route to the owner only: `GET ?watchlist=1`,
 and `POST` with `{"action":"watch","symbol"|"query"}`,
 `{"action":"unwatch","symbol"}` or `{"action":"watch_check","symbol"}`.
+
+### The market strip
+
+Above every page but **设置** a strip states the market at its last closed
+session: each main index's change of the day (and its close when the panel is
+wide), then the share of stocks that rose, the median change, the turnover and
+the stocks that closed at their price limit. **展开** shows the indices as
+tiles and every fact the service states about the day; the panel remembers
+which way it was left. The strip is the same whatever stock is being read, so
+a report no longer carries the market of its own day as a block: that market
+is still among the study's evidence, under **本次用到的资料**.
+
+The host reads it from the data service's two whole-market endpoints
+(protocol §6.11 for the indices, §6.12 for the market's own figures), at most
+every five minutes. Neither names a stock, so the strip spends no unit. A
+service from before §6.12 gives the indices alone, and with no service
+configured there is no strip.
 
 ### Boards
 

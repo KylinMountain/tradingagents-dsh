@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {evidenceLabel,evidenceParts,evidenceShelf,marketDay,sentences} from '../../src/ui/report-view.ts'
+import {evidenceLabel,evidenceParts,evidenceShelf,sentences} from '../../src/ui/report-view.ts'
 // The items are built by the Host's own writers, so a change of wording there fails here.
 import {boardItems,indexItem,marketContextItem} from '../../src/host/auto-evidence.mjs'
 
@@ -57,24 +57,6 @@ test('the shelf groups a study\'s evidence by what it is about and leaves the no
     ['公告与新闻',['新闻 · 中油昆仑私募与五粮液基管拟新…']],
     ['其他',['memo-1']]])
   assert.deepEqual(evidenceShelf({}),[])
-})
-
-test('the day\'s market is the first facts of the market item and each index\'s close and change',()=>{
-  const day=marketDay({evidence:[daily,marketItem,indices]})!
-  assert.equal(day.date,'2026-11-20')
-  assert.equal(day.marketId,'mkt-2026-11-20')
-  assert.equal(day.indexId,'mkt-idx-2026-11-20')
-  assert.deepEqual(day.facts,['上涨 5.69%，涨跌中位数 -5.11%','涨幅不低于 9.8% 的 33 只、跌幅不低于 9.8% 的 179 只',
-    '两市成交额 14220 亿元，近 5 个交易日日均 14077 亿元、近 20 个交易日日均 16258 亿元',
-    '收盘涨停 30 只、跌停 68 只（前一交易日涨停 28 只、跌停 83 只），盘中触及涨停但收盘未封住的 14 只'])
-  assert.equal(day.more,evidenceParts(marketItem.summary).facts.length-4)
-  // An index at an older session is named without its date; one with no change of the day has no tone.
-  assert.deepEqual(day.indices,[{name:'上证指数',close:'3533.79',pct:'-1.23%',tone:'down'},{name:'创业板指',close:'2212.13',pct:'+0.50%',tone:'up'},
-    {name:'科创50',close:'980.10',pct:'+0.00%',tone:undefined},{name:'中证1000',close:'6100.00',pct:undefined,tone:undefined}])
-  // A study from before the indices has the market alone; one with neither has nothing to show.
-  assert.deepEqual(marketDay({evidence:[marketItem]})!.indices,[])
-  assert.equal(marketDay({evidence:[daily,fin]}),null)
-  assert.equal(marketDay({}),null)
 })
 
 test('a summary is shown a sentence to a line',()=>{

@@ -78,30 +78,6 @@ export function evidenceShelf(run:Pick<TerminalRun,'evidence'>):Shelf{
       .map(item=>({id:item.id,label:evidenceLabel(item)}))})).filter(group=>group.items.length)
 }
 
-export type IndexTile=Readonly<{name:string;close:string;pct?:string;tone?:'up'|'down'}>
-export type MarketDay=Readonly<{date?:string;marketId?:string;facts:readonly string[];more:number;indexId?:string;indices:readonly IndexTile[]}>
-const marketFactsShown=4
-/**
- * The market on the study's day, as the analysts were given it: the first
- * facts of the market item, and each index's close and change of the day.
- * Null when the study has neither item.
- */
-export function marketDay(run:Pick<TerminalRun,'evidence'>):MarketDay|null{
-  const evidence=run.evidence??[]
-  const indexItem=evidence.find(item=>item.id.startsWith('mkt-idx-'))
-  const market=evidence.find(item=>item.id.startsWith('mkt-')&&!item.id.startsWith('mkt-idx-'))
-  if(!market&&!indexItem)return null
-  const facts=market?evidenceParts(market.summary).facts:[]
-  const indices=indexItem?evidenceParts(indexItem.summary).facts.flatMap(fact=>{
-    const read=/^(.+?)(?:（\d{4}-\d{2}-\d{2}）)?收 ([\d.]+) 点(?:，当日 ([+-]?\d+(?:\.\d+)?%))?/.exec(fact)
-    if(!read)return []
-    const pct=read[3], value=pct?Number.parseFloat(pct):0
-    return [{name:read[1],close:read[2],pct,tone:value>0?'up' as const:value<0?'down' as const:undefined}]
-  }):[]
-  const date=/\d{4}-\d{2}-\d{2}$/.exec((market??indexItem)!.id)?.[0]
-  return {date,marketId:market?.id,facts:facts.slice(0,marketFactsShown),more:Math.max(0,facts.length-marketFactsShown),indexId:indexItem?.id,indices}
-}
-
 /** A summary as its sentences, one to a line, so a paragraph of figures can be read. */
 export function sentences(text:string):string[]{
   return text.split(/\n+/).flatMap(line=>{

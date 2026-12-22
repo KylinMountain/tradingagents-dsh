@@ -19,7 +19,7 @@ Name a stock in plain Chinese. A team of agents reads the evidence, argues both 
 
 ## What you get
 
-The plugin adds a **TradingAgents** entry to the DSH sidebar, with five pages: **研究**, **自选股**, **板块**, **今日资讯** and **历史研究**.
+The plugin adds a **TradingAgents** entry to the DSH sidebar, with five pages: **研究**, **自选股**, **板块**, **今日资讯** and **历史研究**. A strip above all of them shows the market at its last close: each main index's change, the share of stocks that rose, the turnover, and the stocks at their price limit. **展开** opens it into the indices' closes and the full account of the day.
 
 <table>
   <tr>

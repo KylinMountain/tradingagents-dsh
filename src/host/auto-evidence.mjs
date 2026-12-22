@@ -123,15 +123,10 @@ export function moneyflowItem(rows,source) {
 const has=(...values)=>values.every(Number.isFinite)
 const sessionsOf=row=>Number.isFinite(row.sessions)?row.sessions:20
 
-/**
- * What the whole market did up to the research session: how many rose, the
- * turnover, the stocks at their price limit and how the previous session's
- * limit-ups fared. Facts only: no label, no score. Each is stated when the
- * service sent its numbers, so a service from before one of them leaves it out.
- */
-export function marketContextItem(row,source) {
+/** The market item's facts, one to an entry, in the order they are stated. Empty when the service sent no market. */
+export function marketFacts(row) {
   const m=row?.market
-  if(!m||!has(m.count,m.upPct))return null
+  if(!m||!has(m.count,m.upPct))return []
   const n=sessionsOf(row)
   const yiOf=value=>fixed(value,0)+' 亿元'
   const facts=[
@@ -153,6 +148,18 @@ export function marketContextItem(row,source) {
       +(has(m.vsMa20)?'，收盘'+(m.vsMa20>=0?'高于':'低于')+' '+n+' 日均值 '+fixed(Math.abs(m.vsMa20))+'%':''),
     has(m.median5,m.median20)&&'个股涨跌中位数近 5 个交易日 '+pct(m.median5)+'、近 '+n+' 个交易日 '+pct(m.median20),
   ].filter(Boolean)
+  return facts
+}
+
+/**
+ * What the whole market did up to the research session: how many rose, the
+ * turnover, the stocks at their price limit and how the previous session's
+ * limit-ups fared. Facts only: no label, no score. Each is stated when the
+ * service sent its numbers, so a service from before one of them leaves it out.
+ */
+export function marketContextItem(row,source) {
+  const m=row?.market, facts=marketFacts(row)
+  if(!facts.length)return null
   return {id:'mkt-'+row.date,publishedOn:row.date,
     summary:'市场环境（'+row.date+'，沪深 '+m.count+' 只成交'+(source?'，'+source:'')+'）：'+facts.join('；')+'。'}
 }

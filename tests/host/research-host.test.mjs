@@ -83,7 +83,10 @@ test('one request reserves one native root, admits the prompt, preserves native 
   assert.equal(view.researchQuestion,request.question)
   assert.deepEqual(view.timeline.map(event=>event.kind),['reserved','chart_missing','native_root_ready','queued'])
   assert.ok(view.timeline.every(event=>new Date(event.at).toISOString()===event.at))
-  assert.ok(!(await service.list()).some(item=>'researchQuestion' in item))
+  // The owner's list says what each study was asked and when; a receipt handed back for a request does not.
+  const listed=await service.list()
+  assert.deepEqual(listed.map(item=>[item.runId,item.symbol,item.researchQuestion]),[[a.receipt.runId,request.symbol,request.question]])
+  assert.equal(new Date(listed[0].startedAt).toISOString(),listed[0].startedAt)
   assert.ok(!('researchQuestion' in await service.recover(request.requestId)))
   assert.ok(view.tasks.every(task=>!('description' in task)&&!('owner' in task)))
   assert.equal(order.length,7)
@@ -1259,6 +1262,58 @@ test('the data route serves the boards of the day and a board\'s members from th
   assert.equal((await get('?board=')).status,422)
   assert.equal((await get('?board='+'长'.repeat(41))).status,422)
   assert.equal((await get('?boards=1',{kind:'guest'})).status,403)
+})
+
+test('the market of the last session is read without naming a stock, and served to the owner',async t=>{
+  const {ctx,config}=await fixture(t)
+  let route, now=Date.parse('2026-12-21T12:00:00Z'), market, fails
+  const calls=[]
+  const cloud={configured:()=>true,status:()=>undefined,async get(path,params,signal,options){
+    calls.push([path,params,options])
+    if(fails)throw Object.assign(Error('x'),{code:fails})
+    if(path==='/v1/indices')return [{ts_code:'000001.SH',name:'上证指数',trade_date:'20261218',close:3533.79,pct_chg:-1.23,ret_5d:-2},
+      {ts_code:'399006.SZ',name:'创业板指',trade_date:'20261217',close:2212.13,pct_chg:null}]
+    if(path==='/v1/market')return market()
+    return []
+  }}
+  const data=createDataStore(config,undefined,{clock:()=>now,cloud})
+  // A service from before the market's own row: the indices alone, at the newest session among them.
+  market=()=>{throw Object.assign(Error('Not offered'),{code:'CLOUD_NOT_OFFERED'})}
+  assert.deepEqual(await data.market(),{date:'2026-12-18',indices:[
+    {name:'上证指数',date:'2026-12-18',close:3533.79,pct:-1.23},{name:'创业板指',date:'2026-12-17',close:2212.13}]})
+  // Both are about no one stock: asked for by date alone, as extras.
+  assert.deepEqual(calls.map(([path,params,options])=>[path,Object.keys(params),options]),
+    [['/v1/indices',['end_date'],{optional:true,quiet:true}],['/v1/market',['end_date'],{optional:true,quiet:true}]])
+  // Within five minutes nothing is asked again; after it, the market's own figures and facts come too.
+  await data.market()
+  assert.equal(calls.length,2)
+  now+=300_001
+  market=()=>[{trade_date:'20261218',sessions:20,mkt_count:5100,mkt_up_pct:5.69,mkt_median_pct_chg:-5.11,mkt_up_big:33,mkt_down_big:179,
+    mkt_amount:14220,mkt_amount_avg_5d:14077,mkt_amount_avg_20d:16258,mkt_limit_up:30,mkt_limit_down:68}]
+  const full=await data.market()
+  assert.deepEqual([full.date,full.indices.length,full.figures],['2026-12-18',2,{upPct:5.69,medianPct:-5.11,amount:14220,limitUp:30,limitDown:68}])
+  assert.deepEqual(full.facts.slice(0,3),['上涨 5.69%，涨跌中位数 -5.11%','涨幅不低于 9.8% 的 33 只、跌幅不低于 9.8% 的 179 只',
+    '两市成交额 14220 亿元，近 5 个交易日日均 14077 亿元、近 20 个交易日日均 16258 亿元'])
+  // When nothing answers, the failure is the caller's to show, and nothing is kept; with no service there is no market.
+  now+=300_001;fails='CLOUD_UNAVAILABLE'
+  await assert.rejects(data.market(),{code:'CLOUD_UNAVAILABLE'})
+  assert.equal(await createDataStore(config,undefined,{cloud:{configured:()=>false}}).market(),null)
+
+  // The route: the owner's alone, and the service's refusal is passed on with its code.
+  ctx.webServer={register(r){if(r.path.endsWith('/data'))route=r}}
+  mountResearchRoute(ctx,config,undefined,undefined,undefined,cloud)
+  async function get(query,principal={kind:'owner'}){
+    const req={method:'GET',url:'/api/tradingagents/data'+query,headers:{}}
+    const res={writeHead(status){this.status=status},end(str){this.body=JSON.parse(str)}}
+    await route.handler(req,res,principal&&{principal})
+    return res
+  }
+  const refused=await get('?market=1')
+  assert.deepEqual([refused.status,refused.body],[503,{ok:false,code:'CLOUD_UNAVAILABLE'}])
+  fails=undefined
+  const served=await get('?market=1')
+  assert.deepEqual([served.status,served.body.ok,served.body.market.date,served.body.market.figures.amount],[200,true,'2026-12-18',14220])
+  assert.equal((await get('?market=1',{kind:'guest'})).status,403)
 })
 
 test('the data route serves the watchlist to the owner and leaves other actions to the data store',async t=>{
