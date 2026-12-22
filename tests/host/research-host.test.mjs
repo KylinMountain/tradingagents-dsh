@@ -46,6 +46,24 @@ test('gates model and evidence before native side effects',async t=>{
   assert.equal((await service.start({...request,ownerId:'forged'})).code,'INVALID_INPUT')
   assert.deepEqual(order,[])
 })
+test('with no route pinned, a study follows the model DSH is set to when DSH can route to it',async t=>{
+  // The credential is reported missing throughout: without a pin its name is not known, and not needed.
+  const {ctx,config}=await fixture(t,{missingCredential:true})
+  const {allowedProvider,allowedModel,credentialRef,...unpinned}=config
+  const withCatalog=listModels=>createResearchService({...ctx,llm:{...ctx.llm,listModels}},unpinned)
+  const listed=async provider=>{assert.equal(provider,'local-fixed');return [{id:'other'},{id:'fixture'}]}
+  const started=await withCatalog(listed).start(request)
+  assert.equal(started.ok,true)
+  assert.equal(started.receipt.status,'queued')
+  const refused=async(service,id)=>assert.equal((await service.start({...request,requestId:id})).code,'AUTHORIZED_MODEL_UNAVAILABLE')
+  await refused(withCatalog(async()=>[{id:'other'}]),'test-research-0002')
+  await refused(withCatalog(async()=>{throw Error('catalog unreachable')}),'test-research-0003')
+  await refused(createResearchService({...ctx,llm:{listProviders:()=>[{id:'another'}],listModels:listed}},unpinned),'test-research-0004')
+  await refused(createResearchService({...ctx,agentDefaultModel:{currentSelection:()=>undefined},llm:{...ctx.llm,listModels:listed}},unpinned),'test-research-0005')
+  // Naming any one of the three is a pin: the rest must then hold, as before.
+  for(const partial of [{allowedProvider},{allowedModel},{credentialRef},{allowedProvider,allowedModel}])
+    await refused(createResearchService({...ctx,llm:{...ctx.llm,listModels:listed}},{...unpinned,...partial}),'test-research-0006')
+})
 test('one request reserves one native root, admits the prompt, preserves native dependencies',async t=>{
   const {service,order,ctx,config}=await fixture(t)
   const a=await service.start(request)

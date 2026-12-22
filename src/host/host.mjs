@@ -1,13 +1,23 @@
 import * as domain from '../../bundle/lib/run-products.mjs'
+import { mkdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { mountResearchRoute } from './research-host.mjs'
 import { barCache } from './bar-cache.mjs'
 import { autoEvidence } from './auto-evidence.mjs'
 import { cloudBarProvider, cloudClient, cloudEvidence, cloudUrl } from './cloud.mjs'
+import { withDefaults } from './defaults.mjs'
 
 export const name = 'tradingagents-terminal-host'
 export const inject = ['webServer','sessionController','agentTeams','agents','agentDefaultModel','llm','tools','subagents']
-export function apply(ctx,config) {
+export function apply(ctx,given) {
+  // A row with no receiptDirectory (a plugin just added from the plugin page)
+  // keeps its studies under DSH's home; an operator's row is used as written.
+  const {config,defaulted}=withDefaults(given)
+  if(defaulted.includes('workspaceRoot')){
+    // A session cannot open in a folder that is not there. If it cannot be
+    // made, the agents work where DSH puts a new session, as with no setting.
+    try{mkdirSync(config.workspaceRoot,{recursive:true,mode:0o700})}catch{delete config.workspaceRoot}
+  }
   // Daily bars are read on demand and cached next to the private data catalog.
   const base=config?.dataDirectory??(typeof config?.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)
     ?join(config.receiptDirectory,'data'):undefined)
