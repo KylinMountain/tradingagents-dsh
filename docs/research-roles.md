@@ -1,6 +1,6 @@
 # Native DSH trading research roles (synthetic only)
 
-The catalog records seven default analysts and eight subsequent research, proposal and risk roles from legacy main `63b25eda`. The coordinator is a new orchestration preset, not an extra legacy role. The scaffold does not implement production evidence retrieval, market orders, scheduling or custom agent/session loops.
+The catalog records seven default analysts and eight subsequent research, proposal and risk roles from legacy main `63b25eda`. The one analyst of a study organised by horizon (`desk_analyst`) is new here and has no legacy counterpart; every study is opened with it, in any flow, and it alone of the analysts has a preset. Its preset is also the only one that may call `ta_evidence`, with which it reads the study's evidence on demand (see `docs/setup.md`). The seven analysts by desk remain in the catalog so that studies admitted with them are still read and shown as they ran; no new study uses them. The coordinator is a new orchestration preset, not an extra legacy role. The scaffold does not implement production evidence retrieval, market orders, scheduling or custom agent/session loops.
 
 ## Compose, do not simulate delegation
 

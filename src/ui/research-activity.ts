@@ -1,4 +1,5 @@
-import type {TerminalProduct,TerminalRun} from './terminal-model'
+import type {Horizon,TerminalClaim,TerminalProduct,TerminalRun} from './terminal-model'
+import {horizonIds} from './terminal-model.ts'
 
 export type ActivityLine = Readonly<{
   id:string; at?:string; text:string; excerpt?:string; live?:boolean;
@@ -7,6 +8,35 @@ export type ActivityLine = Readonly<{
 
 const kindNames:Record<string,string>={market:'日线行情',valuation:'估值',moneyflow:'资金流向',context:'市场与板块',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
 export const stanceNames:Record<string,string>={bullish:'偏多',neutral:'中性',bearish:'偏空'}
+export const horizonNames:Record<Horizon,string>={short:'短期',long:'中长期'}
+/** What a study's horizons are called when it looks at only one; nothing when it looks at both or has none. */
+export const horizonNote=(run:{horizons?:readonly Horizon[]})=>run.horizons?.length===1?'只看'+horizonNames[run.horizons[0]]:''
+type Indexed<T>=Readonly<{index:number}&T>
+/**
+ * A view's points, horizon by horizon. `index` is the point's place in the
+ * flat list, which is how the figure check names it. A view from before
+ * horizons is one group with no horizon.
+ */
+export function pointGroups(item:TerminalProduct):{horizon?:Horizon;basis:Indexed<{text:string}>[];risks:Indexed<{text:string}>[]}[]{
+  if(!item.basis)return []
+  const numbered=(texts:readonly string[],from=0)=>texts.map((text,i)=>({text,index:from+i}))
+  if(!item.views?.length)return [{basis:numbered(item.basis),risks:numbered(item.risks??[])}]
+  let basis=0,risks=0
+  return item.views.map(view=>{
+    const group={horizon:view.horizon,basis:numbered(view.basis,basis),risks:numbered(view.risks,risks)}
+    basis+=view.basis.length;risks+=view.risks.length
+    return group
+  })
+}
+/** The analyst's reading of a study by horizon: the facts the report sets out under each horizon. */
+export const horizonFacts=(run:TerminalRun)=>run.products?.find(product=>product.role==='desk_analyst'&&product.claims?.some(claim=>claim.horizon))
+/** A seat's claims, horizon by horizon in the horizons' order, then any that name none. `index` is the claim's place as written. */
+export function claimGroups(item:TerminalProduct):{horizon?:Horizon;claims:Indexed<{claim:TerminalClaim}>[]}[]{
+  const all=(item.claims??[]).map((claim,index)=>({claim,index}))
+  if(!all.some(row=>row.claim.horizon))return all.length?[{claims:all}]:[]
+  return [...horizonIds.map(horizon=>({horizon,claims:all.filter(row=>row.claim.horizon===horizon)})),
+    {claims:all.filter(row=>!row.claim.horizon)}].filter(group=>group.claims.length)
+}
 export const disclaimer='仅为研究参考，不构成投资建议。'
 const cloudNotes:Record<string,string>={
   CLOUD_QUOTA_EXHAUSTED:'今天的数据额度用完了，部分资料没取到',
@@ -22,7 +52,14 @@ export function missingKinds(run:TerminalRun){
   return Object.entries(run.coverage??{}).filter(([,state])=>state==='missing').map(([kind])=>kindName(kind))
 }
 const stageNames:Record<string,string>={analyst:'资料分析',research:'多空辩论',trader:'形成观点',risk:'复核裁决'}
-const toolNames:Record<string,string>={team_task_get:'查看任务',team_task_list:'查看任务列表',ta_research_step:'派出下一位分析师'}
+const toolNames:Record<string,string>={team_task_get:'查看任务',team_task_list:'查看任务列表',ta_research_step:'派出下一位分析师',ta_evidence:'取资料'}
+// The kinds of evidence a seat reads on demand, as the Host names them.
+const shelfNames:Record<string,string>={bars:'逐日行情',flow:'资金流向',mkt:'市场环境与指数',brd:'所属板块',fin:'财务业绩',notice:'公司公告',news:'新闻'}
+export const shelfName=(kind:string)=>Object.hasOwn(shelfNames,kind)?shelfNames[kind]:kind
+// An item of prices, money flow or the market covers a stretch of sessions, so counting those items
+// says nothing; the other kinds are a board, a reporting period, an announcement or a news item each.
+const shelfUnits:Record<string,string>={brd:'个',fin:'期',notice:'条',news:'条'}
+const readCount=(kind:string,count:number)=>Object.hasOwn(shelfUnits,kind)?' '+count+' '+shelfUnits[kind]:Object.hasOwn(shelfNames,kind)?'':' '+count+' 条'
 export const toolLabel=(name:string)=>Object.hasOwn(toolNames,name)?toolNames[name]+' · '+name:name
 
 function stageText(stage:string|undefined,round:number|undefined){
@@ -56,6 +93,8 @@ export function activityLines(run:TerminalRun,label:(role:string)=>string,now=Da
       case 'evidence_collected':text='取'+kindName(e.category??'')+'：'+(e.outcome==='ok'?(e.count??0)+' 条'+(e.source?'（'+e.source+'）':'')
         :e.outcome==='none'?'这段时间没有':'来源暂时取不到，研究照常进行');break
       case 'cloud_error':text=cloudNote(e.code);break
+      case 'evidence_read':text=who+' 取用'+shelfName(e.category??'')+readCount(e.category??'',e.count??0);break
+      case 'evidence_unread':text=who+' 没有另取资料，后面各席改读全部资料';break
       case 'native_root_ready':text='研究团队就绪';break
       case 'queued':text='排队等待开始';break
       case 'stage_claimed':text='开始'+stageText(e.stage,e.round);break
@@ -101,27 +140,33 @@ const flagged=(item:TerminalProduct,part:Part,index?:number)=>{
   const missed=unverifiedIn(item,part,index), uncited=uncitedIn(item,part,index)
   return (missed.length?' ⚠ '+unverifiedNote(missed):'')+(uncited.length?'（'+uncitedNote(uncited)+'）':'')
 }
-const claimLines=(item:TerminalProduct)=>item.claims?.length?[...item.claims.map((claim,i)=>
-  '- '+claim.text+'（'+claim.evidenceIds.join('、')+'）'+flagged(item,'claim',i)),'']:[]
+const claimLines=(item:TerminalProduct)=>claimGroups(item).flatMap(group=>[...(group.horizon?['**'+horizonNames[group.horizon]+'**','']:[]),
+  ...group.claims.map(({claim,index})=>'- '+claim.text+'（'+claim.evidenceIds.join('、')+'）'+flagged(item,'claim',index)),''])
 const checkLines=(item:TerminalProduct)=>{
   const line=auditLine(item), inText=[...unverifiedIn(item,'text'),...uncitedIn(item,'text')]
   return line?[line+(inText.length?'（正文：'+inText.join('、')+'）':'')+'。','']:[]
 }
-const pointLines=(item:TerminalProduct,part:'basis'|'risk',points:readonly string[])=>points.map((text,i)=>'- '+text+flagged(item,part,i))
+const pointLines=(item:TerminalProduct,part:'basis'|'risk',points:readonly Indexed<{text:string}>[])=>points.map(({text,index})=>'- '+text+flagged(item,part,index))
 
 /** The finished report as Markdown, for copying or saving. */
 export function reportMarkdown(run:TerminalRun,label:(role:string)=>string,outcome:(status:string)=>string):string|null{
   const report=run.report
   if(!report)return null
-  const lines=['# '+(run.symbol??'研究报告')+(run.asOf?' · 研究截至 '+run.asOf:''),'']
+  const lines=['# '+(run.name?run.name+' '+run.symbol:run.symbol??'研究报告')+(run.asOf?' · 研究截至 '+run.asOf:'')+(horizonNote(run)?' · '+horizonNote(run):''),'']
   if(run.researchQuestion)lines.push('> '+run.researchQuestion.replace(/\n+/g,' '),'')
   const proposal=report.proposal
   if(proposal?.basis){
     // Without a stance the study concluded no direction.
     const stated=proposal.stance
     lines.push(stated?'## 研究结论：'+stanceNames[stated]:'## 研究小结','',proposal.text,'')
-    if(proposal.basis.length)lines.push(stated?'**主要依据**':'**有利的论据**','',...pointLines(proposal,'basis',proposal.basis),'')
-    if(proposal.risks?.length)lines.push(stated?'**风险点**':'**不利的论据和风险**','',...pointLines(proposal,'risk',proposal.risks),'')
+    const facts=horizonFacts(run)
+    for(const group of pointGroups(proposal)){
+      if(group.horizon)lines.push('### '+horizonNames[group.horizon],'')
+      const shown=group.horizon&&facts?claimGroups(facts).find(found=>found.horizon===group.horizon):undefined
+      if(shown)lines.push('**资料显示**','',...shown.claims.map(({claim,index})=>'- '+claim.text+'（'+claim.evidenceIds.join('、')+'）'+flagged(facts!,'claim',index)),'')
+      if(group.basis.length)lines.push(stated?'**主要依据**':'**有利的论据**','',...pointLines(proposal,'basis',group.basis),'')
+      if(group.risks.length)lines.push(stated?'**风险点**':'**不利的论据和风险**','',...pointLines(proposal,'risk',group.risks),'')
+    }
     lines.push(...checkLines(proposal))
   }
   const {synthesis,risk}=report
@@ -144,7 +189,7 @@ const teamAfterAnalysts:Record<string,readonly string[]>={
   standard:['bull_researcher','bear_researcher','research_manager','reviewer'],
   quick:['research_manager'],
 }
-const seatTitles:Record<string,string>={bull_researcher:'多头研究员',bear_researcher:'空头研究员',research_manager:'研究总监',trader:'交易员',risk_judge:'风控',reviewer:'复核'}
+const seatTitles:Record<string,string>={desk_analyst:'分析师',bull_researcher:'多头研究员',bear_researcher:'空头研究员',research_manager:'研究总监',trader:'交易员',risk_judge:'风控',reviewer:'复核'}
 /** What a study's mode is called, and what a quick one went without. */
 export const modeNames:Record<string,string>={quick:'快速',standard:'标准',full:'完整'}
 export const quickNote='快速研究：只有研究总监一席读证据并给出观点，没有分析师、多空辩论和复核。'
@@ -216,7 +261,8 @@ export function teamFlow(run:TerminalRun,label:(role:string)=>string):TeamFlow{
     const id=analystRole(seat.role)?'analysts':seat.role==='bull_researcher'||seat.role==='bear_researcher'?'debate':seat.role
     const last=columns.at(-1)
     if(last?.id===id)last.nodes.push(node(seat))
-    else columns.push({id,title:columnTitles[id]??seat.label,nodes:[node(seat)]})
+    // The one analyst of a study by horizon is not a team.
+    else columns.push({id,title:seat.role==='desk_analyst'?'资料分析':columnTitles[id]??seat.label,nodes:[node(seat)]})
   }
   const edges:FlowEdge[]=[]
   columns.forEach((column,i)=>{

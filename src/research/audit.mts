@@ -12,7 +12,7 @@
  * Not checked: bare counts ("近 5 日", "3 个季度"), dates, stock codes, and
  * the direction of a change stated in words ("下降 5%" against "+5.00%").
  */
-export type Claim = Readonly<{ text: string; evidenceIds: readonly string[] }>
+export type Claim = Readonly<{ text: string; evidenceIds: readonly string[]; horizon?: 'short' | 'long' }>
 /** `elsewhere`: up to three evidence items of the run that state the figure and that the part does not cite. */
 export type AuditFinding = Readonly<{ part: 'text' | 'claim' | 'basis' | 'risk'; index?: number; figure: string; elsewhere?: readonly string[] }>
 export type ProductAudit = Readonly<{ figures: number; unverified: readonly AuditFinding[] }>
@@ -51,7 +51,9 @@ export function figuresIn(text: string, evidenceIds: readonly string[] = []): Fi
 
 function numbersIn(text: string): number[] {
   const values: number[] = []
-  for (const match of String(text).replace(indexNames, ' ').matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
+  // A date in the evidence is not a figure it states: the day of the month would pass for any small whole number.
+  // Only a date written out in full is taken for one, so a price before a fall ("1448.5 -0.40%") is left alone.
+  for (const match of String(text).replace(/(?<![\d.])(?:19|20)\d{2}-\d{2}-\d{2}(?![\d.])/g, ' ').replace(indexNames, ' ').matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
     const value = Number(match[0].replaceAll(',', ''))
     if (Number.isFinite(value)) values.push(value)
   }

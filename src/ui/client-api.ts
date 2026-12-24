@@ -1,7 +1,8 @@
 import {parseTranscript, parseTurn} from './conversation.ts'
 import {readReplyStream} from './reply-stream.ts'
 import {readSeatStream} from './seat-stream.ts'
-import type { TerminalHost, TerminalSubject, TerminalReceipt, TerminalRun, TerminalProduct, TerminalChart, ChartBar, TerminalClaim, TerminalAudit, TerminalFinding } from './terminal-model'
+import type { TerminalHost, TerminalSubject, TerminalReceipt, TerminalRun, TerminalProduct, TerminalChart, ChartBar, TerminalClaim, TerminalAudit, TerminalFinding, TerminalView, Horizon } from './terminal-model'
+import { horizonIds } from './terminal-model.ts'
 
 const conversationEndpoint = '/api/tradingagents/conversation'
 const endpoint = '/api/tradingagents/research'
@@ -32,6 +33,12 @@ type Submission = {symbol:string;asOf:string;question:string;requestId:string}
 const nonempty=(value:unknown):value is string=>typeof value==='string'&&value.length>0&&value.length<=250
 const object=(value:unknown):Record<string,unknown>|null=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:null
 const stringValue=(value:unknown)=>typeof value==='string'?value:undefined
+/** The stock's name, when the Host knows one that says more than the code. */
+const stockName=(row:Record<string,unknown>)=>{
+  // The exchange pads a short name with spaces (五 粮 液); nobody writes it so.
+  const name=typeof row.name==='string'?row.name.replace(/(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fffA-Za-zＡ-Ｚ])/g,'').trim().slice(0,20):''
+  return name&&name!==row.symbol?{name}:{}
+}
 const strings=(value:unknown):string[]=>Array.isArray(value)?value.filter((item):item is string=>typeof item==='string'):[]
 const isoDay=(value:unknown):value is string=>{
   if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false
@@ -62,6 +69,7 @@ function readRunChart(raw:unknown,symbol:unknown,asOf:unknown):TerminalChart|nul
   const snapshotDate=object(raw)?.asOf
   return isoDay(asOf)&&isoDay(snapshotDate)&&snapshotDate<=asOf?parseChart(raw,symbol,snapshotDate):null
 }
+const horizon=(value:unknown):value is Horizon=>horizonIds.includes(value as Horizon)
 function parseRun(raw: unknown, runId:string):TerminalRun{
   const v=object(raw)
   if(!v||v.runId!==runId||typeof v.status!=='string')throw Error('DSH 返回的研究信息对不上，请稍后再试。')
@@ -85,12 +93,21 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
     const stance=['bullish','neutral','bearish'].includes(row.stance as string)?row.stance as TerminalProduct['stance']:undefined
     // A study that concludes no direction has the points without a stance; a stance that is not one of the three voids them.
     const whole=stance||row.stance===undefined
-    const basis=whole&&points(row.basis), risks=whole&&points(row.risks)
+    // By horizon the points come under their horizon, each horizon once and none empty; the flat lists are those in order.
+    const side=(value:unknown)=>Array.isArray(value)&&value.length<=6&&
+      value.every((item):item is string=>typeof item==='string'&&!!item.trim()&&item.length<=512)?value:undefined
+    const viewRows=whole&&Array.isArray(row.views)&&row.views.length>=1&&row.views.length<=horizonIds.length?row.views.map(item=>{
+      const view=object(item), basis=side(view?.basis), risks=side(view?.risks)
+      return view&&horizon(view.horizon)&&basis&&risks&&basis.length+risks.length>0?{horizon:view.horizon,basis,risks}:null
+    }):undefined
+    const views=viewRows?.every((view):view is TerminalView=>!!view)&&new Set(viewRows.map(view=>view!.horizon)).size===viewRows.length?viewRows:undefined
+    const basis=views?views.flatMap(view=>view.basis):whole&&points(row.basis), risks=views?views.flatMap(view=>view.risks):whole&&points(row.risks)
     // Claims are shown only when every one is whole and cites evidence of this run.
-    const claimRows=Array.isArray(row.claims)&&row.claims.length>=1&&row.claims.length<=8?row.claims.map(item=>{
+    const claimRows=Array.isArray(row.claims)&&row.claims.length>=1&&row.claims.length<=12?row.claims.map(item=>{
       const claim=object(item), ids=strings(claim?.evidenceIds)
       return claim&&typeof claim.text==='string'&&!!claim.text.trim()&&claim.text.length<=512&&ids.length>=1&&ids.length<=4&&
-        ids.every(id=>exactEvidenceIds.has(id))?{text:claim.text,evidenceIds:ids}:null
+        ids.every(id=>exactEvidenceIds.has(id))&&(claim.horizon===undefined||horizon(claim.horizon))
+        ?{text:claim.text,evidenceIds:ids,...(horizon(claim.horizon)?{horizon:claim.horizon}:{})}:null
     }):undefined
     const claims=claimRows?.every((claim):claim is TerminalClaim=>!!claim)?claimRows:undefined
     const check=object(row.audit)
@@ -106,7 +123,7 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
       findings?.every((f):f is TerminalFinding=>!!f)?{figures:check.figures as number,unverified:findings}:undefined
     return [{stage:row.stage as TerminalProduct['stage'],title:row.title,text:row.text,id:stringValue(row.id),taskId:stringValue(row.taskId),
       evidenceIds:[...new Set(references)],limitations,role:stringValue(row.role),revision:revisionValue(row.revision),
-      ...(basis&&risks?{...(stance?{stance}:{}),basis,risks}:{}),...(claims?{claims}:{}),...(audit?{audit}:{})}]
+      ...(basis&&risks?{...(stance?{stance}:{}),basis,risks,...(views?{views}:{})}:{}),...(claims?{claims}:{}),...(audit?{audit}:{})}]
   }
   const products=Array.isArray(v.products)?v.products.flatMap(published):[]
   const rawReport=object(v.report)
@@ -162,8 +179,9 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
   const phaseTask=rawPhase&&tasks.find(task=>task.id===rawPhase.taskId&&task.status===rawPhase.status&&task.revision===rawPhase.revision)
   const nativePhase=phaseTask&&typeof rawPhase?.stage==='string'&&rawPhase.stage===v.stage?
     {stage:rawPhase.stage,taskId:phaseTask.id,status:phaseTask.status,revision:phaseTask.revision}:undefined
-  return {runId,rootSessionId:stringValue(v.rootSessionId),symbol:stringValue(v.symbol),asOf:isoDay(v.asOf)?v.asOf:undefined,status:v.status,code:stringValue(v.code),outcome:stringValue(v.outcome),stage:stringValue(v.stage)??'unknown',
+  return {runId,rootSessionId:stringValue(v.rootSessionId),symbol:stringValue(v.symbol),...stockName(v),asOf:isoDay(v.asOf)?v.asOf:undefined,status:v.status,code:stringValue(v.code),outcome:stringValue(v.outcome),stage:stringValue(v.stage)??'unknown',
     evidenceVersion:stringValue(v.evidenceVersion),pendingRoles:strings(v.pendingRoles),evidence,products,tasks,nativePhase,mode,
+    ...(Array.isArray(v.horizons)&&v.horizons.length>0&&v.horizons.every(horizon)?{horizons:horizonIds.filter(id=>(v.horizons as unknown[]).includes(id))}:{}),
     report, analysts, timeline, live, coverage, researchQuestion:stringValue(v.researchQuestion),chart:readRunChart(v.chart,v.symbol,v.asOf),
   }
 }
@@ -232,8 +250,10 @@ export function createTerminalHost(
       return v.runs.flatMap(item=>{
         const row=object(item)
         if(!row||!nonempty(row.runId))return []
-        return [{runId:row.runId,rootSessionId:nonempty(row.rootSessionId)?row.rootSessionId:undefined,symbol:stringValue(row.symbol),asOf:stringValue(row.asOf),status:stringValue(row.status)??'unavailable',
-          ...(typeof row.code==='string'&&{code:row.code})}]
+        return [{runId:row.runId,rootSessionId:nonempty(row.rootSessionId)?row.rootSessionId:undefined,symbol:stringValue(row.symbol),...stockName(row),asOf:stringValue(row.asOf),status:stringValue(row.status)??'unavailable',
+          ...(typeof row.code==='string'&&{code:row.code}),
+          ...(typeof row.startedAt==='string'&&Number.isFinite(Date.parse(row.startedAt))&&{startedAt:row.startedAt}),
+          ...(nonempty(row.researchQuestion)&&{question:row.researchQuestion.slice(0,200)})}]
       })
     },
     async recover(requestId:string){

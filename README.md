@@ -19,7 +19,7 @@ Name a stock in plain Chinese. A team of agents reads the evidence, argues both 
 
 ## What you get
 
-The plugin adds a **TradingAgents** entry to the DSH sidebar, with five pages: **研究**, **自选股**, **板块**, **今日资讯** and **历史研究**.
+The plugin adds a **TradingAgents** entry to the DSH sidebar, with five pages: **研究**, **自选股**, **板块**, **今日资讯** and **历史研究**. A strip above all of them shows the market at its last close: each main index's change, the share of stocks that rose, the turnover, and the stocks at their price limit. **展开** opens it into the indices' closes and the full account of the day.
 
 <table>
   <tr>
@@ -43,16 +43,17 @@ The plugin adds a **TradingAgents** entry to the DSH sidebar, with five pages: *
 ### Ask, and a team studies the stock
 
 - **Plain language.** “分析一下贵州茅台，重点看现金流”. A name or a code both work, and so does a date: “截至 2026-12-18”.
-- **A team you can watch.** Up to seven analysts (market, news, fundamentals, money flow, volume and price by default; sentiment and macro in **设置**), a researcher for each side, a research director and an independent reviewer. Each is its own DSH agent. The team graph shows who is working, a line of what the current seat is writing, and who has handed off to whom.
+- **A small team you can watch.** One analyst who reads the evidence the question needs, a researcher for each side, a research director and an independent reviewer. Each is its own DSH agent. The team graph shows who is working, a line of what the current seat is writing, and who has handed off to whom.
+- **Short term and long term, kept apart.** A stock can look one way over the coming weeks and another over the coming years, and the two rest on different evidence: price, volume, money flow and news for one; results, valuation and the industry for the other. A study sets out both. Ask “短线怎么看” or “长期拿着行不行” for one of them, or choose in **设置**.
 - **As deep as you need.** **标准** (the default) runs the whole team. **快速** is the research director alone: one model call, no review, and the report says so.
 - **Follow-up questions.** Ask about a finished study in the same conversation. Ask whether to buy, and it lays out both sides again and leaves the call to you.
 
 ### A report that shows its work
 
-- **Both sides, side by side.** A summary of what the evidence establishes, then 有利的论据 next to 不利的论据和风险, then the reviewer's verdict.
+- **Both sides, at each horizon.** A summary of what the evidence establishes, then for 短期 and for 中长期 in turn what the evidence shows, with 有利的论据 next to 不利的论据和风险, then the reviewer's verdict.
 - **Every claim cites its evidence.** Open any seat to read its report and the evidence under each claim. **本次用到的资料** lists everything the study read.
 - **Figures are checked.** The plugin compares each number in a report with the evidence cited for it and marks the ones it cannot find, in place.
-- **Missing data is named, not guessed.** If a kind of evidence could not be fetched (company announcements, say), the study says so and the analysts are told.
+- **Missing data is named, not guessed.** If a kind of evidence could not be fetched (company announcements, say), the study says so and every seat is told.
 - **Pinned.** A study fixes its evidence when it starts. Later data never rewrites a finished report; **历史研究** reopens any of them. Copy a report or download it as Markdown.
 
 ### Around the study
@@ -73,11 +74,11 @@ A study sums up evidence. It calls no stock bullish or bearish, forecasts no pri
 
 1. **You ask** in the TradingAgents panel. A conversation agent decides whether you want a new study or an answer about an earlier one, and queues new studies.
 2. **Evidence is fetched once** from TradingAgents Cloud when the study starts: daily bars, valuation, money flow, reported results, announcements and news, what the whole market did that day, and how the stock stands inside each concept board it belongs to.
-3. **The plugin runs the team.** In a standard study the analysts work at the same time, then the researcher for each side (one round by default, two in **设置**), then the research director, then the reviewer. Each seat is a fresh DSH child agent that sees only the evidence and the earlier results it may use, and works on DSH's own Team board, so every step is a task you can inspect.
+3. **The plugin runs the team.** In a standard study one analyst starts with the price, the valuation and the newest results, reads the rest of the evidence as the question needs it (a short-term question has no use for three years of results), and sets out the facts horizon by horizon. Later seats work from what the analyst read. The researchers for and against then write at the same time, neither seeing the other (one round by default, two in **设置**), then the research director, then the reviewer. Each seat is a fresh DSH child agent that sees only the evidence and the earlier results it may use, and works on DSH's own Team board, so every step is a task you can inspect.
 4. **Nothing counts until it is checked.** A seat must return its report together with the claims it rests on, each citing real evidence. A seat that returns nothing usable is asked once more in a fresh agent; after that the study stops instead of inventing a result. The reviewer can pass the summary, send it back once, or reject it.
 5. **The report** appears when the summary and its review have both been accepted, and is stored as a receipt on your computer.
 
-Your DSH model does the thinking. The plugin uses the model DSH is already set to and adds no model settings or keys of its own. A standard study with five analysts and one debate round takes nine model calls.
+Your DSH model does the thinking. The plugin uses the model DSH is already set to and adds no model settings or keys of its own. A standard study with one debate round takes five model calls.
 
 ## Install
 

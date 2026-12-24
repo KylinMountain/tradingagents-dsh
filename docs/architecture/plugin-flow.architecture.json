@@ -101,7 +101,7 @@
       "id": "seats",
       "type": "backend",
       "label": "Research seats",
-      "sublabel": "analysts · debate · director · review",
+      "sublabel": "analyst · debate · director · review",
       "tag": "one child each",
       "pos": [
         810,

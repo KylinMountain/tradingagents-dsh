@@ -104,15 +104,26 @@ export const terminalCss = `
   .stance[data-hero] .stance-pill{font-size:18px;padding:4px 18px}
   .stance-summary{font-size:15px;line-height:1.7;margin-bottom:14px;display:grid;gap:7px;overflow-wrap:anywhere}
   .stance-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px 26px}
+  .horizon+.horizon{margin-top:18px}.horizon-head{margin:0 0 8px;font-size:15px;font-weight:600}.horizon-facts{margin-bottom:12px}.horizon-facts .claims{margin-top:6px}
+  .publication>.horizon-head{margin:12px 0 0}
   .stance-grid>div{border-top:2px solid var(--line);padding-top:8px}
   .stance ul{margin:6px 0;padding-left:18px;overflow-wrap:anywhere}.stance li+li{margin-top:6px}
-  .market-day{margin-block:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
-  .market-day-head{display:flex;align-items:baseline;gap:8px}
-  .index-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px;margin-top:8px}
-  .index-tiles button{display:grid;gap:1px;text-align:left;padding:7px 10px;border-radius:9px;background:var(--paper);font-variant-numeric:tabular-nums}
-  .index-tiles button:hover{transform:translateY(-1px);box-shadow:0 3px 10px color-mix(in srgb,var(--ink) 9%,transparent)}
+  .market-bar{padding:7px clamp(14px,2.4vw,30px) 8px;background:var(--surface);border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;container-type:inline-size}
+  .market-bar-row{display:flex;align-items:center;gap:14px;min-width:0;min-height:24px}
+  .market-bar-when{display:flex;align-items:baseline;gap:6px;margin:0;flex:none}.market-bar-when time{font-size:12px;color:var(--muted)}
+  .index-strip{display:flex;gap:4px 16px;list-style:none;margin:0;padding:0;flex:1;min-width:0;overflow:hidden;flex-wrap:wrap;max-height:22px}
+  .index-strip li{display:flex;align-items:baseline;gap:5px;flex:none;font-size:12px;white-space:nowrap;line-height:22px}
+  .index-strip span{color:var(--muted)}.index-strip b{font-weight:520}.index-strip i{font-style:normal;font-weight:600}
+  :is(.index-strip,.index-tiles) [data-tone=up] :is(b,i,strong,span:last-child),.market-line [data-tone=up] dd{color:var(--up)}
+  :is(.index-strip,.index-tiles) [data-tone=down] :is(b,i,strong,span:last-child),.market-line [data-tone=down] dd{color:var(--down)}
+  .index-strip li>span:first-child{color:var(--muted)}
+  @container (max-width:1320px){.index-strip b{display:none}}
+  .market-bar .link-button{flex:none;margin-left:auto}
+  .market-line{display:flex;flex-wrap:wrap;gap:2px 18px;margin:3px 0 0;font-size:12px;color:var(--muted)}
+  .market-line div{display:flex;align-items:baseline;gap:5px}.market-line :is(dt,dd){margin:0}.market-line dd{color:var(--ink);font-weight:560}
+  .index-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:6px;list-style:none;margin:6px 0 0;padding:0}
+  .index-tiles li{display:grid;gap:1px;padding:7px 10px;border:1px solid var(--line);border-radius:9px;background:var(--paper)}
   .index-tiles strong{font-size:15px;font-weight:600}.index-tiles span{font-size:12px;color:var(--muted)}
-  .index-tiles [data-tone=up] :is(strong,span){color:var(--up)}.index-tiles [data-tone=down] :is(strong,span){color:var(--down)}
   .market-facts{list-style:none;margin:10px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:6px 22px;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
   .market-facts li{padding-left:10px;border-left:2px solid var(--line)}
   .sources{margin-top:14px;font-size:12px;color:var(--muted)}.sources summary{cursor:pointer}
@@ -138,8 +149,8 @@ export const terminalCss = `
   .relay-handoff i{width:22px;height:2px;background:currentColor;position:relative;border-radius:2px}
   .relay-handoff i::after{content:"";position:absolute;right:-1px;top:-3px;border:4px solid transparent;border-left-color:currentColor;border-right:0}
   .finished{animation:ta-rise .5s ease-out}
-  .finished>:is(.stance,.market-day,.publication,.sources){animation:ta-rise .45s ease-out both}
-  .finished>.market-day{animation-delay:.08s}.finished>.publication{animation-delay:.16s}.finished>.sources{animation-delay:.24s}
+  .finished>:is(.stance,.publication,.sources){animation:ta-rise .45s ease-out both}
+  .finished>.publication{animation-delay:.1s}.finished>.sources{animation-delay:.2s}
   .finished[data-arrived] .stance[data-hero]{animation:ta-rise .45s ease-out both,ta-arrive 2.2s ease-out .3s}
   .activity-head{display:flex;align-items:center;gap:8px}
   .link-button{border:0;background:transparent;color:var(--accent);padding:0 2px;font-size:12px;margin-left:auto}
@@ -213,7 +224,14 @@ export const terminalCss = `
   .brief-card{border-bottom:1px solid var(--line);padding:12px 2px}
   .brief-card header{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
   .brief-card small{color:var(--muted);font-size:11px;white-space:nowrap}
-  .brief-text{white-space:pre-wrap;line-height:1.7;font-size:13px;margin:8px 0 0}
+  .brief-text{line-height:1.65;font-size:13px;margin:6px 0 0;overflow-wrap:anywhere}.brief-text section+section{margin-top:12px}
+  .brief-text h3{font-size:13px;font-weight:620;margin-bottom:4px}.brief-text p{margin:0 0 4px}
+  .brief-text ul{margin:0;padding-left:18px;display:grid;gap:5px}
+  .stock-code{margin-left:7px;font-size:12px;font-weight:400;color:var(--muted)}
+  .history-status{border-radius:999px;padding:2px 8px;background:var(--bubble)}
+  .history-status[data-status=completed]{background:var(--picked);color:var(--accent)}.history-status[data-status=failed]{color:var(--warning)}
+  .history-question{grid-column:1/-1;font-size:13px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .watch-more{justify-self:start;font-size:12px;padding:0;border:0;background:transparent;color:var(--accent)}
   .history-row{grid-template-columns:minmax(0,1fr) auto;padding:10px 6px}.history-row span{color:var(--muted);font-size:11px}.history-row small{grid-column:1/-1}
   .watch-add{display:flex;gap:6px;margin:10px 0 6px}.watch-add label{flex:1;min-width:0}.watch-add input{width:100%}
   .watch-matches{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.watch-matches button{border-radius:999px;font-size:12px;padding:4px 10px}

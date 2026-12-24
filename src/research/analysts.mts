@@ -4,6 +4,20 @@ const reads = ['company_of_interest','trade_date','user_intent','evidence_versio
 const common = ['Same pinned evidence version; cite evidence IDs and expose missing sources.',
   'Synthetic only; a dataset label is not a verified time boundary.'] as const
 
+/**
+ * The one analyst of a study organised by horizon. It reads all the evidence
+ * and sets out what it establishes, horizon by horizon; it takes no side. The
+ * seats above split the same reading by desk, as a team of people would, and
+ * stay for the full flow and for studies made before this one.
+ */
+export const DESK_ANALYST_ROLE = {
+  id: 'desk_analyst', team: 'desk', phase: 'analysis', reads,
+  writes: ['desk_report','analyst_traces'],
+  dataTools: ['get_stock_data','get_indicators','get_news','get_fundamentals','get_board_fund_flow'],
+  inputConstraints: [...common,'Reads every evidence item; sorts facts by the horizon they bear on and argues for neither side.'],
+  sourceRefs: [],
+} as const satisfies RoleSpec
+
 export const analystRoles = [
   {
     id: 'market_analyst', team: 'analyst', phase: 'analysis', reads,

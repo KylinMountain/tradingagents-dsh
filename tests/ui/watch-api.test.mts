@@ -42,8 +42,8 @@ test('each stock gets one line: new, quiet, never studied, not checked, failed o
   assert.deepEqual(failed('CLOUD_UNAVAILABLE'),{tone:'failed',text:'数据服务暂时不可用，没能检查'})
   // A check that found something despite a partial failure still reports what it found.
   assert.equal(watchState(item({check:{...parsed,code:'CLOUD_UNAVAILABLE'}})).tone,'new')
-  assert.equal(watchPrice(parsed),'上次研究（2026-03-03）以来收盘 +2.94%，3 个交易日')
-  assert.equal(watchPrice({...parsed,price:{from:'2026-03-03',to:'2026-03-06',pct:-1.5,sessions:1}}),'上次研究（2026-03-03）以来收盘 -1.50%，1 个交易日')
+  assert.equal(watchPrice(parsed),'此后 3 个交易日，收盘 +2.94%')
+  assert.equal(watchPrice({...parsed,price:{from:'2026-03-03',to:'2026-03-06',pct:-1.5,sessions:1}}),'此后 1 个交易日，收盘 -1.50%')
   assert.equal(watchPrice(null),null)
   // What a quiet check could not see is said beside it.
   assert.equal(watchCaveat({...parsed,missing:['news','announcements']}),'新闻、公告这次没取到，可能有遗漏。')

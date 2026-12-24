@@ -1,5 +1,6 @@
 import React, {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {DataManager} from './DataManager'
+import {MarketBar} from './MarketBar'
 import {terminalCss} from './terminal-css'
 import {isResearchSendKey} from './client-api'
 import {abandonable,localTurn,pendingConfirmation,turnLabel,unreadableHistory,unreadableStudy,unreadableStudyMessage,type Turn} from './conversation'
@@ -186,6 +187,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     event.preventDefault();event.stopPropagation();backToChat()
   }}>
     <style>{terminalCss}</style>
+    <div className="masthead">
     <header className="command-bar" inert={!away&&narrow&&!!rail}>
       <b className="mark" aria-hidden="true">↗</b><strong>TradingAgents</strong>
       <nav className="views" aria-label="功能">
@@ -195,6 +197,8 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
       <button type="button" className="settings" data-view="settings" aria-current={shown==='settings'?'page':undefined}
         onClick={()=>setView('settings')}>设置</button>
     </header>
+    {host&&!forbidden&&shown!=='settings'&&<MarketBar/>}
+    </div>
     {shown==='settings'&&<DataManager/>}
     {host&&shown!=='chat'&&shown!=='settings'&&<DetailRail key={shown} page host={host} detail={{kind:shown}} close={backToChat} narrow={false}
       ask={text=>{
@@ -238,8 +242,8 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
               </div>}
               <ol className="how" aria-label="研究怎么进行">
                 <li><b>1</b>说出股票和关心的问题</li>
-                <li><b>2</b>几位分析师分头研究、多空辩论</li>
-                <li><b>3</b>汇总有利和不利的论据、风险和出处</li>
+                <li><b>2</b>分析师梳理资料，多空两方各写一边</li>
+                <li><b>3</b>分短期和中长期列出有利、不利的论据和出处</li>
               </ol>
             </div>}
           </div>
