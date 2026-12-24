@@ -74,6 +74,19 @@ export function checkFigures(text: string, sources: readonly string[], evidenceI
 }
 
 type Evidence = readonly Readonly<{ id: string; summary: string }>[]
+
+/**
+ * Where each figure of a text is stated: the evidence items with the same number, up to three.
+ * Only figures written to a decimal place; a whole number turns up in too many items by chance.
+ * Equal numbers are all this knows: it does not say what the writer read.
+ */
+export function whereStated(text: string, evidence: Evidence): readonly Readonly<{ figure: string; evidenceIds: readonly string[] }>[] {
+  // A date's digits would pass for a scaled figure (2026 as 0.20 万).
+  const stated = evidence.map(item => ({ id: item.id, numbers: numbersIn(item.summary.replace(dates, ' ')) }))
+  return figuresIn(text, evidence.map(item => item.id)).filter(figure => figure.place < 1).map(figure => ({
+    figure: figure.written, evidenceIds: stated.filter(item => states(item.numbers, figure)).slice(0, 3).map(item => item.id),
+  }))
+}
 const texts = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 
 /** One accepted product against the pinned evidence of its run. */

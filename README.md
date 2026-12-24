@@ -19,7 +19,7 @@ Name a stock in plain Chinese. A team of agents reads the evidence, argues both 
 
 ## What you get
 
-The plugin adds a **TradingAgents** entry to the DSH sidebar, with five pages: **研究**, **自选股**, **板块**, **今日资讯** and **历史研究**.
+The plugin adds a **TradingAgents** entry to the DSH sidebar, with six pages: **研究**, **看板** (the newest study as one board: its bars, its team, its evidence and a question box), **自选股**, **板块**, **今日资讯** and **历史研究**.
 
 <table>
   <tr>

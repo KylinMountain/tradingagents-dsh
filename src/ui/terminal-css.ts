@@ -2,7 +2,7 @@ const dark = `color-scheme:dark;--paper:#131c21;--surface:#182229;--line:#35423f
 export const terminalCss = `
 .ta-terminal{
   color-scheme:light;--paper:#fff;--surface:#fff;--line:#dfe2ec;--ink:#1c2030;--muted:#5f667b;--accent:#4f56b8;--picked:#eeefff;--bubble:#f2f3f9;--ring:#4f56b8;--warning:#805212;--up:#bb514a;--down:#287c64;
-  position:relative;min-width:0;height:100%;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr);
+  position:relative;min-width:0;height:100%;min-height:0;display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr);
   background:var(--paper);color:var(--ink);font:14px/1.55 system-ui,sans-serif;
   *{box-sizing:border-box} h1,h2,h3,p{margin:0} h1,h2,h3{font-weight:540;letter-spacing:-.02em}
   button,input,textarea{font:inherit;color:inherit;min-width:0}
@@ -19,7 +19,7 @@ export const terminalCss = `
   .command-bar{display:flex;align-items:center;gap:12px;min-height:64px;padding:10px clamp(14px,2.4vw,30px);background:var(--surface);border-bottom:1px solid var(--line)}
   .command-bar strong{font-size:17px;font-weight:580;letter-spacing:-.02em}
   .views{display:flex;gap:2px;flex:1;min-width:0;margin-left:8px;overflow-x:auto;scrollbar-width:none}
-  .views button,.command-bar .settings{border-color:transparent;background:transparent;color:var(--muted);white-space:nowrap;padding:6px 12px}
+  .views button,.command-bar .settings{flex:none;border-color:transparent;background:transparent;color:var(--muted);white-space:nowrap;padding:6px 12px}
   .views button:hover:not(:disabled),.command-bar .settings:hover{border-color:transparent;color:var(--ink);background:var(--bubble)}
   .command-bar [aria-current=page],.command-bar [aria-current=page]:hover{background:var(--picked);color:var(--accent);font-weight:560}
   .command-bar .settings{margin-left:auto}

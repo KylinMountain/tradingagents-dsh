@@ -1,6 +1,8 @@
 import React, {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {DataManager} from './DataManager'
 import {terminalCss} from './terminal-css'
+import {deskCss} from './desk-css'
+import {Desk} from './Desk'
 import {isResearchSendKey} from './client-api'
 import {abandonable,localTurn,pendingConfirmation,turnLabel,unreadableHistory,unreadableStudy,unreadableStudyMessage,type Turn} from './conversation'
 import {followAfterScroll,scrollPosition} from './conversation-scroll'
@@ -15,11 +17,12 @@ import type {TerminalHost} from './terminal-model'
 export type * from './terminal-model'
 
 // The terminal's views. The conversation is one of them and stays mounted behind the others,
-// so a study goes on and the reader's place is kept; the rest are pages with the whole width.
+// so a study goes on and the reader's place is kept; the desk is the same conversation as a board
+// of the newest study; the rest are pages with the whole width.
 type Page='watchlist'|'boards'|'briefs'|'history'
-type View='chat'|Page|'settings'
-const views:readonly {id:'chat'|Page;name:string}[]=[
-  {id:'chat',name:'研究'},{id:'watchlist',name:'自选股'},{id:'boards',name:'板块'},{id:'briefs',name:'今日资讯'},{id:'history',name:'历史研究'}]
+type View='chat'|'desk'|Page|'settings'
+const views:readonly {id:'chat'|'desk'|Page;name:string}[]=[
+  {id:'chat',name:'研究'},{id:'desk',name:'看板'},{id:'watchlist',name:'自选股'},{id:'boards',name:'板块'},{id:'briefs',name:'今日资讯'},{id:'history',name:'历史研究'}]
 
 const examples=['分析一下贵州茅台 600519','宁德时代 300750 的基本面怎么样','平安银行 000001 最近有什么风险']
 
@@ -185,8 +188,8 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
       target.closest('dialog,[role="dialog"],[role="alertdialog"],[popover],select,input,textarea,[contenteditable="true"]'))return
     event.preventDefault();event.stopPropagation();backToChat()
   }}>
-    <style>{terminalCss}</style>
-    <header className="command-bar" inert={!away&&narrow&&!!rail}>
+    <style>{terminalCss+deskCss}</style>
+    <header className="command-bar" inert={(!away||shown==='desk')&&narrow&&!!rail}>
       <b className="mark" aria-hidden="true">↗</b><strong>TradingAgents</strong>
       <nav className="views" aria-label="功能">
         {views.map(item=><button type="button" key={item.id} data-view={item.id} aria-current={shown===item.id?'page':undefined}
@@ -196,7 +199,13 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
         onClick={()=>setView('settings')}>设置</button>
     </header>
     {shown==='settings'&&<DataManager/>}
-    {host&&shown!=='chat'&&shown!=='settings'&&<DetailRail key={shown} page host={host} detail={{kind:shown}} close={backToChat} narrow={false}
+    {host&&shown==='desk'&&<div className="workspace desk-space" data-rail={!!rail}>
+      <Desk host={host} rows={rows} preview={preview} seats={seats} ready={ready} question={question} setQuestion={setQuestion} send={send}
+        open={open} toChat={backToChat} examples={examples} inert={narrow&&!!rail}
+        notice={error&&<div role="alert" className="feedback">{error} <button type="button" onClick={refresh}>刷新</button></div>}/>
+      {rail&&<DetailRail key={JSON.stringify(rail)} host={host} detail={rail} close={closeRail} narrow={narrow}/>}
+    </div>}
+    {host&&shown!=='chat'&&shown!=='desk'&&shown!=='settings'&&<DetailRail key={shown} page host={host} detail={{kind:shown}} close={backToChat} narrow={false}
       ask={text=>{
         // A study asked for from a page is a message like any other, and the conversation is where it is answered.
         if(!send(text))return
