@@ -1,5 +1,4 @@
 import React, {useEffect,useRef,useState} from 'react'
-import {Chart} from './Chart'
 import {RoleIcon,roleLabels} from './role-icons'
 import {historyDisplayState,researchPhaseIsRunning,researchRunIsSettled} from './client-api'
 import type {TerminalHost, TerminalRun, TerminalProduct, TerminalRunSummary} from './terminal-model'
@@ -9,8 +8,9 @@ import {unreadableStudy,unreadableStudyMessage} from './conversation'
 import {Watchlist} from './Watchlist'
 import {Boards} from './Boards'
 import {Loading} from './Loading'
-import {TeamFlow} from './TeamFlow'
-import {seatLine,type SeatLive} from './seat-stream'
+import {StudyStream} from './StudyStream'
+import {cardsOf,gatheredRun,type Gathered} from './study-stream'
+import type {SeatLive} from './seat-stream'
 import {activityLines,auditLine,disclaimer,elapsed,missingKinds,quickNote,relayOf,reportMarkdown,stanceNames,teamFlow,toolLabel,uncitedIn,uncitedNote,unverifiedIn,unverifiedNote} from './research-activity'
 import {evidenceLabel,evidenceParts,evidenceShelf,marketDay,sentences} from './report-view'
 
@@ -151,7 +151,7 @@ function ReportActions({run}:{run:TerminalRun}){
   </div>
 }
 
-function Report({run,open,arrived=false,reveal}:{run:TerminalRun;open:OpenDetail;arrived?:boolean;reveal?:(node:HTMLElement)=>void}){
+function Report({run,open,arrived=false,reveal,market=true}:{run:TerminalRun;open:OpenDetail;arrived?:boolean;market?:boolean;reveal?:(node:HTMLElement)=>void}){
   const report=run.report
   const shown=!!report&&run.stage==='complete'&&run.status==='completed'
   const head=useRef<HTMLElement>(null), brought=useRef(false)
@@ -166,7 +166,7 @@ function Report({run,open,arrived=false,reveal}:{run:TerminalRun;open:OpenDetail
   return <section className="finished" ref={head} data-published-report data-arrived={arrived||undefined}>
     <div className="report-head"><h2>研究报告</h2><ReportActions run={run}/></div>
     {report.proposal&&<Stance item={report.proposal} hero/>}
-    <MarketDay run={run} open={open}/>
+    {market&&<MarketDay run={run} open={open}/>}
     {report.synthesis&&<Publication item={report.synthesis} run={run} open={open}/>}
     {report.risk?<Publication item={report.risk} run={run} open={open}/>:
       run.mode==='quick'&&<p className="muted" data-unreviewed>{quickNote}</p>}
@@ -177,13 +177,6 @@ function Report({run,open,arrived=false,reveal}:{run:TerminalRun;open:OpenDetail
 
 function ResearchDate({value}:{value?:string}){
   return value?<small className="research-date">研究截至 <time dateTime={value}>{value}</time></small>:null
-}
-
-function MarketPreview({run}:{run:TerminalRun}){
-  // Use only the server-accepted chart frozen into this study. A later data
-  // sync can make data available to the next study, never change this record.
-  if(run.chart)return <Chart value={run.chart}/>
-  return run.symbol&&run.asOf?<p className="chart-notice">本轮研究未附日线行情。</p>:null
 }
 
 const roleName=(role:string)=>Object.hasOwn(roleLabels,role)?roleLabels[role]:role
@@ -258,11 +251,14 @@ function RelayStrip({run,running}:{run:TerminalRun;running:boolean}){
   </section>
 }
 
-export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,reveal,seats}:{
-  host:TerminalHost;runId:string;status:string;rail:Detail|null;open:OpenDetail;fresh:boolean;arrived?:boolean;reveal?:(node:HTMLElement)=>void
-  seats?:readonly SeatLive[]
+export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,reveal,seats,gathered,newest}:{
+  host:TerminalHost;runId?:string;status:string;rail:Detail|null;open:OpenDetail;fresh:boolean;arrived?:boolean;reveal?:(node:HTMLElement)=>void
+  seats?:readonly SeatLive[];gathered?:Gathered;newest:boolean
 }){
-  const {run,error,reload}=useResearch(host,runId,status)
+  const [unfolded,setUnfolded]=useState(false)
+  const {run:pinned,error,reload}=useResearch(host,runId,status)
+  // The cards that came in while the study was gathered stay where they are when the study itself is read.
+  const run=pinned??(gathered&&gatheredRun(gathered))
   if(!run)return error?<p className="muted" role="status">{error} <button type="button" onClick={reload}>重新读取</button></p>
     :<div className="skeleton" role="status" aria-label="正在读取研究进度"><i/><i/><i/></div>
   if(unreadableStudy(run))return <p className="muted" role="status">{unreadableStudyMessage}</p>
@@ -274,13 +270,14 @@ export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,re
   const active=reading&&!reading.role?reading.stage:undefined
   const waiting=status==='reconciliation_needed'||run.status==='reconciliation_needed'
   const visibleStatus=waiting?'reconciliation_needed':run.status
-  const running=fresh&&!error&&!waiting&&(run.status==='running'||run.status==='in_progress')&&!researchRunIsSettled(status)
+  const running=fresh&&!error&&!waiting&&['running','in_progress',...(pinned?[]:['starting'])].includes(run.status)&&!researchRunIsSettled(status)
   const reported=!!run.report&&run.stage==='complete'&&run.status==='completed'
   const flow=teamFlow(run,roleName)
-  // Each working seat's card shows the end of what it is writing, as it comes.
-  const writing=Object.fromEntries((seats??[]).filter(seat=>seat.runId===runId).map(seat=>[seat.role,seatLine(seat.text)]))
-  const team=flow.columns.some(column=>column.nodes.length)&&<TeamFlow flow={flow} active={reading?.role} arrived={arrived} writing={writing}
-    open={(node,trigger)=>open({kind:'run',runId,stage:node.stage,role:node.role},trigger)}/>
+  const settled=researchRunIsSettled(run.status)
+  // The newest study unfolds down the page. An older one is its report, with its cards a press away.
+  const folded=!newest&&settled&&!unfolded, count=cardsOf(run).length
+  const stream=!folded?<StudyStream key="stream" run={run} flow={flow} seats={(seats??[]).filter(seat=>seat.runId===runId)} open={open} running={running} reported={reported}/>:
+    count>0&&<p key="stream"><button type="button" onClick={()=>setUnfolded(true)}>展开这次研究的 {count} 张图表</button></p>
   const stageList=<nav className="phases" aria-label="研究阶段">
     {stagesOf(run).map((stage,i)=>{
       const native=run.nativePhase?.stage===stage.id?run.nativePhase:run.tasks?.find(t=>t.title===nativeTitles[stage.id])
@@ -290,7 +287,7 @@ export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,re
       const state=stage.id==='analyst'&&roster.length?'已完成 '+done+'/'+roster.length+' 席':taskStatus?statusLabel(taskStatus):'待确认'
       return <button type="button" key={stage.id} data-stage={stage.id} data-native-current={current&&!!native}
         data-native-running={spinning} aria-pressed={active===stage.id}
-        onClick={e=>open({kind:'run',runId,stage:stage.id},e.currentTarget)}>
+        onClick={e=>open({kind:'run',runId:run.runId,stage:stage.id},e.currentTarget)}>
         <span className="index">0{i+1}</span><strong>{stage.name}</strong>
         <span className="phase-status"><i aria-hidden="true" className={stateDot(taskStatus??'pending')}/>{state}</span>
         <span className="phase-meta">{stage.id==='analyst'&&spinning&&live?live+' 席进行中':''}</span>
@@ -298,30 +295,25 @@ export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,re
       </button>
     })}
   </nav>
-  const process=<Progress run={run} open={!waiting&&!researchRunIsSettled(status)&&['queued','running','in_progress'].includes(run.status)}/>
+  const process=<Progress run={run} open={false}/>
   const gaps=!!missingKinds(run).length&&<p className="muted" data-evidence-gaps>本次研究缺少：{missingKinds(run).join('、')}。分析师已被告知，结论里会说明。</p>
   return <>
     <div className="research-title" data-root-session-id={run.rootSessionId}>
       <strong>{run.symbol}</strong><ResearchDate value={run.asOf}/>
       <span className="badge" role="status" data-status={visibleStatus}>
-        {running?(runningPhrases[run.stage]??'正在研究'):statusLabel(waiting?visibleStatus:run.outcome??visibleStatus)}
+        {running?(!pinned?'正在取资料':runningPhrases[run.stage]??'正在研究'):statusLabel(waiting?visibleStatus:run.outcome??visibleStatus)}
       </span>
     </div>
     {error&&<p role="status" className="muted">{error}</p>}
-    <RelayStrip run={run} running={running}/>
-    {!reported&&team}
-    <MarketPreview run={run}/>
-    {/* The stages as rows are for a study that stopped short; one at work or finished is shown as its team. */}
-    {!reported&&!running&&stageList}
-    {!reported&&process}
+    {stream}
+    {/* What is happening now comes last, where the next card will be. */}
+    {!seats?.length&&<RelayStrip run={run} running={running}/>}
+    {!pinned&&error&&<button type="button" onClick={reload}>重新读取</button>}
+    {/* The stages as rows are for a study that stopped short. */}
+    {pinned&&!reported&&!running&&stageList}
     {gaps}
-    <Report run={run} open={open} arrived={arrived} reveal={reveal}/>
-    {/* Once the report is out it comes first; the team that wrote it stays below it, each seat a tap away. */}
-    {reported&&<section className="study-foot" aria-label="研究过程">
-      <p className="eyebrow">研究团队 · 点开任一席看它的材料</p>
-      {team}
-      {process}
-    </section>}
+    <Report run={run} open={open} arrived={arrived} reveal={reveal} market={false}/>
+    {process}
     {run.status==='completed'&&!run.report&&<p className="muted">研究已结束，暂时没有可核实的报告。</p>}
   </>
 }

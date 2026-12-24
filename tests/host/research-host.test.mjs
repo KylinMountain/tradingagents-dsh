@@ -553,6 +553,31 @@ test('preview and claim keep local charts and research evidence on separate date
   assert.deepEqual((await service.read(view.runId)).chart,pinned)
 })
 
+test('the owner can watch a study being gathered, kind by kind; a refused one leaves nothing',async t=>{
+  const {ctx,config}=await fixture(t)
+  let tell, finish, refuse=false
+  const data={async packet(){},async recentChart(){return chart},cloudStatus:()=>refuse?{state:'error',code:'CLOUD_NOT_CONFIGURED'}:undefined,
+    autoEvidence:(input,signal,onItems)=>new Promise(resolve=>{tell=onItems;finish=resolve})}
+  const service=createResearchService(ctx,{...config,evidenceFile:undefined},{data,clock:()=>Date.parse('2026-01-06T09:00:00Z')})
+  const opened=async()=>{for(let i=0;i<50&&!tell;i++)await new Promise(resolve=>setTimeout(resolve,2))}
+  const pinning=service.pin(request,{watchedAs:'message-000001'})
+  await opened()
+  assert.deepEqual(service.gathered('message-000001'),{symbol:request.symbol,asOf:request.asOf,chart,kinds:[{kind:'market',items:[]}]})
+  const val={id:'val-1',summary:'估值',publishedOn:'2026-01-05'}
+  tell('valuation',[val])
+  assert.deepEqual(service.gathered('message-000001').kinds.at(-1),{kind:'valuation',items:[{id:'val-1',summary:'估值'}]})
+  assert.equal(service.gathered('someone-else'),undefined)
+  finish({version:'auto-1',items:[val],coverage:{},collection:[]})
+  assert.equal((await pinning).ok,true)
+  assert.equal(service.gathered('message-000001').kinds.length,2)
+  tell=undefined;refuse=true
+  const refused=service.pin({...request,requestId:'test-research-0009'},{watchedAs:'message-000002'})
+  await opened()
+  finish(undefined)
+  assert.equal((await refused).code,'CLOUD_NOT_CONFIGURED')
+  assert.equal(service.gathered('message-000002'),undefined)
+})
+
 test('embedded charts do not promote same-day bars by waiting for the wall clock',async t=>{
   const {ctx,config}=await fixture(t)
   const today={...request,asOf:'2026-01-06'}

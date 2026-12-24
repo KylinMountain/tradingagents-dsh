@@ -423,7 +423,7 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
           return {queued:false,code:effective.code}
         }
         const {asOf}=effective
-        const pin=await service.pin({requestId:row.jobId,question:row.text,symbol,asOf})
+        const pin=await service.pin({requestId:row.jobId,question:row.text,symbol,asOf},{watchedAs:row.requestId})
         check()
         if(!pin.ok){
           if(pin.code==='EVIDENCE_UNAVAILABLE'||Object.hasOwn(cloudReplies,pin.code)){

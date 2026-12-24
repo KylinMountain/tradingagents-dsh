@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {actsOf,boardRows,cardOf,cardsOf,gatheredRun,indexRows,marketFacts,readingsOf} from '../../src/ui/study-stream.ts'
+import {parseGathered} from '../../src/ui/client-api.ts'
+import {teamFlow} from '../../src/ui/research-activity.ts'
+import type {TerminalProduct,TerminalRun} from '../../src/ui/terminal-model.ts'
+// The items are built by the Host's own writers, so a change of wording there fails here.
+import {boardItems,indexItem,marketContextItem} from '../../src/host/auto-evidence.mjs'
+
+const source='TradingAgents Cloud', at='2026-12-21T08:00:00.000Z', label=(role:string)=>role
+const boards=[{name:'白酒概念',count:47,median20:-1.2,rank5:9,rank20:300,total:379},{name:'量子科技',count:210,median20:8.4,rank5:3,rank20:5,total:379}]
+const row={date:'2026-12-21',sessions:20,kind:'concept',market:{count:5216,upPct:84.2,medianPct:1.62,upBig:92,downBig:3},stock:{},boards,
+  indices:[{name:'上证指数',date:'2026-12-21',close:3533.79,pct:.83,ret5:1.12,ret20:-2.31,ret60:6.2},{name:'科创50',date:'2026-12-18',close:980.1,pct:-.4}]}
+const day=marketContextItem(row,source)!, index=indexItem(row,source)!, board=boardItems(row,source)
+const item=(id:string)=>({id,summary:id})
+const evidence=[item('market-1'),item('val-1'),item('flow-1'),day,index,...board,item('fin-1'),item('news-1'),item('gap-1')]
+const chart={symbol:'600519.SH',asOf:'2026-12-21',source,adjustment:'unadjusted',bars:[{date:'2026-12-21',open:1,high:2,low:1,close:2,volume:3}]}
+const analysts=['market_analyst','fundamentals_analyst']
+const run=(extra:Partial<TerminalRun>={}):TerminalRun=>({runId:'ta-x',status:'running',stage:'analyst',mode:'standard',evidence,
+  analysts:analysts.map(role=>({role,status:'pending'})),products:[],timeline:[],...extra})
+const product=(role:string,stage:TerminalProduct['stage'],claims?:[string,string[]][]):TerminalProduct=>({role,stage,title:role,text:role+'的结论',
+  evidenceIds:['val-1'],...(claims?{claims:claims.map(([text,evidenceIds])=>({text,evidenceIds}))}:{})})
+const working=(...roles:string[])=>roles.map((role,i)=>({id:'c'+i,kind:'role_claimed',at,role}))
+
+test('cards follow the evidence in the order it came, the bars first; a gap is not a card',()=>{
+  assert.deepEqual(cardsOf(run()),['chart','val','flow','index','board','fin','news'])
+  assert.deepEqual(cardsOf({evidence:[item('news-1'),item('val-1')],chart}),['chart','news','val'])
+  assert.deepEqual(cardsOf({}),[])
+  assert.equal(cardOf('notice-1'),'news')
+  assert.equal(cardOf('memo-1'),undefined)
+})
+
+test('a study being gathered has its cards before it has a record',()=>{
+  const got=parseGathered({symbol:'600519.SH',asOf:'2026-12-21',chart,kinds:[{kind:'market',items:[]},{kind:'valuation',items:[item('val-1'),{id:3}]},'bad']})!
+  assert.deepEqual(got.kinds,[{kind:'market',items:[]},{kind:'valuation',items:[item('val-1')]}])
+  assert.deepEqual(cardsOf(gatheredRun(got)),['chart','val'])
+  assert.equal(gatheredRun(got).runId,'')
+  for(const bad of [null,{},{symbol:'x',asOf:'2026-12-21',kinds:[]},{symbol:'600519.SH',asOf:'soon',kinds:[]}])assert.equal(parseGathered(bad),null)
+})
+
+test('a claim stands beside the first evidence it cites, a draft beside the seat\'s own subject',()=>{
+  const study=run({products:[product('market_analyst','analyst',[['大盘上涨',[index.id,'val-1']],['估值居中',['gap-1','val-1']]])],timeline:working('fundamentals_analyst')})
+  const flow=teamFlow(study,label), seats=[{runId:'ta-x',role:'fundamentals_analyst',phase:'writing' as const,text:'营收'}]
+  const readings=readingsOf(study,flow,seats)
+  assert.deepEqual([...readings].map(([kind,list])=>[kind,list.map(r=>[r.role,r.text,r.phase])]),[
+    ['index',[['market_analyst','大盘上涨',undefined]]],['val',[['market_analyst','估值居中',undefined]]],['fin',[['fundamentals_analyst','营收','writing']]]])
+  // Nothing said yet, and a product without claims.
+  assert.equal(readingsOf(study,flow,[]).get('fin')![0].phase,'reading')
+  assert.equal(readingsOf(run({products:[product('market_analyst','analyst')]}),flow,[]).get('chart')![0].text,'market_analyst的结论')
+  // A subject that was not gathered: the reading still has a place.
+  assert.equal(readingsOf(run({evidence:[item('news-1')],products:[product('market_analyst','analyst')]}),flow,[]).get('news')!.length,2)
+})
+
+test('after the analysts come the rounds of the debate, then each later seat',()=>{
+  const study=run({products:[product('bear_researcher','research'),product('bull_researcher','research'),product('bull_researcher','research')],timeline:working('bear_researcher')})
+  const acts=actsOf(study,teamFlow(study,label),[{runId:'ta-x',role:'bear_researcher',phase:'writing',text:'反驳'}])
+  assert.deepEqual(acts.map(act=>[act.id,act.seats.map(seat=>[seat.role,seat.draft])]),[
+    ['debate-1',[['bull_researcher',undefined],['bear_researcher',undefined]]],['debate-2',[['bull_researcher',undefined],['bear_researcher','反驳']]]])
+  const later=run({products:[product('research_manager','trader'),product('reviewer','risk')]})
+  assert.deepEqual(actsOf(later,teamFlow(later,label),[]).map(act=>[act.kind,act.seats[0].role]),[['seat','research_manager'],['seat','reviewer']])
+})
+
+test('indices and boards are read from the Host\'s wording',()=>{
+  assert.deepEqual(indexRows(index).map(r=>[r.name,r.close,r.moves.map(m=>m?.text)]),[
+    ['上证指数','3533.79',['+0.83%','+1.12%','-2.31%','+6.20%']],['科创50','980.10',['-0.40%',undefined,undefined,undefined]]])
+  assert.deepEqual(indexRows(undefined),[])
+  assert.deepEqual(boardRows(board).map(r=>[r.name,r.text,r.rank]),[['白酒概念','-1.20%','300/379'],['量子科技','+8.40%','5/379']])
+  // Too many boards to detail: the line that names them all.
+  const many=boardItems({...row,boards:Array.from({length:40},(_,i)=>({...boards[0],name:'概念'+i,rank20:i+1}))},source)
+  assert.ok(many[0].id.startsWith('brd-all-'))
+  assert.equal(boardRows(many).length,40)
+  assert.deepEqual(boardRows([item('brd-1')]),[])
+  assert.equal(marketFacts(day)[0],'涨幅不低于 9.8% 的 92 只、跌幅不低于 9.8% 的 3 只')
+})

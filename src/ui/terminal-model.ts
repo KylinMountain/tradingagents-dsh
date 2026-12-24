@@ -1,4 +1,5 @@
 import type {ConversationPort} from './conversation'
+import type {Gathered} from './study-stream'
 export type TerminalReceipt = Readonly<{runId:string; rootSessionId:string; messageId?:string; status?:string}>
 export type TerminalRunSummary = Readonly<{runId:string; rootSessionId?:string; symbol?:string; asOf?:string; status:string; code?:string}>
 export type TerminalEvidence = Readonly<{id:string; summary:string}>
@@ -38,4 +39,6 @@ export type TerminalHost = ConversationPort & {
   list(): Promise<readonly TerminalRunSummary[]>;
   recover(requestId:string): Promise<TerminalReceipt|null>;
   read(runId:string): Promise<TerminalRun | null>;
+  /** What a study asked for by this message has gathered so far; null when nothing is being gathered. */
+  gathered?(requestId:string): Promise<Gathered | null>;
 }

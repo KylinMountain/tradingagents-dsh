@@ -65,34 +65,6 @@ export const terminalCss = `
   .phases strong,.role-list strong{font-weight:540}.index,.phase-status,.phase-meta{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
   .phase-status{display:flex;align-items:center;gap:6px}.phase-status i{width:11px;height:11px;flex:0 0 11px;background:var(--muted);opacity:.65;border-radius:50%}
   .phase-status i.done{width:9px;flex-basis:9px;height:5px;background:transparent;border-left:2px solid var(--accent);border-bottom:2px solid var(--accent);border-radius:0;transform:translateY(-1px) rotate(-45deg);opacity:1}.phase-status i.live{background:var(--accent);opacity:1}
-  .flow{margin-top:12px;border:1px solid var(--line);border-radius:14px;overflow-x:auto;overscroll-behavior-x:contain;
-    background:radial-gradient(circle,color-mix(in srgb,var(--line) 70%,transparent) 1px,transparent 1.2px) 0 0/18px 18px,var(--surface)}
-  .flow-inner{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(136px,1fr);gap:0 32px;align-items:center;padding:14px;min-width:100%}
-  .flow-edges{position:absolute;inset:0 auto auto 0;pointer-events:none;overflow:visible}
-  .flow-edges path{fill:none;stroke:var(--line);stroke-width:1.2;stroke-linecap:round;transition:stroke .5s,stroke-width .5s,opacity .5s}
-  .flow-edges path[data-kind=feed]{opacity:.75}
-  .flow-edges path[data-state=done]{stroke:color-mix(in srgb,var(--accent) 62%,var(--line))}
-  .flow-edges path[data-state=flowing]{stroke:var(--accent);stroke-width:1.9;opacity:1;stroke-dasharray:5 7;animation:ta-flow .8s linear infinite}
-  .flow-edges path[data-kind=debate]{stroke-dasharray:3 5}
-  .flow[data-arrived] .flow-edges path{animation:ta-wire 1.4s ease-out}
-  .flow-col{position:relative;display:grid;gap:10px;align-content:center}
-  .flow-col[data-column=debate]{gap:26px}
-  .flow-col>.eyebrow{justify-self:start;background:var(--surface);border-radius:6px;padding:0 5px;margin-left:-5px}
-  .flow-node{position:relative;display:grid;grid-template-columns:24px minmax(0,1fr) 12px;gap:4px 7px;align-items:center;text-align:left;width:100%;
-    padding:8px 10px;border-radius:12px;background:var(--paper);overflow:hidden;animation:ta-rise .4s ease-out both;animation-delay:calc(var(--i,0)*45ms)}
-  .flow-node .role-icon{width:24px;height:24px;border-radius:7px}.flow-node .role-icon svg{width:15px;height:15px}
-  .flow-node strong{font-weight:580;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .flow-node em{width:9px;height:9px;border-radius:50%;justify-self:end;background:var(--muted);opacity:.5}
-  .flow-node small{grid-column:1/4;min-height:2.9em;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-  .flow-node[data-state=wait]{opacity:.62}
-  .flow-node[data-state=done]{border-color:color-mix(in srgb,var(--accent) 38%,var(--line))}
-  .flow-node[data-state=done] em{width:10px;height:6px;border-radius:0;background:transparent;opacity:1;border-left:2px solid var(--accent);border-bottom:2px solid var(--accent);transform:translateY(-2px) rotate(-45deg)}
-  .flow-node[data-state=live]{border-color:var(--accent);animation:ta-rise .4s ease-out both,ta-breathe 1.8s ease-in-out infinite}
-  .flow-node[data-state=live] em{background:var(--accent);opacity:1;animation:ta-pulse 1.2s ease-in-out infinite}
-  .flow-node[data-state=live] small{color:var(--ink)}
-  .flow-node[data-state=live]::after{content:"";position:absolute;left:0;bottom:0;height:2px;width:38%;border-radius:2px;background:linear-gradient(90deg,transparent,var(--accent),transparent);animation:ta-scan 1.5s ease-in-out infinite}
-  .flow-node[aria-pressed=true]{background:var(--picked);border-color:var(--accent)}
-  .flow-node:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 4px 14px color-mix(in srgb,var(--ink) 10%,transparent)}
   .study-foot{margin-top:18px;padding-top:12px;border-top:1px solid var(--line)}
   .study-foot .receipts{margin-top:10px}
   .receipts{color:var(--muted);font-size:12px}.receipts summary{cursor:pointer}
@@ -182,7 +154,6 @@ export const terminalCss = `
   .ticker-text p{margin:0;font-size:13px;line-height:1.55;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;animation:ta-detail .2s ease-out}
   .ticker[data-phase=thinking] .ticker-text p{color:color-mix(in srgb,var(--ink) 68%,var(--surface))}
   .ticker-text i{display:inline-block;width:7px;height:1.05em;margin-left:2px;vertical-align:-2px;background:var(--accent);border-radius:1px;animation:ta-caret 1s steps(1) infinite}
-  .flow-node small[data-writing]{color:var(--ink)}
   .composer{background:var(--paper)}.composer-inner{padding:10px 0 12px;border-top:1px solid var(--line)}
   .composer form{border:1px solid var(--line);border-radius:16px;padding:8px 10px;background:var(--surface)}
   .send-line{display:flex;align-items:center;gap:7px}.question-input{flex:1;min-width:0;display:flex}
@@ -287,10 +258,8 @@ export const terminalCss = `
 @keyframes ta-stage-spinner{to{transform:rotate(1turn)}}
 @keyframes ta-pulse{0%,100%{opacity:1}50%{opacity:.45}}
 @keyframes ta-breathe{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 45%,transparent)}50%{box-shadow:0 0 0 7px color-mix(in srgb,var(--accent) 0%,transparent)}}
-@keyframes ta-flow{to{stroke-dashoffset:-24}}
 @keyframes ta-caret{0%,49%{opacity:1}50%,100%{opacity:0}}
 @keyframes ta-scan{0%{transform:translateX(-110%)}100%{transform:translateX(290%)}}
-@keyframes ta-wire{0%{stroke:var(--accent);stroke-width:2.6}100%{stroke-width:1.2}}
 @keyframes ta-shimmer{from{background-position:100% 0}to{background-position:-50% 0}}
 @keyframes ta-arrive{0%{box-shadow:inset 4px 0 var(--stance,var(--accent)),0 0 0 0 color-mix(in srgb,var(--accent) 45%,transparent)}100%{box-shadow:inset 4px 0 var(--stance,var(--accent)),0 0 0 14px transparent}}
 @keyframes ta-rise{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}

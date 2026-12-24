@@ -1,0 +1,83 @@
+import React,{useState} from 'react'
+import {DeskChart} from './DeskChart'
+import {DeskTeam} from './DeskTeam'
+import {presentFamilies,teamThreads} from './desk-model'
+import {BoardView,FigureText,FlowView,growthKey,IndexView,NewsView,ResultsView,Source,ValuationView} from './EvidenceViews'
+import type {OpenDetail} from './Research'
+import type {TeamFlow} from './research-activity'
+import {RoleIcon,roleLabels} from './role-icons'
+import {phaseNames,seatLine,type SeatLive} from './seat-stream'
+import {actsOf,cardItems,cardNames,cardsOf,readingsOf,type CardKind,type Reading,type Turnout} from './study-stream'
+import type {TerminalRun} from './terminal-model'
+
+const views:Readonly<Record<CardKind,React.ComponentType<{run:TerminalRun;open:OpenDetail}>>>={
+  chart:({run})=>run.chart?<DeskChart value={run.chart}/>:null,val:ValuationView,flow:FlowView,index:IndexView,board:BoardView,fin:ResultsView,news:NewsView}
+const roleName=(role:string)=>roleLabels[role]??role
+const shownAtFirst=3
+
+function Note({reading,run,open}:{reading:Reading;run:TerminalRun;open:OpenDetail}){
+  const {role,text,phase}=reading
+  return <article className="note" data-draft={!!phase||undefined}>
+    <p className="note-by"><RoleIcon role={role}/><strong>{roleName(role)}</strong>{phase&&<span>{phase==='reading'?'正在读…':phaseNames[phase]+' · 草稿'}</span>}</p>
+    {/* A draft comes word by word and unchecked: its figures are not marked, and it is not read aloud. */}
+    {phase?text&&<p className="draft" aria-hidden="true">{seatLine(text,110)}<i/></p>:<p><FigureText run={run} open={open} text={text}/></p>}
+  </article>
+}
+
+/** One kind of evidence as a picture, with the analysts' reading beside it, or under it where there is no room. */
+export function EvidenceCard({kind,run,open,readings,waiting=false}:{kind:CardKind;run:TerminalRun;open:OpenDetail;readings?:readonly Reading[];waiting?:boolean}){
+  const [all,setAll]=useState(false)
+  const {code,name,family}=cardNames[kind], View=views[kind]
+  const drafts=readings?.filter(reading=>reading.phase)??[], said=readings?.filter(reading=>!reading.phase)??[]
+  const shown=all?said:said.slice(0,shownAtFirst)
+  return <section className="stream-card" data-kind={kind} data-family={family} aria-label={name}>
+    <header><b>{code}</b><h3>{name}</h3><span>{kind==='fin'&&growthKey}<Source run={run} open={open} id={kind==='fin'||kind==='board'||kind==='news'?undefined:cardItems(run,kind)[0]?.id}/></span></header>
+    <div className="stream-body" data-split={!!readings?.length||waiting||undefined}>
+      <div className="stream-view"><View run={run} open={open}/></div>
+      {(!!readings?.length||waiting)&&<div className="stream-notes">
+        {shown.map((reading,i)=><Note key={reading.role+i} reading={reading} run={run} open={open}/>)}
+        {said.length>shownAtFirst&&<button type="button" className="link-button" onClick={()=>setAll(value=>!value)}>{all?'收起':'再看 '+(said.length-shownAtFirst)+' 条'}</button>}
+        {drafts.map(reading=><Note key={reading.role} reading={reading} run={run} open={open}/>)}
+        {!readings?.length&&<p className="muted">等分析师解读</p>}
+      </div>}
+    </div>
+  </section>
+}
+
+function Speech({seat,run,open}:{seat:Turnout;run:TerminalRun;open:OpenDetail}){
+  const {role,product,draft}=seat
+  const points=product?.claims?.map(claim=>claim.text)??[...(product?.basis??[]),...(product?.risks??[])]
+  return <article className="speech" data-role={role} data-draft={!product||undefined}>
+    <header><RoleIcon role={role}/><strong>{roleName(role)}</strong>{!product&&<span>{draft?'正在写 · 草稿':'正在读…'}</span>}
+      {product&&run.runId&&<button type="button" className="source" onClick={event=>open({kind:'run',runId:run.runId,stage:product.stage,role},event.currentTarget)}>全文 ›</button>}</header>
+    {product?<><p><FigureText run={run} open={open} text={product.text}/></p>
+      {points.length>0&&<ul>{points.slice(0,4).map((text,i)=><li key={i}><FigureText run={run} open={open} text={text}/></li>)}</ul>}</>:
+      draft&&<p className="draft" aria-hidden="true">{seatLine(draft,220)}<i/></p>}
+  </article>
+}
+
+/**
+ * The study down the page. New cards and seats are added at the end, so what
+ * the reader is looking at does not move; only an analyst's reading is added
+ * to the card it is about.
+ */
+export function StudyStream({run,flow,seats,open,running,reported}:{
+  run:TerminalRun;flow:TeamFlow;seats:readonly SeatLive[];open:OpenDetail;running:boolean;reported:boolean
+}){
+  const readings=readingsOf(run,flow,seats), acts=actsOf(run,flow,seats)
+  const nodes=flow.columns.flatMap(column=>column.nodes), analysts=nodes.some(node=>node.role.endsWith('_analyst'))
+  const reading=running&&(!run.runId||nodes.some(node=>node.role.endsWith('_analyst')&&node.state!=='done'))
+  return <div className="stream" aria-label="研究过程">
+    {cardsOf(run).map(kind=><EvidenceCard key={kind} kind={kind} run={run} open={open} readings={readings.get(kind)} waiting={reading}/>)}
+    {analysts&&nodes.some(node=>node.state!=='wait')&&<section className="stream-card" data-kind="team" aria-label="研究团队">
+      <header><b>TEAM</b><h3>研究团队</h3><span>每束线是一类资料，席位交稿后只画它引用过的</span></header>
+      <div className="stream-body"><DeskTeam flow={flow} threads={teamThreads(run,flow)} present={presentFamilies(run)} focus={[]}
+        writing={Object.fromEntries(seats.map(seat=>[seat.role,seat.text]))} open={(node,trigger)=>open({kind:'run',runId:run.runId,stage:node.stage,role:node.role},trigger)}/></div>
+    </section>}
+    {/* Once the report is out it carries what the later seats said. */}
+    {acts.filter(act=>act.kind==='debate'||!reported).map(act=><section className="stream-act" key={act.id} data-kind={act.kind} aria-label={act.kind==='debate'?'多空辩论第 '+act.round+' 轮':roleName(act.seats[0].role)}>
+      {act.kind==='debate'&&<p className="eyebrow">多空辩论 · 第 {act.round} 轮</p>}
+      <div>{act.seats.map(seat=><Speech key={seat.role} seat={seat} run={run} open={open}/>)}</div>
+    </section>)}
+  </div>
+}

@@ -545,7 +545,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
     /** Listed stock names from the evidence source, cached; never blocks on a fetch. */
     async stockNames(){try{return await evidence?.stockRows()??[]}catch{return []}},
     /** Evidence gathered on demand for a study when no packet was imported. */
-    async autoEvidence(input,signal){return evidence?.configured()?evidence.collect(input,signal):undefined},
+    async autoEvidence(input,signal,onItems){return evidence?.configured()?evidence.collect(input,signal,onItems):undefined},
     async packet(input){
       const entry=(await read()).entries.findLast(({packet})=>packet.symbol===input.symbol&&packet.asOf===input.asOf)
       return entry?{...entry.packet,snapshotSha256:entry.metadata.sha256,chartAcceptedAt:entry.metadata.importedAt}:undefined
@@ -724,7 +724,9 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
     try{return matching(await data.recentChart?.({symbol:input.symbol,asOf:through}))}
     catch{return null}
   }
-  async function captureEvidence(input){
+  // What has come in for a study that is still being gathered, by the request that asked for it.
+  const gathering=new Map()
+  async function captureEvidence(input,onItems){
     const evidence=await data.packet(input)??await evidenceFor(config,input)
     if(evidence){
       if(evidence.symbol!==input.symbol||evidence.asOf!==input.asOf)return undefined
@@ -739,8 +741,9 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
     }
     const gatherStart=Date.now()
     const chart=await displayChart(input,{})
+    onItems?.('market',[],chart)
     let auto
-    try{auto=await data.autoEvidence({symbol:input.symbol,asOf:input.asOf,chart},AbortSignal.timeout(90_000))}catch{auto=undefined}
+    try{auto=await data.autoEvidence({symbol:input.symbol,asOf:input.asOf,chart},AbortSignal.timeout(90_000),onItems)}catch{auto=undefined}
     // The cloud is the only automatic source. A refused key or spent quota
     // stops the study with that reason; an outage stops it when nothing came
     // back, and is noted on the study when only part of it failed.
@@ -854,10 +857,30 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
     // for reconciliation, never resumed automatically.
     stop(){for(const c of driving.values())c.abort()},
     async resolve(question){return resolveStockQuestion(question,[...await stockIndex(config,data),...inferredRows(question)])},
-    async pin(raw) {
+    /**
+     * What a study being gathered has so far, for the owner to watch: the
+     * chart, and each kind with its items in the order they came. A view only;
+     * the study is given the evidence `pin` returns.
+     */
+    gathered(requestId){
+      const entry=typeof requestId==='string'?gathering.get(requestId):undefined
+      return entry&&{symbol:entry.symbol,asOf:entry.asOf,chart:entry.chart,kinds:[...entry.kinds].map(([kind,items])=>({kind,items}))}
+    },
+    async pin(raw,{watchedAs}={}) {
       const input=validateRequest(raw)
       if(!input||input.asOf>shanghaiToday())return sourceUnavailable('INVALID_INPUT')
-      const pinnedEvidence=await captureEvidence(input)
+      let watched
+      if(watchedAs){
+        // The last few are kept past their end, until the page has the study itself to read.
+        if(gathering.size>=8)gathering.delete(gathering.keys().next().value)
+        watched={symbol:input.symbol,asOf:input.asOf,chart:null,kinds:new Map()}
+        gathering.set(watchedAs,watched)
+      }
+      const pinnedEvidence=await captureEvidence(input,watched&&((kind,items,chart)=>{
+        if(kind==='market')watched.chart=chart??null
+        watched.kinds.set(kind,items.map(({id,summary})=>({id,summary})))
+      }))
+      if(watched&&(!pinnedEvidence||pinnedEvidence.refused))gathering.delete(watchedAs)
       if(pinnedEvidence?.refused)return sourceUnavailable(pinnedEvidence.refused)
       if(!pinnedEvidence)return sourceUnavailable('EVIDENCE_UNAVAILABLE')
       // Pin normalized evidence and its display-only chart at queue admission.
@@ -1439,6 +1462,7 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud) {
           const result=await service.recover(requestId)
           return respond(res,result?200:404,result?{ok:true,receipt:result}:{ok:false,code:'RUN_NOT_FOUND',retrySafe:false})
         }
+        if(params.has('gathering'))return respond(res,200,{ok:true,gathered:service.gathered(params.get('gathering'))??null})
         if(params.has('symbol')||params.has('asOf')){
           if(params.size!==2||params.getAll('symbol').length!==1||params.getAll('asOf').length!==1)
             return respond(res,422,sourceUnavailable('INVALID_INPUT'))

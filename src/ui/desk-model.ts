@@ -45,7 +45,9 @@ export type Piece=Readonly<{text:string;evidenceIds?:readonly string[];family?:F
 export function answerPieces(text:string,evidence:readonly TerminalEvidence[]):Piece[]{
   const pieces:Piece[]=[]
   let from=0
-  for(const {figure,evidenceIds} of whereStated(text,evidence)){
+  // A board's item repeats the stock's and the market's own moves: where another item states a figure, it is that item's.
+  const boardsLast=[...evidence].sort((a,b)=>Number(a.id.startsWith('brd-'))-Number(b.id.startsWith('brd-')))
+  for(const {figure,evidenceIds} of whereStated(text,boardsLast)){
     if(!evidenceIds.length)continue
     let at=text.indexOf(figure,from)
     // The same digits inside a longer number are not this figure.

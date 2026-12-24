@@ -294,3 +294,13 @@ test('each analyst gets the kinds it works with; imported packets go to everyone
   const imported=[{id:'source1',summary:'x'},{id:'market-1',summary:'y'}]
   assert.equal(evidenceFor('market_analyst',imported),imported)
 })
+
+test('each kind is told of as it comes in, before the next is asked for',async t=>{
+  const f=await fixture(t)
+  const seen=[]
+  const got=await f.cache.collect({symbol:'600000.SH',asOf:'2026-03-09',chart},undefined,(kind,items)=>seen.push([kind,items.map(i=>i.id),f.calls.length]))
+  // While fetching, in the order of the calls; then once more as the study is given them.
+  assert.deepEqual(seen.slice(0,5),[['valuation',['val-2026-03-06'],1],['moneyflow',['flow-2026-03-06'],2],
+    ['fundamentals',['fin-2025-09-30'],3],['announcements',['notice-AN1'],4],['news',[],5]])
+  assert.deepEqual(seen.slice(5).flatMap(([,ids])=>ids),got.items.map(i=>i.id).filter(id=>!/^(market|gap)-/.test(id)))
+})

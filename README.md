@@ -19,7 +19,9 @@ Name a stock in plain Chinese. A team of agents reads the evidence, argues both 
 
 ## What you get
 
-The plugin adds a **TradingAgents** entry to the DSH sidebar, with six pages: **研究**, **看板** (the newest study as one board: its bars, its team, its evidence and a question box), **自选股**, **板块**, **今日资讯** and **历史研究**.
+The plugin adds a **TradingAgents** entry to the DSH sidebar, with six pages: **研究**, **个股终端** (the newest study as one board: its bars, its team, its evidence and a question box), **自选股**, **板块**, **今日资讯** and **历史研究**.
+
+A study on the **研究** page grows downward: each kind of material appears as its own chart when the Host has fetched it, the analysts' readings land beside the chart they cite, and the debate, the verdict and the report follow.
 
 <table>
   <tr>

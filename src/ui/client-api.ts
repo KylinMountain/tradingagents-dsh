@@ -1,6 +1,7 @@
 import {parseTranscript, parseTurn} from './conversation.ts'
 import {readReplyStream} from './reply-stream.ts'
 import {readSeatStream} from './seat-stream.ts'
+import type {Gathered} from './study-stream.ts'
 import type { TerminalHost, TerminalSubject, TerminalReceipt, TerminalRun, TerminalProduct, TerminalChart, ChartBar, TerminalClaim, TerminalAudit, TerminalFinding } from './terminal-model'
 
 const conversationEndpoint = '/api/tradingagents/conversation'
@@ -61,6 +62,18 @@ export function parseChart(raw:unknown,symbol:unknown,asOf:unknown):TerminalChar
 function readRunChart(raw:unknown,symbol:unknown,asOf:unknown):TerminalChart|null{
   const snapshotDate=object(raw)?.asOf
   return isoDay(asOf)&&isoDay(snapshotDate)&&snapshotDate<=asOf?parseChart(raw,symbol,snapshotDate):null
+}
+/** null for anything but a study being gathered; an item of the wrong shape is left out. */
+export function parseGathered(raw:unknown):Gathered|null{
+  const v=object(raw)
+  if(!v||typeof v.symbol!=='string'||!/^\d{6}\.(SH|SZ|BJ)$/.test(v.symbol)||!isoDay(v.asOf)||!Array.isArray(v.kinds))return null
+  return {symbol:v.symbol,asOf:v.asOf,chart:readRunChart(v.chart,v.symbol,v.asOf),kinds:v.kinds.flatMap(item=>{
+    const row=object(item)
+    return row&&nonempty(row.kind)&&Array.isArray(row.items)?[{kind:row.kind,items:row.items.flatMap(entry=>{
+      const e=object(entry)
+      return e&&nonempty(e.id)&&typeof e.summary==='string'?[{id:e.id,summary:e.summary}]:[]
+    })}]:[]
+  })}
 }
 function parseRun(raw: unknown, runId:string):TerminalRun{
   const v=object(raw)
@@ -202,6 +215,10 @@ export function createTerminalHost(
       const turn=parseTurn(raw.turn)
       if(turn.requestId!==requestId)throw new TerminalRequestError('INVALID_RECEIPT',false)
       return turn
+    },
+    async gathered(requestId){
+      const raw=await call(endpoint+'?gathering='+encodeURIComponent(requestId))
+      return raw.ok===true?parseGathered(raw.gathered):null
     },
     async resolve(question,signal):Promise<readonly TerminalSubject[]>{
       const v=await call(endpoint+'/resolve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:question}),signal})
