@@ -1,10 +1,11 @@
 import {Chart} from './Chart'
 import React,{useEffect,useRef,useState} from 'react'
 import {
-  analystInfo, canBuy, cloudText, coverageRows, createDataClient, DataRefusal,
+  canBuy, cloudText, coverageRows, createDataClient, DataRefusal, horizonInfo,
   MAX_PACKET_BYTES, type DataAction, type DataView, type ResearchMode, type SavedChart,
 } from './data-api'
 import {dataCss} from './data-css'
+import {horizonIds} from './terminal-model'
 const labels:Record<string,string>={market:'日线行情',fundamentals:'公司财报',news:'资讯',smart_money:'资金流',market_analyst:'日线行情',fundamentals_analyst:'公司财报',news_analyst:'资讯',smart_money_analyst:'资金流',social_media_analyst:'舆情',macro_analyst:'宏观与行业',volume_price_analyst:'量价关系'}
 const coverageLabel=(key:string)=>Object.hasOwn(labels,key)?labels[key]:key
 const attemptNames:Record<string,string>={saved:'快照已验收',unchanged:'内容相同，当前快照未变',historical_duplicate:'此快照已在历史中；本次未切换当前快照',failed:'处理失败，未覆盖上次快照'}
@@ -13,8 +14,8 @@ const timeText=(value:string)=>new Date(value).toLocaleString('zh-CN',{timeZone:
 const errorText=(e:unknown)=>e instanceof Error?e.message:'暂未收到确认。'
 const researchModes:readonly {id:ResearchMode;name:string;short:string;note:string}[]=[
   {id:'quick',name:'快速',short:'快速',note:'研究总监一席直接读证据并写出小结，不经复核，最快'},
-  {id:'standard',name:'标准（默认）',short:'标准',note:'分析师、多空研究员、研究总监，加一位独立复核'},
-  {id:'full',name:'完整',short:'完整',note:'再加交易员和三方风控，共 15 席，最慢'},
+  {id:'standard',name:'标准（默认）',short:'标准',note:'一位分析师读全部资料，多空研究员各写一边，研究总监综合，再加一位独立复核，共 5 席'},
+  {id:'full',name:'完整',short:'完整',note:'在标准之上，多空轮流辩论，再加交易员和三方风控及其裁决，共 9 席，最慢'},
 ]
 
 export function DataManager(){
@@ -51,9 +52,6 @@ export function DataManager(){
   useEffect(()=>{if(resendAt<=now)return;const t=setTimeout(()=>setNow(Date.now()),1000);return ()=>clearTimeout(t)},[resendAt,now])
   const wait=Math.max(0,Math.ceil((resendAt-now)/1000))
   function sendCode(to:string){void run(()=>({action:'login_code',email:to}),()=>{setCodeTo(to);setCode('');setResendAt(Date.now()+60_000);setNow(Date.now());return '验证码已发到 '+to+'，10 分钟内有效。没收到可以看看垃圾邮件。'})}
-  const [seats,setSeats]=useState<readonly string[]>([])
-  const savedSeats=view?.analysts.selected.join()
-  useEffect(()=>{if(view)setSeats(view.analysts.selected)},[savedSeats])
   async function inspectChart(){
     if(!mounted.current||lock.current||!chartSymbol.trim()||!chartDay)return
     lock.current=true;setBusy(true)
@@ -170,24 +168,23 @@ export function DataManager(){
         </label>)}
       </div>
     </section>
-    <section className="data-group" data-analysts>
-      <div className="data-heading"><h2>分析师</h2></div>
-      <p className="data-meta">勾选下一次研究要用的分析师，至少保留一位。已经开始的研究不受影响。灰色的分析师缺少专门的数据源，结论会更依赖推断。{view?.analysts.mode==='quick'&&'快速模式不用分析师，也没有多空辩论，下面两项暂不生效。'}</p>
-      <form className="analyst-list" onSubmit={e=>{e.preventDefault()
-        void run(()=>({action:'analysts',selected:seats}),v=>'已保存：下次研究用 '+v.analysts.selected.length+' 位分析师。')}}>
-        {(view?.analysts.all??[]).map(id=>{
-          const info=Object.hasOwn(analystInfo,id)?analystInfo[id]:{label:id,data:'全部资料'}
-          const on=seats.includes(id)
-          return <label key={id} className="analyst-row" data-limited={!!info.limit||undefined}>
-            <input type="checkbox" checked={on} disabled={on&&seats.length===1}
-              onChange={e=>{const checked=e.currentTarget.checked;setSeats(list=>checked?[...list,id]:list.filter(x=>x!==id))}}/>
-            <span><strong>{info.label}</strong><small>自动数据：{info.data}</small>{info.limit&&<small className="analyst-limit">{info.limit}</small>}</span>
-          </label>
-        })}
-        <button disabled={!available||!seats.length||seats.slice().sort().join()===view?.analysts.selected.slice().sort().join()}>保存</button>
-      </form>
+    <section className="data-group" data-horizons>
+      <div className="data-heading"><h2>分析维度</h2></div>
+      <p className="data-meta">短期和中长期看的资料不同，结论也可能不同，报告里分开写。勾选下一次研究要看的维度，至少保留一个。提问里说了“短线”“长期”的，那一次只看说到的维度。{view?.analysts.mode==='full'&&'完整模式按分析师分工，不分维度。'}</p>
+      <div className="debate-rounds" role="group" aria-label="分析维度">
+        {horizonIds.map(id=>{
+          const chosen=view?.analysts.horizons??horizonIds, on=chosen.includes(id)
+          return <label key={id} className="debate-choice">
+            <input type="checkbox" checked={on} disabled={!available||on&&chosen.length===1}
+              onChange={e=>{const next=e.currentTarget.checked?[...chosen,id]:chosen.filter(x=>x!==id)
+                void run(()=>({action:'horizons',selected:horizonIds.filter(x=>next.includes(x))}),v=>'已保存：下次研究看'+v.analysts.horizons.map(x=>horizonInfo[x].label).join('和')+'。')}}/>
+            <span><strong>{horizonInfo[id].label}</strong><small>{horizonInfo[id].note}</small></span>
+          </label>})}
+      </div>
+    </section>
+    <section className="data-group" data-debate>
       <div className="data-heading"><h2>多空辩论</h2></div>
-      <p className="data-meta">多头和空头研究员来回辩论几轮，再交给研究总监。一轮更快、更省；两轮论证更充分，大约多用两三分钟。</p>
+      <p className="data-meta">多头和空头研究员来回辩论几轮，再交给研究总监。一轮更快、更省；两轮论证更充分，大约多用两三分钟。{view?.analysts.mode==='quick'&&'快速模式没有多空辩论，这一项暂不生效。'}</p>
       <div className="debate-rounds" role="radiogroup" aria-label="多空辩论轮数">
         {([1,2] as const).map(n=><label key={n} className="debate-choice">
           <input type="radio" name="debate-rounds" checked={view?.analysts.rounds===n} disabled={!available}

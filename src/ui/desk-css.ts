@@ -109,6 +109,10 @@ export const deskCss = `
   .stream-card>header{display:flex;align-items:center;gap:10px;min-height:36px;padding-right:12px;background:var(--head)}
   .stream-card>header>b{align-self:stretch;padding:0 10px;font:700 12.5px/36px var(--mono);background:var(--c,var(--accent));color:#0a0705}
   .stream-card h3{font-size:15px;font-weight:600;letter-spacing:0;white-space:nowrap}.stream-card>header>span{margin-left:auto;font-size:12px;color:var(--muted);text-align:right}
+  .stream-card>header>em,.note-by em{flex:none;font-size:11px;font-style:normal;line-height:18px;padding:0 6px;border-radius:3px;border:1px solid color-mix(in srgb,var(--c,var(--accent)) 60%,transparent);color:var(--ink)}
+  .shelf{font-size:13px;color:var(--muted)}p.shelf{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+  .shelf b{font-weight:500;color:var(--ink);padding:2px 9px;border-radius:4px;border:1px solid color-mix(in srgb,var(--c) 55%,transparent);animation:stream-in .4s ease-out both}
+  .shelf summary{cursor:pointer;min-height:32px;line-height:32px}
   .stream-body{padding:12px}.stream-body[data-split]{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:18px}
   .stream-view{min-width:0;display:flex;flex-direction:column;gap:12px}.stream-notes{min-width:0;display:flex;flex-direction:column;gap:12px;border-left:1px solid var(--line);padding-left:18px}
   .desk-chart{grid-template-rows:auto 280px auto;flex:none}

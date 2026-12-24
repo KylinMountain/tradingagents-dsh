@@ -12,7 +12,7 @@ export function Chart({value}:{value:TerminalChart}) {
   const y=(p:number)=>12+105*(high===low?.5:(high-p)/(high-low))
   return <details className="chart" data-market-cutoff={lastTrade} open>
     <summary>
-      <span><small>本地行情</small><strong>{value.symbol} · K 线</strong></span>
+      <span><small>日线行情</small><strong>{value.symbol} · K 线</strong></span>
       <span className="muted">行情截至 <time dateTime={lastTrade}>{lastTrade}</time> · {value.source} · {adjustmentLabel[value.adjustment]??value.adjustment}</span>
     </summary>
     <svg role="img" aria-label={value.symbol+' 经授权的历史开高低收和成交量，红涨绿跌'} viewBox="0 0 620 164" preserveAspectRatio="none">

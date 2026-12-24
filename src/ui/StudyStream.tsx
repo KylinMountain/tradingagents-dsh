@@ -4,10 +4,10 @@ import {DeskTeam} from './DeskTeam'
 import {presentFamilies,teamThreads} from './desk-model'
 import {BoardView,FigureText,FlowView,growthKey,IndexView,NewsView,ResultsView,Source,ValuationView} from './EvidenceViews'
 import type {OpenDetail} from './Research'
-import type {TeamFlow} from './research-activity'
+import {horizonNames,type TeamFlow} from './research-activity'
 import {RoleIcon,roleLabels} from './role-icons'
 import {phaseNames,seatLine,type SeatLive} from './seat-stream'
-import {actsOf,cardItems,cardNames,cardsOf,readingsOf,type CardKind,type Reading,type Turnout} from './study-stream'
+import {actsOf,askedFor,cardItems,cardNames,cardsOf,readingsOf,seenRun,unreadCards,type CardKind,type Reading,type Turnout} from './study-stream'
 import type {TerminalRun} from './terminal-model'
 
 const views:Readonly<Record<CardKind,React.ComponentType<{run:TerminalRun;open:OpenDetail}>>>={
@@ -16,22 +16,22 @@ const roleName=(role:string)=>roleLabels[role]??role
 const shownAtFirst=3
 
 function Note({reading,run,open}:{reading:Reading;run:TerminalRun;open:OpenDetail}){
-  const {role,text,phase}=reading
+  const {role,text,phase,horizon}=reading
   return <article className="note" data-draft={!!phase||undefined}>
-    <p className="note-by"><RoleIcon role={role}/><strong>{roleName(role)}</strong>{phase&&<span>{phase==='reading'?'正在读…':phaseNames[phase]+' · 草稿'}</span>}</p>
+    <p className="note-by"><RoleIcon role={role}/><strong>{roleName(role)}</strong>{horizon&&<em>{horizonNames[horizon]}</em>}{phase&&<span>{phase==='reading'?'正在读…':phaseNames[phase]+' · 草稿'}</span>}</p>
     {/* A draft comes word by word and unchecked: its figures are not marked, and it is not read aloud. */}
     {phase?text&&<p className="draft" aria-hidden="true">{seatLine(text,110)}<i/></p>:<p><FigureText run={run} open={open} text={text}/></p>}
   </article>
 }
 
 /** One kind of evidence as a picture, with the analysts' reading beside it, or under it where there is no room. */
-export function EvidenceCard({kind,run,open,readings,waiting=false}:{kind:CardKind;run:TerminalRun;open:OpenDetail;readings?:readonly Reading[];waiting?:boolean}){
+export function EvidenceCard({kind,run,open,readings,waiting=false,asked=false}:{kind:CardKind;run:TerminalRun;open:OpenDetail;readings?:readonly Reading[];waiting?:boolean;asked?:boolean}){
   const [all,setAll]=useState(false)
   const {code,name,family}=cardNames[kind], View=views[kind]
   const drafts=readings?.filter(reading=>reading.phase)??[], said=readings?.filter(reading=>!reading.phase)??[]
   const shown=all?said:said.slice(0,shownAtFirst)
   return <section className="stream-card" data-kind={kind} data-family={family} aria-label={name}>
-    <header><b>{code}</b><h3>{name}</h3><span>{kind==='fin'&&growthKey}<Source run={run} open={open} id={kind==='fin'||kind==='board'||kind==='news'?undefined:cardItems(run,kind)[0]?.id}/></span></header>
+    <header><b>{code}</b><h3>{name}</h3>{asked&&<em>分析师取用</em>}<span>{kind==='fin'&&growthKey}<Source run={run} open={open} id={kind==='fin'||kind==='board'||kind==='news'?undefined:cardItems(run,kind)[0]?.id}/></span></header>
     <div className="stream-body" data-split={!!readings?.length||waiting||undefined}>
       <div className="stream-view"><View run={run} open={open}/></div>
       {(!!readings?.length||waiting)&&<div className="stream-notes">
@@ -59,19 +59,25 @@ function Speech({seat,run,open}:{seat:Turnout;run:TerminalRun;open:OpenDetail}){
 /**
  * The study down the page. New cards and seats are added at the end, so what
  * the reader is looking at does not move; only an analyst's reading is added
- * to the card it is about.
+ * to the card it is about. Where the analyst reads on demand, a card comes when
+ * it reads that kind, and what it has not read is named and not drawn.
  */
 export function StudyStream({run,flow,seats,open,running,reported}:{
   run:TerminalRun;flow:TeamFlow;seats:readonly SeatLive[];open:OpenDetail;running:boolean;reported:boolean
 }){
-  const readings=readingsOf(run,flow,seats), acts=actsOf(run,flow,seats)
-  const nodes=flow.columns.flatMap(column=>column.nodes), analysts=nodes.some(node=>node.role.endsWith('_analyst'))
-  const reading=running&&(!run.runId||nodes.some(node=>node.role.endsWith('_analyst')&&node.state!=='done'))
+  const seen=seenRun(run), asked=askedFor(run), unread=unreadCards(run)
+  const readings=readingsOf(seen,flow,seats), acts=actsOf(run,flow,seats)
+  const nodes=flow.columns.flatMap(column=>column.nodes), analysts=nodes.some(node=>node.stage==='analyst')
+  const reading=running&&(!run.runId||nodes.some(node=>node.stage==='analyst'&&node.state!=='done'))
   return <div className="stream" aria-label="研究过程">
-    {cardsOf(run).map(kind=><EvidenceCard key={kind} kind={kind} run={run} open={open} readings={readings.get(kind)} waiting={reading}/>)}
-    {analysts&&nodes.some(node=>node.state!=='wait')&&<section className="stream-card" data-kind="team" aria-label="研究团队">
+    {cardsOf(seen).map(kind=><EvidenceCard key={kind} kind={kind} run={seen} open={open} readings={readings.get(kind)} waiting={reading} asked={asked.has(kind)}/>)}
+    {unread.length>0&&(reading?<p className="shelf"><span>{run.runId?'已取到，分析师还没取用':'已取到，等分析师取用'}</span>{unread.map(kind=><b key={kind} data-family={cardNames[kind].family}>{cardNames[kind].name}</b>)}</p>:
+      <details className="shelf"><summary>分析师没有取用：{unread.map(kind=>cardNames[kind].name).join('、')}</summary>
+        <div className="stream">{unread.map(kind=><EvidenceCard key={kind} kind={kind} run={run} open={open}/>)}</div></details>)}
+    {/* While evidence is still being read the next card belongs at the end, so the team waits until it is. */}
+    {analysts&&!(reading&&run.reading)&&nodes.some(node=>node.state!=='wait')&&<section className="stream-card" data-kind="team" aria-label="研究团队">
       <header><b>TEAM</b><h3>研究团队</h3><span>每束线是一类资料，席位交稿后只画它引用过的</span></header>
-      <div className="stream-body"><DeskTeam flow={flow} threads={teamThreads(run,flow)} present={presentFamilies(run)} focus={[]}
+      <div className="stream-body"><DeskTeam flow={flow} threads={teamThreads(seen,flow)} present={presentFamilies(seen)} focus={[]}
         writing={Object.fromEntries(seats.map(seat=>[seat.role,seat.text]))} open={(node,trigger)=>open({kind:'run',runId:run.runId,stage:node.stage,role:node.role},trigger)}/></div>
     </section>}
     {/* Once the report is out it carries what the later seats said. */}

@@ -6,12 +6,13 @@ import {DeskTeam} from './DeskTeam'
 import {answerPieces,citedFamilies,dayMoves,deskStudy,families,gatheredFamilies,itemsOf,presentFamilies,studyAnswer,teamThreads,workingFamilies,type Family} from './desk-model'
 import {Breadth,Figures,FlowView,growthKey,NewsView,ResultsView,Source,tone,ValuationView} from './EvidenceViews'
 import {liveReplyFor,type ReplyPreview} from './reply-stream'
-import {evidenceLabel,marketDay} from './report-view'
+import {evidenceLabel} from './report-view'
 import type {OpenDetail} from './Research'
 import {activityLines,missingKinds,relayOf,teamFlow} from './research-activity'
 import {roleLabels} from './role-icons'
 import {SeatTicker} from './SeatTicker'
 import type {SeatLive} from './seat-stream'
+import {indexRows} from './study-stream'
 import type {TerminalHost,TerminalRun} from './terminal-model'
 import {useResearch} from './useResearch'
 
@@ -32,14 +33,14 @@ function Evidence({run,lit,open}:{run:TerminalRun;lit:ReadonlySet<Family>;open:O
   const view={run,open}
   const body=(family:Family,content:React.ReactNode)=>itemsOf(run,family).length?content:
     <p className="muted">{researchRunIsSettled(run.status)||run.evidence?.length?none:gatheredFamilies(run).includes(family)?'已取到，正在汇总':'还没取到'}</p>
-  const day=marketDay(run), news=itemsOf(run,'news'), missing=missingKinds(run)
+  const market=itemsOf(run,'brd'), indices=indexRows(market.find(item=>item.id.startsWith('mkt-idx-'))), news=itemsOf(run,'news'), missing=missingKinds(run)
   return <>
     <Panel code="MF" title="资金流向" family="flow" lit={lit.has('flow')} note={<Source {...view} id={itemsOf(run,'flow')[0]?.id}/>}>{body('flow',<FlowView {...view}/>)}</Panel>
     <Panel code="VAL" title="估值" family="val" lit={lit.has('val')} note={<Source {...view} id={itemsOf(run,'val')[0]?.id}/>}>{body('val',<ValuationView {...view}/>)}</Panel>
     <Panel code="FA" title="财报同比" family="fin" lit={lit.has('fin')} note={itemsOf(run,'fin').length>0&&growthKey}>{body('fin',<ResultsView {...view}/>)}</Panel>
-    <Panel code="MKT" title="大盘与板块" family="brd" lit={lit.has('brd')} note={<Source {...view} id={day?.marketId??day?.indexId}/>}>{body('brd',<>
+    <Panel code="MKT" title="大盘与板块" family="brd" lit={lit.has('brd')} note={<Source {...view} id={market.find(item=>item.id.startsWith('mkt-'))?.id}/>}>{body('brd',<>
       <Breadth run={run}/>
-      {!!day?.indices.length&&<dl className="facts">{day.indices.slice(0,4).map(index=><div key={index.name}><dt>{index.name}</dt><dd data-tone={index.tone}>{index.pct??index.close}</dd></div>)}</dl>}
+      {indices.length>0&&<dl className="facts">{indices.slice(0,4).map(({name,close,moves:[day]})=><div key={name}><dt>{name}</dt><dd data-tone={day&&tone(day.value)}>{day?.text??close}</dd></div>)}</dl>}
       <div className="boards">{itemsOf(run,'brd').filter(item=>item.id.startsWith('brd-')).slice(0,5).map(item=><button type="button" key={item.id} data-evidence-id={item.id}
         onClick={event=>open({kind:'run',runId:run.runId,evidenceId:item.id},event.currentTarget)}>{evidenceLabel(item)}</button>)}</div></>)}</Panel>
     <Panel code="NEWS" title="新闻与公告" family="news" lit={lit.has('news')} note={news.length>0&&news.length+' 条'}>

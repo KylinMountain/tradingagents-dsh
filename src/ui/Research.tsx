@@ -11,8 +11,8 @@ import {Loading} from './Loading'
 import {StudyStream} from './StudyStream'
 import {cardsOf,gatheredRun,type Gathered} from './study-stream'
 import type {SeatLive} from './seat-stream'
-import {activityLines,auditLine,disclaimer,elapsed,missingKinds,quickNote,relayOf,reportMarkdown,stanceNames,teamFlow,toolLabel,uncitedIn,uncitedNote,unverifiedIn,unverifiedNote} from './research-activity'
-import {evidenceLabel,evidenceParts,evidenceShelf,marketDay,sentences} from './report-view'
+import {activityLines,auditLine,claimGroups,disclaimer,elapsed,horizonFacts,horizonNames,horizonNote,missingKinds,pointGroups,quickNote,relayOf,reportMarkdown,stanceNames,teamFlow,toolLabel,uncitedIn,uncitedNote,unverifiedIn,unverifiedNote} from './research-activity'
+import {evidenceLabel,evidenceParts,evidenceShelf,sentences} from './report-view'
 
 const stages = [
   { id: 'analyst', name: '资料分析' },
@@ -40,26 +40,35 @@ export type Detail = {kind:'history'} | {kind:'briefs'} | {kind:'watchlist'} | {
 }
 export type OpenDetail=(next:Detail,trigger:HTMLButtonElement)=>void
 
+// A reference is shown by what the evidence is; its id stays on the button for whoever needs it.
+const evidenceLinks=(ids:readonly string[],item:TerminalProduct,run:TerminalRun,open:OpenDetail)=>ids.flatMap(id=>run.evidence?.find(e=>e.id===id)??[]).map(found=>
+  <button type="button" key={found.id} data-evidence-id={found.id} title={found.id}
+    onClick={e=>open({kind:'run',runId:run.runId,stage:item.stage,evidenceId:found.id},e.currentTarget)}>{evidenceLabel(found)}</button>)
+// A seat's claims with their references. By horizon they come under the horizon each speaks to; `only` keeps one horizon's.
+function Claims({item,run,open,only}:{item:TerminalProduct;run:TerminalRun;open:OpenDetail;only?:string}){
+  const groups=claimGroups(item).filter(group=>!only||group.horizon===only)
+  return <>{groups.map((group,g)=><React.Fragment key={group.horizon??g}>
+    {group.horizon&&!only&&<p className="horizon-head" data-horizon={group.horizon}>{horizonNames[group.horizon]}</p>}
+    <ol className="claims" data-claims>{group.claims.map(({claim,index})=>
+      <li key={index}><span>{claim.text}</span>
+        <span className="evidence-links">{evidenceLinks(claim.evidenceIds,item,run,open)}</span>
+        <Unverified item={item} part="claim" index={index}/></li>)}</ol>
+  </React.Fragment>)}</>
+}
+
 function Publication({item,run,open}:{item:TerminalProduct;run:TerminalRun;open:OpenDetail}){
   const title=item.role==='research_manager'?item.stance?'研究总监 · 研究观点':item.basis?'研究总监 · 研究小结':'研究总监 · 阶段综合':item.role==='risk_judge'?'独立风控 · 最终裁决':
     item.role==='reviewer'?'独立复核 · 裁决':
     item.role&&Object.hasOwn(roleLabels,item.role)?roleLabels[item.role]:item.title
-  // A reference is shown by what the evidence is; its id stays on the button for whoever needs it.
-  const links=(ids:readonly string[])=>ids.flatMap(id=>run.evidence?.find(e=>e.id===id)??[]).map(found=>
-    <button type="button" key={found.id} data-evidence-id={found.id} title={found.id}
-      onClick={e=>open({kind:'run',runId:run.runId,stage:item.stage,evidenceId:found.id},e.currentTarget)}>{evidenceLabel(found)}</button>)
   // Each claim shows its own references; the product's row keeps only those no claim carries.
   const inClaims=new Set(item.claims?.flatMap(claim=>claim.evidenceIds))
-  const own=links(item.evidenceIds.filter(id=>!inClaims.has(id)))
+  const own=evidenceLinks(item.evidenceIds.filter(id=>!inClaims.has(id)),item,run,open)
   const check=auditLine(item)
   return <article className="publication">
     <h3>{title}</h3><p className="report">{item.text}</p>
     <Unverified item={item} part="text"/>
     {item.revision!==undefined&&<small>修订 {item.revision}</small>}
-    {!!item.claims?.length&&<ol className="claims" data-claims>{item.claims.map((claim,i)=>
-      <li key={i}><span>{claim.text}</span>
-        <span className="evidence-links">{links(claim.evidenceIds)}</span>
-        <Unverified item={item} part="claim" index={i}/></li>)}</ol>}
+    <Claims item={item} run={run} open={open}/>
     {!!own.length&&<div className="evidence-links">{own}</div>}
     {check&&!item.basis&&<p className="audit-line" data-unverified={untraced(item)||undefined}>{check}</p>}
     {item.basis&&<Stance item={item}/>}
@@ -76,39 +85,29 @@ function Unverified({item,part,index}:{item:TerminalProduct;part:'text'|'claim'|
 }
 const untraced=(item:TerminalProduct)=>item.audit?.unverified.filter(f=>!f.elsewhere).length
 
-function Stance({item,hero=false}:{item:TerminalProduct;hero?:boolean}){
+function Stance({item,hero=false,run,open}:{item:TerminalProduct;hero?:boolean;run?:TerminalRun;open?:OpenDetail}){
   // Without a stance the study concluded no direction: a summary and the points on each side.
   if(!item.basis)return null
-  const point=(part:'basis'|'risk')=>(text:string,i:number)=><li key={i}>{text}<Unverified item={item} part={part} index={i}/></li>
+  const point=(part:'basis'|'risk')=>({text,index}:{text:string;index:number})=><li key={index}>{text}<Unverified item={item} part={part} index={index}/></li>
   const check=auditLine(item)
+  // By horizon the report sets each horizon out whole: what the analyst established there, then the points on each side.
+  const facts=hero&&run?horizonFacts(run):undefined
   return <section className="stance" data-stance={item.stance} data-hero={hero||undefined}>
     <p className="stance-head"><span className="eyebrow">{item.stance?'研究结论':'研究小结'}</span>{item.stance&&<b className="stance-pill">{stanceNames[item.stance]}</b>}</p>
     {hero&&<div className="stance-summary">{sentences(item.text).map((line,i)=><p key={i}>{line}</p>)}</div>}
     {hero&&<Unverified item={item} part="text"/>}
-    <div className="stance-grid">
-      {!!item.basis?.length&&<div><p className="eyebrow">{item.stance?'主要依据':'有利的论据'}</p><ul>{item.basis.map(point('basis'))}</ul></div>}
-      {!!item.risks?.length&&<div><p className="eyebrow">{item.stance?'风险点':'不利的论据和风险'}</p><ul>{item.risks.map(point('risk'))}</ul></div>}
-    </div>
+    {pointGroups(item).map((group,g)=><div className="horizon" key={group.horizon??g} data-horizon={group.horizon}>
+      {group.horizon&&<h4 className="horizon-head">{horizonNames[group.horizon]}</h4>}
+      {group.horizon&&facts&&run&&open&&facts.claims?.some(claim=>claim.horizon===group.horizon)&&<div className="horizon-facts" data-facts>
+        <p className="eyebrow">资料显示</p><Claims item={facts} run={run} open={open} only={group.horizon}/></div>}
+      <div className="stance-grid">
+        {!!group.basis.length&&<div><p className="eyebrow">{item.stance?'主要依据':'有利的论据'}</p><ul>{group.basis.map(point('basis'))}</ul></div>}
+        {!!group.risks.length&&<div><p className="eyebrow">{item.stance?'风险点':'不利的论据和风险'}</p><ul>{group.risks.map(point('risk'))}</ul></div>}
+        {group.horizon&&!group.basis.length&&<div><p className="eyebrow">{item.stance?'主要依据':'有利的论据'}</p><p className="muted">这个维度上，资料里没有明显有利的论据。</p></div>}
+        {group.horizon&&!group.risks.length&&<div><p className="eyebrow">{item.stance?'风险点':'不利的论据和风险'}</p><p className="muted">这个维度上，资料里没有明显不利的论据。</p></div>}
+      </div>
+    </div>)}
     {check&&<p className="audit-line" data-unverified={untraced(item)||undefined}>{check}</p>}
-  </section>
-}
-
-/**
- * The market on the study's day beside the report, as the analysts were given
- * it: the indices' closes and the first facts of the market item. Figures
- * only; the colour follows the sign of a change, as on any quote board.
- */
-function MarketDay({run,open}:{run:TerminalRun;open:OpenDetail}){
-  const day=marketDay(run)
-  if(!day)return null
-  const show=(id:string)=>(e:React.MouseEvent<HTMLButtonElement>)=>open({kind:'run',runId:run.runId,evidenceId:id},e.currentTarget)
-  return <section className="market-day" aria-label="当日市场" data-market-day={day.date}>
-    <p className="market-day-head"><span className="eyebrow">当日市场</span>{day.date&&<small><time dateTime={day.date}>{day.date}</time></small>}
-      {day.marketId&&<button type="button" className="link-button" data-evidence-id={day.marketId} onClick={show(day.marketId)}>{day.more?'全部 '+(day.facts.length+day.more)+' 项 ›':'详情 ›'}</button>}</p>
-    {!!day.indices.length&&day.indexId&&<div className="index-tiles">{day.indices.map(tile=>
-      <button type="button" key={tile.name} data-evidence-id={day.indexId} data-tone={tile.tone} onClick={show(day.indexId!)}>
-        <small>{tile.name}</small><strong>{tile.close}</strong>{tile.pct&&<span>{tile.pct}</span>}</button>)}</div>}
-    {!!day.facts.length&&<ul className="market-facts">{day.facts.map((fact,i)=><li key={i}>{fact}</li>)}</ul>}
   </section>
 }
 
@@ -138,7 +137,7 @@ function ReportActions({run}:{run:TerminalRun}){
     if(!text)return
     const url=URL.createObjectURL(new Blob([text],{type:'text/markdown;charset=utf-8'}))
     const a=document.createElement('a')
-    a.href=url;a.download=(run.symbol??'研究')+'-'+(run.asOf??'')+'.md'
+    a.href=url;a.download=(run.name??run.symbol??'研究')+'-'+(run.asOf??'')+'.md'
     document.body.append(a);a.click();a.remove()
     setTimeout(()=>URL.revokeObjectURL(url),1000)
     setNote('已下载')
@@ -164,9 +163,8 @@ function Report({run,open,arrived=false,reveal,market=true}:{run:TerminalRun;ope
   },[arrived,shown,reveal])
   if(!report||!shown)return null
   return <section className="finished" ref={head} data-published-report data-arrived={arrived||undefined}>
-    <div className="report-head"><h2>研究报告</h2><ReportActions run={run}/></div>
-    {report.proposal&&<Stance item={report.proposal} hero/>}
-    {market&&<MarketDay run={run} open={open}/>}
+    <div className="report-head"><h2>研究报告{horizonNote(run)&&<small className="muted" data-horizons> · {horizonNote(run)}</small>}</h2><ReportActions run={run}/></div>
+    {report.proposal&&<Stance item={report.proposal} hero run={run} open={open}/>}
     {report.synthesis&&<Publication item={report.synthesis} run={run} open={open}/>}
     {report.risk?<Publication item={report.risk} run={run} open={open}/>:
       run.mode==='quick'&&<p className="muted" data-unreviewed>{quickNote}</p>}
@@ -299,7 +297,7 @@ export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,re
   const gaps=!!missingKinds(run).length&&<p className="muted" data-evidence-gaps>本次研究缺少：{missingKinds(run).join('、')}。分析师已被告知，结论里会说明。</p>
   return <>
     <div className="research-title" data-root-session-id={run.rootSessionId}>
-      <strong>{run.symbol}</strong><ResearchDate value={run.asOf}/>
+      <strong>{run.name??run.symbol}</strong>{run.name&&<small className="stock-code">{run.symbol}</small>}<ResearchDate value={run.asOf}/>
       <span className="badge" role="status" data-status={visibleStatus}>
         {running?(!pinned?'正在取资料':runningPhrases[run.stage]??'正在研究'):statusLabel(waiting?visibleStatus:run.outcome??visibleStatus)}
       </span>
@@ -312,10 +310,16 @@ export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,re
     {/* The stages as rows are for a study that stopped short. */}
     {pinned&&!reported&&!running&&stageList}
     {gaps}
-    <Report run={run} open={open} arrived={arrived} reveal={reveal} market={false}/>
+    <Report run={run} open={open} arrived={arrived} reveal={reveal}/>
     {process}
     {run.status==='completed'&&!run.report&&<p className="muted">研究已结束，暂时没有可核实的报告。</p>}
   </>
+}
+
+/** When a study was asked for, in the reader's own day: 12-22 14:05. */
+const startedLabel=(at:string)=>{
+  const d=new Date(at), two=(n:number)=>String(n).padStart(2,'0')
+  return two(d.getMonth()+1)+'-'+two(d.getDate())+' '+two(d.getHours())+':'+two(d.getMinutes())
 }
 
 function History({host,select}:{host:TerminalHost;select:(id:string)=>void}){
@@ -331,11 +335,38 @@ function History({host,select}:{host:TerminalHost;select:(id:string)=>void}){
     <button type="button" className="subtle" onClick={()=>setEpoch(x=>x+1)}>刷新历史</button>
     {failed?<p role="status">暂时读不到历史，请稍后重试。</p>:!items?<Loading label="正在读取历史…"/>:
       !items.length?<p className="muted">这里还没有研究记录。</p>:
-      items.map(item=><button type="button" className="history-row" key={item.runId} data-run-id={item.runId}
-        onClick={()=>select(item.runId)}><strong>{item.symbol??'研究'}</strong>
-        <span>{unreadableStudy(item)?'记录暂时读不到':'上次记录 · '+statusLabel(historyDisplayState(item,null,false).status)}</span>
-        <ResearchDate value={item.asOf}/></button>)}
+      items.map(item=>{
+        const status=unreadableStudy(item)?undefined:historyDisplayState(item,null,false).status
+        return <button type="button" className="history-row" key={item.runId} data-run-id={item.runId} onClick={()=>select(item.runId)}>
+          <strong>{item.name??item.symbol??'研究'}{item.name&&<small className="stock-code">{item.symbol}</small>}</strong>
+          <span className="history-status" data-status={status}>{status?statusLabel(status):'记录暂时读不到'}</span>
+          {item.question&&<p className="history-question">{item.question}</p>}
+          <small className="history-when"><ResearchDate value={item.asOf}/>{item.startedAt&&<> · {startedLabel(item.startedAt)}发起</>}</small>
+        </button>
+      })}
   </>
+}
+
+/**
+ * A brief as it is written: numbered section titles (一、要闻), items that open
+ * with a dot, and plain lines. Shown as headings and lists so forty items are
+ * not one block of text; nothing is reworded.
+ */
+function BriefText({content}:{content:string}){
+  const blocks:{title?:string;items:string[];lines:string[]}[]=[]
+  for(const raw of content.split('\n')){
+    const line=raw.trim()
+    if(!line)continue
+    if(/^[一二三四五六七八九十]+、/.test(line)){blocks.push({title:line,items:[],lines:[]});continue}
+    if(!blocks.length)blocks.push({items:[],lines:[]})
+    const item=/^[·•\-]\s*(.+)$/.exec(line)
+    if(item)blocks.at(-1)!.items.push(item[1]);else blocks.at(-1)!.lines.push(line)
+  }
+  return <div className="brief-text">{blocks.map((block,i)=><section key={i}>
+    {block.title&&<h3>{block.title}</h3>}
+    {block.lines.map((line,j)=><p key={j}>{line}</p>)}
+    {!!block.items.length&&<ul>{block.items.map((item,j)=><li key={j}>{item}</li>)}</ul>}
+  </section>)}</div>
 }
 
 // The cloud's shared briefs: written four times a day, the same for everyone.
@@ -355,8 +386,8 @@ function Briefs(){
     {failed?<p role="status">{failed}</p>:!items?<Loading label="正在读取资讯…" rows={8}/>:
       !items.length?<p className="muted">还没有资讯。云端开通新闻后，下一个整理时间点会生成第一份。</p>:
       items.map(item=><article className="brief-card" key={item.slot}>
-        <header><strong>{item.title}</strong><small>{item.kind} · {item.slot.slice(5)}</small></header>
-        <p className="brief-text">{item.content}</p>
+        <header><strong>{item.title}</strong><small>{item.slot.slice(11)||item.slot.slice(5)} 整理</small></header>
+        <BriefText content={item.content}/>
       </article>)}
   </>
 }

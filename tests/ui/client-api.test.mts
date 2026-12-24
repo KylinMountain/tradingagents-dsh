@@ -95,6 +95,27 @@ test('a standard report is the director\'s view and the reviewer\'s verdict; a q
     report:{kind:'published',outcome:'approved_for_research',proposal:points,risk:verdict}})
   assert.deepEqual([plain.report?.proposal?.stance,plain.report?.proposal?.basis,plain.report?.proposal?.risks],[undefined,['依据'],['风险']])
   assert.equal(plain.products[0].stance,undefined)
+  // A study by horizon: the points come under their horizons, and the flat lists are those in order.
+  const views=[{horizon:'short',basis:['资金流入','放量'],risks:[]},{horizon:'long',basis:['毛利率上升'],risks:['估值偏高']}]
+  const {basis:_b,risks:_r,...summary}=points
+  const sorted={...summary,basis:['x'],risks:['y'],views}
+  const facts={kind:'published',stage:'analyst',role:'desk_analyst',id:'analyst:1:0:desk_analyst',title:'t',text:'事实',revision:1,evidenceIds:['E1'],
+    claims:[{text:'近 5 日主力净流入',evidenceIds:['E1'],horizon:'short'},{text:'毛利率连续三个季度上升',evidenceIds:['E1'],horizon:'long'}]}
+  const byHorizon=await read({...base,mode:'standard',horizons:['long','short'],outcome:'approved_for_research',products:[facts,sorted,verdict],
+    report:{kind:'published',outcome:'approved_for_research',proposal:sorted,risk:verdict}})
+  assert.deepEqual(byHorizon.horizons,['short','long'])
+  assert.deepEqual(byHorizon.report?.proposal?.views,views)
+  assert.deepEqual([byHorizon.report?.proposal?.basis,byHorizon.report?.proposal?.risks],[['资金流入','放量','毛利率上升'],['估值偏高']])
+  assert.deepEqual(byHorizon.products[0].claims?.map(claim=>claim.horizon),['short','long'])
+  assert.equal((await read({...base,mode:'standard',horizons:['week'],products:[]})).horizons,undefined)
+  // Views that are not whole are not shown as views: a horizon twice, one unknown, one with no point.
+  for(const wrong of [[views[0],views[0]],[{...views[0],horizon:'week'}],[views[0],{horizon:'long',basis:[],risks:[]}]]){
+    const kept=await read({...base,mode:'quick',outcome:'unreviewed',products:[{...sorted,views:wrong}],report:{kind:'published',outcome:'unreviewed',proposal:{...sorted,views:wrong}}})
+    assert.deepEqual([kept.products[0].views,kept.products[0].basis],[undefined,['x']])
+  }
+  // A claim that names an unknown horizon hides the claims, not the product.
+  const odd=await read({...base,mode:'standard',products:[{...facts,claims:[{...facts.claims[0],horizon:'week'}]}]})
+  assert.deepEqual([odd.products[0].text,odd.products[0].claims],['事实',undefined])
   // Points that are not whole make no report.
   const broken={...points,basis:[]}
   assert.equal((await read({...base,mode:'quick',outcome:'unreviewed',products:[broken],report:{kind:'published',outcome:'unreviewed',proposal:broken}})).report,null)
@@ -110,6 +131,18 @@ test('a standard report is the director\'s view and the reviewer\'s verdict; a q
     // Without a mode it is a full study, which needs the synthesis and the judge.
     {...base,outcome:'approved_for_research',products:[view,verdict],report:{kind:'published',outcome:'approved_for_research',proposal:view,risk:verdict}},
   ])assert.equal((await read(bad)).report,null)
+})
+
+test('a listed study carries the stock\'s name, when it was asked for and what was asked',async()=>{
+  const api=createTerminalHost(async()=>read({ok:true,runs:[
+    {runId:'r1',status:'completed',symbol:'000858.SZ',name:'五 粮 液',asOf:'2026-12-18',startedAt:'2026-12-22T07:37:00.000Z',researchQuestion:'研究五粮液，重点看现金流'},
+    // A name that only repeats the code says nothing; a time that is not one and an empty question are left out.
+    {runId:'r2',status:'failed',symbol:'600519.SH',name:'600519.SH',startedAt:'昨天',researchQuestion:''},
+    {runId:'r3',status:'queued',symbol:'000002.SZ',name:'万 科Ａ'}]}))
+  assert.deepEqual((await api.list()).map(({runId,name,startedAt,question})=>({runId,name,startedAt,question})),[
+    {runId:'r1',name:'五粮液',startedAt:'2026-12-22T07:37:00.000Z',question:'研究五粮液，重点看现金流'},
+    {runId:'r2',name:undefined,startedAt:undefined,question:undefined},
+    {runId:'r3',name:'万科Ａ',startedAt:undefined,question:undefined}])
 })
 
 test('decoded host list and read promote only matching fresh history status',async()=>{

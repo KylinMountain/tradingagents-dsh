@@ -80,7 +80,7 @@ export function watchCaveat(check:WatchCheck|null):string|null {
 }
 export function watchPrice(check:WatchCheck|null):string|null {
   const p=check?.price
-  return p?'上次研究（'+p.from+'）以来收盘 '+signed(p.pct)+'，'+p.sessions+' 个交易日':null
+  return p?'此后 '+p.sessions+' 个交易日，收盘 '+signed(p.pct):null
 }
 /** The message the owner sends to the conversation to study the stock again. */
 export function updateRequest(item:WatchItem):string {

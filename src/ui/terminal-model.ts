@@ -1,9 +1,15 @@
 import type {ConversationPort} from './conversation'
 import type {Gathered} from './study-stream'
 export type TerminalReceipt = Readonly<{runId:string; rootSessionId:string; messageId?:string; status?:string}>
-export type TerminalRunSummary = Readonly<{runId:string; rootSessionId?:string; symbol?:string; asOf?:string; status:string; code?:string}>
+export type TerminalRunSummary = Readonly<{runId:string; rootSessionId?:string; symbol?:string; name?:string; asOf?:string; status:string; code?:string; startedAt?:string; question?:string}>
 export type TerminalEvidence = Readonly<{id:string; summary:string}>
-export type TerminalClaim = Readonly<{text:string; evidenceIds:readonly string[]}>
+/** How far ahead a study looks: the short term, or the medium and long term. */
+export type Horizon = 'short'|'long'
+export const horizonIds:readonly Horizon[] = ['short','long']
+/** In a study by horizon a claim names the horizon it speaks to. */
+export type TerminalClaim = Readonly<{text:string; evidenceIds:readonly string[]; horizon?:Horizon}>
+/** The points for and against at one horizon. */
+export type TerminalView = Readonly<{horizon:Horizon; basis:readonly string[]; risks:readonly string[]}>
 /**
  * A figure the Host's check did not find in the evidence its part of the product cites.
  * `elsewhere` names evidence of the study that does state it: only the reference is missing.
@@ -14,6 +20,8 @@ export type TerminalProduct = Readonly<{
   stage:'analyst'|'research'|'trader'|'risk'; title:string; text:string; id?:string; taskId?:string;
   evidenceIds:readonly string[]; limitations?:readonly string[]; role?:string; revision?:number;
   stance?:'bullish'|'neutral'|'bearish'; basis?:readonly string[]; risks?:readonly string[];
+  /** By horizon: the same points as `basis` and `risks`, in the same order, kept apart by horizon. */
+  views?:readonly TerminalView[];
   claims?:readonly TerminalClaim[]; audit?:TerminalAudit;
 }>
 export type TerminalAnalyst = Readonly<{role:string; status:string; taskId?:string; revision?:number}>
@@ -27,7 +35,11 @@ export type TerminalRun = TerminalRunSummary & Readonly<{
   stage:string; outcome?:string; nativePhase?:{stage:string;taskId:string;status:string;revision:number}; evidenceVersion?:string; pendingRoles?:readonly string[];
   evidence?:readonly TerminalEvidence[]; products?:readonly TerminalProduct[]; tasks?:readonly {id:string; title:string; status:string; revision:number}[];
   chart?:TerminalChart|null; researchQuestion?:string; analysts?:readonly TerminalAnalyst[]; timeline?:readonly TerminalEvent[]; live?:TerminalLive|null; coverage?:Readonly<Record<string,'available'|'missing'>>|null;
-  /** quick: the research director alone, not reviewed. standard: one reviewer. full: the fifteen-seat team. */
+  /** For a study whose analyst reads on demand: the ids it was handed and those it read, in that order. Without it every seat has everything. */
+  reading?:Readonly<{handed:readonly string[];read:readonly string[]}>;
+  /** The horizons the study looks at; a study from before horizons has none. */
+  horizons?:readonly Horizon[];
+  /** quick: the research director alone, not reviewed. standard: one reviewer. full: the nine-seat team, with a trader and risk seats. */
   mode?:'quick'|'standard'|'full';
   /** A full study has the synthesis and the judge's verdict; a standard one the view and the reviewer's verdict; a quick one the view alone. */
   report?: {kind:'published';outcome:string;synthesis?:TerminalProduct;risk?:TerminalProduct;proposal?:TerminalProduct}|null;

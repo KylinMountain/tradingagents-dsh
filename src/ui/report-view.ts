@@ -9,10 +9,12 @@ import type {TerminalEvidence,TerminalRun} from './terminal-model'
 
 type Family='stock'|'market'|'news'|'other'
 type Kind=Readonly<{prefix:string;name:string;family:Family}>
-// The Host's own ids. The longer prefix first: mkt-idx- is not a mkt- item.
+// The Host's own ids. The longer prefix first: mkt-idx- is not a mkt- item, nor flow-days- a flow- one.
 const kinds:readonly Kind[]=[
   {prefix:'market-',name:'日线行情',family:'stock'},
+  {prefix:'bars-',name:'逐日行情',family:'stock'},
   {prefix:'val-',name:'估值',family:'stock'},
+  {prefix:'flow-days-',name:'资金流向逐日',family:'stock'},
   {prefix:'flow-',name:'资金流向',family:'stock'},
   {prefix:'fin-',name:'财报',family:'stock'},
   {prefix:'mkt-idx-',name:'主要指数',family:'market'},
@@ -66,7 +68,8 @@ export function evidenceLabel(item:TerminalEvidence):string{
     const headline=facts[0]?.split('。')[0]??''
     return headline?kind.name+' · '+clipped(headline,14):kind.name
   }
-  return kind.name
+  // A day-by-day table too long for one item goes on in a second.
+  return meta.startsWith('续 ')?kind.name+'（续）':kind.name
 }
 
 export type Shelf=readonly Readonly<{family:string;name:string;items:readonly Readonly<{id:string;label:string}>[]}>[]
@@ -76,30 +79,6 @@ export function evidenceShelf(run:Pick<TerminalRun,'evidence'>):Shelf{
   return order.map(family=>({family,name:familyNames[family],
     items:(run.evidence??[]).filter(item=>!item.id.startsWith('gap-')&&(kindOf(item.id)?.family??'other')===family)
       .map(item=>({id:item.id,label:evidenceLabel(item)}))})).filter(group=>group.items.length)
-}
-
-export type IndexTile=Readonly<{name:string;close:string;pct?:string;tone?:'up'|'down'}>
-export type MarketDay=Readonly<{date?:string;marketId?:string;facts:readonly string[];more:number;indexId?:string;indices:readonly IndexTile[]}>
-const marketFactsShown=4
-/**
- * The market on the study's day, as the analysts were given it: the first
- * facts of the market item, and each index's close and change of the day.
- * Null when the study has neither item.
- */
-export function marketDay(run:Pick<TerminalRun,'evidence'>):MarketDay|null{
-  const evidence=run.evidence??[]
-  const indexItem=evidence.find(item=>item.id.startsWith('mkt-idx-'))
-  const market=evidence.find(item=>item.id.startsWith('mkt-')&&!item.id.startsWith('mkt-idx-'))
-  if(!market&&!indexItem)return null
-  const facts=market?evidenceParts(market.summary).facts:[]
-  const indices=indexItem?evidenceParts(indexItem.summary).facts.flatMap(fact=>{
-    const read=/^(.+?)(?:（\d{4}-\d{2}-\d{2}）)?收 ([\d.]+) 点(?:，当日 ([+-]?\d+(?:\.\d+)?%))?/.exec(fact)
-    if(!read)return []
-    const pct=read[3], value=pct?Number.parseFloat(pct):0
-    return [{name:read[1],close:read[2],pct,tone:value>0?'up' as const:value<0?'down' as const:undefined}]
-  }):[]
-  const date=/\d{4}-\d{2}-\d{2}$/.exec((market??indexItem)!.id)?.[0]
-  return {date,marketId:market?.id,facts:facts.slice(0,marketFactsShown),more:Math.max(0,facts.length-marketFactsShown),indexId:indexItem?.id,indices}
 }
 
 /** A summary as its sentences, one to a line, so a paragraph of figures can be read. */

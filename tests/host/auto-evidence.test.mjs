@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { autoEvidence, boardItems, evidenceFor, indexItem, marketContextItem, marketSummary, moneyflowItem, movePct } from '../../src/host/auto-evidence.mjs'
+import { autoEvidence, barDayItems, boardItems, evidenceFor, indexItem, marketContextItem, marketSummary, moneyflowDayItems, moneyflowItem, movePct, shelfKindOf, shelve } from '../../src/host/auto-evidence.mjs'
 
 const day=i=>new Date(Date.parse('2026-01-01')+i*86_400_000).toISOString().slice(0,10)
 const chart={symbol:'600000.SH',asOf:'2026-03-09',source:'TradingAgents Cloud',adjustment:'unadjusted',
@@ -95,10 +95,56 @@ test('money flow states the main orders, says when the small ones only mirror th
   assert.equal(moneyflowItem([{date:'2026-03-05',net:10}]),null)
 })
 
+test('the day-by-day tables give each of the last twenty sessions, the newest first, and go on in a second item when one is too long',()=>{
+  const [table,...more]=barDayItems(chart)
+  assert.equal(more.length,0)
+  assert.deepEqual([table.id,table.publishedOn],['bars-'+day(69),day(69)])
+  const [head,body]=table.summary.split('：')
+  assert.equal(head,'逐日行情（'+day(50)+' 至 '+day(69)+'，20 个交易日，TradingAgents Cloud，不复权；由近到远，每日为开盘、最高、最低、收盘、涨跌幅、成交量）')
+  const rows=body.replace(/。$/,'').split('；'), last=chart.bars[69]
+  assert.equal(rows.length,20)
+  assert.equal(rows[0],[last.date,last.open,last.high,last.low,last.close,'+0.60%','100 万股'].join(' '))
+  assert.ok(rows.at(-1).startsWith(day(50)+' '))
+  // The session of a bonus issue is stated against the restated previous close, and says so; without it the row is the fall as traded.
+  const row=(items,date)=>items[0].summary.split('：')[1].split('；').find(line=>line.startsWith(date))
+  assert.match(row(barDayItems(split,bonus),day(66)),/ \+0\.61%[^；]* 万股（除权除息日，涨跌幅按调整后的前收盘计）$/)
+  assert.match(row(barDayItems(split),day(66)),/ -49\.70% 100 万股$/)
+  // The first session of a short chart has no session before it.
+  const two=barDayItems({...chart,bars:chart.bars.slice(0,2)})[0].summary
+  assert.match(two,/2 个交易日/)
+  assert.match(two,/；2026-01-01 10 10\.5 9\.5 10 — 100 万股。$/)
+  assert.deepEqual(barDayItems({...chart,bars:chart.bars.slice(0,1)}),[])
+  assert.deepEqual(barDayItems(null),[])
+  // Long rows: the table goes on in a second item, every session in one of them and each item inside the limit.
+  const dear={...chart,bars:chart.bars.map(bar=>({...bar,open:bar.open*1234.567,high:bar.high*1234.567,low:bar.low*1234.567,close:bar.close*1234.567,volume:bar.volume*98765}))}
+  const parts=barDayItems(dear)
+  assert.deepEqual(parts.map(item=>item.id),['bars-'+day(69),'bars-'+day(69)+'-2'])
+  assert.ok(parts.every(item=>item.summary.length<=1200))
+  assert.match(parts[1].summary,/^逐日行情（续 2，/)
+  const sessions=parts.flatMap(item=>item.summary.split('：')[1].replace(/。$/,'').split('；').map(line=>line.slice(0,10)))
+  assert.deepEqual(sessions,Array.from({length:20},(_,i)=>day(69-i)))
+  assert.ok(parts[0].summary.includes(day(50)+' 至 ')===false&&parts[1].summary.includes(day(50)+' 至 '))
+
+  // Money flow: the sessions its summary adds up, a session each.
+  const flows=Array.from({length:6},(_,i)=>({date:'2026-03-0'+(6-i),small:300,medium:200,large:i<2?-800:100,extraLarge:i<2?300:-600,net:9999}))
+  const [daily,...rest]=moneyflowDayItems([...flows,{date:'2026-02-27',net:10}],'TradingAgents Cloud')
+  assert.equal(rest.length,0)
+  assert.equal(daily.id,'flow-days-2026-03-06')
+  assert.equal(daily.summary,'资金流向逐日（2026-03-01 至 2026-03-06，6 个交易日，TradingAgents Cloud；由近到远，主力为大单与特大单净流入之和）：'
+    +'2026-03-06 主力 -500 万元（特大单 +300 万元、大单 -800 万元）；2026-03-05 主力 -500 万元（特大单 +300 万元、大单 -800 万元）；'
+    +['2026-03-04','2026-03-03','2026-03-02','2026-03-01'].map(date=>date+' 主力 -500 万元（特大单 -600 万元、大单 +100 万元）').join('；')+'。')
+  // A session with one size only is stated without the split; a single session is what the summary already says.
+  assert.match(moneyflowDayItems([{date:'2026-03-06',large:25000},{date:'2026-03-05',extraLarge:-300,large:100}])[0].summary,/：2026-03-06 主力 \+2\.50 亿元；2026-03-05 主力 -200 万元（特大单 -300 万元、大单 \+100 万元）。$/)
+  assert.deepEqual(moneyflowDayItems(flows.slice(0,1)),[])
+})
+
 test('a study gathers each kind, names what is missing, and never looks past its date',async t=>{
   const f=await fixture(t)
   const got=await f.cache.collect({symbol:'600000.SH',asOf:'2026-03-09',chart})
-  assert.deepEqual(got.items.map(i=>i.id),['market-'+day(69),'val-2026-03-06','flow-2026-03-06','fin-2025-09-30','notice-AN1','gap-2026-03-09'])
+  // The day-by-day prices follow the price summary; one session of money flow is no table.
+  assert.deepEqual(got.items.map(i=>i.id),['market-'+day(69),'bars-'+day(69),'val-2026-03-06','flow-2026-03-06','fin-2025-09-30','notice-AN1','gap-2026-03-09'])
+  assert.deepEqual(got.items[1],barDayItems(chart)[0])
+  got.items.splice(1,1)
   assert.equal(got.items[1].summary,'估值（2026-03-06，TradingAgents Cloud）：市盈率 TTM 30.50，市净率 4.20，总市值 2500.00 亿元，换手率 0.80%。')
   assert.match(got.items[2].summary,/主力（大单 \+ 特大单）净流入 \+800 万元/)
   assert.match(got.items[3].summary,/^2025 年三季报（截至 2025-09-30，2025-10-30 披露）：营业总收入 50\.00 亿元，同比 \+12\.50%；归母净利润 8\.00 亿元，同比 -3\.20%/)
@@ -246,17 +292,17 @@ test('a study puts the indices after the market, keeps the newest session only u
   f.state.news=Array.from({length:10},(_,i)=>({id:'N'+i,date:'2026-03-08',title:'公司获大单',source:'某报',text:'正文'.repeat(20)}))
   const got=await f.cache.collect({symbol:'600000.SH',asOf:'2026-03-09',chart})
   const ids=got.items.map(i=>i.id)
-  assert.deepEqual(ids.slice(0,6),['market-'+day(69),'val-2026-03-06','flow-2026-03-06','mkt-2026-03-06','mkt-idx-2026-03-06','brd-all-2026-03-06'])
+  assert.deepEqual(ids.slice(0,7),['market-'+day(69),'bars-'+day(69),'val-2026-03-06','flow-2026-03-06','mkt-2026-03-06','mkt-idx-2026-03-06','brd-all-2026-03-06'])
   // An index dated after the research date is not stated, even from a cached row.
-  const indices=got.items[4].summary
+  const indices=got.items[5].summary
   assert.ok(main.every(name=>indices.includes(name+'收 '))&&!indices.includes('北证50'),indices)
-  // 27 items of the other kinds and the two of the market: three lines name the 90 concepts, and 19 of them have room for an item.
+  // 27 items of the other kinds, the day-by-day prices and the two of the market: three lines name the 90 concepts, and 18 of them have room for an item.
   assert.equal(ids.filter(id=>id.startsWith('brd-all-')).length,3)
-  assert.equal(ids.filter(id=>/^brd-\d/.test(id)).length,19)
+  assert.equal(ids.filter(id=>/^brd-\d/.test(id)).length,18)
   assert.equal(got.items.length,49)
   assert.ok(got.items.every(i=>i.summary.length<=1200))
   assert.ok(Buffer.byteLength(JSON.stringify({symbol:got.symbol,asOf:got.asOf,version:got.version,items:got.items,coverage:got.coverage,chart}))<48_000)
-  assert.deepEqual(got.collection.find(c=>c.kind==='context'),{kind:'context',status:'ok',count:24,source:'TradingAgents Cloud'})
+  assert.deepEqual(got.collection.find(c=>c.kind==='context'),{kind:'context',status:'ok',count:23,source:'TradingAgents Cloud'})
   // With long news the bytes run out before the places do, and the packet is still inside both.
   const long=await fixture(t,{context:context(90)})
   Object.assign(long.state,f.state,{news:f.state.news.map(row=>({...row,text:'正文'.repeat(200)}))})
@@ -267,7 +313,7 @@ test('a study puts the indices after the market, keeps the newest session only u
   const gap=await fixture(t,{context:context(90)})
   Object.assign(gap.state,f.state,{valuation:[]})
   const short=await gap.cache.collect({symbol:'600000.SH',asOf:'2026-03-09',chart})
-  assert.deepEqual([short.items.length,short.items.at(-1).id,short.items.filter(i=>/^brd-\d/.test(i.id)).length],[50,'gap-2026-03-09',20])
+  assert.deepEqual([short.items.length,short.items.at(-1).id,short.items.filter(i=>/^brd-\d/.test(i.id)).length],[50,'gap-2026-03-09',19])
   // Where there are places for them all, twenty concepts still get an item each.
   assert.equal(boardItems(context(45),'TradingAgents Cloud').filter(i=>/^brd-\d/.test(i.id)).length,20)
   assert.equal(boardItems(context(45),'TradingAgents Cloud',26_000,10).length,10)
@@ -302,5 +348,45 @@ test('each kind is told of as it comes in, before the next is asked for',async t
   // While fetching, in the order of the calls; then once more as the study is given them.
   assert.deepEqual(seen.slice(0,5),[['valuation',['val-2026-03-06'],1],['moneyflow',['flow-2026-03-06'],2],
     ['fundamentals',['fin-2025-09-30'],3],['announcements',['notice-AN1'],4],['news',[],5]])
-  assert.deepEqual(seen.slice(5).flatMap(([,ids])=>ids),got.items.map(i=>i.id).filter(id=>!/^(market|gap)-/.test(id)))
+  assert.deepEqual(seen.slice(5).flatMap(([,ids])=>ids),got.items.map(i=>i.id).filter(id=>!/^(market|bars|gap)-/.test(id)))
 })
+test('evidence is split into what a seat is handed and what it may ask for, a line an item',()=>{
+  const items=[
+    {id:'market-2026-03-09',summary:'收盘 16.90 元。'},
+    {id:'bars-2026-03-09',summary:'逐日行情（2026-02-06 至 2026-03-09，20 个交易日，TradingAgents Cloud，不复权；由近到远，每日为开盘、最高、最低、收盘、涨跌幅、成交量）：2026-03-09 16.8 17 16.7 16.9 +0.60% 100 万股。'},
+    {id:'val-2026-03-09',summary:'估值（2026-03-09）：市盈率 TTM 20.00。'},
+    {id:'flow-2026-03-09',summary:'资金流向（近 20 个交易日，2026-02-06 至 2026-03-09）：主力净流入 +1.00 亿元。'},
+    {id:'flow-days-2026-03-09',summary:'资金流向逐日（2026-02-06 至 2026-03-09，20 个交易日；由近到远，主力为大单与特大单净流入之和）：2026-03-09 主力 +800 万元（特大单 +500 万元、大单 +300 万元）。'},
+    {id:'mkt-2026-03-09',summary:'市场环境（2026-03-09，沪深 5000 只成交）：上涨 60.00%。'},
+    {id:'mkt-idx-2026-03-09',summary:'指数（2026-03-09）：上证指数收 3000.00 点。'},
+    {id:'brd-885001',summary:'概念（固态电池，同花顺概念，按当前成分，120 只成交，2026-03-09）：当日上涨 70.00%。'},
+    {id:'fin-2025-12-31',summary:'2025 年年报（截至 2025-12-31，2026-03-01 披露）：营业总收入 9.00 亿元。'},
+    {id:'fin-2025-09-30',summary:'2025 年三季报（截至 2025-09-30，2025-10-28 披露）：营业总收入 6.00 亿元。'},
+    {id:'notice-a1',summary:'公告（2026-03-02，回购）：关于回购股份的公告'},
+    {id:'news-n1',summary:'新闻（2026-03-08，财联社）：公司中标大单。金额 12 亿元，占去年收入 8%。'},
+    {id:'gap-2026-03-09',summary:'自动取证说明：本次没有估值。'},
+  ]
+  const {base,shelf}=shelve(items)
+  // Handed over: the price, the valuation, the newest results and the note on what is missing.
+  assert.deepEqual(base.map(item=>item.id),['market-2026-03-09','val-2026-03-09','fin-2025-12-31','gap-2026-03-09'])
+  assert.deepEqual(shelf.map(group=>[group.kind,group.name,group.items.map(item=>item.id)]),[
+    ['bars','逐日行情',['bars-2026-03-09']],['flow','资金流向',['flow-2026-03-09','flow-days-2026-03-09']],
+    ['mkt','市场环境与指数',['mkt-2026-03-09','mkt-idx-2026-03-09']],['brd','所属板块',['brd-885001']],
+    ['fin','财务业绩',['fin-2025-09-30']],['notice','公司公告',['notice-a1']],['news','新闻',['news-n1']]])
+  // A line says what an item is and gives none of its figures; an announcement's line is its title, a news item's its headline.
+  const title=id=>shelf.flatMap(group=>group.items).find(item=>item.id===id).title
+  assert.equal(title('flow-2026-03-09'),'资金流向（近 20 个交易日，2026-02-06 至 2026-03-09）')
+  // A table's line says which sessions it covers and what a row holds.
+  assert.equal(title('bars-2026-03-09'),'逐日行情（2026-02-06 至 2026-03-09，20 个交易日，TradingAgents Cloud，不复权；由近到远，每日为开盘、最高、最低、收盘、涨跌幅、成交量）')
+  assert.equal(title('flow-days-2026-03-09'),'资金流向逐日（2026-02-06 至 2026-03-09，20 个交易日；由近到远，主力为大单与特大单净流入之和）')
+  assert.equal(title('fin-2025-09-30'),'2025 年三季报（截至 2025-09-30，2025-10-28 披露）')
+  assert.equal(title('notice-a1'),'公告（2026-03-02，回购）：关于回购股份的公告')
+  assert.equal(title('news-n1'),'新闻（2026-03-08，财联社）：公司中标大单')
+  assert.ok(shelf.flatMap(group=>group.items).every(item=>item.title.length<=90))
+  assert.deepEqual(['flow-1','flow-days-1','bars-1','mkt-idx-1','market-1','val-1','gap-1','source1'].map(shelfKindOf),['flow','flow','bars','mkt',undefined,undefined,undefined,undefined])
+  // An imported packet has no kinds and goes whole, and so does evidence with nothing to leave on the shelf.
+  assert.equal(shelve([...items,{id:'source1',summary:'x'}]),undefined)
+  assert.equal(shelve(items.filter(item=>['market-2026-03-09','val-2026-03-09','fin-2025-12-31'].includes(item.id))),undefined)
+  assert.equal(shelve(undefined),undefined)
+})
+

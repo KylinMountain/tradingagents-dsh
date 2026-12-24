@@ -145,6 +145,40 @@ test('the relay and the copied report follow the study\'s mode',async()=>{
   assert.ok(quick.endsWith('仅为研究参考，不构成投资建议。'))
 })
 
+test('a study by horizon: one analyst in the relay, and a report set out horizon by horizon',async()=>{
+  const {reportMarkdown,pointGroups,claimGroups,horizonNote}=await import('../../src/ui/research-activity.ts')
+  const names=(role:string)=>({desk_analyst:'分析师'} as Record<string,string>)[role]??label(role)
+  const analysts=[{role:'desk_analyst',status:'completed'}]
+  const relay=relayOf(run({analysts,mode:'standard'}),names)
+  assert.deepEqual(relay.seats.map(s=>[s.role,s.label]),[['desk_analyst','分析师'],['bull_researcher','多头研究员'],['bear_researcher','空头研究员'],['research_manager','研究总监'],['reviewer','复核']])
+  // The one analyst is not a team: its column is named for what it does.
+  assert.deepEqual(teamFlow(run({analysts,mode:'standard'}),names).columns.map(c=>[c.title,c.nodes.length]),
+    [['资料分析',1],['多空辩论',2],['综合观点',1],['独立复核',1]])
+  const facts={role:'desk_analyst',stage:'analyst' as const,title:'t',text:'事实',evidenceIds:['E1','E2'],
+    claims:[{text:'近 5 日主力净流入 3.2亿',evidenceIds:['E1'],horizon:'short' as const},{text:'毛利率连续三个季度上升',evidenceIds:['E2'],horizon:'long' as const},{text:'成交额放大',evidenceIds:['E1'],horizon:'short' as const}],
+    audit:{figures:1,unverified:[{part:'claim' as const,index:0,figure:'3.2亿'}]}}
+  const view={role:'research_manager',stage:'trader' as const,title:'t',text:'小结',evidenceIds:['E1'],basis:['资金流入','毛利率上升'],risks:['估值偏高 40倍'],
+    views:[{horizon:'short' as const,basis:['资金流入'],risks:[]},{horizon:'long' as const,basis:['毛利率上升'],risks:['估值偏高 40倍']}],
+    audit:{figures:1,unverified:[{part:'risk' as const,index:0,figure:'40倍'}]}}
+  // The figure check names a point by its place in the flat list; the groups keep that place.
+  assert.deepEqual(pointGroups(view),[{horizon:'short',basis:[{text:'资金流入',index:0}],risks:[]},
+    {horizon:'long',basis:[{text:'毛利率上升',index:1}],risks:[{text:'估值偏高 40倍',index:0}]}])
+  assert.deepEqual(claimGroups(facts).map(group=>[group.horizon,group.claims.map(row=>row.index)]),[['short',[0,2]],['long',[1]]])
+  const {views:_,...flat}=view
+  assert.deepEqual(pointGroups(flat).map(group=>[group.horizon,group.basis.length,group.risks.length]),[[undefined,2,1]])
+  assert.deepEqual(claimGroups({...facts,claims:[{text:'x',evidenceIds:['E1']}]}).map(group=>group.horizon),[undefined])
+  const verdict={role:'reviewer',stage:'risk' as const,title:'t',text:'结论站得住',evidenceIds:['E1']}
+  const done={status:'completed',stage:'complete',mode:'standard' as const,products:[facts,view,verdict],
+    report:{kind:'published' as const,outcome:'approved_for_research',proposal:view,risk:verdict}}
+  const md=reportMarkdown(run({...done,horizons:['short','long']}),names,()=>'通过')!
+  assert.match(md,/## 研究小结\n\n小结\n\n### 短期\n\n\*\*资料显示\*\*\n\n- 近 5 日主力净流入 3\.2亿（E1） ⚠ 未在引用证据中找到：3\.2亿\n- 成交额放大（E1）\n\n\*\*有利的论据\*\*\n\n- 资金流入\n\n### 中长期\n\n\*\*资料显示\*\*\n\n- 毛利率连续三个季度上升（E2）\n\n\*\*有利的论据\*\*\n\n- 毛利率上升\n\n\*\*不利的论据和风险\*\*\n\n- 估值偏高 40倍 ⚠ 未在引用证据中找到：40倍/)
+  assert.doesNotMatch(md.split('\n')[0],/只看/)
+  // A study of one horizon says so in its title.
+  assert.equal(horizonNote({horizons:['long']}),'只看中长期')
+  assert.match(reportMarkdown(run({...done,horizons:['long']}),names,()=>'通过')!.split('\n')[0],/ · 只看中长期$/)
+  assert.equal(horizonNote({}),'')
+})
+
 test('the relay names who holds the baton now, in working order, and what it is doing',()=>{
   const analysts=[{role:'market_analyst',status:'completed'},{role:'fundamentals_analyst',status:'pending'}]
   const working=relayOf(run({analysts,live:{role:'bull_researcher',since:at,tools:[{name:'team_task_get',input:'',done:true},{name:'other_tool',input:'',done:false}]}}),label)
@@ -192,3 +226,21 @@ test('the team is a graph: analysts, the two sides, then each seat alone, with a
   const quick=teamFlow(run({mode:'quick',analysts:[]}),label)
   assert.deepEqual([quick.columns.length,quick.edges.length],[1,0])
 })
+
+test('what a seat read on demand is a line of the study, by kind',()=>{
+  const lines=activityLines(run({timeline:[
+    {id:'1',kind:'evidence_read',at,role:'desk_analyst',category:'flow',count:2},
+    {id:'2',kind:'evidence_read',at,role:'desk_analyst',category:'news',count:3},
+    {id:'3',kind:'evidence_unread',at,role:'desk_analyst'},
+    {id:'4',kind:'evidence_read',at,role:'desk_analyst',category:'bars',count:1},
+    {id:'5',kind:'evidence_read',at,role:'desk_analyst',category:'fin',count:2},
+    {id:'6',kind:'evidence_read',at,role:'desk_analyst',category:'brd',count:4},
+    {id:'7',kind:'evidence_read',at,role:'desk_analyst',category:'tape',count:1},
+  ]}),label)
+  // Prices, money flow and the market are stretches of sessions and are not counted; the rest are counted in their own unit.
+  const who=label('desk_analyst')
+  assert.deepEqual(lines.map(l=>l.text),[who+' 取用资金流向',who+' 取用新闻 3 条',who+' 没有另取资料，后面各席改读全部资料',
+    who+' 取用逐日行情',who+' 取用财务业绩 2 期',who+' 取用所属板块 4 个',who+' 取用tape 1 条'])
+  assert.equal(toolLabel('ta_evidence'),'取资料 · ta_evidence')
+})
+

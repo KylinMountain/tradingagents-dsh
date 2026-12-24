@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {actsOf,boardRows,cardOf,cardsOf,gatheredRun,indexRows,marketFacts,readingsOf} from '../../src/ui/study-stream.ts'
+import {actsOf,askedFor,boardRows,cardOf,cardsOf,gatheredRun,indexRows,marketFacts,readingsOf,seenRun,unreadCards} from '../../src/ui/study-stream.ts'
 import {parseGathered} from '../../src/ui/client-api.ts'
 import {teamFlow} from '../../src/ui/research-activity.ts'
 import type {TerminalProduct,TerminalRun} from '../../src/ui/terminal-model.ts'
@@ -30,10 +30,26 @@ test('cards follow the evidence in the order it came, the bars first; a gap is n
   assert.equal(cardOf('memo-1'),undefined)
 })
 
+test('where the analyst reads on demand, a card comes when it reads that kind',()=>{
+  const before=run({reading:{handed:['market-1','val-1','fin-1','gap-1'],read:[]}})
+  assert.deepEqual(cardsOf(seenRun(before)),['chart','val','fin'])
+  assert.deepEqual(unreadCards(before),['flow','index','board','news'])
+  // In the order it read them, whatever the order they were gathered in; an id the study does not have is passed over.
+  const after=run({reading:{handed:['market-1','val-1','fin-1','gap-1'],read:['news-1',index.id,'nope']}})
+  assert.deepEqual(cardsOf(seenRun(after)),['chart','val','fin','news','index'])
+  assert.deepEqual([...askedFor(after)],['news','index'])
+  assert.deepEqual(unreadCards(after),['flow','board'])
+  // A study whose seats are handed everything has all of it from the start.
+  assert.deepEqual(seenRun(run()),run())
+  assert.deepEqual([unreadCards(run()),[...askedFor(run())]],[[],[]])
+})
+
 test('a study being gathered has its cards before it has a record',()=>{
-  const got=parseGathered({symbol:'600519.SH',asOf:'2026-12-21',chart,kinds:[{kind:'market',items:[]},{kind:'valuation',items:[item('val-1'),{id:3}]},'bad']})!
-  assert.deepEqual(got.kinds,[{kind:'market',items:[]},{kind:'valuation',items:[item('val-1')]}])
-  assert.deepEqual(cardsOf(gatheredRun(got)),['chart','val'])
+  const got=parseGathered({symbol:'600519.SH',asOf:'2026-12-21',chart,kinds:[{kind:'market',items:[]},{kind:'valuation',items:[item('val-1'),{id:3}]},{kind:'news',items:[item('news-1')]},'bad']})!
+  assert.deepEqual(got.kinds,[{kind:'market',items:[]},{kind:'valuation',items:[item('val-1')]},{kind:'news',items:[item('news-1')]}])
+  // What the analyst will be handed is drawn; the rest is named until it is read.
+  assert.deepEqual(cardsOf(seenRun(gatheredRun(got))),['chart','val'])
+  assert.deepEqual(unreadCards(gatheredRun(got)),['news'])
   assert.equal(gatheredRun(got).runId,'')
   for(const bad of [null,{},{symbol:'x',asOf:'2026-12-21',kinds:[]},{symbol:'600519.SH',asOf:'soon',kinds:[]}])assert.equal(parseGathered(bad),null)
 })
@@ -47,6 +63,11 @@ test('a claim stands beside the first evidence it cites, a draft beside the seat
   // Nothing said yet, and a product without claims.
   assert.equal(readingsOf(study,flow,[]).get('fin')![0].phase,'reading')
   assert.equal(readingsOf(run({products:[product('market_analyst','analyst')]}),flow,[]).get('chart')![0].text,'market_analyst的结论')
+  // The one analyst who reads every kind writes under the last card, and its claims keep their horizon.
+  const desk=run({analysts:[{role:'desk_analyst',status:'running'}],timeline:working('desk_analyst')})
+  assert.equal(readingsOf(desk,teamFlow(desk,label),[]).get('news')![0].role,'desk_analyst')
+  const said={...product('desk_analyst','analyst'),claims:[{text:'资金流出',evidenceIds:['flow-1'],horizon:'short' as const}]}
+  assert.equal(readingsOf(run({products:[said]}),flow,[]).get('flow')![0].horizon,'short')
   // A subject that was not gathered: the reading still has a place.
   assert.equal(readingsOf(run({evidence:[item('news-1')],products:[product('market_analyst','analyst')]}),flow,[]).get('news')!.length,2)
 })
@@ -58,6 +79,10 @@ test('after the analysts come the rounds of the debate, then each later seat',()
     ['debate-1',[['bull_researcher',undefined],['bear_researcher',undefined]]],['debate-2',[['bull_researcher',undefined],['bear_researcher','反驳']]]])
   const later=run({products:[product('research_manager','trader'),product('reviewer','risk')]})
   assert.deepEqual(actsOf(later,teamFlow(later,label),[]).map(act=>[act.kind,act.seats[0].role]),[['seat','research_manager'],['seat','reviewer']])
+  // A full study's risk seats are not its analysts, whatever they are called.
+  const risk=run({products:[product('neutral_analyst','risk')]})
+  assert.deepEqual(actsOf(risk,teamFlow(risk,label),[]).map(act=>act.seats[0].role),['neutral_analyst'])
+  assert.equal(readingsOf(risk,teamFlow(risk,label),[]).size,0)
 })
 
 test('indices and boards are read from the Host\'s wording',()=>{

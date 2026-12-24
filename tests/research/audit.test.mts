@@ -18,6 +18,14 @@ test('only decimals, percentages and money or multiple amounts count as figures'
   assert.deepEqual(written('收入 1,309.04 亿元;PE 21.35,PB 7.42'), ['1,309.04 亿', '21.35', '7.42'])
 })
 
+test('a date in the evidence is not a figure it states', () => {
+  const table = '逐日行情（2026-12-17 至 2026-12-18，2 个交易日；由近到远）：2026-12-18 1450 1460.5 1441 1452.3 +0.26% 312 万股；2026-12-17 1440 1455 1436.2 1448.5 -0.40% 298 万股。'
+  // The table's own figures are verified, each as written.
+  assert.deepEqual(checkFigures('12 月 18 日收 1452.3，涨 0.26%，成交 312 万股；前一日跌 0.40%。', [table]), { figures: 4, unverified: [] })
+  // 18, 17 and 12 are days and a month here, not percentages or amounts.
+  assert.deepEqual(checkFigures('涨幅 18%，放量 17 倍，净流入 12 亿元。', [table]).unverified, ['18%', '17 倍', '12 亿'])
+})
+
 test('a figure the cited evidence states is verified, also when rounded', () => {
   assert.deepEqual(checkFigures('收入 1309.04 亿元，同比增长 6.3%，ROE 约 24.6%，毛利率 91.29%。', [fin]),
     { figures: 4, unverified: [] })

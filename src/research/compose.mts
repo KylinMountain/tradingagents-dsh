@@ -13,8 +13,8 @@ export function composeTradingTeam(roles: readonly RoleSpec[], selectedAnalysts:
   if (roles.some(role => !/^[a-z][a-z0-9_]*$/.test(role.id) || role.id === 'coordinator') || byId.size !== roles.length)
     throw new Error('Invalid or duplicate TA role ID')
   const selected = new Set(selectedAnalysts)
-  if (!selected.size || selected.size !== selectedAnalysts.length || selectedAnalysts.some(id => byId.get(id)?.team !== 'analyst'))
-    throw new Error('Select one or more distinct known analyst IDs')
+  if (selected.size !== selectedAnalysts.length || selectedAnalysts.some(id => byId.get(id)?.team !== 'analyst'))
+    throw new Error('Select distinct known analyst IDs')
   const active = roles.filter(role => role.team !== 'analyst' || selected.has(role.id))
   const delegation = active.map(role => ({
     id: delegateName(role.id),
