@@ -721,7 +721,7 @@ test("DSH's model-change notice inside a turn does not hide the owner's message 
   assert.equal(published.products.length,1)
 })
 
-test('desktop CUA advertisement permits only completed text, never a live preview or a tool action',async t=>{
+test('desktop CUA advertisement streams the public text, and a tool action withdraws it',async t=>{
   for(const kind of ['text','reasoned','thought','call','extra','mixed']){
     const f=await fixture(t)
     const sub=f.subscribe()
@@ -733,9 +733,13 @@ test('desktop CUA advertisement permits only completed text, never a live previe
     if(kind==='extra')header.tools.push({name:'other'})
     f.event('developer/message',{...f.position,message:{source:{kind:'tool-registry'}}})
     f.frame({type:'start',...f.position,attemptId:'desktop',revision:1})
-    f.frame({type:'chunk',attemptId:'desktop',revision:2,index:0,chunk:{type:'text-delta',text:'private'}})
-    assert.ok(!sub.values.some(value=>value.text))
-    if(kind==='call')f.event('tool/call',{...f.position,name:'cua_run_code'})
+    f.frame({type:'chunk',attemptId:'desktop',revision:2,index:0,chunk:{type:'text-delta',text:'已读'}})
+    // Any other tool beside it means the step is not the public one.
+    assert.deepEqual(sub.values.at(-1),{requestId:follow.requestId,...(kind==='extra'?{phase:'writing'}:{text:'已读'})})
+    if(kind==='call'){
+      f.event('tool/call',{...f.position,name:'cua_run_code'})
+      assert.deepEqual(sub.values.at(-1),{})
+    }
     f.finish('completed',[...(['reasoned','thought'].includes(kind)?[{type:'reasoning',text:'先想一想'}]:[]),
       ...(kind==='thought'?[]:[{type:'text',text:'已读报告'}]),...(kind==='mixed'?[{type:'tool-call'}]:[])])
     // What the model thought before it answered neither costs the answer nor shows in it.
@@ -787,4 +791,19 @@ test('an everyday word that is also a padded stock name does not block the stock
   f.finish()
   await until(()=>f.starts.length===1)
   assert.equal(f.starts[0].input.symbol,target.symbol)
+})
+
+test('a message says what is being done until its first words: reading a study, then writing',async t=>{
+  const f=await fixture(t),sub=f.subscribe()
+  await f.send(follow)
+  await until(()=>f.prompts.length===1)
+  await assert.rejects(f.exec('ta_read_research',{runId:'ta-'+'9'.repeat(32)}))
+  assert.deepEqual(sub.values,[{}])
+  await f.exec('ta_read_research',{runId:A})
+  assert.deepEqual(sub.values.at(-1),{requestId:follow.requestId,phase:'reading'})
+  await f.arm()
+  f.frame({type:'start',...f.position,attemptId:'first',revision:1})
+  assert.deepEqual(sub.values.at(-1),{requestId:follow.requestId,phase:'writing'})
+  f.frame({type:'chunk',attemptId:'first',revision:2,index:0,chunk:{type:'text-delta',text:'第一句'}})
+  assert.deepEqual(sub.values.at(-1),{requestId:follow.requestId,text:'第一句'})
 })

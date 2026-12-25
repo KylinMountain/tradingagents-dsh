@@ -1,7 +1,7 @@
 import { isAbsolute } from 'node:path'
 import { conversationStore } from './conversation-store.mjs'
 import { resolveStudyDate, studyDatePolicy, studyDateReply } from './research-date.mjs'
-import { maxReplyLength, replyStream, replyStreamPath, toolFreeHeader } from './reply-stream.mjs'
+import { desktopHeader, maxReplyLength, replyStream, replyStreamPath, toolFreeHeader } from './reply-stream.mjs'
 
 export const conversationPath='/api/tradingagents/conversation'
 const preset='ta-conversation'
@@ -80,12 +80,10 @@ function settle(store,events,turn,passive=false) {
     // request become the durable answer, including during a cold recovery.
     const mixedPublic=turn.ptc&&(publicStep<0||records.slice(publicStep)
       .some(e=>e.type==='user/message'&&hostPtcNotice(e)))
-    // Desktop may still advertise its built-in CUA tool after restrict({allow:[]}).
-    // Never stream this case. Only settle a single clean, completed text
+    // Where Desktop still advertises its CUA tool, only settle a single clean, completed text
     // response; the reasoning a model puts before it is no action, and is left out of the answer below.
     const header=records.slice(0,at).findLast(e=>e.type==='request/header')?.data.header
-    const desktopText=publicStep>=0&&Array.isArray(header?.tools)&&header.tools.length===1&&
-      header.tools[0]?.name==='cua_run_code'&&records.slice(publicStep+1,-1).every((event,index)=>
+    const desktopText=publicStep>=0&&desktopHeader(header)&&records.slice(publicStep+1,-1).every((event,index)=>
         publicStep+1+index===at||event.type==='step/end'||
         event.type==='request/header'&&event.data.header===header||
         event.type==='developer/message'&&event.data.message?.source?.kind==='tool-registry')&&
@@ -389,9 +387,10 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
 
   const disposers=[
     tool('ta_read_research','Read published work and evidence for an existing study; does not enqueue work.',
-      {runId:{type:'string'}},async({runId},_,check)=>{
+      {runId:{type:'string'}},async({runId},{row},check)=>{
         if(typeof runId!=='string'||!runIdPattern.test(runId)||
           !(await service.historyForConversation()).some(r=>r.runId===runId))throw Error('Unknown study')
+        liveReplies.phase(row.requestId,'reading')
         const view=await service.read(runId)
         check()
         if(!view||view.runId!==runId)throw Error('Study unavailable')

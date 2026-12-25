@@ -58,7 +58,7 @@ function TurnView({host,turn,study,newest,rail,open,fresh,arrived,reveal,seats,o
   const gathered=useGathered(host,turn)
   const partial=liveReplyFor(turn,preview)
   const response=turn.reply??partial
-  const label=partial||gathered&&status==='thinking'?'':turnLabel(turn)
+  const label=partial||gathered&&status==='thinking'?'':turnLabel(turn,preview?.phase)
   const unreadable=!localTurn(turn)&&unreadableStudy(turn)
   if(unreadableHistory(turn))return <section className="thread-turn" data-request-id={turn.requestId} data-conversation-run-id={turn.runId}>
     <p className="muted" role="status">{unreadableStudyMessage}</p>

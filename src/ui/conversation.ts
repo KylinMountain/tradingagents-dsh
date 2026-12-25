@@ -1,4 +1,4 @@
-import type {ReplyStreamEnd, ReplyUpdate} from './reply-stream.ts'
+import type {ReplyPhase, ReplyStreamEnd, ReplyUpdate} from './reply-stream.ts'
 import type {SeatLive} from './seat-stream.ts'
 
 /** The DSH conversation, not the browser, decides whether a message starts research. */
@@ -102,14 +102,14 @@ export function abandonable(turn:Turn):boolean {
   return !localTurn(turn)&&turn.status==='reconciliation_needed'&&!!turn.symbol&&
     !turn.requestId.startsWith('legacy:')&&!unreadableStudy(turn)
 }
-export function turnLabel(turn:Turn):string {
+export function turnLabel(turn:Turn,phase?:ReplyPhase):string {
   if(!localTurn(turn)&&unreadableStudy(turn))return turn.status==='reconciliation_needed'?
     unreadableStudyMessage+'研究状态待确认，不会重复发起。':unreadableStudyMessage
   switch(turn.status){
     case 'sending':return '正在发送…'
     case 'unknown':return '还没确认送达，正在核对。不会重复发送。'
     case 'refused':return turn.error||'消息未送达，请稍后重试。'
-    case 'thinking':return '收到，正在思考…'
+    case 'thinking':return phase==='reading'?'正在读研究报告…':phase==='writing'?'正在写回答…':'收到，正在思考…'
     case 'answered':return ''
     case 'queued':return turn.position?'已排队 · 第 '+turn.position+' 位':'已排队，等待开始研究。'
     case 'starting':return '正在准备研究…'
