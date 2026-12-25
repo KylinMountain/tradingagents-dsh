@@ -71,8 +71,8 @@ export function parseCloud(raw:unknown):CloudState{
     at:time(c.at),resetAt:time(c.resetAt),limit:count(c.limit),remaining:count(c.remaining),
     account:parseAccount(c.account),offer:parseOffer(c.offer),upgradeUrl:safeUpgrade(c.upgradeUrl)}
 }
-/** Whether to offer the purchase page: hidden while the service says buying is closed (free period, no payment yet). */
-export const canBuy=(cloud:CloudState)=>!!cloud.upgradeUrl&&cloud.account?.purchasable!==false
+/** Whether to link to the purchase page: only once the service has said buying is open, so a click never ends at a closed one. */
+export const canBuy=(cloud:CloudState)=>!!cloud.upgradeUrl&&cloud.account?.purchasable===true
 /** What is wrong with the data service, in one plain line for the owner; nothing when it works. */
 export function cloudText(cloud:CloudState){
   if(!cloud.enabled)return ''

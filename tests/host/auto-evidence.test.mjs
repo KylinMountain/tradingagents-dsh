@@ -11,7 +11,8 @@ const chart={symbol:'600000.SH',asOf:'2026-03-09',source:'TradingAgents Cloud',a
 
 async function fixture(t,{now='2026-03-10T02:00:00Z',exRights,context,indices}={}) {
   const dir=await mkdtemp(join(tmpdir(),'ta-evidence-'))
-  t.after(()=>rm(dir,{recursive:true,force:true}))
+  // Stock names are saved in the background, so a file can land while the directory is being removed.
+  t.after(()=>rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:20}))
   const calls=[]
   const state={results:[
       {period:'2025-09-30',published:'2025-10-30',revenue:5e9,revenueYoY:12.5,profit:8e8,profitYoY:-3.2,eps:0.42,roe:6.1,grossMargin:31.2},

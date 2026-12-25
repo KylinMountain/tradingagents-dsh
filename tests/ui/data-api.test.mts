@@ -83,6 +83,8 @@ test('the free period hides buying; max and promo plans have names; an early-use
   assert.equal(promo.account?.discountPercent,30)
   const paid=parseCloud({enabled:true,state:'ok',upgradeUrl:'https://data.example.com/upgrade?device=d1',account:{plan:'max',planName:'旗舰版',purchasable:true}})
   assert.equal(canBuy(paid),true)
+  // Not told yet, as before the first read or when the service cannot be reached.
+  assert.equal(canBuy({...paid,account:undefined}),false)
   assert.equal(parseCloud({enabled:true,account:{discountPercent:150}}).account?.discountPercent,undefined)
   for(const bad of ['javascript:alert(1)','http://data.example.com/upgrade','https://u:p@data.example.com/upgrade','https://data.example.com/pay'])
     assert.equal(parseCloud({enabled:true,upgradeUrl:bad}).upgradeUrl,undefined)

@@ -123,8 +123,8 @@ answer, the plugin says why instead of switching to another source.
   against the free ones, and a button to the service's purchase page. The price
   and the numbers are the purchase page's own (`GET /web/state`, read with the
   account at most once a minute); when they cannot be read the button stands
-  without them. While buying is closed the button says 即将开放, and during a
-  free period no plan is shown. Payment happens only on that page (Alipay). To
+  without them. Until the service says buying is open there is no link, only
+  暂未开放, and during a free period no plan is shown. Payment happens only on that page (Alipay). To
   use a plan on this computer, the owner presses **登录**, types the purchase
   email, gets a six-digit code by mail and enters it. The
   service returns a key of the account bound to this computer, kept in the

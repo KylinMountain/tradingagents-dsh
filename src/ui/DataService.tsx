@@ -52,7 +52,7 @@ function Buy({cloud,onLeave}:{cloud:CloudState;onLeave():void}){
     </ul>
     <p className="price">¥<strong>{yuan(plan.cents)}</strong>{plan.cents<plan.listCents?<>首{period(plan.days)}，之后 ¥{yuan(plan.listCents)} / {period(plan.days)}</>:<>/ {period(plan.days)}</>}</p>
     {early&&<p className="data-meta" data-early-user>早期用户首次购买再享优惠 {early}%</p>}
-    {open?link('开通'+plan.name):<p className="buy" data-closed>即将开放</p>}
+    {open?link('开通'+plan.name):<p className="buy" data-closed>暂未开放</p>}
     <p className="data-meta">资料种类与免费版相同，模型费用另算</p>
   </div>
 }
