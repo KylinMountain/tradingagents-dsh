@@ -965,6 +965,8 @@ test('a host-driven study needs no coordinator prompt and runs every seat to a r
   assert.ok(view.analysts.every(a=>a.status==='completed'))
   assert.deepEqual(view.timeline.filter(e=>e.kind==='stage_completed').length,4)
   assert.equal(view.timeline.at(-1).kind,'completed')
+  // The report is on the receipt a moment before the driver itself has ended.
+  for(let i=0;i<200&&await f.service.rootActive(receipt.runId);i++)await new Promise(r=>setTimeout(r,10))
   assert.equal(await f.service.rootActive(receipt.runId),false)
 })
 
