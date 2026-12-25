@@ -474,7 +474,7 @@ const routes={
   fundamentals_analyst:['fin','val','notice','brd'],news_analyst:['news','notice'],social_media_analyst:['news','notice'],
   macro_analyst:['mkt','brd','news','market','fin','val'],
 }
-const kindOf=id=>/^(market|bars|val|flow|mkt|brd|fin|notice|news|gap)-/.exec(id)?.[1]
+const kindOf=id=>/^(spot|market|bars|val|flow|mkt|brd|fin|notice|news|gap)-/.exec(id)?.[1]
 export function evidenceFor(role,evidence) {
   // Only auto-gathered evidence has kinds; imported packets go to everyone.
   if(!Object.hasOwn(routes,role)||!evidence.every(item=>kindOf(item.id)))return evidence

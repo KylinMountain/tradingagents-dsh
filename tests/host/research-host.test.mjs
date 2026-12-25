@@ -906,7 +906,7 @@ async function hostDriven(t,reply,{efforts,mode,rounds,stance,items,evidenceRead
     },
   }
   const service=createResearchService(ctx,{...config,driver:'host'},{domain})
-  return {service,config,order,started,options,prompts,tasks,get maxInFlight(){return maxInFlight}}
+  return {ctx,service,config,order,started,options,prompts,tasks,get maxInFlight(){return maxInFlight}}
 }
 async function settle(service,runId,done){
   for(let i=0;i<400;i++){
@@ -1022,13 +1022,17 @@ test('seats are asked for claims; figures the cited evidence does not state foll
   assert.match(f.prompts[f.started.findIndex(a=>a.role==='bull_researcher')],/find it in the evidence yourself\./)
 })
 
-test('a seat reply without claims is unusable: asked once more, then the study stops',async t=>{
+test('a missing claim gets a targeted correction and one fresh generation before stopping',async t=>{
   const old=text=>({stopReason:'completed',output:[{type:'text',text:JSON.stringify({kind:'report',text,evidenceIds:['source1']})}]})
   const f=await hostDriven(t,a=>a.role==='desk_analyst'?old('No claims here.'):undefined)
   const {receipt}=await f.service.start(request)
   const view=await settle(f.service,receipt.runId,v=>v.status==='failed')
   assert.equal(view.report,null)
-  assert.equal(f.started.filter(a=>a.role==='desk_analyst').length,2)
+  assert.equal(f.started.filter(a=>a.role==='desk_analyst').length,3)
+  assert.match(f.prompts[1],/Missing claims in the role receipt/)
+  assert.match(f.prompts[1],/No claims here/)
+  assert.doesNotMatch(f.prompts[2],/No claims here/)
+  assert.equal(view.timeline.filter(e=>e.kind==='role_correcting').length,1)
   const retried=view.timeline.filter(e=>e.kind==='role_retried')
   assert.equal(retried.length,1)
   assert.match(f.prompts.findLast(p=>JSON.parse(p.split('\n').at(-1)).assignment.role==='desk_analyst'),/previous attempt for this seat returned no usable reply/)
@@ -1447,4 +1451,72 @@ test('the data route serves the watchlist to the owner and leaves other actions 
   assert.equal((await send(undefined,{query:'?watchlist=1',principal:{kind:'guest'}})).status,403)
   assert.equal((await send({action:'mode',mode:'quick'})).body.analysts.mode,'quick')
   assert.equal((await send()).body.watchlist,undefined)
+})
+
+test('keep both complete horizon groups when the model drops the object boundary',()=>{
+  const views=[{horizon:'short',basis:['近期'],risks:['波动']},{horizon:'long',basis:['收入'],risks:['利润']}]
+  const product={kind:'proposal',proposal:{views}}
+  const raw=JSON.stringify(product)
+  assert.deepEqual(parseProduct(raw.replace('},{',',').replace(']}]}}',']]}}')),product)
+  assert.deepEqual(parseProduct(raw.replace('},{',',')),product)
+  assert.deepEqual(parseProduct(raw),product)
+})
+
+test('only known empty horizon annotations are discarded',()=>{
+  const view={horizon:'short',basis:['a'],risks:['b']}
+  const parse=extra=>parseProduct(JSON.stringify({kind:'proposal',proposal:{views:[{...view,...extra}]}})).proposal.views[0]
+  assert.deepEqual(parse({basis_note:null,risks_note:null}),view)
+  assert.deepEqual(parse({basis_note:'real',stance:null}),{...view,basis_note:'real',stance:null})
+})
+
+test('resume after a parallel failure reuses completed seats, board and frozen evidence exactly once',async t=>{
+  let fail=true
+  const f=await hostDriven(t,a=>fail&&a.role==='bear_researcher'?{stopReason:'max-tokens',output:[]}:undefined,{mode:'standard'})
+  const {receipt:{runId}}=await f.service.start(request)
+  const before=await settle(f.service,runId,v=>v.status==='failed')
+  const [{resumeVersion}]=await f.service.historyForConversation()
+  assert.ok(resumeVersion)
+  const resume=(version=resumeVersion)=>f.service.resume(runId,request.requestId,version,()=>true)
+  assert.equal(await resume(resumeVersion-1),false)
+  assert.equal(await f.service.resume(runId,'another-job',resumeVersion,()=>true),false)
+  assert.equal(await f.service.resume(runId,request.requestId,resumeVersion,()=>false),false)
+  const failed=f.tasks.find(task=>task.subject==='bear_researcher')
+  failed.revision++
+  assert.equal(await resume(),false)
+  failed.revision--
+  await writeFile(f.config.evidenceFile,'unavailable')
+  fail=false
+  assert.deepEqual(await Promise.all([resume(),resume()]),[true,false])
+  const after=await settle(f.service,runId,v=>v.status==='completed')
+  assert.equal(after.rootSessionId,before.rootSessionId)
+  assert.deepEqual(after.evidence,before.evidence)
+  assert.equal(after.report.kind,'published')
+  assert.equal(f.started.filter(a=>a.role==='desk_analyst').length,1)
+  assert.equal(f.started.filter(a=>a.role==='bull_researcher').length,1)
+  assert.equal(f.tasks.filter(task=>task.subject==='bear_researcher').length,1)
+  assert.equal(after.timeline.filter(e=>e.kind==='study_resumed').length,1)
+  assert.equal(await resume(),false)
+})
+
+test('a recovered director submission must validate against its original assignment before review',async t=>{
+  const f=await hostDriven(t,a=>a.stage==='trader'?{stopReason:'completed',output:[{type:'text',text:'not json'}]}:undefined,{mode:'standard',stance:false})
+  const {receipt:{runId}}=await f.service.start(request)
+  const before=await settle(f.service,runId,v=>v.status==='failed')
+  const {evidenceVersion,revision}=f.started.at(-1)
+  const product={kind:'proposal',proposal:{ref:{runId,evidenceVersion,revision},symbol:request.symbol,evidenceIds:['source1'],summary:'Prior',
+    views:['short','long'].map(horizon=>({horizon,basis:['yes'],risks:['no'],basis_note:null}))}}
+  const text=JSON.stringify(product)
+  f.ctx.sessionController.events=async({address})=>{
+    assert.equal(address.sessionId,f.tasks.find(task=>task.subject==='research_manager').ownerId)
+    return {cursor:2,records:[{event:{type:'assistant/message',data:{turn:1,message:{content:[{type:'reasoning',text:'PRIVATE'},{type:'text',text}]}}}},
+      {event:{type:'turn/end',data:{turn:1,reason:{kind:'completed'}}}}]}
+  }
+  const [{resumeVersion}]=await f.service.historyForConversation()
+  const n=f.started.length
+  assert.equal(await f.service.resume(runId,request.requestId,resumeVersion,()=>true),true)
+  const after=await settle(f.service,runId,v=>v.status==='completed')
+  assert.equal(before.report,null)
+  assert.deepEqual(f.started.slice(n).map(a=>a.role),['reviewer'])
+  assert.ok(after.timeline.some(e=>e.kind==='role_restored'))
+  assert.doesNotMatch(JSON.stringify(after),/PRIVATE/)
 })

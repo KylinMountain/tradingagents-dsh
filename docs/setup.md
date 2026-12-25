@@ -104,6 +104,10 @@ The submitted question is stored in the private run receipt and bound to the nat
 
 The root uses DSH’s configured model and native Team board. A role receipt is validated against its admitted assignment and evidence, then completed with native CAS; plain chat text does not publish a result. Detail includes observed persisted events and confirmed task revisions, the configured analyst roster, frozen evidence references and accepted role summaries, not raw agent messages, model settings or drafts. The final report shows the validated synthesis and last Risk Judge verdict only once native tasks and validated receipts have settled. A declined verdict is not approval. Interrupted or unconfirmed state does not authorize automatic retries, and admission is not execution.
 
+When a role returns malformed output, the host first tries local format repairs and runs the same validators. A bounded JSON draft can receive one correction with the specific validation error, then one fresh generation if needed. With no usable draft the role gets just one fresh attempt. The research timeline shows each correction and retry.
+
+If these attempts fail in a host-driven study, choose **从失败处继续** on the failed conversation turn once the queue is idle. This uses the same study, date, frozen data, completed roles and DSH board. A saved director proposal can proceed directly to review if it now validates. Otherwise only unfinished roles run again, which may consume model tokens. A changed board, uncertain task ownership, missing root or unconfirmed commit prevents resumption. Reopening the plugin alone never starts a retry.
+
 Deterministic model adapters are not distributed in this repository or its tarball. Browser activation on installed Web is not a Desktop installation claim.
 
 ### Data management

@@ -95,6 +95,12 @@ export function conversationStore(dir) {
     pending(){
       return !!open()?.prepare("SELECT 1 FROM turns WHERE status='queued' LIMIT 1").get()
     },
+    claimResume(row){
+      // The failed turn keeps its job, run and place in the transcript.
+      return open().prepare("UPDATE turns SET status='starting',code=? WHERE seq=? AND runId=? AND status='failed' AND code=? "+
+        "AND NOT EXISTS(SELECT 1 FROM turns WHERE "+active+" OR status='queued')")
+        .run('RESUMING_'+Date.now(),row.seq,row.runId,row.code).changes===1
+    },
     claim(){
       // One atomic SQL statement, even with multiple plugin instances. Only the writer
       // that won the transition may call service.start; ambiguous claims never replay.

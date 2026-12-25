@@ -24,11 +24,14 @@ const views:readonly {id:'chat'|Page;name:string}[]=[
 
 const examples=['分析一下贵州茅台 600519','宁德时代 300750 的基本面怎么样','平安银行 000001 最近有什么风险']
 
-function TurnView({host,turn,rail,open,fresh,arrived,reveal,seats,onRetry,onAbandon,preview}:{
+function TurnView({host,turn,rail,open,fresh,arrived,reveal,seats,onRetry,onRefresh,preview}:{
   host:TerminalHost;turn:Turn;rail:Detail|null;open:OpenDetail;fresh:boolean;arrived:boolean;reveal:(node:HTMLElement)=>void
-  seats:readonly SeatLive[];onRetry:()=>void;onAbandon:()=>void;preview:ReplyPreview|null
+  seats:readonly SeatLive[];onRetry:()=>void;onRefresh:()=>void;preview:ReplyPreview|null
 }){
   const [abandoning,setAbandoning]=useState(false)
+  const [resuming,setResuming]=useState(false)
+  const [resumeError,setResumeError]=useState('')
+  const resumeVersion=!localTurn(turn)&&turn.status==='failed'?turn.resumeVersion:undefined
   const status=turn.status
   const hasRun=!!turn.runId
   const partial=liveReplyFor(turn,preview)
@@ -47,8 +50,18 @@ function TurnView({host,turn,rail,open,fresh,arrived,reveal,seats,onRetry,onAban
         {label&&(!hasRun||unreadable||status==='reconciliation_needed'||status==='failed')&&<p className="status-copy"
           role="status" data-submission-state={status} data-thinking={fresh&&status==='thinking'}>
           {label}{status==='refused'&&<button type="button" className="inline-control" onClick={onRetry}>重试发送</button>}
+          {resumeVersion&&host.resume&&<><button type="button" className="inline-control" disabled={resuming||!fresh}
+            onClick={async()=>{
+              setResuming(true);setResumeError('')
+              try{await host.resume!(turn.requestId,resumeVersion)}
+              catch(error){
+                const code=(error as {code?:string})?.code
+                setResumeError(code==='RESEARCH_BUSY'?'请等当前研究结束后再继续。':code==='AUTHORIZED_MODEL_UNAVAILABLE'?
+                  '请在 DSH 中确认模型可用。':'暂时无法确认续跑状态，请刷新后查看原任务。')
+              }finally{setResuming(false);onRefresh()}
+            }}>{resuming?'正在恢复…':'从失败处继续'}</button>{resumeError}</>}
           {host.abandon&&abandonable(turn)&&<button type="button" className="inline-control" disabled={abandoning}
-            onClick={()=>{setAbandoning(true);void host.abandon!(turn.requestId).catch(()=>{}).finally(()=>{setAbandoning(false);onAbandon()})}}>放弃这次研究</button>}
+            onClick={()=>{setAbandoning(true);void host.abandon!(turn.requestId).catch(()=>{}).finally(()=>{setAbandoning(false);onRefresh()})}}>放弃这次研究</button>}
         </p>}
         {turn.runId&&!unreadable&&<ResearchCard host={host} runId={turn.runId} status={status} rail={rail}
           open={open} fresh={fresh} arrived={arrived} reveal={reveal} seats={seats}/>}
@@ -196,6 +209,12 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
       </nav>
       <button type="button" className="settings" data-view="settings" aria-current={shown==='settings'?'page':undefined}
         onClick={()=>setView('settings')}>设置</button>
+      <a className="github-star" href="https://github.com/KylinMountain/tradingagents-dsh" target="_blank" rel="noopener noreferrer"
+        title="在 GitHub 上给 TradingAgents-DSH 点 Star" aria-label="在 GitHub 上给 TradingAgents-DSH 点 Star">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+          <path d="m12 2 3.1 6.4 7 1-5.1 5 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5.1-5 7-1Z"/>
+        </svg>Star<span> on GitHub</span>
+      </a>
     </header>
     {host&&!forbidden&&shown!=='settings'&&<MarketBar/>}
     </div>
@@ -230,7 +249,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
               setFirstVisible(rows[Math.max(0,first-20)].requestId)
             }}>显示更早的消息</button>}
             {host&&displayed.map(turn=><TurnView key={turn.requestId} host={host} turn={turn} rail={rail} open={open}
-              fresh={!error} arrived={completed?.requestId===turn.requestId} reveal={reveal} seats={seats} preview={preview?.requestId===turn.requestId?preview:null} onRetry={()=>send(turn.text,turn.requestId)} onAbandon={refresh}/>)}
+              fresh={!error} arrived={completed?.requestId===turn.requestId} reveal={reveal} seats={seats} preview={preview?.requestId===turn.requestId?preview:null} onRetry={()=>send(turn.text,turn.requestId)} onRefresh={refresh}/>)}
             {!displayed.length&&<div className="overview welcome">
               <b className="mark" aria-hidden="true">↗</b>
               <h1>想研究哪只股票？</h1>

@@ -358,3 +358,12 @@ test('abandon posts only the action and request id and returns the ended turn',a
   assert.equal(turn.status,'failed')
   await assert.rejects(createTerminalHost(async()=>read({ok:false,code:'NOT_ABANDONABLE'})).abandon!('research-0001'),(error:TerminalRequestError)=>error.code==='NOT_ABANDONABLE')
 })
+
+test('resume only sends the failed turn id and checkpoint version',async()=>{
+  const api=createTerminalHost(async(url,init)=>{
+    assert.equal(String(url),'/api/tradingagents/conversation')
+    assert.deepEqual(JSON.parse(String(init?.body)),{action:'resume',requestId:'research-0001',version:32})
+    return read({ok:true,turn:{requestId:'research-0001',runId:'ta-original',text:'研究',status:'running'}})
+  })
+  assert.equal((await api.resume!('research-0001',32)).runId,'ta-original')
+})

@@ -1,6 +1,8 @@
-import React,{useEffect,useMemo,useState} from 'react'
-import {basisNote,boardSorts,createBoardClient,kindWord,signedPct,signedYi,sortBoards,studyRequest,tone,
-  type Board,type BoardList,type BoardMembers,type BoardSort} from './board-api'
+import {Heatmap} from './Heatmap'
+import {spotLabel,useSpot} from './useSpot'
+import React,{useEffect,useState} from 'react'
+import {boardSorts,createBoardClient,kindWord,signedPct,signedYi,sortBoards,studyRequest,tone,
+  type Member,type Board,type BoardList,type BoardMembers,type BoardSort} from './board-api'
 import {createWatchClient} from './watch-api'
 import {Loading} from './Loading'
 
@@ -16,7 +18,7 @@ export function Boards({ask}:{ask?:(text:string)=>void}){
   const [watch]=useState(createWatchClient)
   const [list,setList]=useState<BoardList|null>()
   const [note,setNote]=useState('')
-  const [by,setBy]=useState<BoardSort>('ret20')
+  const [by,setBy]=useState<BoardSort>('day')
   const [filter,setFilter]=useState('')
   const [all,setAll]=useState(false)
   const [picked,setPicked]=useState<string>()
@@ -36,7 +38,39 @@ export function Boards({ask}:{ask?:(text:string)=>void}){
       .catch(error=>{if(!controller.signal.aborted)setNote(error instanceof Error?error.message:'暂时读不到板块数据。')})
     return ()=>controller.abort()
   },[client,picked])
-  const sorted=useMemo(()=>list?sortBoards(list.boards,by,filter):[],[list,by,filter])
+  const [map,setMap]=useState(true)
+  const [page,setPage]=useState(0), [childPage,setChildPage]=useState(0)
+  const [search,setSearch]=useState(''),[selected,select]=useState('')
+  const sectors=useSpot('boards','',!picked)
+  const quotes=useSpot('members',picked,!!picked)
+  const boardPrices=new Map(sectors.filter(s=>s.board_kind===list?.kind).map(s=>[s.board,s]))
+  const liveBoards=boardPrices.size>0
+  const boards:Board[]=liveBoards?[...boardPrices.values()].map(s=>{
+    const base=list?.boards.find(b=>b.name===s.board)
+    return {...base,name:s.board,count:s.count,medianPct:s.median_pct,upPct:s.up_pct,upBig:undefined}
+  }):[...(list?.boards??[])]
+  const sorted=sortBoards(boards,by,filter)
+  const live=!!quotes.length
+  const base=new Map(members?.members.map(m=>[m.symbol,m]))
+  const prices=new Map(quotes.map(q=>[q.ts_code,q]))
+  const stocks:Member[]=live?quotes.map(q=>({...base.get(q.ts_code),name:q.name,symbol:q.ts_code,pct:q.pct_chg})):[...(members?.members??[])]
+  const metric=(m:Member)=>by==='day'?m.pct:by==='flow'?m.mainNet5:by==='ret5'?m.ret5:m.ret20
+  const filtered=stocks.filter(m=>(m.name+m.symbol).toLowerCase().includes(search.trim().toLowerCase()))
+    .sort((a,b)=>(metric(b)??-Infinity)-(metric(a)??-Infinity))
+  const chosen=filtered.find(m=>m.symbol===selected)
+  const stamp=(picked?quotes:sectors).map(q=>q.trade_time).sort().at(-1)
+  const enter=(name:string)=>{setSearch('');select('');setChildPage(0);setPicked(name)}
+  const toolbar=<div className="board-bar">
+    <div role="group" aria-label="指标">{[...boardSorts].sort((a,b)=>Number(b.id==='day')-Number(a.id==='day')).map(s=>
+      <button key={s.id} type="button" aria-pressed={by===s.id} onClick={()=>{setBy(s.id);setPage(0);setChildPage(0)}}>{s.id==='flow'?'主力 5 日':s.label}</button>)}</div>
+    <label><span className="sr-only">筛选名称或代码</span><input value={picked?search:filter} placeholder={picked?'搜索个股或代码':'搜索板块'} maxLength={40}
+      onChange={e=>{if(picked){setSearch(e.target.value);setChildPage(0);select('')}else{setFilter(e.target.value);setPage(0)}}}/></label>
+    <div role="group" aria-label="视图">{['热力图','列表'].map((v,i)=><button key={v} type="button" aria-pressed={map===(i===0)} onClick={()=>setMap(!i)}>{v}</button>)}</div>
+  </div>
+  const caption=(day:string)=><p className="muted brief-note">{stamp&&by==='day'?spotLabel(stamp)+' · 腾讯行情':day+' 收盘'}
+    {' · '}{picked?filtered.length+' 只个股':sorted.length+' 个'+kindWord(list?.kind??'industry')}
+    {stamp&&(!map||by!=='day')?' · 当日行情 '+spotLabel(stamp)+'，其余指标截至 '+day+' 收盘':''}
+    {list?.asOf&&!picked?' · 成分截至 '+list.asOf:''}</p>
   async function addWatch(symbol:string){
     setWatched(w=>({...w,[symbol]:'正在加入…'}))
     try{
@@ -44,51 +78,60 @@ export function Boards({ask}:{ask?:(text:string)=>void}){
       setWatched(w=>({...w,[symbol]:'已加入自选'}))
     }catch(error){setWatched(w=>({...w,[symbol]:error instanceof Error?error.message:'没能加入'}))}
   }
+  const actions=(m:Member)=><span className="board-actions">
+    {ask&&<button type="button" onClick={()=>ask(studyRequest(m))}>研究</button>}
+    {watched[m.symbol]?<small role="status">{watched[m.symbol]}</small>:<button type="button" onClick={()=>void addWatch(m.symbol)}>加自选</button>}
+  </span>
   if(picked){
-    const word=members?kindWord(members.kind):'板块'
     return <>
       <p className="board-back"><button type="button" className="subtle" onClick={()=>{setPicked(undefined);setMembers(undefined);setNote('')}}>← 全部板块</button></p>
       <h3 className="board-title">{picked}</h3>
       {note&&<p role="status" className="watch-note">{note}</p>}
       {members===undefined?!note&&<Loading label="正在读取成员…" rows={6}/>:!members?<p className="muted">这个板块今天没有统计。</p>:<>
-        <p className="muted brief-note">{basisNote(members)}这个{word}当日成交 {members.members.length} 只，按近 {members.sessions??20} 个交易日涨幅排列。这是已发生行情的统计，不是买卖建议。</p>
+        {caption(members.date)}{toolbar}
+        {!filtered.length?<p className="muted">没有符合条件的个股。</p>:map?<>
+          <Heatmap stock metric={by} area={live?'当日成交额':'近 5 日主力净额绝对值'} page={childPage} setPage={setChildPage}
+            selected={selected} open={select} items={filtered.map(m=>{
+              const q=prices.get(m.symbol)
+              return {id:m.symbol,name:m.name,value:metric(m),weight:Math.max(.001,live?q?.amount_yi??0:Math.abs(m.mainNet5??0)),
+                note:m.symbol.slice(0,6)+(q?' · '+q.price.toFixed(2)+' 元':'')}
+            }).sort((a,b)=>b.weight-a.weight)}/>
+          {chosen&&<div className="stock-pick"><strong>{chosen.name}</strong><small>{chosen.symbol}</small>
+            {prices.has(chosen.symbol)&&<b>{prices.get(chosen.symbol)!.price.toFixed(2)} 元</b>}
+            <span>当日 {signedPct(chosen.pct)}</span><span>5 日 {signedPct(chosen.ret5)}</span><span>20 日 {signedPct(chosen.ret20)}</span>
+            {actions(chosen)}</div>}
+        </>:
         <div className="board-table" role="table" data-members aria-label={picked+' 成员'}>
           <div role="row" className="board-head"><span role="columnheader">股票</span><span role="columnheader">当日</span>
             <span role="columnheader">5 日</span><span role="columnheader">{members.sessions??20} 日</span><span role="columnheader">主力 5 日</span></div>
-          {members.members.map(m=><div role="row" className="board-member" key={m.symbol} data-symbol={m.symbol}>
+          {filtered.map(m=><div role="row" className="board-member" key={m.symbol} data-symbol={m.symbol}>
             <span role="cell" className="board-name"><strong>{m.name}</strong><small>{m.symbol.slice(0,6)}{m.rank20?' · 第 '+m.rank20:''}
               {m.pe!==undefined?' · PE '+m.pe.toFixed(1):''}{m.pb!==undefined?' · PB '+m.pb.toFixed(2):''}</small></span>
             <span role="cell" data-tone={tone(m.pct)}>{signedPct(m.pct)}</span>
             <span role="cell" data-tone={tone(m.ret5)}>{signedPct(m.ret5)}</span>
             <span role="cell" data-tone={tone(m.ret20)}>{signedPct(m.ret20)}</span>
             <span role="cell" data-tone={tone(m.mainNet5)}>{signedYi(m.mainNet5)}</span>
-            <span role="cell" className="board-actions">
-              {ask&&<button type="button" onClick={()=>ask(studyRequest(m))}>研究</button>}
-              {watched[m.symbol]?<small role="status">{watched[m.symbol]}</small>
-                :<button type="button" className="subtle" onClick={()=>void addWatch(m.symbol)}>加自选</button>}
-            </span>
+            <span role="cell">{actions(m)}</span>
           </div>)}
-        </div>
+        </div>}
       </>}
     </>
   }
   return <>
     {note&&<p role="status" className="watch-note">{note}</p>}
     {list===undefined?!note&&<Loading label="正在读取板块…" rows={8}/>:!list||!list.boards.length?<p className="muted">今天还没有板块统计。</p>:<>
-      <p className="muted brief-note">{basisNote(list)}共 {list.boards.length} 个{kindWord(list.kind)}，数字是成员涨跌的中位数和主力净额合计。这是已发生行情的统计，不是买卖建议。</p>
-      <div className="board-bar">
-        <div role="group" aria-label="排序">{boardSorts.map(s=>
-          <button type="button" key={s.id} aria-pressed={by===s.id} onClick={()=>setBy(s.id)}>{s.label}</button>)}</div>
-        <label><span className="sr-only">按名称筛选</span>
-          <input value={filter} placeholder="筛选名称" maxLength={20} onChange={e=>setFilter(e.currentTarget.value)}/></label>
-      </div>
+      {caption(list.date)}{toolbar}
+      {map?!!sorted.length&&<Heatmap stock={false} metric={by} area="成分股数" open={enter} page={page} setPage={setPage}
+        items={sorted.map(b=>({id:b.name,name:b.name,weight:Math.max(1,b.count),
+          value:by==='day'?b.medianPct:by==='flow'?b.mainNet5:by==='ret5'?b.median5:b.median20,
+          note:b.count+' 只'+(b.upPct!==undefined&&by==='day'?' · 上涨 '+b.upPct.toFixed(0)+'%':'')})).sort((a,b)=>b.weight-a.weight)}/>:
       <div className="board-table" role="table" aria-label="板块">
         <div role="row" className="board-head"><span role="columnheader">{kindWord(list.kind)}</span><span role="columnheader">当日</span>
           <span role="columnheader">5 日</span><span role="columnheader">{list.sessions??20} 日</span><span role="columnheader">主力 5 日</span></div>
-        {(all||filter.trim()?sorted:sorted.slice(0,shownAtFirst)).map(b=><BoardRow key={b.name} board={b} open={()=>setPicked(b.name)}/>)}
-      </div>
+        {(all||filter.trim()?sorted:sorted.slice(0,shownAtFirst)).map(b=><BoardRow key={b.name} board={b} open={()=>enter(b.name)}/>)}
+      </div>}
       {!sorted.length&&<p className="muted">没有名称包含「{filter.trim()}」的{kindWord(list.kind)}。</p>}
-      {!all&&!filter.trim()&&sorted.length>shownAtFirst&&
+      {!map&&!all&&!filter.trim()&&sorted.length>shownAtFirst&&
         <p><button type="button" className="subtle" onClick={()=>setAll(true)}>显示全部 {sorted.length} 个</button></p>}
     </>}
   </>

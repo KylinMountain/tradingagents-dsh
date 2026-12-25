@@ -213,6 +213,14 @@ export function createTerminalHost(
       if(turn.requestId!==requestId||turn.text!==text)throw new TerminalRequestError('INVALID_RECEIPT',false)
       return turn
     },
+    async resume(requestId:string,version:number){
+      const raw=await call(conversationEndpoint,{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'resume',requestId,version})})
+      if(raw.ok!==true)throw new TerminalRequestError(stringValue(raw.code)??'INVALID_RECEIPT',false)
+      const turn=parseTurn(raw.turn)
+      if(turn.requestId!==requestId||!turn.runId)throw new TerminalRequestError('INVALID_RECEIPT',false)
+      return turn
+    },
     async abandon(requestId:string){
       const raw=await call(conversationEndpoint,{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({action:'abandon',requestId})})

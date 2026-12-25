@@ -1,3 +1,5 @@
+import {useSpot,spotLabel,shanghaiDay} from './useSpot'
+import {signedPct,tone} from './board-api'
 import React, {useEffect,useRef,useState} from 'react'
 import {Chart} from './Chart'
 import {RoleIcon,roleLabels} from './role-icons'
@@ -169,7 +171,6 @@ function Report({run,open,arrived=false,reveal}:{run:TerminalRun;open:OpenDetail
     {report.risk?<Publication item={report.risk} run={run} open={open}/>:
       run.mode==='quick'&&<p className="muted" data-unreviewed>{quickNote}</p>}
     <Sources run={run} open={open}/>
-    <p className="disclaimer" data-disclaimer>{disclaimer}</p>
   </section>
 }
 
@@ -178,10 +179,24 @@ function ResearchDate({value}:{value?:string}){
 }
 
 function MarketPreview({run}:{run:TerminalRun}){
-  // Use only the server-accepted chart frozen into this study. A later data
-  // sync can make data available to the next study, never change this record.
-  if(run.chart)return <Chart value={run.chart}/>
-  return run.symbol&&run.asOf?<p className="chart-notice">本轮研究未附日线行情。</p>:null
+  const box=useRef<HTMLDivElement>(null)
+  const [visible,show]=useState(false)
+  useEffect(()=>{
+    if(!box.current)return
+    if(typeof IntersectionObserver==='undefined'){show(true);return}
+    const observer=new IntersectionObserver(([entry])=>show(entry.isIntersecting))
+    observer.observe(box.current)
+    return ()=>observer.disconnect()
+  },[])
+  const symbol=run.symbol??''
+  const quote=useSpot('watch',symbol,visible&&run.asOf===shanghaiDay()&&/\.(SH|SZ)$/.test(symbol))[0]
+  const pinned=run.evidence?.find(e=>e.id.startsWith('spot-'))
+  return <div ref={box}>
+    {quote&&<p className="spot-price" data-tone={tone(quote.pct_chg)}>{symbol}　{quote.price.toFixed(2)}　{signedPct(quote.pct_chg)} <small>{spotLabel(quote.trade_time)} · 腾讯行情</small></p>}
+    {run.chart?<Chart value={run.chart} quote={quote}/>:run.symbol&&run.asOf?<p className="chart-notice">本轮研究未附日线行情。</p>:null}
+    {pinned&&<p className="muted">研究采用的快照 · {pinned.summary}</p>}
+    {quote&&!pinned&&<p className="muted">当前报价仅供查看，未纳入本次研究。</p>}
+  </div>
 }
 
 const roleName=(role:string)=>Object.hasOwn(roleLabels,role)?roleLabels[role]:role
@@ -426,6 +441,7 @@ function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Det
       <button type="button" key={s.id} onClick={()=>select({...panel,stage:s.id})}>{s.name}</button>)}</nav>
     {!!missingKinds(run).length&&<p className="muted" data-evidence-gaps>本次研究缺少：{missingKinds(run).join('、')}。分析师已被告知，结论里会说明。</p>}
     <Report run={run} open={open}/>
+    {run.status==='completed'&&run.report&&<p className="disclaimer" data-disclaimer>{disclaimer}</p>}
     {!run.report&&<p className="muted">还没有已发布的报告。</p>}
   </>
   const seats=run.analysts??[]
