@@ -1,18 +1,19 @@
 import React, {useEffect,useRef,useState} from 'react'
-import {RoleIcon,roleLabels} from './role-icons'
+import {RoleIcon,roleLabels,roleName} from './role-icons'
 import {historyDisplayState,researchPhaseIsRunning,researchRunIsSettled} from './client-api'
-import type {SpotSnapshot, TerminalHost, TerminalRun, TerminalProduct, TerminalRunSummary} from './terminal-model'
+import type {SpotSnapshot, TerminalHost, TerminalRun, TerminalRunSummary} from './terminal-model'
 import {useResearch} from './useResearch'
-import {createDataClient,DataRefusal,type Brief} from './data-api'
 import {unreadableStudy,unreadableStudyMessage} from './conversation'
 import {Watchlist} from './Watchlist'
 import {Boards} from './Boards'
+import {Briefs} from './Briefs'
 import {Loading} from './Loading'
+import {Publications,Report} from './Report'
 import {StudyStream} from './StudyStream'
 import {cardsOf,gatheredRun,type Gathered} from './study-stream'
 import type {SeatLive} from './seat-stream'
-import {activityLines,auditLine,claimGroups,disclaimer,elapsed,horizonFacts,horizonNames,horizonNote,missingKinds,pointGroups,quickNote,relayOf,reportFile,reportMarkdown,stanceNames,studyDay,teamFlow,toolLabel,uncitedIn,uncitedNote,unverifiedIn,unverifiedNote} from './research-activity'
-import {evidenceLabel,evidenceParts,evidenceShelf,sentences} from './report-view'
+import {activityLines,disclaimer,elapsed,missingKinds,relayOf,statusLabel,studyDay,teamFlow,toolLabel} from './research-activity'
+import {evidenceLabel,evidenceParts} from './report-view'
 
 const stages = [
   { id: 'analyst', name: '资料分析' },
@@ -27,12 +28,6 @@ const stageIndex = (stage: string) => stage === 'complete' ? stages.length : sta
 const stageNames = Object.fromEntries(stages.map(s => [s.id, s.name]))
 const runningPhrases:Record<string,string>={analyst:'分析师在看资料',research:'多空双方在辩论',trader:'正在形成研究观点',risk:'正在复核'}
 const nativeTitles:Record<string,string>={analyst:'Analysis',research:'Research',trader:'Proposal',risk:'Risk review'}
-const statusNames: Record<string,string> = {
-  accepted:'已收到', queued:'排队中', starting:'正在启动', completed:'已完成', pending:'等待中', not_started:'还没开始', waiting:'等待中', running:'进行中', unavailable:'状态待确认', in_progress:'进行中', revision_required:'需要修订', approved_for_research:'复核通过',
-  revision_exhausted:'修订次数用完', rejected:'复核未通过', unreviewed:'快速研究 · 未复核', failed:'没能完成', cancelled:'已取消',
-  timed_out:'超时了', interrupted:'中断了', reconciliation_needed:'正在确认进度',
-}
-const statusLabel=(status:string)=>Object.hasOwn(statusNames,status)?statusNames[status]:'状态待确认'
 const stateDot=(status:string)=>status==='completed'?'done':status==='running'||status==='in_progress'?'live':'idle'
 
 export type Detail = {kind:'history'} | {kind:'briefs'} | {kind:'watchlist'} | {kind:'boards'} | {
@@ -40,143 +35,9 @@ export type Detail = {kind:'history'} | {kind:'briefs'} | {kind:'watchlist'} | {
 }
 export type OpenDetail=(next:Detail,trigger:HTMLButtonElement)=>void
 
-// A reference is shown by what the evidence is; its id stays on the button for whoever needs it.
-const evidenceLinks=(ids:readonly string[],item:TerminalProduct,run:TerminalRun,open:OpenDetail)=>ids.flatMap(id=>run.evidence?.find(e=>e.id===id)??[]).map(found=>
-  <button type="button" key={found.id} data-evidence-id={found.id} title={found.id}
-    onClick={e=>open({kind:'run',runId:run.runId,stage:item.stage,evidenceId:found.id},e.currentTarget)}>{evidenceLabel(found)}</button>)
-// A seat's claims with their references. By horizon they come under the horizon each speaks to; `only` keeps one horizon's.
-function Claims({item,run,open,only}:{item:TerminalProduct;run:TerminalRun;open:OpenDetail;only?:string}){
-  const groups=claimGroups(item).filter(group=>!only||group.horizon===only)
-  return <>{groups.map((group,g)=><React.Fragment key={group.horizon??g}>
-    {group.horizon&&!only&&<p className="horizon-head" data-horizon={group.horizon}>{horizonNames[group.horizon]}</p>}
-    <ol className="claims" data-claims>{group.claims.map(({claim,index})=>
-      <li key={index}><span>{claim.text}</span>
-        <span className="evidence-links">{evidenceLinks(claim.evidenceIds,item,run,open)}</span>
-        <Unverified item={item} part="claim" index={index}/></li>)}</ol>
-  </React.Fragment>)}</>
-}
-
-function Publication({item,run,open}:{item:TerminalProduct;run:TerminalRun;open:OpenDetail}){
-  const title=item.role==='research_manager'?item.stance?'研究总监 · 研究观点':item.basis?'研究总监 · 研究小结':'研究总监 · 阶段综合':item.role==='risk_judge'?'独立风控 · 最终裁决':
-    item.role==='reviewer'?'独立复核 · 裁决':
-    item.role&&Object.hasOwn(roleLabels,item.role)?roleLabels[item.role]:item.title
-  // Each claim shows its own references; the product's row keeps only those no claim carries.
-  const inClaims=new Set(item.claims?.flatMap(claim=>claim.evidenceIds))
-  const own=evidenceLinks(item.evidenceIds.filter(id=>!inClaims.has(id)),item,run,open)
-  const check=auditLine(item)
-  return <article className="publication">
-    <h3>{title}</h3><p className="report">{item.text}</p>
-    <Unverified item={item} part="text"/>
-    {item.revision!==undefined&&<small>修订 {item.revision}</small>}
-    <Claims item={item} run={run} open={open}/>
-    {!!own.length&&<div className="evidence-links">{own}</div>}
-    {check&&!item.basis&&<p className="audit-line" data-unverified={untraced(item)||undefined}>{check}</p>}
-    {item.basis&&<Stance item={item}/>}
-    {!!item.limitations?.length&&<section className="publication-limits"><p className="eyebrow">未确认 / 反证</p>
-      <ul>{item.limitations.map((text,i)=><li key={i}>{text}</li>)}</ul></section>}
-  </article>
-}
-
-// A figure no evidence states is a warning; one whose evidence was only left out of the references is a note.
-function Unverified({item,part,index}:{item:TerminalProduct;part:'text'|'claim'|'basis'|'risk';index?:number}){
-  const missed=unverifiedIn(item,part,index), uncited=uncitedIn(item,part,index)
-  return <>{!!missed.length&&<small className="unverified" data-unverified>{unverifiedNote(missed)}</small>}
-    {!!uncited.length&&<small className="uncited" data-uncited>{uncitedNote(uncited)}</small>}</>
-}
-const untraced=(item:TerminalProduct)=>item.audit?.unverified.filter(f=>!f.elsewhere).length
-
-function Stance({item,hero=false,run,open}:{item:TerminalProduct;hero?:boolean;run?:TerminalRun;open?:OpenDetail}){
-  // Without a stance the study concluded no direction: a summary and the points on each side.
-  if(!item.basis)return null
-  const point=(part:'basis'|'risk')=>({text,index}:{text:string;index:number})=><li key={index}>{text}<Unverified item={item} part={part} index={index}/></li>
-  const check=auditLine(item)
-  // By horizon the report sets each horizon out whole: what the analyst established there, then the points on each side.
-  const facts=hero&&run?horizonFacts(run):undefined
-  return <section className="stance" data-stance={item.stance} data-hero={hero||undefined}>
-    <p className="stance-head"><span className="eyebrow">{item.stance?'研究结论':'研究小结'}</span>{item.stance&&<b className="stance-pill">{stanceNames[item.stance]}</b>}</p>
-    {hero&&<div className="stance-summary">{sentences(item.text).map((line,i)=><p key={i}>{line}</p>)}</div>}
-    {hero&&<Unverified item={item} part="text"/>}
-    {pointGroups(item).map((group,g)=><div className="horizon" key={group.horizon??g} data-horizon={group.horizon}>
-      {group.horizon&&<h4 className="horizon-head">{horizonNames[group.horizon]}</h4>}
-      {group.horizon&&facts&&run&&open&&facts.claims?.some(claim=>claim.horizon===group.horizon)&&<div className="horizon-facts" data-facts>
-        <p className="eyebrow">资料显示</p><Claims item={facts} run={run} open={open} only={group.horizon}/></div>}
-      <div className="stance-grid">
-        {!!group.basis.length&&<div><p className="eyebrow">{item.stance?'主要依据':'有利的论据'}</p><ul>{group.basis.map(point('basis'))}</ul></div>}
-        {!!group.risks.length&&<div><p className="eyebrow">{item.stance?'风险点':'不利的论据和风险'}</p><ul>{group.risks.map(point('risk'))}</ul></div>}
-        {group.horizon&&!group.basis.length&&<div><p className="eyebrow">{item.stance?'主要依据':'有利的论据'}</p><p className="muted">这个维度上，资料里没有明显有利的论据。</p></div>}
-        {group.horizon&&!group.risks.length&&<div><p className="eyebrow">{item.stance?'风险点':'不利的论据和风险'}</p><p className="muted">这个维度上，资料里没有明显不利的论据。</p></div>}
-      </div>
-    </div>)}
-    {check&&<p className="audit-line" data-unverified={untraced(item)||undefined}>{check}</p>}
-  </section>
-}
-
-/** Everything the study was given, by what it is about. Each opens its own text. */
-function Sources({run,open}:{run:TerminalRun;open:OpenDetail}){
-  const shelf=evidenceShelf(run)
-  if(!shelf.length)return null
-  const count=shelf.reduce((sum,group)=>sum+group.items.length,0)
-  return <details className="sources" data-sources>
-    <summary>本次用到的资料 · {count} 条</summary>
-    {shelf.map(group=><div className="sources-row" key={group.family}><small>{group.name}</small>
-      <span className="evidence-links">{group.items.map(item=><button type="button" key={item.id} data-evidence-id={item.id} title={item.id}
-        onClick={e=>open({kind:'run',runId:run.runId,evidenceId:item.id},e.currentTarget)}>{item.label}</button>)}</span></div>)}
-  </details>
-}
-
-function ReportActions({run}:{run:TerminalRun}){
-  const [note,setNote]=useState('')
-  const markdown=()=>reportMarkdown(run,roleName,statusLabel)
-  async function copy(){
-    const text=markdown()
-    if(!text)return
-    try{await navigator.clipboard.writeText(text);setNote('已复制')}catch{setNote('复制没成功，可以改用“下载”')}
-  }
-  function download(){
-    const text=markdown()
-    if(!text)return
-    const url=URL.createObjectURL(new Blob([text],{type:'text/markdown;charset=utf-8'}))
-    const a=document.createElement('a')
-    a.href=url;a.download=reportFile(run)
-    document.body.append(a);a.click();a.remove()
-    setTimeout(()=>URL.revokeObjectURL(url),1000)
-    setNote('已下载')
-  }
-  useEffect(()=>{if(!note)return;const t=setTimeout(()=>setNote(''),2500);return ()=>clearTimeout(t)},[note])
-  return <div className="report-actions">
-    <button type="button" onClick={()=>void copy()}>复制报告</button>
-    <button type="button" onClick={download}>下载 Markdown</button>
-    {note&&<span className="muted" role="status">{note}</span>}
-  </div>
-}
-
-function Report({run,open,arrived=false,reveal,market=true}:{run:TerminalRun;open:OpenDetail;arrived?:boolean;market?:boolean;reveal?:(node:HTMLElement)=>void}){
-  const report=run.report
-  const shown=!!report&&run.stage==='complete'&&run.status==='completed'
-  const head=useRef<HTMLElement>(null), brought=useRef(false)
-  // A study that ends while it is watched leaves the reader at the foot of a long report:
-  // the conversation brings its head into view, once.
-  useEffect(()=>{
-    if(!arrived||!shown||brought.current||!head.current||!reveal)return
-    brought.current=true
-    reveal(head.current)
-  },[arrived,shown,reveal])
-  if(!report||!shown)return null
-  return <section className="finished" ref={head} data-published-report data-arrived={arrived||undefined}>
-    <div className="report-head"><h2>研究报告{horizonNote(run)&&<small className="muted" data-horizons> · {horizonNote(run)}</small>}</h2><ReportActions run={run}/></div>
-    {report.proposal&&<Stance item={report.proposal} hero run={run} open={open}/>}
-    {report.synthesis&&<Publication item={report.synthesis} run={run} open={open}/>}
-    {report.risk?<Publication item={report.risk} run={run} open={open}/>:
-      run.mode==='quick'&&<p className="muted" data-unreviewed>{quickNote}</p>}
-    <Sources run={run} open={open}/>
-  </section>
-}
-
 function ResearchDate({of}:{of:{asOf?:string;spot?:SpotSnapshot}}){
   return of.asOf?<small className="research-date">研究截至 <time dateTime={of.spot?.at??of.asOf}>{studyDay(of)}</time></small>:null
 }
-
-const roleName=(role:string)=>Object.hasOwn(roleLabels,role)?roleLabels[role]:role
 
 /** Each step of the study as it happens, so nobody waits on a bare spinner. */
 function Progress({run,open}:{run:TerminalRun;open:boolean}){
@@ -350,51 +211,6 @@ function History({host,select}:{host:TerminalHost;select:(id:string)=>void}){
   </>
 }
 
-/**
- * A brief as it is written: numbered section titles (一、要闻), items that open
- * with a dot, and plain lines. Shown as headings and lists so forty items are
- * not one block of text; nothing is reworded.
- */
-function BriefText({content}:{content:string}){
-  const blocks:{title?:string;items:string[];lines:string[]}[]=[]
-  for(const raw of content.split('\n')){
-    const line=raw.trim()
-    if(!line)continue
-    if(/^[一二三四五六七八九十]+、/.test(line)){blocks.push({title:line,items:[],lines:[]});continue}
-    if(!blocks.length)blocks.push({items:[],lines:[]})
-    const item=/^[·•\-]\s*(.+)$/.exec(line)
-    if(item)blocks.at(-1)!.items.push(item[1]);else blocks.at(-1)!.lines.push(line)
-  }
-  return <div className="brief-text">{blocks.map((block,i)=><section key={i}>
-    {block.title&&<h3>{block.title}</h3>}
-    {block.lines.map((line,j)=><p key={j}>{line}</p>)}
-    {!!block.items.length&&<ul>{block.items.map((item,j)=><li key={j}>{item}</li>)}</ul>}
-  </section>)}</div>
-}
-
-// The cloud's shared briefs: written four times a day, the same for everyone.
-function Briefs(){
-  const [client]=useState(createDataClient)
-  const [items,setItems]=useState<readonly Brief[]>()
-  const [failed,setFailed]=useState(''),[epoch,setEpoch]=useState(0)
-  useEffect(()=>{
-    const stop=new AbortController()
-    void client.briefs(stop.signal).then(value=>{setItems(value);setFailed('')})
-      .catch(error=>{if(!stop.signal.aborted){setItems(undefined);setFailed(error instanceof DataRefusal?error.message:'暂时读不到资讯，请稍后重试。')}})
-    return ()=>stop.abort()
-  },[client,epoch])
-  return <>
-    <p className="muted brief-note">每天 08:30、11:40、15:30、21:30 各整理一次，所有人看到的是同一份。只写事实，不构成投资建议。</p>
-    <button type="button" className="subtle" onClick={()=>setEpoch(x=>x+1)}>刷新</button>
-    {failed?<p role="status">{failed}</p>:!items?<Loading label="正在读取资讯…" rows={8}/>:
-      !items.length?<p className="muted">还没有资讯。云端开通新闻后，下一个整理时间点会生成第一份。</p>:
-      items.map(item=><article className="brief-card" key={item.slot}>
-        <header><strong>{item.title}</strong><small>{item.slot.slice(11)||item.slot.slice(5)} 整理</small></header>
-        <BriefText content={item.content}/>
-      </article>)}
-  </>
-}
-
 function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Detail,{kind:'run'}>;select:(next:Detail)=>void}){
   const {runId,stage,role,evidenceId}=panel
   const {run,error,reload}=useResearch(host,runId)
@@ -439,7 +255,7 @@ function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Det
     </>
   }
   const products=run.products?.filter(p=>p.stage===stage&&(!role||p.role===role))??[]
-  return products.length?<> {products.map((item,i)=><Publication key={item.id??i} item={item} run={run} open={open}/>)}</>:
+  return products.length?<Publications items={products} run={run} open={open}/>:
     <p className="muted">暂时没有已发布的材料。</p>
 }
 
@@ -489,8 +305,8 @@ export function DetailRail({host,detail,close,narrow,ask,page=false}:{host:Termi
       {!page&&<button type="button" ref={exit} aria-label="关闭详情" onClick={close}>×</button>}
     </div>
     <div className="detail-content" key={title}>
-      {/* An item of evidence is headed by its own name. */}
-      {!(panel.kind==='run'&&panel.evidenceId)&&<h2>{panel.kind==='run'&&panel.role&&<RoleIcon role={panel.role}/>}{title}</h2>}
+      {/* An item of evidence is headed by its own name, and the digests by their cover. */}
+      {!(panel.kind==='run'&&panel.evidenceId)&&panel.kind!=='briefs'&&<h2>{panel.kind==='run'&&panel.role&&<RoleIcon role={panel.role}/>}{title}</h2>}
       {panel.kind==='history'?<History host={host} select={runId=>select({kind:'run',runId,fromHistory:true})}/>:
         panel.kind==='briefs'?<Briefs/>:
         panel.kind==='watchlist'?<Watchlist ask={ask} open={runId=>select({kind:'run',runId,fromHistory:true})}/>:

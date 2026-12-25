@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {answerPieces,citedFamilies,dayMoves,deskStudy,families,familyOf,flowAmounts,flowDays,flowItem,gatheredFamilies,movingAverage,presentFamilies,priceTicks,readsOf,results,risers,studyAnswer,teamThreads,valuation,workingFamilies} from '../../src/ui/desk-model.ts'
+import {closeLine,coverFacts,answerPieces,citedFamilies,dayMoves,deskStudy,families,familyOf,flowAmounts,flowDays,flowItem,gatheredFamilies,movingAverage,presentFamilies,priceTicks,readsOf,results,risers,studyAnswer,teamThreads,valuation,workingFamilies} from '../../src/ui/desk-model.ts'
 import {teamFlow} from '../../src/ui/research-activity.ts'
 import type {TerminalRun} from '../../src/ui/terminal-model.ts'
 // The items are built by the Host's own writers, so a change of wording there fails here.
@@ -111,4 +111,22 @@ test('averages begin once there are enough bars, and price marks are round',()=>
   assert.deepEqual(movingAverage(bars.slice(0,4),3),[undefined,undefined,102,103])
   assert.deepEqual(priceTicks(1384,1562),[1400,1450,1500,1550])
   assert.deepEqual(priceTicks(5,5),[5])
+})
+
+test('a report opens with figures its evidence states, and leaves out what it does not',()=>{
+  const evidence=[
+    {id:'market-1',summary:'日线（不复权）；最新收盘 3.88（2026-12-24）；近 5 日 +0.52%，近 20 日 -4.90%；20 日均线 4.02。'},
+    {id:'val-1',summary:'估值（2026-12-24）：市盈率 TTM 11.58，市净率 0.83，总市值 62.45 亿元。'}]
+  assert.deepEqual(coverFacts({evidence}),[{name:'12-24 收盘',text:'3.88 元'},{name:'近 5 日',text:'+0.52%',value:.52},{name:'近 20 日',text:'-4.90%',value:-4.9},
+    {name:'市盈率 TTM',text:'11.58'},{name:'总市值',text:'62.45 亿元'}])
+  // With a snapshot of the session the price is the snapshot's, not the last close.
+  assert.deepEqual(coverFacts({evidence,spot:{at:'2026-12-25T10:02:59+08:00',price:3.9,pct:.52}}).slice(0,2),[{name:'盘中 10:02',text:'3.9 元'},{name:'较昨收',text:'+0.52%',value:.52}])
+  assert.deepEqual(coverFacts({evidence:[]}),[])
+})
+
+test('the closes are drawn in a box of a hundred, the highest at the top',()=>{
+  const bars=[10,12,11].map((close,i)=>({date:'2026-12-0'+(i+1),open:close,high:close,low:close,close,volume:1}))
+  assert.deepEqual(closeLine(bars),{path:'M0 100L50 0L100 50',end:50})
+  assert.equal(closeLine(bars.slice(0,1)),null)
+  assert.equal(closeLine([bars[0],bars[0]])!.end,50)
 })

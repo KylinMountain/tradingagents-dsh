@@ -9,6 +9,13 @@ export type ActivityLine = Readonly<{
 
 const kindNames:Record<string,string>={spot:'盘中快照',market:'日线行情',valuation:'估值',moneyflow:'资金流向',context:'市场与板块',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
 export const stanceNames:Record<string,string>={bullish:'偏多',neutral:'中性',bearish:'偏空'}
+/** What a study's own states and outcomes are called. */
+const statusNames:Record<string,string>= {
+  accepted:'已收到', queued:'排队中', starting:'正在启动', completed:'已完成', pending:'等待中', not_started:'还没开始', waiting:'等待中', running:'进行中', unavailable:'状态待确认', in_progress:'进行中', revision_required:'需要修订', approved_for_research:'复核通过',
+  revision_exhausted:'修订次数用完', rejected:'复核未通过', unreviewed:'快速研究 · 未复核', failed:'没能完成', cancelled:'已取消',
+  timed_out:'超时了', interrupted:'中断了', reconciliation_needed:'正在确认进度',
+}
+export const statusLabel=(status:string)=>Object.hasOwn(statusNames,status)?statusNames[status]:'状态待确认'
 export const horizonNames:Record<Horizon,string>={intraday:'盘中',short:'短期',long:'中长期'}
 /** The day a study runs to, and the time of the session's snapshot when it froze one: 2026-12-25 盘中 10:02. */
 export const studyDay=(run:{asOf?:string;spot?:SpotSnapshot})=>(run.asOf??'')+(run.spot?' 盘中 '+run.spot.at.slice(11,16):'')

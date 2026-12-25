@@ -4,6 +4,7 @@ import {MarketBar} from './MarketBar'
 import {terminalCss} from './terminal-css'
 import {themeCss} from './theme-css'
 import {deskCss} from './desk-css'
+import {sheetCss} from './sheet-css'
 import {Desk} from './Desk'
 import {Bull} from './Bull'
 import {isResearchSendKey} from './client-api'
@@ -223,7 +224,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
       target.closest('dialog,[role="dialog"],[role="alertdialog"],[popover],select,input,textarea,[contenteditable="true"]'))return
     event.preventDefault();event.stopPropagation();backToChat()
   }}>
-    <style>{themeCss+terminalCss+deskCss}</style>
+    <style>{themeCss+terminalCss+deskCss+sheetCss}</style>
     <div className="masthead">
     <header className="command-bar" inert={(!away||shown==='desk')&&narrow&&!!rail}>
       <b className="mark"><Bull size={22}/></b><strong>TradingAgents</strong>
