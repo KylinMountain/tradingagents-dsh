@@ -11,7 +11,7 @@ import {actsOf,askedFor,cardItems,cardNames,cardsOf,readingsOf,seenRun,unreadCar
 import type {TerminalRun} from './terminal-model'
 
 const views:Readonly<Record<CardKind,React.ComponentType<{run:TerminalRun;open:OpenDetail}>>>={
-  chart:({run})=>run.chart?<DeskChart value={run.chart}/>:null,val:ValuationView,flow:FlowView,index:IndexView,board:BoardView,fin:ResultsView,news:NewsView}
+  chart:({run})=>run.chart?<DeskChart value={run.chart} asOf={run.asOf} pinned={run.evidence?.find(e=>e.id.startsWith('spot-'))?.summary}/>:null,val:ValuationView,flow:FlowView,index:IndexView,board:BoardView,fin:ResultsView,news:NewsView}
 const roleName=(role:string)=>roleLabels[role]??role
 const shownAtFirst=3
 const cardPace=700

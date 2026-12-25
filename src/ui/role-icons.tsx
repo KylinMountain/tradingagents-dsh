@@ -1,6 +1,7 @@
 // Lucide 1.42.0 icon geometry; see LUCIDE-LICENSE.txt.
 import React from "react"
 export const roleLabels:Readonly<Record<string,string>>={"desk_analyst":"分析师","market_analyst":"市场走势","social_media_analyst":"舆情","news_analyst":"新闻","fundamentals_analyst":"基本面","macro_analyst":"宏观与行业","smart_money_analyst":"资金动向","volume_price_analyst":"量价关系","bull_researcher":"多头研究","bear_researcher":"空头研究","research_manager":"研究总监","trader":"交易员","aggressive_analyst":"激进风控","neutral_analyst":"中性风控","conservative_analyst":"保守风控","risk_judge":"风控裁决","reviewer":"独立复核"}
+export const roleName=(role:string)=>Object.hasOwn(roleLabels,role)?roleLabels[role]:role
 const definitions:Readonly<Record<string,{nodes:readonly {type:string;attrs:object}[]}>>={
   "desk_analyst": {
     "nodes": [

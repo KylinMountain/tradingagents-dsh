@@ -108,6 +108,15 @@ test('a standard report is the director\'s view and the reviewer\'s verdict; a q
   assert.deepEqual([byHorizon.report?.proposal?.basis,byHorizon.report?.proposal?.risks],[['资金流入','放量','毛利率上升'],['估值偏高']])
   assert.deepEqual(byHorizon.products[0].claims?.map(claim=>claim.horizon),['short','long'])
   assert.equal((await read({...base,mode:'standard',horizons:['week'],products:[]})).horizons,undefined)
+  // With the session under way beside the other two: its snapshot, three views, and the five claims a horizon each seat may bring.
+  const spot={at:'2026-12-25T10:02:59+08:00',price:11,pct:1.5}
+  const three=[{horizon:'intraday',basis:['现价高于今开'],risks:['大盘下跌家数更多']},...views]
+  const many=['intraday','short','long'].flatMap(horizon=>Array.from({length:5},()=>({text:'事实',evidenceIds:['E1'],horizon})))
+  const live=await read({...base,spot,mode:'standard',horizons:['long','intraday','short'],products:[{...facts,claims:many},{...sorted,views:three}]})
+  assert.deepEqual([live.spot,live.horizons,live.products[0].claims?.length],[spot,['intraday','short','long'],15])
+  assert.deepEqual(live.products[1].views,three)
+  for(const wrong of [undefined,{at:'10:02',price:11,pct:1},{...spot,price:'11'},{at:spot.at}])
+    assert.equal(Object.hasOwn(await read({...base,spot:wrong,mode:'standard',products:[]}),'spot'),false)
   // Views that are not whole are not shown as views: a horizon twice, one unknown, one with no point.
   for(const wrong of [[views[0],views[0]],[{...views[0],horizon:'week'}],[views[0],{horizon:'long',basis:[],risks:[]}]]){
     const kept=await read({...base,mode:'quick',outcome:'unreviewed',products:[{...sorted,views:wrong}],report:{kind:'published',outcome:'unreviewed',proposal:{...sorted,views:wrong}}})
@@ -357,4 +366,13 @@ test('abandon posts only the action and request id and returns the ended turn',a
   assert.deepEqual(bodies,[{action:'abandon',requestId:'research-0001'}])
   assert.equal(turn.status,'failed')
   await assert.rejects(createTerminalHost(async()=>read({ok:false,code:'NOT_ABANDONABLE'})).abandon!('research-0001'),(error:TerminalRequestError)=>error.code==='NOT_ABANDONABLE')
+})
+
+test('resume only sends the failed turn id and checkpoint version',async()=>{
+  const api=createTerminalHost(async(url,init)=>{
+    assert.equal(String(url),'/api/tradingagents/conversation')
+    assert.deepEqual(JSON.parse(String(init?.body)),{action:'resume',requestId:'research-0001',version:32})
+    return read({ok:true,turn:{requestId:'research-0001',runId:'ta-original',text:'研究',status:'running'}})
+  })
+  assert.equal((await api.resume!('research-0001',32)).runId,'ta-original')
 })

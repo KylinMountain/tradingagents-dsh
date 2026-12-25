@@ -13,7 +13,7 @@
  * Not checked: bare counts ("近 5 日", "3 个季度"), dates, stock codes, and
  * the direction of a change stated in words ("下降 5%" against "+5.00%").
  */
-export type Claim = Readonly<{ text: string; evidenceIds: readonly string[]; horizon?: 'short' | 'long' }>
+export type Claim = Readonly<{ text: string; evidenceIds: readonly string[]; horizon?: 'intraday' | 'short' | 'long' }>
 /** `elsewhere`: up to three evidence items of the run that state the figure and that the part does not cite. */
 export type AuditFinding = Readonly<{ part: 'text' | 'claim' | 'basis' | 'risk'; index?: number; figure: string; elsewhere?: readonly string[] }>
 /** `worked`: how many figures are the result of a sum or difference written out in the same text. */
@@ -60,7 +60,8 @@ function numbersIn(text: string): number[] {
   const values: number[] = []
   // A date in the evidence is not a figure it states: the day of the month would pass for any small whole number.
   // Only a date written out in full is taken for one, so a price before a fall ("1448.5 -0.40%") is left alone.
-  for (const match of String(text).replace(/(?<![\d.])(?:19|20)\d{2}-\d{2}-\d{2}(?![\d.])/g, ' ').replace(indexNames, ' ').matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
+  // Nor is the number in a news item's link, which ends where the Chinese text goes on: nothing need separate them.
+  for (const match of String(text).replace(/https?:\/\/[!-~]+/g, ' ').replace(/(?<![\d.])(?:19|20)\d{2}-\d{2}-\d{2}(?![\d.])/g, ' ').replace(indexNames, ' ').matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
     const value = Number(match[0].replaceAll(',', ''))
     if (Number.isFinite(value)) values.push(value)
   }

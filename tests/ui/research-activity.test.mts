@@ -7,7 +7,7 @@ const label=(role:string)=>({market_analyst:'市场走势',bull_researcher:'多�
 const at='2026-03-09T08:00:00.000Z'
 const run=(extra:Partial<TerminalRun>={}):TerminalRun=>({runId:'ta-x',status:'running',stage:'research',symbol:'600000.SH',timeline:[
   {id:'1',kind:'reserved',at},
-  {id:'2',kind:'chart_ready',at,bars:240,through:'2026-03-06',source:'TradingAgents Cloud'},
+  {id:'2',kind:'chart_ready',at,bars:240,through:'2026-03-06',source:'TradingAgents-AShare Cloud'},
   {id:'3',kind:'stage_claimed',at,stage:'analyst',round:1},
   {id:'4',kind:'role_claimed',at,role:'market_analyst',stage:'analyst'},
   {id:'5',kind:'role_published',at,role:'market_analyst',stage:'analyst',excerpt:'均线向上，量能放大。'},
@@ -18,7 +18,7 @@ const run=(extra:Partial<TerminalRun>={}):TerminalRun=>({runId:'ta-x',status:'ru
 test('research steps read as plain lines with the handed-in excerpt',()=>{
   const lines=activityLines(run(),label)
   assert.deepEqual(lines.map(l=>l.text),[
-    '已受理研究请求','读取 600000.SH 日线 240 根，截至 2026-03-06（TradingAgents Cloud）','开始资料分析',
+    '已受理研究请求','读取 600000.SH 日线 240 根，截至 2026-03-06（TradingAgents-AShare Cloud）','开始资料分析',
     '市场走势 开始工作','市场走势 已提交','开始多空辩论第 2 轮'])
   assert.equal(lines[4].excerpt,'均线向上，量能放大。')
   assert.equal(lines[3].excerpt,undefined)
@@ -41,11 +41,11 @@ test('the working role shows elapsed time and its tool calls',()=>{
 test('gathered evidence steps and gaps read plainly',async()=>{
   const {missingKinds}=await import('../../src/ui/research-activity.ts')
   const lines=activityLines(run({timeline:[
-    {id:'1',kind:'evidence_collected',at,category:'fundamentals',outcome:'ok',count:3,source:'TradingAgents Cloud'},
+    {id:'1',kind:'evidence_collected',at,category:'fundamentals',outcome:'ok',count:3,source:'TradingAgents-AShare Cloud'},
     {id:'2',kind:'evidence_collected',at,category:'announcements',outcome:'none',count:0},
     {id:'3',kind:'evidence_collected',at,category:'news',outcome:'unavailable',count:0},
   ]}),label)
-  assert.deepEqual(lines.map(l=>l.text),['取财务业绩：3 条（TradingAgents Cloud）','取公司公告：这段时间没有','取新闻：来源暂时取不到，研究照常进行'])
+  assert.deepEqual(lines.map(l=>l.text),['取财务业绩：3 条（TradingAgents-AShare Cloud）','取公司公告：这段时间没有','取新闻：来源暂时取不到，研究照常进行'])
   assert.deepEqual(missingKinds(run({coverage:{market:'available',news:'missing',announcements:'missing'}})),['新闻','公司公告'])
   assert.deepEqual(missingKinds(run()),[])
 })
@@ -180,6 +180,22 @@ test('a study by horizon: one analyst in the relay, and a report set out horizon
   assert.equal(horizonNote({}),'')
 })
 
+test('a study made during a session is told from the one made after the close of the same day',async()=>{
+  const {horizonNote,reportFile,reportMarkdown,studyDay}=await import('../../src/ui/research-activity.ts')
+  const closed={name:'贵州茅台',symbol:'600519.SH',asOf:'2026-12-25'}
+  const during={...closed,spot:{at:'2026-12-25T10:02:59+08:00',price:1500,pct:1.2}}
+  assert.deepEqual([studyDay(closed),studyDay(during),studyDay({})],['2026-12-25','2026-12-25 盘中 10:02',''])
+  assert.deepEqual([reportFile(closed),reportFile(during)],['贵州茅台-2026-12-25.md','贵州茅台-2026-12-25-盘中-1002.md'])
+  assert.deepEqual([['intraday','short','long'],['intraday','short'],['intraday']].map(horizons=>horizonNote({horizons:horizons as never})),['','只看盘中和短期','只看盘中'])
+  const views=(['intraday','short','long'] as const).map(horizon=>({horizon,basis:[horizon+'+'],risks:[horizon+'-']}))
+  const view={role:'research_manager',stage:'trader' as const,title:'t',text:'小结',evidenceIds:['E1'],
+    basis:views.flatMap(v=>v.basis),risks:views.flatMap(v=>v.risks),views}
+  const md=reportMarkdown(run({...during,status:'completed',stage:'complete',mode:'quick' as const,horizons:['intraday','short','long'],products:[view],
+    report:{kind:'published' as const,outcome:'unreviewed',proposal:view}}),label,()=>'')!
+  assert.match(md.split('\n')[0],/研究截至 2026-12-25 盘中 10:02$/)
+  assert.deepEqual([...md.matchAll(/^### (.+)$/gm)].map(m=>m[1]),['盘中','短期','中长期'])
+})
+
 test('the relay names who holds the baton now, in working order, and what it is doing',()=>{
   const analysts=[{role:'market_analyst',status:'completed'},{role:'fundamentals_analyst',status:'pending'}]
   const working=relayOf(run({analysts,live:{role:'bull_researcher',since:at,tools:[{name:'team_task_get',input:'',done:true},{name:'other_tool',input:'',done:false}]}}),label)
@@ -192,9 +208,9 @@ test('the relay names who holds the baton now, in working order, and what it is 
   assert.equal(seatName('market_analyst',label),'市场走势分析师')
   // Before any seat starts, the strip shows data being gathered, newest lines last.
   const early=relayOf({runId:'ta-y',status:'running',stage:'analyst',symbol:'600000.SH',analysts:[{role:'market_analyst',status:'pending'}],timeline:[
-    {id:'1',kind:'reserved',at},{id:'2',kind:'evidence_collected',at,category:'valuation',outcome:'ok',count:58,source:'TradingAgents Cloud'}]},label)
+    {id:'1',kind:'reserved',at},{id:'2',kind:'evidence_collected',at,category:'valuation',outcome:'ok',count:58,source:'TradingAgents-AShare Cloud'}]},label)
   assert.equal(early.gathering,true)
-  assert.equal(early.lines.at(-1)?.text,'取估值：58 条（TradingAgents Cloud）')
+  assert.equal(early.lines.at(-1)?.text,'取估值：58 条（TradingAgents-AShare Cloud）')
   // A finished study has every seat done and nobody working.
   const done=relayOf(run({status:'completed',analysts}),label)
   assert.ok(done.finished&&done.seats.every(s=>s.state==='done')&&!done.current)

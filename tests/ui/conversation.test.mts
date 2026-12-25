@@ -69,6 +69,9 @@ test('empty answers, unknown statuses, and malformed run identifiers fail closed
   assert.throws(()=>parseTurn({...held,runId:{}}))
   assert.equal(parseTurn({...next,position:0}).position,undefined)
   assert.equal(turnLabel({...first,status:'answered',reply:'result'}),'')
+  assert.match(turnLabel({...first,status:'thinking'} as Turn),/正在思考/)
+  assert.equal(turnLabel({...first,status:'thinking'} as Turn,'reading'),'正在读研究报告…')
+  assert.equal(turnLabel({...first,status:'thinking'} as Turn,'writing'),'正在写回答…')
 })
 
 test('unfamiliar legacy receipts cannot hide other messages or claim a live phase',()=>{
@@ -120,4 +123,12 @@ test('only a reconciling study row can be abandoned, and its end says it will no
   assert.equal(abandonable({...study,status:'running'} as Turn),false)
   assert.match(turnLabel({...study,status:'failed',code:'ABANDONED_BY_OWNER'} as Turn),/已放弃/)
   assert.match(turnLabel({...study,status:'failed',code:'NATIVE_START_FAILED'} as Turn),/没能启动/)
+})
+
+test('only failed linked studies with a valid checkpoint offer continuation',()=>{
+  const turn={requestId:'research-0001',runId:'ta-existing',text:'研究',status:'failed',resumeVersion:32}
+  assert.equal(parseTurn(turn).resumeVersion,32)
+  assert.match(turnLabel(parseTurn(turn)),/已保留原始资料/)
+  for(const patch of [{status:'running'},{runId:undefined},{resumeVersion:-1}])
+    assert.equal(parseTurn({...turn,...patch}).resumeVersion,undefined)
 })

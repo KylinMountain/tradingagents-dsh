@@ -11,6 +11,7 @@ type Family='stock'|'market'|'news'|'other'
 type Kind=Readonly<{prefix:string;name:string;family:Family}>
 // The Host's own ids. The longer prefix first: mkt-idx- is not a mkt- item, nor flow-days- a flow- one.
 const kinds:readonly Kind[]=[
+  {prefix:'spot-',name:'盘中快照',family:'stock'},
   {prefix:'market-',name:'日线行情',family:'stock'},
   {prefix:'bars-',name:'逐日行情',family:'stock'},
   {prefix:'val-',name:'估值',family:'stock'},
@@ -43,9 +44,11 @@ function splitOutside(text:string,mark:string):string[]{
 
 /**
  * An item's text in its parts. The Host writes "name（where and when）：fact；fact。";
- * text of any other shape is one fact with no name.
+ * text of any other shape is one fact with no name. A news item ends with where it was published.
  */
-export function evidenceParts(summary:string):{title:string;meta:string;facts:string[]}{
+export function evidenceParts(summary:string):{title:string;meta:string;facts:string[];link?:string}{
+  const tail=/。原文：(https?:\/\/\S+)$/.exec(summary)
+  if(tail)return {...evidenceParts(summary.slice(0,tail.index+1)),link:tail[1]}
   const head=/^([^（）：；。，\n]{1,16})(?:（((?:[^（）]|（[^（）]*）)*)）)?[：；]/.exec(summary)
   if(!head)return {title:'',meta:'',facts:[summary.trim()].filter(Boolean)}
   const rest=summary.slice(head[0].length).trim().replace(/。$/,'')

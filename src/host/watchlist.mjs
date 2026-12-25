@@ -19,7 +19,7 @@ const refusals=['CLOUD_QUOTA_EXHAUSTED','CLOUD_AUTH_FAILED','CLOUD_DEVICE_LIMIT'
 
 /**
  * What changed for one stock since its last study.
- * @param base   {asOf, evidenceIds} of that study, or undefined when there is none
+ * @param base   {asOf, evidenceIds, spot} of that study, or undefined when there is none; spot is the session's snapshot it froze, if any
  * @param items  evidence gathered now: {id, publishedOn, summary}
  * @param bars   daily bars through today, oldest first
  * @param exRights  the ex-rights days among them, when known, so a dividend is not read as a fall
@@ -29,15 +29,20 @@ export function changesSince(base,items,bars,exRights) {
     if(!kindOf(item?.id)||!validDay(item.publishedOn))return false
     // Published after the study's date, or on it without the study having had it.
     return item.publishedOn>base.asOf||item.publishedOn===base.asOf&&!base.evidenceIds.has(item.id)
-    // The list already says the kind and the date; the item's own "公告（date）：" lead is dropped.
+    // The list already says the kind and the date; the item's own "公告（date）：" lead is dropped, and its link.
   }).map(item=>({id:item.id,kind:kindOf(item.id),date:item.publishedOn,
-    text:clip(String(item.summary??'').replace(/^(?:公告|新闻)（[^）]*）：/,''),160)}))
+    text:clip(String(item.summary??'').replace(/^(?:公告|新闻)（[^）]*）：/,'').replace(/。原文：https?:\/\/\S+$/,''),160)}))
     .sort((a,b)=>b.date.localeCompare(a.date))
   let price
   const rows=Array.isArray(bars)?bars.filter(b=>validDay(b?.date)&&Number.isFinite(b.close)&&b.close>0):[]
-  const start=base?rows.findLastIndex(b=>b.date<=base.asOf):-1, from=rows[start], to=rows.at(-1)
-  if(from&&to&&to.date>from.date)
-    price={from:from.date,to:to.date,pct:Math.round(movePct(rows,start,rows.length-1,exRights)*100)/100,sessions:rows.length-1-start}
+  // A study made during a session never saw that session's close: the move is counted from the price it did see,
+  // which is stated against the same previous close.
+  const spot=Number.isFinite(base?.spot?.pct)&&base.spot.pct>-100?base.spot:undefined
+  const start=base?rows.findLastIndex(b=>spot?b.date<base.asOf:b.date<=base.asOf):-1, from=rows[start], to=rows.at(-1)
+  if(from&&to&&to.date>from.date&&(!spot||to.date>=base.asOf)){
+    const move=movePct(rows,start,rows.length-1,exRights)
+    price={from:spot?base.asOf:from.date,to:to.date,pct:Math.round((spot?((1+move/100)/(1+spot.pct/100)-1)*100:move)*100)/100,sessions:rows.length-1-start}
+  }
   return {changed:fresh.length>0,items:fresh,...(price?{price}:{})}
 }
 
@@ -46,7 +51,7 @@ export function changesSince(base,items,bars,exRights) {
  * @param deps.resolve(query)            -> [{symbol,name}] stocks a text names
  * @param deps.history()                 -> studies, oldest first: {runId,symbol,asOf,status}
  * @param deps.read(runId)               -> a study's view: {asOf,evidence,report,outcome,mode}
- * @param deps.chart({symbol,asOf},signal), deps.evidence({symbol,asOf,chart},signal), deps.cloudStatus()
+ * @param deps.chart({symbol,asOf},signal), deps.evidence({symbol,asOf,chart,everyNews},signal), deps.cloudStatus()
  */
 export function createWatchlist({directory,clock=Date.now,...deps}={}) {
   const usable=typeof directory==='string'&&isAbsolute(directory)
@@ -84,7 +89,7 @@ export function createWatchlist({directory,clock=Date.now,...deps}={}) {
     const view=await deps.read?.(row.runId)
     if(!view||!validDay(view.asOf))return undefined
     const stance=view.report?.proposal?.stance
-    return {runId:row.runId,asOf:view.asOf,...(stances.includes(stance)?{stance}:{}),
+    return {runId:row.runId,asOf:view.asOf,...(view.spot?{spot:view.spot}:{}),...(stances.includes(stance)?{stance}:{}),
       ...(typeof view.outcome==='string'?{outcome:view.outcome}:{}),...(typeof view.mode==='string'?{mode:view.mode}:{}),
       evidenceIds:new Set((view.evidence??[]).map(item=>item?.id))}
   }
@@ -143,7 +148,7 @@ export function createWatchlist({directory,clock=Date.now,...deps}={}) {
     const base=await studyOf((await studies()).done.get(symbol)).catch(()=>undefined)
     let chart=null, auto
     try{chart=await deps.chart?.({symbol,asOf},signal)??null}catch{/* the bars are part of what may be missing */}
-    try{auto=await deps.evidence?.({symbol,asOf,chart},signal)}catch{auto=undefined}
+    try{auto=await deps.evidence?.({symbol,asOf,chart,everyNews:true},signal)}catch{auto=undefined}
     const cloud=deps.cloudStatus?.()
     const failed=cloud?.state==='error'&&refusals.includes(cloud.code)&&
       (cloud.code==='CLOUD_NOT_CONFIGURED'||Date.parse(cloud.at)>=startedAt)?cloud.code:undefined

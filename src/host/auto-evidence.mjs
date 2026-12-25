@@ -1,3 +1,4 @@
+import { withLink } from './article.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
@@ -18,6 +19,8 @@ const freshMs=60*60_000
 const listMaxAgeMs=7*24*60*60_000
 const noticeDays=90, newsDays=30
 const maxResults=4, maxNotices=10, maxNews=8
+// A flash item is short: nearly all are whole at this length, so nobody needs to open the link to read one.
+const maxNewsText=480, newsRoom=700
 
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const safeId=value=>String(value).replace(/[^A-Za-z0-9_-]/g,'').slice(0,80)
@@ -178,6 +181,7 @@ export function marketFacts(row) {
   const yiOf=value=>fixed(value,0)+' 亿元'
   const facts=[
     '上涨 '+fixed(m.upPct)+'%'+(has(m.medianPct)?'，涨跌中位数 '+pct(m.medianPct):''),
+    has(m.advances,m.declines,m.flat)&&'上涨 '+m.advances+' 只、下跌 '+m.declines+' 只、平盘 '+m.flat+' 只',
     has(m.upBig,m.downBig)&&'涨幅不低于 9.8% 的 '+m.upBig+' 只、跌幅不低于 9.8% 的 '+m.downBig+' 只',
     has(m.amount)&&['两市成交额 '+yiOf(m.amount),
       [has(m.amountAvg5)&&'近 5 个交易日日均 '+yiOf(m.amountAvg5),has(m.amountAvg20)&&'近 '+n+' 个交易日日均 '+yiOf(m.amountAvg20)].filter(Boolean).join('、')].filter(Boolean).join('，'),
@@ -327,8 +331,10 @@ function resultItem(row) {
 /** The market's own items of a context row: what it did, and the main indices. */
 const wholeMarket=(row,source,asOf)=>[marketContextItem(row,source),
   indexItem({indices:Array.isArray(row.indices)?row.indices.filter(x=>x?.date<=asOf):[]},source)].filter(Boolean)
-/** One kind's evidence, from the rows its source answered with. */
-function itemsFor(kind,state,asOf) {
+// The service fills a short list up with news of the trade around the stock, and says so before the text.
+const nearby=row=>/^(?:相关动态|行业动态)：/.test(row.text??'')
+/** One kind's evidence, from the rows its source answered with. `every` keeps all of the stock's own news. */
+function itemsFor(kind,state,asOf,every=false) {
   const rows=state?.rows??[], kept=rows.filter(r=>r.date<=asOf)
   switch(kind){
     case 'valuation':return [valuationItem(kept,state?.source)].filter(Boolean)
@@ -340,8 +346,10 @@ function itemsFor(kind,state,asOf) {
     case 'fundamentals':return rows.filter(r=>r.published<=asOf).slice(0,maxResults).map(resultItem).filter(Boolean)
     case 'announcements':return kept.filter(r=>r.date>=shiftDay(asOf,-noticeDays)).slice(0,maxNotices)
       .map(r=>({id:'notice-'+safeId(r.id),publishedOn:r.date,summary:clip('公告（'+r.date+(r.kind?'，'+r.kind:'')+'）：'+r.title,600)}))
-    case 'news':return kept.filter(r=>r.date>=shiftDay(asOf,-newsDays)).slice(0,maxNews)
-      .map(r=>({id:'news-'+safeId(r.id),publishedOn:r.date,summary:clip('新闻（'+r.date+(r.source?'，'+r.source:'')+'）：'+r.title+(r.text?'。'+clip(r.text,240):''),600)}))
+    // The source gives the best first; the newest of those kept lead.
+    case 'news':return kept.filter(r=>r.date>=shiftDay(asOf,-newsDays)).filter((r,i)=>i<maxNews||every&&!nearby(r))
+      .map(r=>({id:'news-'+safeId(r.id),publishedOn:r.date,summary:withLink(clip('新闻（'+r.date+(r.source?'，'+r.source:'')+'）：'+r.title+(r.text?'。'+clip(r.text,maxNewsText):''),newsRoom),r.url)}))
+      .sort((a,b)=>b.publishedOn.localeCompare(a.publishedOn))
     default:return []
   }
 }
@@ -397,8 +405,9 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
      * `onItems(kind,items)` is told of each kind as it comes in, for the owner
      * to watch; what is returned is the study's evidence, and may hold fewer
      * boards when the packet has no room for them all.
+     * `everyNews` is for a check of what is new: the news a study would leave out as less relevant is given too.
      */
-    async collect({symbol,asOf,chart},signal,onItems) {
+    async collect({symbol,asOf,chart,everyNews=false},signal,onItems) {
       if(!usable||!validBaoSymbol(symbol)||!validDay(asOf))return undefined
       const path=join(root,symbol,asOf+'.json')
       const today=dayOf(clock())
@@ -439,7 +448,7 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       if(market)items.push(market,...days)
       coverage.market=market?'available':'missing'
       collection.push({kind:'market',status:market?'ok':'missing',count:market?chart.bars.length:0,source:chart?.source})
-      const of=kind=>itemsFor(kind,cached.kinds?.[kind],asOf)
+      const of=kind=>itemsFor(kind,cached.kinds?.[kind],asOf,everyNews)
       const [results,notices,news,valuation,flow]=['fundamentals','announcements','news','valuation','moneyflow'].map(of)
       const kept=kind=>(cached.kinds?.[kind]?.rows??[]).filter(r=>r.date<=asOf)
       const around=kept('context')[0], aroundSource=cached.kinds?.context?.source
@@ -492,7 +501,7 @@ const routes={
   fundamentals_analyst:['fin','val','notice','brd'],news_analyst:['news','notice'],social_media_analyst:['news','notice'],
   macro_analyst:['mkt','brd','news','market','fin','val'],
 }
-const kindOf=id=>/^(market|bars|val|flow|mkt|brd|fin|notice|news|gap)-/.exec(id)?.[1]
+const kindOf=id=>/^(spot|market|bars|val|flow|mkt|brd|fin|notice|news|gap)-/.exec(id)?.[1]
 export function evidenceFor(role,evidence) {
   // Only auto-gathered evidence has kinds; imported packets go to everyone.
   if(!Object.hasOwn(routes,role)||!evidence.every(item=>kindOf(item.id)))return evidence

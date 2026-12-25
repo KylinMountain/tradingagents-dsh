@@ -22,7 +22,7 @@ export function apply(ctx,given) {
   const base=config?.dataDirectory??(typeof config?.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)
     ?join(config.receiptDirectory,'data'):undefined)
   const usable=typeof base==='string'&&isAbsolute(base)
-  // The TradingAgents cloud is the only data source. Nothing is installed or
+  // TradingAgents-AShare Cloud is the only data source. Nothing is installed or
   // configured by the user; a key only raises the free quota.
   const key=typeof config?.cloudKey==='string'&&config.cloudKey.trim()?config.cloudKey.trim():undefined
   const cloud=cloudClient({url:cloudUrl(config),key,directory:usable?base:undefined})

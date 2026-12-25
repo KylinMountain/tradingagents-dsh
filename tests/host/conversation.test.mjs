@@ -157,7 +157,11 @@ async function fixture(t,extra={}) {
 
 test('owner stream: A remains readable during B; one new study waits, survives restart and is published once',async t=>{
   const f=await fixture(t)
+  // Two studies of one stock on one day: A froze the session at 10:02, B rests on closes.
+  const spot={at:'2026-01-02T10:02:59+08:00',price:11,pct:1.5}
+  f.rows.set(A,{...f.rows.get(A),spot})
   assert.deepEqual((await f.turns()).map(row=>row.runId),[A,B])
+  assert.deepEqual((await f.turns()).map(row=>row.spot),[spot,undefined])
   assert.equal((await f.send(follow)).turn.status,'thinking')
   await until(()=>f.prompts.length===1)
   const prompt=f.prompts[0]
@@ -166,7 +170,11 @@ test('owner stream: A remains readable during B; one new study waits, survives r
   const input=JSON.parse(prompt.content[0].text.split('\n').at(-1))
   assert.equal(input.text,follow.text)
   assert.deepEqual(input.history.map(row=>row.runId),[A,B])
+  // The agent can tell them apart, and is told that neither replaces the other.
+  assert.deepEqual(input.history.map(row=>[row.asOf,row.spot]),[[old.asOf,spot],[old.asOf,undefined]])
+  assert.match(prompt.content[0].text,/Studies of one stock on one day are separate and none replaces another/)
   const published=await f.exec('ta_read_research',{runId:A})
+  assert.deepEqual(published.spot,spot)
   assert.equal(published.products.length,1)
   assert.deepEqual(published,JSON.parse(JSON.stringify(published)))
   assert.notEqual(published.report.synthesis.evidenceIds,published.products[0].evidenceIds)
@@ -713,6 +721,63 @@ test("DSH's model-change notice inside a turn does not hide the owner's message 
   assert.equal(published.products.length,1)
 })
 
+test('desktop CUA advertisement streams the public text, and a tool action withdraws it',async t=>{
+  for(const kind of ['text','reasoned','thought','call','extra','mixed']){
+    const f=await fixture(t)
+    const sub=f.subscribe()
+    await f.send(follow)
+    await until(()=>f.prompts.length===1)
+    await f.arm()
+    const header=f.agent.session.requestHeader()
+    header.tools=[{name:'cua_run_code'}]
+    if(kind==='extra')header.tools.push({name:'other'})
+    f.event('developer/message',{...f.position,message:{source:{kind:'tool-registry'}}})
+    f.frame({type:'start',...f.position,attemptId:'desktop',revision:1})
+    f.frame({type:'chunk',attemptId:'desktop',revision:2,index:0,chunk:{type:'text-delta',text:'已读'}})
+    // Any other tool beside it means the step is not the public one.
+    assert.deepEqual(sub.values.at(-1),{requestId:follow.requestId,...(kind==='extra'?{phase:'writing'}:{text:'已读'})})
+    if(kind==='call'){
+      f.event('tool/call',{...f.position,name:'cua_run_code'})
+      assert.deepEqual(sub.values.at(-1),{})
+    }
+    f.finish('completed',[...(['reasoned','thought'].includes(kind)?[{type:'reasoning',text:'先想一想'}]:[]),
+      ...(kind==='thought'?[]:[{type:'text',text:'已读报告'}]),...(kind==='mixed'?[{type:'tool-call'}]:[])])
+    // What the model thought before it answered neither costs the answer nor shows in it.
+    assert.equal((await f.turns()).at(-1).reply,['text','reasoned'].includes(kind)?'已读报告':undefined)
+  }
+})
+
+test('resume belongs to the owner and atomically claims the failed study without a new prompt',async t=>{
+  const f=await fixture(t)
+  f.rows.delete(B)
+  await f.send(future)
+  await until(()=>f.prompts.length===1)
+  await f.exec('ta_enqueue_research',target)
+  f.finish()
+  await until(()=>f.rows.has(C))
+  const run=f.rows.get(C)
+  Object.assign(run,{status:'failed',code:'NATIVE_RESEARCH_ENDED_WITHOUT_REPORT',resumeVersion:32})
+  await until(async()=>(await f.turns()).at(-1).resumeVersion===32)
+  let claims=0
+  f.service.resume=async(id,job,version,claim)=>{
+    if(id!==C||job!==run.requestId||version!==32||!claim())return false
+    claims++
+    Object.assign(run,{status:'running',code:undefined,resumeVersion:undefined})
+    return true
+  }
+  const action={action:'resume',requestId:future.requestId,version:32}
+  assert.equal((await f.send(action,'guest')).code,'OWNER_REQUIRED')
+  assert.equal((await f.send({...action,version:31})).code,'NOT_RESUMABLE')
+  const results=await Promise.all([f.send(action),f.send(action)])
+  assert.equal(results.filter(r=>r.ok).length,1)
+  assert.equal(claims,1)
+  assert.equal((await f.turns()).at(-1).status,'running')
+  Object.assign(run,done)
+  await until(async()=>(await f.turns()).at(-1).status==='completed')
+  assert.equal(f.prompts.length,1)
+  assert.equal(f.starts.length,1)
+})
+
 test('an everyday word that is also a padded stock name does not block the stock meant; one named outright does',async t=>{
   const f=await fixture(t)
   f.rows.delete(B)
@@ -726,4 +791,19 @@ test('an everyday word that is also a padded stock name does not block the stock
   f.finish()
   await until(()=>f.starts.length===1)
   assert.equal(f.starts[0].input.symbol,target.symbol)
+})
+
+test('a message says what is being done until its first words: reading a study, then writing',async t=>{
+  const f=await fixture(t),sub=f.subscribe()
+  await f.send(follow)
+  await until(()=>f.prompts.length===1)
+  await assert.rejects(f.exec('ta_read_research',{runId:'ta-'+'9'.repeat(32)}))
+  assert.deepEqual(sub.values,[{}])
+  await f.exec('ta_read_research',{runId:A})
+  assert.deepEqual(sub.values.at(-1),{requestId:follow.requestId,phase:'reading'})
+  await f.arm()
+  f.frame({type:'start',...f.position,attemptId:'first',revision:1})
+  assert.deepEqual(sub.values.at(-1),{requestId:follow.requestId,phase:'writing'})
+  f.frame({type:'chunk',attemptId:'first',revision:2,index:0,chunk:{type:'text-delta',text:'第一句'}})
+  assert.deepEqual(sub.values.at(-1),{requestId:follow.requestId,text:'第一句'})
 })

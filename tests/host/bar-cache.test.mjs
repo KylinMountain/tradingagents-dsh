@@ -92,6 +92,19 @@ test('a damaged or foreign cache file is ignored and replaced',async t=>{
   assert.equal(f.calls.length,1)
 })
 
+test('bars kept under the label a source had before stay in use',async t=>{
+  const f=await fixture(t)
+  const range={symbol:'600000.SH',start:'2026-01-01',end:'2026-01-10'}
+  await f.cache.read(range)
+  f.calls.length=0
+  const renamed=barCache({directory:f.dir,clock:()=>Date.parse('2026-03-10T02:00:00Z'),provider:{source:'New Name',formerSource:'Fixture',
+    adjustment:'unadjusted',maxDays:30,configured:()=>true,supports:()=>true,fetch:async({symbol,start,end})=>{f.calls.push([symbol,start,end]);return null}}})
+  const read=await renamed.read(range)
+  assert.equal(read.source,'New Name')
+  assert.equal(read.bars.length,2)
+  assert.equal(f.calls.length,0)
+})
+
 test('missing ranges subtract merged coverage',()=>{
   assert.deepEqual(missingRanges([],'2026-01-01','2026-01-10'),[['2026-01-01','2026-01-10']])
   assert.deepEqual(missingRanges([['2026-01-03','2026-01-04'],['2026-01-05','2026-01-06']],'2026-01-01','2026-01-10'),

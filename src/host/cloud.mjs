@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { dayOf, validBaoSymbol, validDay } from './market-days.mjs'
 
-// TradingAgents cloud data service. Its contract is kept with the service.
+// TradingAgents-AShare Cloud data service. Its contract is kept with the service.
 // Without signing in the service grants a small free quota per device. A
 // paid plan belongs to an email account. Signing in with an emailed code
 // gets this device a key of that account; signing in again on a new
@@ -13,7 +13,8 @@ import { dayOf, validBaoSymbol, validDay } from './market-days.mjs'
 
 /** The live service. An operator's `cloudUrl` replaces it, for a test service or another deployment. */
 export const defaultCloudUrl='https://ta.xiruistar.cn'
-export const cloudSource='TradingAgents Cloud'
+export const cloudSource='TradingAgents-AShare Cloud'
+const formerSource='TradingAgents Cloud'
 
 const loopback=/^(?:localhost|127\.0\.0\.1|\[::1\])$/
 export function cloudUrl(config) {
@@ -31,6 +32,8 @@ const compact=day=>day.replaceAll('-','')
 const dashed=value=>typeof value==='string'&&/^\d{8}$/.test(value)?value.slice(0,4)+'-'+value.slice(4,6)+'-'+value.slice(6):undefined
 const num=value=>typeof value==='number'&&Number.isFinite(value)?value:undefined
 const plain=value=>typeof value==='string'?value.replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim():''
+// A link an item may carry: a web address and nothing else, short enough to stay whole.
+const webLink=value=>typeof value==='string'&&/^https?:\/\/[^\s<>"'（）]{4,200}$/.test(value)?value:undefined
 const shortHash=value=>createHash('sha256').update(String(value)).digest('hex').slice(0,24)
 
 /** {fields,items} rows as objects; anything else is refused. */
@@ -163,7 +166,7 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
     if(response.status===401||response.status===403)throw fail('CLOUD_AUTH_FAILED')
     if(response.status===429&&body?.code==='QUOTA_EXHAUSTED')
       throw fail('CLOUD_QUOTA_EXHAUSTED',{...quota,...(typeof body?.reset_at==='string'?{resetAt:body.reset_at}:{})})
-    const ok=()=>{status={state:'ok',at:new Date(clock()).toISOString(),...quota}}
+    const ok=()=>{if(quiet&&path==='/v1/spot')return;status={state:'ok',at:new Date(clock()).toISOString(),...quota}}
     // No data for this symbol or window is an answer, not a failure.
     if(response.status===404&&body?.code==='NO_DATA'){ok();return {noData:true}}
     if(!response.ok||typeof body?.code==='number'&&body.code!==0)throw fail('CLOUD_UNAVAILABLE')
@@ -262,7 +265,7 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
 
 export function cloudBarProvider(client) {
   return {
-    source:cloudSource,adjustment:'unadjusted',maxDays:3660,sameDay:true,
+    source:cloudSource,formerSource,adjustment:'unadjusted',maxDays:3660,sameDay:true,
     configured:()=>client.configured(),
     supports:validBaoSymbol,
     async fetch({symbol,start,end},signal) {
@@ -278,7 +281,7 @@ export function cloudBarProvider(client) {
 /**
  * Every board at one session (protocol 6.9), as the service orders them: the
  * strongest over the window first. Statistics of what happened, nothing
- * about what to buy. Percentages in percent, 主力 net in 万元.
+ * about what to buy. Percentages in percent, 主力 net in 万元, turnover in 亿元.
  */
 export function boardRows(rows){
   const list=Array.isArray(rows)?rows:[], first=list[0], date=dashed(first?.trade_date)
@@ -293,7 +296,7 @@ export function boardRows(rows){
       median5:n('brd_median_ret_5d'),median20:n('brd_median_ret_20d'),rank5:n('brd_rank_5d'),rank20:n('brd_rank_20d'),
       mainNet5:n('brd_main_net_5d'),mainRank:n('brd_main_net_rank_5d'),mainUp:n('brd_main_net_up'),mainCount:n('brd_main_net_count'),
       mainTop:n('brd_main_net_top'),mainTopName:plain(r.brd_main_net_top_name).slice(0,20)||undefined,
-      peMedian:n('brd_pe_ttm_median'),pbMedian:n('brd_pb_median')}]
+      peMedian:n('brd_pe_ttm_median'),pbMedian:n('brd_pb_median'),amount:n('brd_amount')}]
   })
   return {date,sessions:num(first.sessions),kind:first.board_kind==='concept'?'concept':'industry',asOf:dashed(first.board_as_of),boards}
 }
@@ -323,7 +326,7 @@ const known=object=>Object.fromEntries(Object.entries(object).filter(([,value])=
  */
 function marketFigures(row){
   const m=key=>num(row[key])
-  return {count:m('mkt_count'),upPct:m('mkt_up_pct'),medianPct:m('mkt_median_pct_chg'),upBig:m('mkt_up_big'),downBig:m('mkt_down_big'),
+  return {count:m('mkt_count'),...(Number.isFinite(m('mkt_advances'))?{advances:m('mkt_advances'),declines:m('mkt_declines'),flat:m('mkt_flat')}:{}),upPct:m('mkt_up_pct'),medianPct:m('mkt_median_pct_chg'),upBig:m('mkt_up_big'),downBig:m('mkt_down_big'),
     upPct5:m('mkt_up_pct_5d'),ret5:m('mkt_ew_ret_5d'),ret20:m('mkt_ew_ret_20d'),vsMa20:m('mkt_ew_vs_ma20'),
     median5:m('mkt_median_ret_5d'),median20:m('mkt_median_ret_20d'),
     ...known({amount:m('mkt_amount'),amountAvg5:m('mkt_amount_avg_5d'),amountAvg20:m('mkt_amount_avg_20d'),
@@ -403,13 +406,14 @@ export function cloudEvidence(client) {
         return date&&title&&date<=asOf?[{id:shortHash(typeof r.url==='string'&&r.url?r.url:symbol+date+title),date,title,kind:plain(r.ann_type)||undefined}]:[]
       }).sort((a,b)=>b.date.localeCompare(a.date)))
     },
+    // In the order the service gives them: what is most about the stock comes first.
     async news({symbol,asOf},signal) {
       const begin=dayOf(Date.parse(asOf)-30*86_400_000)
       const rows=await client.get('/v1/news',{ts_code:symbol,start_date:compact(begin),end_date:compact(asOf)},signal,{optional:true})
       return tag(rows.flatMap(r=>{
         const date=typeof r.datetime==='string'?r.datetime.slice(0,10):undefined, title=plain(r.title)
-        return validDay(date)&&title&&date<=asOf?[{id:shortHash(r.datetime+title),date,title,source:plain(r.src)||undefined,text:plain(r.content)}]:[]
-      }).sort((a,b)=>b.date.localeCompare(a.date)))
+        return validDay(date)&&title&&date<=asOf?[{id:shortHash(r.datetime+title),date,title,source:plain(r.src)||undefined,text:plain(r.content),url:webLink(r.url)}]:[]
+      }))
     },
     /** daily_basic: valuation and turnover per trading day. */
     async valuation({symbol,asOf,days=90},signal) {

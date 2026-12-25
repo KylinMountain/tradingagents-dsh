@@ -33,7 +33,7 @@ export function useConversation(host:ConversationPort|undefined){
   const mounted=useRef(true)
   function showPreview(next:ReplyPreview|null){
     const current=latestPreview.current
-    if(next?.requestId===current?.requestId&&next?.text===current?.text)return
+    if(next?.requestId===current?.requestId&&next?.text===current?.text&&next?.phase===current?.phase)return
     latestPreview.current=next
     setPreview(next)
   }

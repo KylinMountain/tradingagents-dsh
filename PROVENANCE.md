@@ -18,3 +18,7 @@ that license; see `docs/licenses/APACHE-2.0.txt`.
 
 **Lucide.** Role icons use Lucide geometry; see `docs/licenses/LUCIDE-LICENSE.txt`
 for the ISC and Feather-derived MIT notices.
+
+**Octicons.** The GitHub mark on the Star link is from Octicons; see
+`docs/licenses/OCTICONS-LICENSE.txt` for the MIT notice. The mark is a trademark
+of GitHub, Inc.

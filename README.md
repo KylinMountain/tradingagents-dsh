@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/images/icon.svg" alt="TradingAgents 图标：一只朝右的牛头" width="96">
+  <img src="docs/images/icon.svg" alt="TradingAgents-AShare 图标：一只朝右的牛头" width="96">
 </p>
 
-<h1 align="center">TradingAgents for DeepSeek Harness</h1>
+<h1 align="center">TradingAgents-AShare for DeepSeek Harness</h1>
 
 <p align="center"><b>简体中文</b> | <a href="README.en.md">English</a></p>
 
@@ -30,14 +30,15 @@
 dsh plugin --profile desktop add tradingagents-dsh
 ```
 
-然后在侧边栏打开 **TradingAgents**，输入“分析一下宁德时代”。不用配置。更新时移除再添加，已有研究不会丢。
+然后在侧边栏打开 **TradingAgents-AShare**，输入“分析一下宁德时代”。不用配置。更新时移除再添加，已有研究不会丢。
 
 ## 能做什么
 
 - **研究**：直接说话提问，也可以接着追问。短期和中长期分开写，有利和不利的论据都列出来。
 - **查得到出处**：每条论据都能点开看原始资料；报告里的数字会自动核对，对不上的会标出来。
 - **自选股**：列出上次研究之后的新财报、公告和新闻。
-- **板块**：当天各板块的涨跌和资金排名，点开看成员股。
+- **板块**：在热力图和列表之间切换，点开板块看个股热力图，选中股票即可研究或加入自选。
+- **盘中行情**：数据服务开启后，指数、自选股和板块显示带时间的快照。交易时段做的研究会固定当时的行情，报告里单独写一段“盘中”；收盘后再研究是另一份，两份都保留。日线均线只使用已收盘数据。
 - **今日资讯**：每天四次的市场要闻，只写事实。
 
 <table align="center">
@@ -56,12 +57,12 @@ dsh plugin --profile desktop add tradingagents-dsh
 分析师读资料，多头、空头两位研究员同时动笔，研究总监汇总，复核员核对后出报告。用的是你在 DSH 里设置的模型，默认一次研究调用五次。
 
 <p align="center">
-  <img src="docs/images/how-it-works.png" alt="流程图：面板把问题发给插件，插件从 TradingAgents Cloud 取资料，带着研究团队调用你的模型，核对后写入研究记录。" width="860">
+  <img src="docs/images/how-it-works.png" alt="流程图：面板把问题发给插件，插件从 TradingAgents-AShare Cloud 取资料，带着研究团队调用你的模型，核对后写入研究记录。" width="860">
 </p>
 
 ## 数据与隐私
 
-- 行情和资料由 **TradingAgents Cloud** 提供，每天有免费额度，不用登录。付费套餐暂未开放。
+- 行情和资料由 **TradingAgents-AShare Cloud** 提供，每天有免费额度，不用登录。付费套餐暂未开放。
 - 研究和报告存在你自己的电脑上。你的问题只发给你设置的模型；数据服务只收到股票代码、日期和一个随机设备编号，登录后还有邮箱和套餐密钥。
 
 ## 更多

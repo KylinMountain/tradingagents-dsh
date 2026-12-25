@@ -1,10 +1,10 @@
-import {horizonIds, type Horizon} from './terminal-model.ts'
+import {ownerHorizonIds, type OwnerHorizon} from './terminal-model.ts'
 export type ResearchMode='quick'|'standard'|'full'
 const allModes:readonly ResearchMode[]=['quick','standard','full']
 /** `modes`: the modes this Host offers. */
 /** `horizons`: what the next study looks at, the short term, the medium and long term, or both. */
 /** How the next study is run: the owner's choices, or the defaults. The Host sends it under `analysts`, the field's name from when it also listed analyst seats. */
-export type AnalystChoice={rounds:1|2;mode:ResearchMode;modes:readonly ResearchMode[];horizons:readonly Horizon[]}
+export type AnalystChoice={rounds:1|2;mode:ResearchMode;modes:readonly ResearchMode[];horizons:readonly OwnerHorizon[]}
 export type CloudAccount={plan?:string;planName?:string;limit?:number;remaining?:number;resetAt?:string;expiresAt?:string;
   promo?:boolean;purchasable?:boolean;marketList?:boolean;earlyUser?:boolean;discountPercent?:number;email?:string}
 /** The plan the service sells now, beside what is free. Prices are in 分; `cents` is the first period's, `listCents` every later one's. */
@@ -12,7 +12,7 @@ export type CloudOffer={free:{daily:number;computers:number};plan:{name:string;c
 export type CloudState={enabled:boolean;keyed:boolean;ownKey?:boolean;email?:string;state:'unused'|'ok'|'error'|'off';code?:string;at?:string;resetAt?:string;limit?:number;remaining?:number;
   account?:CloudAccount;offer?:CloudOffer;purchasable?:boolean;upgradeUrl?:string}
 export type DataView={configured:boolean;analysts:AnalystChoice;cloud:CloudState}
-export type DataAction={action:'horizons';selected:readonly Horizon[]}|{action:'debate';rounds:1|2}|{action:'mode';mode:ResearchMode}|{action:'login_code';email:string}|{action:'login';email:string;code:string}|{action:'logout'}|{action:'cloud_key';key:string}
+export type DataAction={action:'horizons';selected:readonly OwnerHorizon[]}|{action:'debate';rounds:1|2}|{action:'mode';mode:ResearchMode}|{action:'login_code';email:string}|{action:'login';email:string;code:string}|{action:'logout'}|{action:'cloud_key';key:string}
 const messages:Record<string,string>={EVIDENCE_UNAVAILABLE:'这只股票这一天的资料没取到。',DATA_NOT_CONFIGURED:'DSH 还没有设置数据保存位置，请联系部署的人。',INVALID_INPUT:'提交内容无效。',FORBIDDEN:'当前会话无权打开设置。',DATA_UNAVAILABLE:'暂时无法读取 DSH 的数据目录。',OWNER_REQUIRED:'当前会话无权打开设置。',UNAUTHORIZED:'当前会话无权打开设置。',INVALID_MODE:'请选择快速、标准或完整。',CLOUD_PLAN_REQUIRED:'这项功能需要升级套餐。',CLOUD_QUOTA_EXHAUSTED:'今天的数据额度用完了。',CLOUD_AUTH_FAILED:'登录已失效，请重新登录。',CLOUD_UNAVAILABLE:'云端数据服务暂时连不上，请稍后再试。',CLOUD_NOT_CONFIGURED:'云端数据服务还没开通。',CLOUD_EMAIL_INVALID:'邮箱格式不对，请检查一下。',CLOUD_CODE_INVALID:'验证码不对或已过期，请检查邮件里的 6 位数字，或重新获取。',CLOUD_CODE_LOCKED:'验证码输错太多次了，请重新获取。',CLOUD_CODE_TOO_SOON:'刚发过验证码，请 1 分钟后再试。',CLOUD_CODE_LIMIT:'今天获取验证码的次数用完了，明天再试。',CLOUD_MAIL_FAILED:'验证码邮件没发出去，请稍后再试。',CLOUD_RATE_LIMITED:'操作太频繁了，请过一会儿再试。',CLOUD_NO_PLAN:'这个邮箱现在没有可用的套餐：还没有买过，或者已经到期。',CLOUD_DEVICE_LIMIT:'这个账户登录的电脑已经满了。可以在购买页的账户里移除一台，或用邮箱登录（会自动腾出最久没用的那台）。',CLOUD_KEY_INVALID:'key 格式不对，请检查是否完整复制。'}
 export class DataRefusal extends Error {readonly code:string
   constructor(code:string){super(Object.hasOwn(messages,code)?messages[code]:'DSH 未确认这次操作。');this.code=code}
@@ -103,12 +103,12 @@ export function cloudText(cloud:CloudState){
   return ''
 }
 /** The horizons a Host reports, in order; both when it reports none that are known. */
-function chosenHorizons(raw:unknown):readonly Horizon[]{
-  const known=Array.isArray(raw)?horizonIds.filter(id=>raw.includes(id)):[]
-  return known.length?known:horizonIds
+function chosenHorizons(raw:unknown):readonly OwnerHorizon[]{
+  const known=Array.isArray(raw)?ownerHorizonIds.filter(id=>raw.includes(id)):[]
+  return known.length?known:ownerHorizonIds
 }
 // What each horizon is called on the settings page, and what it reads.
-export const horizonInfo:Readonly<Record<Horizon,{label:string;note:string}>>={
+export const horizonInfo:Readonly<Record<OwnerHorizon,{label:string;note:string}>>={
   short:{label:'短期',note:'几天到几周，看量价、资金和消息'},
   long:{label:'中长期',note:'几个季度以上，看财报、估值和行业'},
 }

@@ -1,11 +1,17 @@
 import type {ConversationPort} from './conversation'
 import type {Gathered} from './study-stream'
 export type TerminalReceipt = Readonly<{runId:string; rootSessionId:string; messageId?:string; status?:string}>
-export type TerminalRunSummary = Readonly<{runId:string; rootSessionId?:string; symbol?:string; name?:string; asOf?:string; status:string; code?:string; startedAt?:string; question?:string}>
-export type TerminalEvidence = Readonly<{id:string; summary:string}>
-/** How far ahead a study looks: the short term, or the medium and long term. */
-export type Horizon = 'short'|'long'
-export const horizonIds:readonly Horizon[] = ['short','long']
+/** The session's price a study froze when it was asked for: the exchange's own time in Beijing, 元 and the percentage against the previous close. */
+export type SpotSnapshot = Readonly<{at:string; price:number; pct:number}>
+export type TerminalRunSummary = Readonly<{runId:string; rootSessionId?:string; symbol?:string; name?:string; asOf?:string; spot?:SpotSnapshot; status:string; code?:string; startedAt?:string; question?:string}>
+/** article: the page a news item links to, when the analyst opened it. */
+export type TerminalEvidence = Readonly<{id:string; summary:string; article?:string}>
+/** How far ahead a study looks: the session under way, the short term, or the medium and long term. */
+export type Horizon = 'intraday'|'short'|'long'
+export const horizonIds:readonly Horizon[] = ['intraday','short','long']
+/** What the owner may choose for the next study; the session is looked at whenever a study froze a snapshot of it. */
+export type OwnerHorizon = Exclude<Horizon,'intraday'>
+export const ownerHorizonIds:readonly OwnerHorizon[] = ['short','long']
 /** In a study by horizon a claim names the horizon it speaks to. */
 export type TerminalClaim = Readonly<{text:string; evidenceIds:readonly string[]; horizon?:Horizon}>
 /** The points for and against at one horizon. */

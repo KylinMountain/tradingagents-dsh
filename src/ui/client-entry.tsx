@@ -19,6 +19,6 @@ const SidebarIcon=()=><Bull size={16}/>
 export function apply(ctx: ClientContext) {
   ctx.slots.inject('main', () => ctx.slots.register({name:'main',key:panelId},NativePanel))
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-    name:'sidebar.panellist',id:panelId,label:()=> 'TradingAgents',order:25,
+    name:'sidebar.panellist',id:panelId,label:()=> 'TradingAgents-AShare',order:25,
   },SidebarIcon))
 }

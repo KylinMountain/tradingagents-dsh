@@ -8,7 +8,7 @@ import {Breadth,Figures,FlowView,growthKey,NewsView,ResultsView,Source,tone,Valu
 import {liveReplyFor,type ReplyPreview} from './reply-stream'
 import {evidenceLabel} from './report-view'
 import type {OpenDetail} from './Research'
-import {activityLines,missingKinds,relayOf,teamFlow} from './research-activity'
+import {activityLines,missingKinds,relayOf,studyDay,teamFlow} from './research-activity'
 import {roleLabels} from './role-icons'
 import {SeatTicker} from './SeatTicker'
 import type {SeatLive} from './seat-stream'
@@ -95,7 +95,7 @@ export function Desk({host,rows,preview,seats,ready,question,setQuestion,send,op
     <header className="desk-head">
       <h1>{run?.symbol??study?.symbol??'个股终端'}</h1>
       {run&&dayMoves(run).map(move=><span key={move.name}>{move.name} <b data-tone={tone(move.value)}>{move.pct}</b></span>)}
-      {run?.asOf&&<span>研究截至 <time dateTime={run.asOf}>{run.asOf}</time></span>}
+      {run?.asOf&&<span>研究截至 <time dateTime={run.spot?.at??run.asOf}>{studyDay(run)}</time></span>}
       <button type="button" onClick={toChat}>完整对话和报告 ›</button>
     </header>
     <form className="desk-ask" onSubmit={submit}>

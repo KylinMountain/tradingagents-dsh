@@ -133,9 +133,9 @@ test('valuation and money flow read daily_basic and moneyflow; an endpoint not o
   const chart={source:cloudSource,adjustment:'unadjusted',bars:[{date:'2026-03-05',open:1,high:1,low:1,close:1,volume:1},{date:'2026-03-06',open:1,high:1,low:1,close:1,volume:1}]}
   const got=await autoEvidence({directory:f.dir,source}).collect({symbol:'600000.SH',asOf:'2026-03-09',chart})
   const valItem=got.items.find(i=>i.id==='val-2026-03-06'), flowItem=got.items.find(i=>i.id==='flow-2026-03-06')
-  assert.match(valItem.summary,/^估值（2026-03-06，TradingAgents Cloud）：市盈率 TTM 29\.00，市净率 1\.20，市销率 TTM 3\.10，股息率 TTM 4\.50%，总市值 3000\.00 亿元/)
+  assert.match(valItem.summary,/^估值（2026-03-06，TradingAgents-AShare Cloud）：市盈率 TTM 29\.00，市净率 1\.20，市销率 TTM 3\.10，股息率 TTM 4\.50%，总市值 3000\.00 亿元/)
   assert.match(valItem.summary,/近 6 个交易日市盈率 TTM 在 24\.00 到 29\.00 之间/)
-  assert.match(flowItem.summary,/^资金流向（近 6 个交易日，2026-03-01 至 2026-03-06，TradingAgents Cloud）：主力（大单 \+ 特大单）净流入 \+1\.80 亿元，其中特大单 \+1\.20 亿元、大单 \+6000 万元；6 个交易日中 6 天主力净流入；中小单净流入 -1200 万元；最近 5 个交易日主力净流入 \+1\.50 亿元，其中 5 天净流入。$/)
+  assert.match(flowItem.summary,/^资金流向（近 6 个交易日，2026-03-01 至 2026-03-06，TradingAgents-AShare Cloud）：主力（大单 \+ 特大单）净流入 \+1\.80 亿元，其中特大单 \+1\.20 亿元、大单 \+6000 万元；6 个交易日中 6 天主力净流入；中小单净流入 -1200 万元；最近 5 个交易日主力净流入 \+1\.50 亿元，其中 5 天净流入。$/)
   assert.deepEqual(got.collection.filter(c=>['valuation','moneyflow'].includes(c.kind)).map(c=>[c.kind,c.status,c.count]),[['valuation','ok',6],['moneyflow','ok',6]])
   // Before the service offers them: a named gap, and the service still reads as fine.
   offered=false
@@ -215,11 +215,11 @@ test('market context is the market and the stock\'s boards, one row each, never 
   const collect=name=>autoEvidence({directory:join(f.dir,name),source}).collect({symbol:'600000.SH',asOf:'2026-03-09',chart})
   const study=await collect('industry')
   const item=id=>study.items.find(i=>i.id===id)?.summary
-  assert.equal(item('mkt-2026-03-06'),'市场环境（2026-03-06，沪深 5123 只成交，TradingAgents Cloud）：上涨 62.31%，涨跌中位数 +0.45%；'
+  assert.equal(item('mkt-2026-03-06'),'市场环境（2026-03-06，沪深 5123 只成交，TradingAgents-AShare Cloud）：上涨 62.31%，涨跌中位数 +0.45%；'
     +'涨幅不低于 9.8% 的 54 只、跌幅不低于 9.8% 的 3 只；近 5 个交易日平均上涨占比 51.20%；'
     +'全市场等权指数近 5 个交易日 +1.23%、近 20 个交易日 -2.10%，收盘高于 20 日均值 0.85%；个股涨跌中位数近 5 个交易日 +0.90%、近 20 个交易日 -3.40%。')
   // Without concept members the board is the industry: one item with the industry's facts and the stock's place in it.
-  assert.equal(item('brd-2026-03-06'),'行业（银行，按当前行业分类，42 只成交，2026-03-06，TradingAgents Cloud）：当日上涨 71.43%，涨跌中位数 +0.30%；'
+  assert.equal(item('brd-2026-03-06'),'行业（银行，按当前行业分类，42 只成交，2026-03-06，TradingAgents-AShare Cloud）：当日上涨 71.43%，涨跌中位数 +0.30%；'
     +'成员涨跌中位数近 5 个交易日 +1.80%（全市场中位数 +0.90%）；近 20 个交易日 +2.60%（全市场中位数 -3.40%）；'
     +'在 110 个行业中近 5 个交易日排第 12、近 20 个交易日排第 40；'
     +'近 5 个交易日主力净流入合计 +3.20 亿元，在 108 个行业中排第 9，42 只中 25 只净流入，其中净额最大的一只为 +4.10 亿元；'
@@ -248,7 +248,7 @@ test('market context is the market and the stock\'s boards, one row each, never 
   const wideIds=wide.items.filter(i=>i.id.startsWith('brd-')).map(i=>i.id)
   assert.deepEqual(wideIds,['brd-all-2026-03-06','brd-all-2026-03-06-2',...upTo(20).map(i=>'brd-'+(885000+i)+'TI')])
   const [all1,all2]=wide.items.filter(i=>i.id.startsWith('brd-all-')).map(i=>i.summary)
-  assert.ok(all1.startsWith('所属概念一览（成分截至 2026-03-05，2026-03-06，TradingAgents Cloud）：'
+  assert.ok(all1.startsWith('所属概念一览（成分截至 2026-03-05，2026-03-06，TradingAgents-AShare Cloud）：'
     +'该股在 45 个有统计的概念里，按近 20 个交易日成员涨跌中位数由强到弱，最强的 20 个另有详细条目：概念1（第 1/380，+2.60%，39 只）、概念2（第 2/380，+2.60%，38 只）、'),all1)
   assert.ok(all2.startsWith('所属概念一览（续 2，2026-03-06）：')&&all2.endsWith('概念45（第 45/380，+2.60%，-5 只）。'),all2)
   assert.equal(upTo(45).every(i=>(all1+all2).includes('概念'+i+'（')),true)
@@ -259,7 +259,7 @@ test('market context is the market and the stock\'s boards, one row each, never 
   assert.deepEqual(tight.slice(0,2),['brd-all-2026-03-06','brd-all-2026-03-06-2'])
   assert.ok(tight.length>2&&tight.length<8,String(tight.length))
   const first=themed.items.find(i=>i.id==='brd-885001TI').summary
-  assert.ok(first.startsWith('概念（概念1，成分截至 2026-03-05，39 只成交，2026-03-06，TradingAgents Cloud）：'
+  assert.ok(first.startsWith('概念（概念1，成分截至 2026-03-05，39 只成交，2026-03-06，TradingAgents-AShare Cloud）：'
     +'当日上涨 71.43%，涨跌中位数 +0.30%，3 只涨幅不低于 9.8%；'),first)
   assert.ok(first.includes('在 380 个概念中近 5 个交易日排第 12、近 20 个交易日排第 1；'),first)
   // The concept's outflow is mostly this one stock's, and the item says so.
@@ -337,12 +337,12 @@ test('the market row carries turnover and the price-limit counts, and the main i
   // The index item follows the market item, and both are the market's kind.
   assert.deepEqual(study.items.map(i=>i.id),['market-2026-12-21','bars-2026-12-21','mkt-2026-12-21','mkt-idx-2026-12-21','brd-2026-12-21','gap-2026-12-21'])
   study.items.splice(1,1)
-  assert.equal(study.items[1].summary,'市场环境（2026-12-21，沪深 5123 只成交，TradingAgents Cloud）：上涨 62.31%，涨跌中位数 +0.45%；'
+  assert.equal(study.items[1].summary,'市场环境（2026-12-21，沪深 5123 只成交，TradingAgents-AShare Cloud）：上涨 62.31%，涨跌中位数 +0.45%；'
     +'涨幅不低于 9.8% 的 54 只、跌幅不低于 9.8% 的 3 只；两市成交额 12345 亿元，近 5 个交易日日均 11800 亿元、近 20 个交易日日均 10901 亿元；'
     +'收盘涨停 62 只、跌停 3 只（前一交易日涨停 45 只、跌停 12 只），盘中触及涨停但收盘未封住的 18 只；'
     +'涨停股中连续涨停 2 天及以上的 14 只、3 天及以上的 5 只，最长连续 6 天（甲股份、乙科技）；'
     +'前一交易日涨停、当日有成交的 44 只当日平均 +2.10%，其中 68.00% 上涨。')
-  assert.equal(study.items[2].summary,'指数（2026-12-21，TradingAgents Cloud）：上证指数收 3912.34 点，当日 -0.31%，'
+  assert.equal(study.items[2].summary,'指数（2026-12-21，TradingAgents-AShare Cloud）：上证指数收 3912.34 点，当日 -0.31%，'
     +'近 5 个交易日 -1.20%、近 20 个交易日 +2.40%、近 60 个交易日 +5.10%，收盘低于 20 日均值 0.80%、高于 60 日均值 1.20%，较近 60 个交易日最高收盘 -4.10%；'
     +'沪深300（2026-12-18）收 4625.10 点，当日 +0.52%，近 5 个交易日 +1.10%、近 60 个交易日 +6.30%，收盘高于 20 日均值 0.40%，收盘是近 60 个交易日的最高收盘。')
   assert.equal(study.items[2].publishedOn,'2026-12-21')
@@ -382,7 +382,8 @@ test('cloud evidence never looks past the research date',async t=>{
       case '/v1/fina_indicator':return [200,table(['ts_code','ann_date','end_date','total_revenue','n_income_attr_p','or_yoy','netprofit_yoy','eps','roe_waa','grossprofit_margin','bps','ocfps'],
         [['600000.SH','20251030','20250930',5e9,8e8,12.5,-3.2,0.42,6.1,31.2,15.1,0.8],['600000.SH','20260420','20251231',7e9,1e9,1,1,1,1,1,1,1]])]
       case '/v1/anns':return [200,table(['ts_code','ann_date','title','ann_type'],[['600000.SH','20260302','关于回购股份的公告','重大事项'],['600000.SH','20260312','晚了','']])]
-      case '/v1/news':return [200,table(['datetime','title','content','src'],[['2026-03-08 10:00:00','公司获大单','正文','某报'],['2026-03-11 09:00:00','未来','','']])]
+      case '/v1/news':return [200,table(['datetime','title','content','src','url'],[['2026-03-08 10:00:00','公司获大单','正文','某报','https://news.example.com/1'],
+        ['2026-03-11 09:00:00','未来','','',''],['2026-03-09 09:00:00','行业消息','','','javascript:alert(1)']])]
       case '/v1/stock_basic':return [200,table(['ts_code','name'],[['600519.SH','贵州茅台'],['830799.BJ','北交所']])]
     }
     return [404,{}]
@@ -396,7 +397,8 @@ test('cloud evidence never looks past the research date',async t=>{
   assert.deepEqual(notices.rows.map(r=>[r.date,r.title,r.kind]),[['2026-03-02','关于回购股份的公告','重大事项']])
   assert.equal(f.seen[1].params.start_date,'20251209')
   const news=await source.news({symbol:'600000.SH',asOf:'2026-03-09'})
-  assert.deepEqual(news.rows.map(r=>[r.date,r.title,r.source]),[['2026-03-08','公司获大单','某报']])
+  // In the service's order, the best first; a link is a web address or nothing.
+  assert.deepEqual(news.rows.map(r=>[r.date,r.title,r.source,r.url]),[['2026-03-08','公司获大单','某报','https://news.example.com/1'],['2026-03-09','行业消息',undefined,undefined]])
   assert.deepEqual(await source.stocks(),[{symbol:'600519.SH',name:'贵州茅台'}])
 })
 
@@ -496,12 +498,12 @@ test('boards and a board\'s members are read as the service orders them; anythin
   const view=boardRows([
     {...head,board_code:null,board:'固态电池',brd_count:120,brd_up_pct:88.3,brd_median_pct_chg:2.1,brd_up_big:6,brd_median_ret_5d:1.2,brd_median_ret_20d:9.6,
       brd_rank_5d:40,brd_rank_20d:1,brd_main_net_5d:-32000,brd_main_net_rank_5d:300,brd_main_net_up:40,brd_main_net_count:120,brd_main_net_top:-41000,
-      brd_main_net_top_code:'300750.SZ',brd_main_net_top_name:'宁德<b>时代</b>',brd_pe_ttm_median:38.2,brd_pb_median:3.1},
+      brd_main_net_top_code:'300750.SZ',brd_main_net_top_name:'宁德<b>时代</b>',brd_pe_ttm_median:38.2,brd_pb_median:3.1,brd_amount:512.34},
     {...head,board_code:'885001.TI',board:'白酒概念',brd_count:47,brd_median_ret_20d:4.4,brd_main_net_5d:null},
     {...head,board:'固态电池',brd_count:1},{...head,board:'',brd_count:5},{...head,board:'无数量'},{...head,trade_date:'20261218',board:'别的日子',brd_count:9},null])
   assert.deepEqual([view.date,view.sessions,view.kind,view.asOf,view.boards.map(b=>b.name)],['2026-12-21',20,'concept','2026-09-21',['固态电池','白酒概念']])
   assert.deepEqual(view.boards[0],{name:'固态电池',code:undefined,count:120,upPct:88.3,medianPct:2.1,upBig:6,median5:1.2,median20:9.6,rank5:40,rank20:1,
-    mainNet5:-32000,mainRank:300,mainUp:40,mainCount:120,mainTop:-41000,mainTopName:'宁德时代',peMedian:38.2,pbMedian:3.1})
+    mainNet5:-32000,mainRank:300,mainUp:40,mainCount:120,mainTop:-41000,mainTopName:'宁德时代',peMedian:38.2,pbMedian:3.1,amount:512.34})
   assert.deepEqual([view.boards[1].code,view.boards[1].mainNet5,view.boards[1].mainTopName],['885001.TI',undefined,undefined])
   assert.equal(boardRows([]),null)
   assert.equal(boardRows([{board:'x',brd_count:5}]),null)

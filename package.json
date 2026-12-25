@@ -25,6 +25,7 @@
   },
   "files": [
     "src/host/host.mjs",
+    "src/host/article.mjs",
     "src/host/auto-evidence.mjs",
     "src/host/bar-cache.mjs",
     "src/host/cloud.mjs",
@@ -45,6 +46,7 @@
     "PROVENANCE.md",
     "docs/licenses/APACHE-2.0.txt",
     "docs/licenses/LUCIDE-LICENSE.txt",
+    "docs/licenses/OCTICONS-LICENSE.txt",
     "docs/licenses/TradingAgents-AShare.txt",
     "docs/setup.md",
     "docs/research-roles.md"

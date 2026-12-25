@@ -36,6 +36,13 @@ test('what is new is what was published after the study, and how far the close h
   assert.deepEqual(changesSince({asOf:'2026-03-06',evidenceIds:new Set()},[],bars),{changed:false,items:[]})
   // A study on a day without a bar is measured from the session before it.
   assert.equal(changesSince({asOf:'2026-03-01',evidenceIds:new Set()},[],[{date:'2026-02-27',close:8},...bars]).price.from,'2026-02-27')
+  // One made during a session is measured from the price it saw, not from that day's close: 10.0 the day before, 10.1 at the snapshot.
+  const during={asOf:'2026-03-03',evidenceIds:new Set(),spot:{at:'2026-03-03T10:02:59+08:00',price:10.1,pct:1}}
+  assert.deepEqual(changesSince(during,[],bars.slice(0,2)).price,{from:'2026-03-03',to:'2026-03-03',pct:0.99,sessions:1})
+  assert.deepEqual(changesSince(during,[],bars).price,{from:'2026-03-03',to:'2026-03-06',pct:3.96,sessions:4})
+  assert.equal(changesSince({...during,spot:undefined},[],bars.slice(0,2)).price,undefined)
+  // Until that session closes there is nothing to compare with.
+  assert.equal(changesSince(during,[],bars.slice(0,1)).price,undefined)
   // A dividend on 03-05 took 0.2 off the previous close: the fall it caused is not a move of the stock.
   assert.deepEqual(changesSince(base,items,bars,[{date:'2026-03-05',preClose:9.9}]).price,{from:'2026-03-03',to:'2026-03-06',pct:5.02,sessions:3})
   // One on or before the study's own session is already in its close.

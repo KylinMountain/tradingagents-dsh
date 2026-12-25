@@ -1,6 +1,6 @@
-# TradingAgents for DeepSeek Harness Web
+# TradingAgents-AShare for DeepSeek Harness Web
 
-A native DSH Web client module. DSH owns the page, navigation, profile and client loader; the TradingAgents module provides the `TradingAgents` sidebar entry and the panel rendered in the host's main slot. This integration is separate from the legacy TradingAgents website and its API.
+A native DSH Web client module. DSH owns the page, navigation, profile and client loader; the TradingAgents-AShare module provides the `TradingAgents-AShare` sidebar entry and the panel rendered in the host's main slot. This integration is separate from the legacy TradingAgents website and its API.
 
 ## Build and try locally
 
@@ -31,7 +31,7 @@ The build produces `bundle/lib/client.js`, the conversation and native Team pres
 - An empty row was exercised in a disposable DSH Web 0.3.0-rc.2 profile with no model credential: the conversation store, the watchlist and the data cache were created under `$DSH_HOME/data/tradingagents`, and a study was declined for want of a model. A study started from an empty row on a working model is covered by `npm test` only.
 - The market strip was looked at in the same disposable profile against a local data service from before protocol §6.12: the indices are that service's, and the line of the day's figures was drawn from made-up values.
 - A study by horizon was not run on a model here. `npm test` covers its flow, prompts and validation; the settings page was exercised in a disposable DSH Web 0.3.0-rc.2 profile, and the report page was looked at with an earlier study's receipt re-sorted by hand into horizons.
-- An analyst reading evidence on demand was not run on a model here, and no child agent has called `ta_evidence` in a real DSH: `npm test` covers the split, the readings, what later seats are handed and the tool scope, with the tool called by the test in the seat's place. The day-by-day tables were checked the same way and on made-up bars and flows; none was built from the live service's rows here. That a child is shown a tool the plugin registers and may call it once its preset's guard allows was read from the DSH 0.3.0-rc.4 tools service, not observed.
+- An analyst reading evidence on demand was not run on a model here, and no child agent has called `ta_evidence` in a real DSH: `npm test` covers the split, the readings, what later seats are handed and the tool scope, with the tool called by the test in the seat's place. The day-by-day tables were checked the same way and on made-up bars and flows; none was built from the live service's rows here. That a child is shown a tool the plugin registers and may call it once its preset's guard allows was read from the DSH 0.3.0-rc.4 tools service, not observed. Opening the page behind a news item was checked with a stand-in for DSH's web service, and its reading of a page on real pages fetched outside DSH; a seat has not opened one in a real DSH.
 - Desktop installation was not exercised. The legacy website, scheduler, and API were not changed. No model credential, evidence file, fixture provider, or local receipt record is distributed in the tarball.
 
 ## One conversation, separate research runs
@@ -104,12 +104,16 @@ The submitted question is stored in the private run receipt and bound to the nat
 
 The root uses DSH’s configured model and native Team board. A role receipt is validated against its admitted assignment and evidence, then completed with native CAS; plain chat text does not publish a result. Detail includes observed persisted events and confirmed task revisions, the configured analyst roster, frozen evidence references and accepted role summaries, not raw agent messages, model settings or drafts. The final report shows the validated synthesis and last Risk Judge verdict only once native tasks and validated receipts have settled. A declined verdict is not approval. Interrupted or unconfirmed state does not authorize automatic retries, and admission is not execution.
 
+When a role returns malformed output, the host first tries local format repairs and runs the same validators. A bounded JSON draft can receive one correction with the specific validation error, then one fresh generation if needed. With no usable draft the role gets just one fresh attempt. The research timeline shows each correction and retry.
+
+If these attempts fail in a host-driven study, choose **从失败处继续** on the failed conversation turn once the queue is idle. This uses the same study, date, frozen data, completed roles and DSH board. A saved director proposal can proceed directly to review if it now validates. Otherwise only unfinished roles run again, which may consume model tokens. A changed board, uncertain task ownership, missing root or unconfirmed commit prevents resumption. Reopening the plugin alone never starts a retry.
+
 Deterministic model adapters are not distributed in this repository or its tarball. Browser activation on installed Web is not a Desktop installation claim.
 
 ### Data management
 
 Users do not manage data. Daily bars, reported results, announcements and
-news come from the **TradingAgents cloud data service** when a study or a chart
+news come from the **TradingAgents-AShare Cloud data service** when a study or a chart
 needs them. Nothing is installed, and no Python is involved. It is the only
 automatic source. When it cannot answer, the plugin says why instead of
 switching to another source.
@@ -367,8 +371,8 @@ study:
   with a study of the same stock that day, which then reuses what was
   gathered.
 - A check starts no study and states no view. **更新研究** sends an ordinary
-  message to the conversation ("更新研究 贵州茅台 600519，上次研究截至 …"), which
-  queues a study like any other request.
+  message to the conversation ("更新研究 贵州茅台 600519，截至今天；上次研究的日期是 …"), which
+  queues a study of today like any other request.
 - A check belongs to the study it was compared with. When a newer study of
   the stock finishes, the old check is dropped.
 
@@ -378,46 +382,13 @@ and `POST` with `{"action":"watch","symbol"|"query"}`,
 
 ### The market strip
 
-Above every page but **设置** a strip states the market at its last closed
-session: each main index's change of the day (and its close when the panel is
-wide), then the share of stocks that rose, the median change, the turnover and
-the stocks that closed at their price limit. **展开** shows the indices as
-tiles and every fact the service states about the day; the panel remembers
-which way it was left. The strip is the same whatever stock is being read, so
-a report no longer carries the market of its own day as a block: that market
-is still among the study's evidence, under **本次用到的资料**.
+When Cloud offers `/v1/spot`, the panel polls for indices every 10 seconds, watchlist quotes every 15 seconds and market breadth and boards every minute while visible. Each reading carries Beijing exchange time. An unavailable feed leaves the dated closed series in place. The panel requests the closed tables at most once every five minutes.
 
-The host reads it from the data service's two whole-market endpoints
-(protocol §6.11 for the indices, §6.12 for the market's own figures), at most
-every five minutes. Neither names a stock, so the strip spends no unit. A
-service from before §6.12 gives the indices alone, and with no service
-configured there is no strip.
+A current-day study admitted during trading can freeze a stock quote, index readings and breadth alongside the closed evidence. The study then looks at the session as a horizon of its own (see [Horizons](#horizons)). The live candle is an overlay on unadjusted charts and never enters the moving averages. Later prices never replace research evidence. Historical requests and imported packets do not request spot evidence.
 
 ### Boards
 
-**板块** in the header opens the boards of the last closed session, as the data
-service summarises them (protocol §6.9 and §6.10): concept boards when
-the service holds their members, industries otherwise. The line under the
-title says which, the session, the window, and the date the membership is of.
-
-Each board shows the median move of its members that day, over 5 sessions and
-over the window, and the sum of their 主力 net over 5 sessions; under the name,
-how many members traded, the share that rose, how many rose 9.8% or more, and
-the member whose net is the largest in size. The list can be ordered by any of
-the four figures and filtered by name; the first 60 are shown until asked for
-all.
-
-A board opens to its members that traded, ordered by their return over the
-window, each with the day's move, the 5-session and window returns, its rank
-in the board, its 主力 net, PE and PB. **研究** sends "分析一下 …" to the
-conversation, as typing it would; **加自选** adds the stock to the watchlist.
-
-Everything on the panel is a count, a median, a rank or a sum of what already
-happened. It marks no board or stock as one to buy and says nothing about what
-comes next; current membership is applied to past sessions, as the evidence
-items say. The requests spend no unit of the data quota, and the Host asks the
-service at most every five minutes. Without a configured data service, or on
-a day it has no summary, the panel says so.
+**板块** opens a paged heatmap. Size represents member count. Colour represents the selected median return or five-session net flow. A board opens its stock heatmap, sized by intraday turnover when available or absolute five-session net flow otherwise. The day column uses fresh quotes when available. Longer windows and flows use completed sessions. Both levels support a list and filtering. Select a member for **研究** and **加自选**.
 
 The panel reads the owner-only data route: `GET /api/tradingagents/data?boards=1`
 and `?board=<name>`.
@@ -434,27 +405,42 @@ shown to the owner only and never sent to the models.
 
 ### Horizons
 
-A study is organised by horizon, because the short term and the medium and
-long term are different questions answered from different evidence:
+A study is organised by horizon, because the session under way, the short term
+and the medium and long term are different questions answered from different
+evidence:
 
 | Horizon | Looks ahead | Turns on |
 | --- | --- | --- |
+| 盘中 `intraday` | the session still under way | the snapshot the study froze: the price against the previous close and the day's range, the indices and breadth at the same moment, read against the confirmed trend |
 | 短期 `short` | the coming days to a few weeks | price and volume, money flow, news and announcements as catalysts, the market and the boards the stock moves with |
 | 中长期 `long` | the coming quarters and beyond | reported results and their trend, valuation, the industry and the company's place in it, announcements that change the business |
 
-Under **设置 → 分析维度** the owner ticks which the next study looks at; both
-are on by default and one must stay on. A question that names a horizon
-(短线, 短期, 波段; 中长期, 长期, 长线) gets a study of that horizon whatever the
-setting says. An operator may set a default with `horizons` (for example
+Under **设置 → 分析维度** the owner ticks whether the next study looks at the
+short term, the long term or both; both are on by default and one must stay on.
+A question that names a horizon (盘中, 日内, 分时; 短线, 短期, 波段; 中长期, 长期,
+长线) gets a study of that horizon whatever the setting says. An operator may set a default with `horizons` (for example
 `[short]`) on the `tradingagents-terminal` row; the owner's saved choice wins
 over it. The choice is fixed when a study is admitted.
+
+盘中 is not a setting. A study of the current day that froze a snapshot of the
+session looks at it beside the short term, under a heading of its own, so that
+neither is written over by the other; a study of the long term alone leaves the
+snapshot out. Without a snapshot (the service offers none, the market is closed,
+or the day is a past one) there is no 盘中 section, and a question that asked for
+one is answered for the short term and says that the snapshot is missing.
+
+Every request is a study of its own with its own frozen evidence. One made at
+10:02 and one made after the close share the date and nothing else: the first
+is shown as "2026-12-25 盘中 10:02" in the history, the report and the name of
+the exported file, and the conversation is told which is which. The watchlist
+measures what the stock did since such a study from the price the study saw.
 
 What it changes:
 
 - Every seat is told the horizons and to keep them apart: a fact that matters
   at one is not an argument at the other.
 - The analyst and the researchers name, on each claim, the horizon it speaks
-  to. With two horizons a reply whose claims name none is refused like any
+  to. With more than one horizon a reply whose claims name none is refused like any
   other unusable reply: asked once more, then the study stops.
 - The research director's summary carries its points under each horizon
   (`views`), with at least one point at every horizon. The report shows, for
@@ -486,15 +472,26 @@ long-term one, and what does not bear on the question gets in the way.
   owner sees each kind open as the analyst comes to it; a call that names
   several is still answered. A call returns every item of its kind in full, so
   twenty sessions of prices or of money flow are one call and one item, not
-  twenty. The tool reads the study's own packet and nothing
-  else; it is shown to the analyst's preset alone and answers only the child
-  that is at work on that study.
+  twenty. The tool reads the study's own packet, and the pages its news items
+  link to; it is shown to the analyst's preset alone and answers only the
+  child that is at work on that study.
+- **The page behind a news item** can be opened with the same tool, by the
+  item's id (`articles`, up to three a call and six a study). The analyst names
+  an item, never an address: only a link the study's own evidence carries, to a
+  named public site, is opened, through DSH's web service and its limits. The
+  sentences of the page, up to 3,000 characters, are kept with the study as
+  the item's `article`: later seats are handed them, the figure check looks in
+  them, and the item shows them to you under 分析师读过的原文. A page that
+  cannot be opened, or that says no more than the item, is reported to the
+  analyst as such. DSH's own `web_fetch` and `web_search` stay closed to every
+  seat.
 - **Later seats are handed what was read**: the base, plus every item the
   analyst read or cited, and they are told so. An analyst that hands in having
   read nothing more leaves them nothing to go on, so they are then handed the
   whole packet; the study's steps say so.
 - **Nothing about the record changes.** The study's evidence, its version, the
-  ids a claim may cite and the figure check are those of the whole packet.
+  ids a claim may cite and the figure check are those of the whole packet; a
+  page that was opened is kept beside the packet, not in it.
   **研究过程** shows what the analyst read, by kind, with a count where an
   item is one board, reporting period, announcement or news item.
 

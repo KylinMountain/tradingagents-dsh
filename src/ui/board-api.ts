@@ -1,10 +1,11 @@
 // The boards of the day and a board's members: the service's statistics, and how the panel words them.
 // Everything here is a count, a median, a rank or a sum of what already happened.
 import {DataRefusal} from './data-api.ts'
+import type {SectorSpot,Spot} from './useSpot.ts'
 
 export type Board={name:string;code?:string;count:number;upPct?:number;medianPct?:number;upBig?:number;median5?:number;median20?:number;
   rank5?:number;rank20?:number;mainNet5?:number;mainRank?:number;mainUp?:number;mainCount?:number;mainTop?:number;mainTopName?:string;
-  peMedian?:number;pbMedian?:number}
+  peMedian?:number;pbMedian?:number;/** Members' turnover that session, 亿元. */amount?:number}
 export type BoardList={date:string;sessions?:number;kind:'concept'|'industry';asOf?:string;boards:readonly Board[]}
 export type Member={symbol:string;name:string;pct?:number;ret5?:number;ret20?:number;rank20?:number;mainNet5?:number;pe?:number;pb?:number}
 export type BoardMembers={date:string;sessions?:number;kind:'concept'|'industry';asOf?:string;board:{name:string;code?:string};members:readonly Member[]}
@@ -27,7 +28,7 @@ export function parseBoards(raw:unknown):BoardList|null {
     const b=obj(item), count=num(b?.count)
     if(!b||!str(b.name)||count===undefined)return []
     return [{name:b.name.slice(0,40),...(str(b.code)?{code:b.code}:{}),count,
-      ...pick(b,['upPct','medianPct','upBig','median5','median20','rank5','rank20','mainNet5','mainRank','mainUp','mainCount','mainTop','peMedian','pbMedian'] as const),
+      ...pick(b,['upPct','medianPct','upBig','median5','median20','rank5','rank20','mainNet5','mainRank','mainUp','mainCount','mainTop','peMedian','pbMedian','amount'] as const),
       ...(str(b.mainTopName)?{mainTopName:b.mainTopName.slice(0,20)}:{})}]
   })
   return {...head(v),boards}
@@ -54,6 +55,37 @@ export function sortBoards(boards:readonly Board[],by:BoardSort,filter=''):reado
     .sort((x,y)=>x.v===undefined||y.v===undefined?Number(x.v===undefined)-Number(y.v===undefined)||x.i-y.i:y.v-x.v||x.i-y.i).map(x=>x.b)
 }
 
+/**
+ * What a board's tile is as large as: the money its members turned over. Every
+ * tile must be measured alike, so where any board lacks it all go by member count.
+ */
+export function boardSizes(boards:readonly Board[]):{area:string;weight:(b:Board)=>number} {
+  const known=boards.length>0&&boards.every(b=>b.amount!==undefined&&b.amount>=0)
+  return known?{area:'成交额',weight:b=>b.amount??0}:{area:'成分股数',weight:b=>b.count}
+}
+
+/**
+ * The closed day's boards with the live figures laid over them. One without a live row stays, with
+ * nothing for the day: what it did the session before is not today's.
+ */
+export function liveBoards(closed:readonly Board[],rows:readonly Pick<SectorSpot,'board'|'count'|'median_pct'|'up_pct'|'amount_yi'>[]):readonly Board[] {
+  if(!rows.length)return closed
+  const live=new Map(rows.map(s=>[s.board,s])), known=new Set(closed.map(b=>b.name))
+  const now=(b:Board|undefined,s:typeof rows[number]):Board=>({...b,name:s.board,count:s.count,medianPct:s.median_pct,upPct:s.up_pct,upBig:undefined,amount:s.amount_yi})
+  return [...closed.map(b=>{const s=live.get(b.name);return s?now(b,s):{...b,medianPct:undefined,upPct:undefined,upBig:undefined,amount:undefined}}),
+    ...rows.filter(s=>!known.has(s.board)).map(s=>now(undefined,s))]
+}
+/** A board's members likewise: a suspended stock has no live quote and is still a member. */
+export function liveMembers(closed:readonly Member[],quotes:readonly Pick<Spot,'ts_code'|'name'|'pct_chg'>[]):readonly Member[] {
+  if(!quotes.length)return closed
+  const live=new Map(quotes.map(q=>[q.ts_code,q])), known=new Set(closed.map(m=>m.symbol))
+  return [...closed.map(m=>{const q=live.get(m.symbol);return {...m,name:q?.name??m.name,pct:q?.pct_chg}}),
+    ...quotes.filter(q=>!known.has(q.ts_code)).map(q=>({symbol:q.ts_code,name:q.name,pct:q.pct_chg}))]
+}
+
+const bare=(text:string)=>text.normalize('NFKC').replace(/\s+/g,'').toLowerCase()
+/** The stocks a search names, by name or code. The exchange pads short names (五 粮 液, 万 科Ａ); nobody types them so. */
+export const findMembers=(members:readonly Member[],search:string):Member[]=>members.filter(m=>bare(m.name).includes(bare(search))||bare(m.symbol).includes(bare(search)))
 export const signedPct=(value:number|undefined)=>value===undefined?'—':(value>0?'+':'')+value.toFixed(2)+'%'
 /** 万元 as 亿元, signed. */
 export const signedYi=(wan:number|undefined)=>wan===undefined?'—':(wan>0?'+':'')+(wan/10_000).toFixed(2)+' 亿'

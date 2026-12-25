@@ -4,6 +4,7 @@ import {MarketBar} from './MarketBar'
 import {terminalCss} from './terminal-css'
 import {themeCss} from './theme-css'
 import {deskCss} from './desk-css'
+import {sheetCss} from './sheet-css'
 import {Desk} from './Desk'
 import {Bull} from './Bull'
 import {isResearchSendKey} from './client-api'
@@ -44,17 +45,20 @@ function Answer({text,run,open,live}:{text:string;run?:TerminalRun;open:OpenDeta
     {run&&cited.size>0&&<div className="stream" data-answer>{cardsOf(run).filter(kind=>cited.has(kind)).map(kind=><EvidenceCard key={kind} kind={kind} run={run} open={open}/>)}</div>}</>
 }
 
-function TurnView({host,turn,study,newest,rail,open,fresh,arrived,reveal,seats,onRetry,onAbandon,preview}:{
+function TurnView({host,turn,study,newest,rail,open,fresh,arrived,reveal,seats,onRetry,onRefresh,preview}:{
   host:TerminalHost;turn:Turn;study?:TerminalRun;newest:boolean;rail:Detail|null;open:OpenDetail;fresh:boolean;arrived:boolean;reveal:(node:HTMLElement)=>void
-  seats:readonly SeatLive[];onRetry:()=>void;onAbandon:()=>void;preview:ReplyPreview|null
+  seats:readonly SeatLive[];onRetry:()=>void;onRefresh:()=>void;preview:ReplyPreview|null
 }){
   const [abandoning,setAbandoning]=useState(false)
+  const [resuming,setResuming]=useState(false)
+  const [resumeError,setResumeError]=useState('')
+  const resumeVersion=!localTurn(turn)&&turn.status==='failed'?turn.resumeVersion:undefined
   const status=turn.status
   const hasRun=!!turn.runId
   const gathered=useGathered(host,turn)
   const partial=liveReplyFor(turn,preview)
   const response=turn.reply??partial
-  const label=partial||gathered&&status==='thinking'?'':turnLabel(turn)
+  const label=partial||gathered&&status==='thinking'?'':turnLabel(turn,preview?.phase)
   const unreadable=!localTurn(turn)&&unreadableStudy(turn)
   if(unreadableHistory(turn))return <section className="thread-turn" data-request-id={turn.requestId} data-conversation-run-id={turn.runId}>
     <p className="muted" role="status">{unreadableStudyMessage}</p>
@@ -63,13 +67,23 @@ function TurnView({host,turn,study,newest,rail,open,fresh,arrived,reveal,seats,o
     <div className="question-bubble"><small>你</small><p className="report">{turn.text}</p></div>
     <section className="overview" data-run-id={turn.runId}>
       <div className="assistant"><b className="mark"><Bull size={22}/></b><div className="assistant-body">
-        <div className="byline"><strong>TradingAgents</strong></div>
+        <div className="byline"><strong>TradingAgents-AShare</strong></div>
         {response&&<Answer text={response} run={hasRun?undefined:study} open={open} live={partial!==undefined}/>}
         {label&&(!hasRun||unreadable||status==='reconciliation_needed'||status==='failed')&&<p className="status-copy"
           role="status" data-submission-state={status} data-thinking={fresh&&status==='thinking'}>
           {label}{status==='refused'&&<button type="button" className="inline-control" onClick={onRetry}>重试发送</button>}
+          {resumeVersion&&host.resume&&<><button type="button" className="inline-control" disabled={resuming||!fresh}
+            onClick={async()=>{
+              setResuming(true);setResumeError('')
+              try{await host.resume!(turn.requestId,resumeVersion)}
+              catch(error){
+                const code=(error as {code?:string})?.code
+                setResumeError(code==='RESEARCH_BUSY'?'请等当前研究结束后再继续。':code==='AUTHORIZED_MODEL_UNAVAILABLE'?
+                  '请在 DSH 中确认模型可用。':'暂时无法确认续跑状态，请刷新后查看原任务。')
+              }finally{setResuming(false);onRefresh()}
+            }}>{resuming?'正在恢复…':'从失败处继续'}</button>{resumeError}</>}
           {host.abandon&&abandonable(turn)&&<button type="button" className="inline-control" disabled={abandoning}
-            onClick={()=>{setAbandoning(true);void host.abandon!(turn.requestId).catch(()=>{}).finally(()=>{setAbandoning(false);onAbandon()})}}>放弃这次研究</button>}
+            onClick={()=>{setAbandoning(true);void host.abandon!(turn.requestId).catch(()=>{}).finally(()=>{setAbandoning(false);onRefresh()})}}>放弃这次研究</button>}
         </p>}
         {(turn.runId||gathered)&&!unreadable&&<ResearchCard host={host} gathered={gathered} newest={newest} runId={turn.runId} status={status} rail={rail}
           open={open} fresh={fresh} arrived={arrived} reveal={reveal} seats={seats}/>}
@@ -210,16 +224,22 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
       target.closest('dialog,[role="dialog"],[role="alertdialog"],[popover],select,input,textarea,[contenteditable="true"]'))return
     event.preventDefault();event.stopPropagation();backToChat()
   }}>
-    <style>{themeCss+terminalCss+deskCss}</style>
+    <style>{themeCss+terminalCss+deskCss+sheetCss}</style>
     <div className="masthead">
     <header className="command-bar" inert={(!away||shown==='desk')&&narrow&&!!rail}>
-      <b className="mark"><Bull size={22}/></b><strong>TradingAgents</strong>
+      <b className="mark"><Bull size={22}/></b><strong>TradingAgents-AShare</strong>
       <nav className="views" aria-label="功能">
         {views.map(item=><button type="button" key={item.id} data-view={item.id} aria-current={shown===item.id?'page':undefined}
           disabled={item.id!=='chat'&&(!host||forbidden)} onClick={()=>setView(item.id)}>{item.name}</button>)}
       </nav>
       <button type="button" className="settings" data-view="settings" aria-current={shown==='settings'?'page':undefined}
         onClick={()=>setView('settings')}>设置</button>
+      <a className="github-star" href="https://github.com/KylinMountain/tradingagents-dsh" target="_blank" rel="noopener noreferrer"
+        title="在 GitHub 上给 TradingAgents-DSH 点 Star" aria-label="在 GitHub 上给 TradingAgents-DSH 点 Star">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d="M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656"/>
+        </svg>Star
+      </a>
     </header>
     {host&&!forbidden&&shown!=='settings'&&<MarketBar/>}
     </div>
@@ -260,7 +280,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
               setFirstVisible(rows[Math.max(0,first-20)].requestId)
             }}>显示更早的消息</button>}
             {host&&displayed.map(turn=><TurnView key={turn.requestId} host={host} turn={turn} study={rows.indexOf(turn)>after?study:undefined} newest={rows.indexOf(turn)>=after} rail={rail} open={open}
-              fresh={!error} arrived={completed?.requestId===turn.requestId} reveal={reveal} seats={seats} preview={preview?.requestId===turn.requestId?preview:null} onRetry={()=>send(turn.text,turn.requestId)} onAbandon={refresh}/>)}
+              fresh={!error} arrived={completed?.requestId===turn.requestId} reveal={reveal} seats={seats} preview={preview?.requestId===turn.requestId?preview:null} onRetry={()=>send(turn.text,turn.requestId)} onRefresh={refresh}/>)}
             {!displayed.length&&<div className="overview welcome">
               <b className="mark"><Bull size={34}/></b>
               <h1>想研究哪只股票？</h1>

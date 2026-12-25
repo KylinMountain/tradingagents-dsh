@@ -1,6 +1,8 @@
 import type {Turn} from './conversation.ts'
 
-export type ReplyPreview=Readonly<{requestId:string;text:string}>
+export type ReplyPhase='reading'|'writing'
+/** The text so far; while there is none, `phase` is what the assistant is doing. */
+export type ReplyPreview=Readonly<{requestId:string;text:string;phase?:ReplyPhase}>
 export type ReplyUpdate={kind:'reset'}|{kind:'preview';reply:ReplyPreview}|{kind:'settled';requestId:string}
 export type ReplyStreamEnd='closed'|'unavailable'|'denied'
 const endpoint='/api/tradingagents/conversation/reply-stream'
@@ -12,10 +14,11 @@ export function parseReplyUpdate(data:string):ReplyUpdate|null {
   try{
     const value:unknown=JSON.parse(data)
     if(!value||typeof value!=='object'||Array.isArray(value))return null
-    const {requestId,text,settled}=value as Record<string,unknown>, count=Object.keys(value).length
+    const {requestId,text,settled,phase}=value as Record<string,unknown>, count=Object.keys(value).length
     if(count===0)return {kind:'reset'}
     if(count!==2||typeof requestId!=='string'||!/^[a-zA-Z0-9_-]{12,128}$/.test(requestId))return null
     if(typeof text==='string'&&text.length>0&&text.length<=8000)return {kind:'preview',reply:{requestId,text}}
+    if(phase==='reading'||phase==='writing')return {kind:'preview',reply:{requestId,text:'',phase}}
     return settled===true?{kind:'settled',requestId}:null
   }catch{return null}
 }

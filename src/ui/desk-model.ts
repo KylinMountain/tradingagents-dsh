@@ -14,7 +14,7 @@ export type Family='flow'|'market'|'fin'|'val'|'news'|'brd'
 export const families:readonly Readonly<{id:Family;code:string;name:string}>[]=[
   {id:'flow',code:'MF',name:'资金'},{id:'market',code:'GP',name:'日线'},{id:'fin',code:'FA',name:'财报'},
   {id:'val',code:'VAL',name:'估值'},{id:'news',code:'NEWS',name:'新闻公告'},{id:'brd',code:'MKT',name:'大盘板块'}]
-const prefixes:readonly (readonly [string,Family])[]=[['flow-','flow'],['market-','market'],['bars-','market'],['fin-','fin'],['val-','val'],
+const prefixes:readonly (readonly [string,Family])[]=[['flow-','flow'],['spot-','market'],['market-','market'],['bars-','market'],['fin-','fin'],['val-','val'],
   ['news-','news'],['notice-','news'],['mkt-','brd'],['brd-','brd']]
 export const familyOf=(id:string):Family|undefined=>prefixes.find(([prefix])=>id.startsWith(prefix))?.[1]
 const inOrder=(wanted:ReadonlySet<Family>)=>families.map(f=>f.id).filter(id=>wanted.has(id))
@@ -187,4 +187,25 @@ export function results(run:Pick<TerminalRun,'evidence'>):Result[]{
 export function risers(run:Pick<TerminalRun,'evidence'>):number|undefined{
   const read=/(?:^|[：；])上涨 (\d+(?:\.\d+)?)%/.exec(itemsOf(run,'brd').find(item=>/^mkt-\d/.test(item.id))?.summary??'')
   return read?Number(read[1]):undefined
+}
+
+export type CoverFact=Readonly<{name:string;text:string;value?:number}>
+/** What a report opens with: the price it was written at, the moves and the valuation, each as the study's evidence states it. */
+export function coverFacts(run:Pick<TerminalRun,'evidence'|'spot'>):CoverFact[]{
+  const daily=run.evidence?.find(item=>item.id.startsWith('market-')), close=/最新收盘 (\d[\d.]*)（\d{4}-(\d\d-\d\d)）/.exec(daily?.summary??'')
+  const facts=valuation(itemsOf(run,'val')[0])?.facts??[]
+  return [
+    ...(run.spot?[{name:'盘中 '+run.spot.at.slice(11,16),text:run.spot.price+' 元'},{name:'较昨收',text:(run.spot.pct>0?'+':'')+run.spot.pct+'%',value:run.spot.pct}]:
+      close?[{name:close[2]+' 收盘',text:close[1]+' 元'}]:[]),
+    ...dayMoves(run).map(move=>({name:move.name,text:move.pct,value:move.value})),
+    ...facts.filter(fact=>fact.name==='市盈率 TTM'||fact.name==='总市值').map(fact=>({name:fact.name,text:fact.value})),
+  ]
+}
+
+/** The closes as a line in a box of 100 by 100, and the height it ends at. Nothing when there is no line to draw. */
+export function closeLine(bars:readonly ChartBar[]):Readonly<{path:string;end:number}>|null{
+  if(bars.length<2)return null
+  const closes=bars.map(bar=>bar.close), low=Math.min(...closes), span=Math.max(...closes)-low
+  const y=(close:number)=>span?Number(((1-(close-low)/span)*100).toFixed(2)):50
+  return {path:'M'+closes.map((close,i)=>Number((i/(closes.length-1)*100).toFixed(2))+' '+y(close)).join('L'),end:y(closes.at(-1)!)}
 }

@@ -3,7 +3,7 @@ import {createDataClient,DataRefusal,horizonInfo,type DataAction,type DataView,t
 import {dataCss} from './data-css'
 import {DataService} from './DataService'
 import {RoleIcon} from './role-icons'
-import {horizonIds} from './terminal-model'
+import {ownerHorizonIds} from './terminal-model'
 const errorText=(e:unknown)=>e instanceof Error?e.message:'暂未收到确认。'
 const researchModes:readonly {id:ResearchMode;name:string;seats:readonly string[];note:string}[]=[
   {id:'quick',name:'快速',seats:['research_manager'],note:'总监直接写小结'},
@@ -80,14 +80,14 @@ export function DataManager(){
           </label>)}
         </div>
       </Setting>
-      <Setting name="分析维度" note="报告里分开写" data-horizons>
+      <Setting name="分析维度" note="报告里分开写；交易时段取到盘中行情时，短期之外另写一段盘中" data-horizons>
         <div className="choices" role="group" aria-label="分析维度">
-          {horizonIds.map(id=>{
+          {ownerHorizonIds.map(id=>{
             const chosen=study.horizons, on=chosen.includes(id)
             return <label key={id} className="choice">
               <input type="checkbox" checked={on} disabled={!available||on&&chosen.length===1}
                 onChange={e=>{const next=e.currentTarget.checked?[...chosen,id]:chosen.filter(x=>x!==id)
-                  void run({action:'horizons',selected:horizonIds.filter(x=>next.includes(x))},v=>'已保存：下次研究看'+v.analysts.horizons.map(x=>horizonInfo[x].label).join('和'))}}/>
+                  void run({action:'horizons',selected:ownerHorizonIds.filter(x=>next.includes(x))},v=>'已保存：下次研究看'+v.analysts.horizons.map(x=>horizonInfo[x].label).join('和'))}}/>
               <strong>{horizonInfo[id].label}</strong><small>{horizonInfo[id].note}</small>
             </label>})}
         </div>

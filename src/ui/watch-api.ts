@@ -1,10 +1,12 @@
 // The owner's watched stocks: what the Host stores, and how the panel words it.
+import {spotSnapshot} from './client-api.ts'
 import {DataRefusal} from './data-api.ts'
+import type {SpotSnapshot} from './terminal-model.ts'
 
 export type WatchFinding={id:string;kind:'fin'|'notice'|'news';date:string;text:string}
 export type WatchCheck={at:string;asOf:string;baseRunId:string|null;baseAsOf?:string;changed:boolean;items:readonly WatchFinding[];
   price?:{from:string;to:string;pct:number;sessions:number};missing:readonly string[];code?:string}
-export type WatchStudy={runId:string;asOf:string;stance?:'bullish'|'neutral'|'bearish';mode?:string}
+export type WatchStudy={runId:string;asOf:string;spot?:SpotSnapshot;stance?:'bullish'|'neutral'|'bearish';mode?:string}
 export type WatchItem={symbol:string;name:string;last:WatchStudy|null;check:WatchCheck|null;running:boolean}
 export type Watchlist={items:readonly WatchItem[];max:number}
 export type WatchAction={action:'watch';symbol:string}|{action:'watch';query:string}|{action:'unwatch';symbol:string}|{action:'watch_check';symbol:string}
@@ -44,7 +46,7 @@ export function parseWatchlist(raw:unknown):Watchlist|null {
     const row=obj(value)
     if(!row||!str(row.symbol)||!symbolPattern.test(row.symbol))return []
     const s=obj(row.last)
-    const last=s&&str(s.runId)&&day(s.asOf)?{runId:s.runId,asOf:s.asOf,
+    const last=s&&str(s.runId)&&day(s.asOf)?{runId:s.runId,asOf:s.asOf,...spotSnapshot(s.spot),
       ...(stances.includes(s.stance as string)?{stance:s.stance as WatchStudy['stance']}:{}),...(str(s.mode)?{mode:s.mode}:{})}:null
     return [{symbol:row.symbol,name:str(row.name)?row.name:row.symbol,last,check:parseCheck(row.check),running:row.running===true}]
   })
@@ -82,10 +84,14 @@ export function watchPrice(check:WatchCheck|null):string|null {
   const p=check?.price
   return p?'此后 '+p.sessions+' 个交易日，收盘 '+signed(p.pct):null
 }
-/** The message the owner sends to the conversation to study the stock again. */
+/**
+ * The message the owner sends to the conversation to study the stock again. It
+ * names today as the cutoff: a date beside 截至 is what the Host takes a study's
+ * date from, and the last study's is only background.
+ */
 export function updateRequest(item:WatchItem):string {
   const subject=item.name===item.symbol?item.symbol:item.name+' '+item.symbol.slice(0,6)
-  return item.last?'更新研究 '+subject+'，上次研究截至 '+item.last.asOf+'，重点看这之后的变化':'分析一下 '+subject
+  return item.last?'更新研究 '+subject+'，截至今天；上次研究的日期是 '+item.last.asOf+'，重点看这之后的变化':'分析一下 '+subject
 }
 
 const messages:Record<string,string>={WATCH_UNKNOWN_STOCK:'没找到这只股票，请用股票名或 6 位代码。',WATCH_FULL:'自选股已满，请先移除一些。',

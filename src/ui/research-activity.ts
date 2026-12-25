@@ -1,17 +1,29 @@
-import type {Horizon,TerminalClaim,TerminalProduct,TerminalRun} from './terminal-model'
+import type {Horizon,SpotSnapshot,TerminalClaim,TerminalProduct,TerminalRun} from './terminal-model'
 import {researchRunIsSettled} from './client-api.ts'
-import {horizonIds} from './terminal-model.ts'
+import {horizonIds,ownerHorizonIds} from './terminal-model.ts'
 
 export type ActivityLine = Readonly<{
   id:string; at?:string; text:string; excerpt?:string; live?:boolean;
   tools?:readonly {name:string; input:string; done:boolean}[];
 }>
 
-const kindNames:Record<string,string>={market:'日线行情',valuation:'估值',moneyflow:'资金流向',context:'市场与板块',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
+const kindNames:Record<string,string>={spot:'盘中快照',market:'日线行情',valuation:'估值',moneyflow:'资金流向',context:'市场与板块',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
 export const stanceNames:Record<string,string>={bullish:'偏多',neutral:'中性',bearish:'偏空'}
-export const horizonNames:Record<Horizon,string>={short:'短期',long:'中长期'}
-/** What a study's horizons are called when it looks at only one; nothing when it looks at both or has none. */
-export const horizonNote=(run:{horizons?:readonly Horizon[]})=>run.horizons?.length===1?'只看'+horizonNames[run.horizons[0]]:''
+/** What a study's own states and outcomes are called. */
+const statusNames:Record<string,string>= {
+  accepted:'已收到', queued:'排队中', starting:'正在启动', completed:'已完成', pending:'等待中', not_started:'还没开始', waiting:'等待中', running:'进行中', unavailable:'状态待确认', in_progress:'进行中', revision_required:'需要修订', approved_for_research:'复核通过',
+  revision_exhausted:'修订次数用完', rejected:'复核未通过', unreviewed:'快速研究 · 未复核', failed:'没能完成', cancelled:'已取消',
+  timed_out:'超时了', interrupted:'中断了', reconciliation_needed:'正在确认进度',
+}
+export const statusLabel=(status:string)=>Object.hasOwn(statusNames,status)?statusNames[status]:'状态待确认'
+export const horizonNames:Record<Horizon,string>={intraday:'盘中',short:'短期',long:'中长期'}
+/** The day a study runs to, and the time of the session's snapshot when it froze one: 2026-12-25 盘中 10:02. */
+export const studyDay=(run:{asOf?:string;spot?:SpotSnapshot})=>(run.asOf??'')+(run.spot?' 盘中 '+run.spot.at.slice(11,16):'')
+/** Two studies of one stock on one day are two files. */
+export const reportFile=(run:{name?:string;symbol?:string;asOf?:string;spot?:SpotSnapshot})=>
+  (run.name??run.symbol??'研究')+'-'+studyDay(run).replaceAll(' ','-').replace(':','')+'.md'
+/** Which horizons a study looks at when it leaves out the short term or the long; nothing when it has both or none. */
+export const horizonNote=({horizons}:{horizons?:readonly Horizon[]})=>horizons?.length&&!ownerHorizonIds.every(id=>horizons.includes(id))?'只看'+horizons.map(id=>horizonNames[id]).join('和'):''
 type Indexed<T>=Readonly<{index:number}&T>
 /**
  * A view's points, horizon by horizon. `index` is the point's place in the
@@ -101,6 +113,9 @@ export function activityLines(run:TerminalRun,label:(role:string)=>string,now=Da
       case 'stage_claimed':text='开始'+stageText(e.stage,e.round);break
       case 'role_claimed':text=who+' 开始工作';break
       case 'role_published':text=who+' 已提交';break
+      case 'study_resumed':text='从「'+stageText(e.stage,e.round)+'」继续，沿用原始资料和已完成的研究';break
+      case 'role_restored':text=who+' 上次的提交已修复并通过校验';break
+      case 'role_correcting':text=who+' 正在按校验提示修正上次的提交';break
       case 'role_retried':text=who+' 没给出可用结果，重新作答';break
       case 'stage_completed':text=stageText(e.stage,e.round)+'完成';break
       case 'completed':text='研究完成';break
@@ -154,7 +169,7 @@ const pointLines=(item:TerminalProduct,part:'basis'|'risk',points:readonly Index
 export function reportMarkdown(run:TerminalRun,label:(role:string)=>string,outcome:(status:string)=>string):string|null{
   const report=run.report
   if(!report)return null
-  const lines=['# '+(run.name?run.name+' '+run.symbol:run.symbol??'研究报告')+(run.asOf?' · 研究截至 '+run.asOf:'')+(horizonNote(run)?' · '+horizonNote(run):''),'']
+  const lines=['# '+(run.name?run.name+' '+run.symbol:run.symbol??'研究报告')+(run.asOf?' · 研究截至 '+studyDay(run):'')+(horizonNote(run)?' · '+horizonNote(run):''),'']
   if(run.researchQuestion)lines.push('> '+run.researchQuestion.replace(/\n+/g,' '),'')
   const proposal=report.proposal
   if(proposal?.basis){

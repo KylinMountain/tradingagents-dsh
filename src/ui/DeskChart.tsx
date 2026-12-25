@@ -1,3 +1,4 @@
+import {useSpot,spotLabel,shanghaiDay} from './useSpot'
 import React,{useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {movingAverage,priceTicks} from './desk-model'
 import type {TerminalChart} from './terminal-model'
@@ -12,7 +13,11 @@ const money=(value:number)=>value.toFixed(2)
  * averages of the closes as traded. The pointer or the arrow keys pick a day
  * and its figures replace the last one's. Red up, green down.
  */
-export function DeskChart({value}:{value:TerminalChart}){
+export function DeskChart({value,asOf,pinned}:{value:TerminalChart;asOf?:string;pinned?:string}){
+  const [visible,show]=useState(false)
+  const spot=useSpot('watch',value.symbol,visible&&asOf===shanghaiDay()&&/\.(SH|SZ)$/.test(value.symbol))[0]
+  const current=spot&&value.adjustment==='unadjusted'&&spot.trade_time.slice(0,10)>(value.bars.at(-1)?.date??'')?spot:undefined
+  const series=current?[...value.bars,{date:current.trade_time.slice(0,10),open:current.open,high:current.high,low:current.low,close:current.price,volume:current.volume}]:value.bars
   const box=useRef<HTMLDivElement>(null)
   const [size,setSize]=useState({width:0,height:0})
   const [picked,setPicked]=useState<number>()
@@ -22,12 +27,14 @@ export function DeskChart({value}:{value:TerminalChart}){
     const measure=()=>setSize({width:node.clientWidth,height:node.clientHeight})
     const observer=new ResizeObserver(measure)
     observer.observe(node);measure()
-    return ()=>observer.disconnect()
+    const viewport=new IntersectionObserver(([entry])=>show(entry.isIntersecting))
+    viewport.observe(node)
+    return ()=>{observer.disconnect();viewport.disconnect()}
   },[])
   const lines=useMemo(()=>averages.map(line=>({...line,values:movingAverage(value.bars,line.days)})),[value])
   const {width,height}=size, plot=Math.max(0,width-axis)
-  const count=Math.min(value.bars.length,Math.max(20,Math.floor(plot/11))), first=value.bars.length-count
-  const bars=value.bars.slice(first), last=bars.at(-1)
+  const count=Math.min(series.length,Math.max(20,Math.floor(plot/11))), first=series.length-count
+  const bars=series.slice(first), last=bars.at(-1)
   if(!last)return null
   const at=picked!==undefined&&picked<count?picked:count-1, bar=bars[at], tone=(b:typeof bar)=>b.close>=b.open?'up':'down'
   const step=plot/count, body=Math.max(1,Math.min(14,step*.66)), x=(i:number)=>(i+.5)*step
@@ -50,12 +57,12 @@ export function DeskChart({value}:{value:TerminalChart}){
   return <div className="desk-chart">
     <p className="desk-read"><time dateTime={bar.date}>{bar.date}</time>
       <span>开 {money(bar.open)}</span><span>高 {money(bar.high)}</span><span>低 {money(bar.low)}</span>
-      <b data-tone={tone(bar)}>收 {money(bar.close)}</b><span>量 {(bar.volume/1e4).toFixed(0)} 万股</span>
+      <b data-tone={tone(bar)}>{current&&at===count-1?'现':'收'} {money(bar.close)}</b><span>量 {(bar.volume/1e4).toFixed(0)} 万股</span>
       {lines.map(line=>line.values[first+at]!==undefined&&<span key={line.days}><i data-line={line.mark}/>MA{line.days} {money(line.values[first+at]!)}</span>)}
     </p>
     <div className="desk-plot" ref={box}>
       {plot>0&&<svg key={value.symbol+value.asOf} width={width} height={height} role="img" tabIndex={0}
-        aria-label={value.symbol+' 日 K 线，'+bars[0].date+' 至 '+last.date+'，最后收盘 '+money(last.close)+'。左右方向键逐日查看。'}
+        aria-label={value.symbol+' 日 K 线，'+bars[0].date+' 至 '+last.date+(current?'，最新报价 ':'，最后收盘 ')+money(last.close)+'。左右方向键逐日查看。'}
         onPointerMove={pick} onPointerDown={pick} onPointerLeave={()=>setPicked(undefined)} onBlur={()=>setPicked(undefined)}
         onKeyDown={event=>{
           const move=event.key==='ArrowLeft'?-1:event.key==='ArrowRight'?1:0
@@ -67,7 +74,7 @@ export function DeskChart({value}:{value:TerminalChart}){
         {months.map(month=><text key={month.text} x={month.x} y={height-5} textAnchor="middle">{month.text}</text>)}
         {bars.map((b,i)=>{
           const top=y(Math.max(b.open,b.close)), tall=(floor-volumeTop)*b.volume/most
-          return <g key={b.date} data-tone={tone(b)}><path d={`M${x(i)} ${y(b.high)}V${y(b.low)}`}/>
+          return <g key={b.date} data-spot={current&&i===count-1||undefined} data-tone={tone(b)}><path d={`M${x(i)} ${y(b.high)}V${y(b.low)}`}/>
             <rect x={x(i)-body/2} y={top} width={body} height={Math.max(1,y(Math.min(b.open,b.close))-top)}/>
             <rect className="volume" x={x(i)-body/2} y={floor-tall} width={body} height={tall}/></g>
         })}
@@ -81,6 +88,9 @@ export function DeskChart({value}:{value:TerminalChart}){
         {picked!==undefined&&<path className="cross" d={`M${x(at)} 4V${floor}`}/>}
       </svg>}
     </div>
-    <p className="muted">{count} 个交易日，截至 {last.date} 收盘 · {value.source} · {adjustmentLabel[value.adjustment]??value.adjustment}，均线按图中收盘价计算</p>
+    <p className="muted">日线截至 {value.bars.at(-1)?.date} · {value.source} · {adjustmentLabel[value.adjustment]??value.adjustment}，均线只计算已收盘日线</p>
+    {spot&&<p className="muted">{spotLabel(spot.trade_time)}　{money(spot.price)} 元（{spot.pct_chg>0?'+':''}{spot.pct_chg}%）{current?' · 虚线为当日快照':''}</p>}
+    {pinned&&<p className="muted">研究采用的快照 · {pinned}</p>}
+    {spot&&!pinned&&<p className="muted">当前报价仅供查看，未纳入本次研究。</p>}
   </div>
 }

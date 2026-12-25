@@ -2,6 +2,10 @@ export const replyStreamPath='/api/tradingagents/conversation/reply-stream'
 export const maxReplyLength=8000
 export const toolFreeHeader=header=>!!header&&(!Object.hasOwn(header,'tools')||
   Array.isArray(header.tools)&&header.tools.length===0)
+// Desktop keeps advertising its built-in CUA tool after restrict({allow:[]}).
+// The step is still public: a call to that tool withdraws what was shown.
+export const desktopHeader=header=>Array.isArray(header?.tools)&&header.tools.length===1&&
+  header.tools[0]?.name==='cua_run_code'
 
 // Hold only the current public attempt. Never proxy a native journal/chunk,
 // expose attempt IDs, or replay the private tools/reasoning prefix on reconnect.
@@ -60,9 +64,13 @@ export function replyStream({interval=64}={}) {
     arm(next) {
       if(closed||grant)return false
       grant=next
-      // The previous settled marker is stale once the next response starts.
-      if(current)publish(undefined)
+      // Also replaces the previous settled marker, stale once a response starts.
+      publish({requestId:next.requestId,phase:'writing'})
       return true
+    },
+    // What the assistant is doing before it has any public text to show.
+    phase(requestId,phase) {
+      if(!closed&&!grant)publish({requestId,phase})
     },
     // A live permit exists for one authenticated Agent and one exact native
     // turn+step. A retry replaces its previous prefix from character zero.
@@ -71,10 +79,10 @@ export function replyStream({interval=64}={}) {
         !Number.isSafeInteger(frame.revision)||frame.revision<=(grant.revision??0))return
       if(frame.type==='start'){
         if(frame.turn!==grant.turn||frame.step!==grant.step||
-          !toolFreeHeader(agent.session.requestHeader()))return
+          !(toolFreeHeader(agent.session.requestHeader())||desktopHeader(agent.session.requestHeader())))return
         grant.revision=frame.revision
         grant.attempt={id:frame.attemptId,index:0,text:''}
-        if(current)publish(undefined)
+        if(current?.text)publish(undefined)
         return
       }
       const attempt=grant.attempt
@@ -119,7 +127,8 @@ export function replyStream({interval=64}={}) {
     observe(session,event) {
       if(grant?.agent.session!==session)return
       if(event.type==='user/message'&&!['runtime-context','model-selection'].includes(event.data.source?.kind)||
-        event.type==='step/start'&&(event.data.turn!==grant.turn||event.data.step!==grant.step)){
+        event.type==='step/start'&&(event.data.turn!==grant.turn||event.data.step!==grant.step)||
+        event.type==='tool/call'&&event.data.turn===grant.turn&&event.data.step===grant.step){
         grant.blocked=true
         if(current)publish(undefined)
       }

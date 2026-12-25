@@ -142,6 +142,24 @@ test('a study by horizon has one analyst, claims that name their horizon and a v
   assert.deepEqual(read.reports.kind === 'published' && 'proposal' in read.reports && read.reports.proposal.views, [short, long])
 })
 
+test('the session under way is a horizon of its own, with its own claims and its own points', async () => {
+  let run = await open({ flow: 'standard', horizons: ['long', 'intraday', 'short'], noStance: true, rounds: 1 })
+  assert.deepEqual(run.horizons, ['intraday', 'short', 'long'])
+  const tagged = (each: number) => ({ kind: 'report', text: 'Report.', claims: ['intraday', 'short', 'long'].flatMap(horizon =>
+    Array.from({ length: each }, () => ({ text: 'Observed.', evidenceIds: ['e1'], horizon }))) })
+  // Five claims a horizon is what a seat is asked for at most, and a sixth is let through.
+  assert.throws(() => acceptProduct(run, nextAssignments(run)[0], tagged(7)), /Invalid claims/)
+  run = acceptProduct(run, nextAssignments(run)[0], tagged(6))
+  run = hand(run, () => tagged(5))
+  const views = [{ horizon: 'intraday', basis: ['Above the open.'], risks: ['Breadth is weak.'] }, { horizon: 'short', basis: ['Flow in.'], risks: [] }, { horizon: 'long', basis: [], risks: ['Dear.'] }]
+  const proposal = { ref: { runId: run.runId, evidenceVersion: run.evidenceVersion, revision: 1 }, symbol: run.symbol, evidenceIds: ['e1'], summary: 'Summary.' }
+  // A view that folds the session into the short term is refused.
+  assert.throws(() => acceptProduct(run, nextAssignments(run)[0], { kind: 'proposal', proposal: { ...proposal, views: views.slice(1) } }), /one entry for each horizon/)
+  run = acceptProduct(run, nextAssignments(run)[0], { kind: 'proposal', proposal: { ...proposal, views: [...views].reverse() } })
+  const stated = run.receipts.at(-1)!.product
+  assert.deepEqual(stated.kind === 'proposal' && stated.proposal.views, views)
+})
+
 test('with one horizon a claim is of that horizon, and a quick study by horizon is the director alone', async () => {
   let run = await open({ flow: 'standard', horizons: ['long'], noStance: true })
   assert.deepEqual(run.horizons, ['long'])

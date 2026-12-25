@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/images/icon.svg" alt="The TradingAgents icon: a bull's head facing right" width="96">
+  <img src="docs/images/icon.svg" alt="The TradingAgents-AShare icon: a bull's head facing right" width="96">
 </p>
 
-<h1 align="center">TradingAgents for DeepSeek Harness</h1>
+<h1 align="center">TradingAgents-AShare for DeepSeek Harness</h1>
 
 <p align="center"><a href="README.md">简体中文</a> | <b>English</b></p>
 
@@ -30,7 +30,7 @@ Or quit the app and use a terminal (`--profile web` for DSH Web):
 dsh plugin --profile desktop add tradingagents-dsh
 ```
 
-Then open **TradingAgents** in the sidebar and type “分析一下宁德时代”. There is nothing to configure. To update, remove the plugin and add it again; your studies stay.
+Then open **TradingAgents-AShare** in the sidebar and type “分析一下宁德时代”. There is nothing to configure. To update, remove the plugin and add it again; your studies stay.
 
 ## What it does
 
@@ -38,6 +38,7 @@ Then open **TradingAgents** in the sidebar and type “分析一下宁德时代�
 - **Sources you can open:** every point links to its evidence, and figures that do not match it are marked.
 - **自选股 (watchlist):** the results, announcements and news since each stock's last study.
 - **板块 (boards):** the day's boards ranked by price moves and money flow, with their members.
+- **盘中 (the session):** once the data service offers it, indices, the watchlist and the boards show timed quotes. A study made during trading freezes the quote it saw and gives the session a section of its own; one made after the close is a separate study, and both stay.
 - **今日资讯 (briefing):** market news four times a day, facts only.
 
 <table align="center">
@@ -56,12 +57,12 @@ Then open **TradingAgents** in the sidebar and type “分析一下宁德时代�
 An analyst reads the evidence, a bull and a bear researcher write at the same time, a research director sums up, and a reviewer checks it. It runs on the model you set in DSH, five calls a study by default.
 
 <p align="center">
-  <img src="docs/images/how-it-works.png" alt="The panel sends a question to the plugin, which fetches evidence from TradingAgents Cloud, runs the study team on your model, and writes the checked result to the research receipt." width="860">
+  <img src="docs/images/how-it-works.png" alt="The panel sends a question to the plugin, which fetches evidence from TradingAgents-AShare Cloud, runs the study team on your model, and writes the checked result to the research receipt." width="860">
 </p>
 
 ## Data and privacy
 
-- **TradingAgents Cloud** supplies the market data, with a free daily quota and no sign-in. Paid plans are not on sale yet.
+- **TradingAgents-AShare Cloud** supplies the market data, with a free daily quota and no sign-in. Paid plans are not on sale yet.
 - Studies and reports stay on your computer. Your questions go only to the model you set. The data service receives the stock code, the dates and a random device id, plus your email and plan key if you sign in.
 
 ## More

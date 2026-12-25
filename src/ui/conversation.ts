@@ -1,4 +1,4 @@
-import type {ReplyStreamEnd, ReplyUpdate} from './reply-stream.ts'
+import type {ReplyPhase, ReplyStreamEnd, ReplyUpdate} from './reply-stream.ts'
 import type {SeatLive} from './seat-stream.ts'
 
 /** The DSH conversation, not the browser, decides whether a message starts research. */
@@ -11,6 +11,7 @@ export type ConversationTurn = Message & Readonly<{
   status:TurnStatus
   reply?:string
   runId?:string
+  resumeVersion?:number
   position?:number
   symbol?:string
   asOf?:string
@@ -30,6 +31,7 @@ export type Turn = ConversationTurn|LocalTurn
 export interface ConversationPort {
   conversation(signal?:AbortSignal):Promise<readonly ConversationTurn[]>
   send(message:Message):Promise<ConversationTurn>
+  resume?(requestId:string,version:number):Promise<ConversationTurn>
   /** Give up on a study whose start can't be confirmed. It is never retried. */
   abandon?(requestId:string):Promise<ConversationTurn>
   replies?(emit:(event:ReplyUpdate)=>void,signal:AbortSignal):Promise<ReplyStreamEnd>
@@ -42,13 +44,14 @@ export function localTurn(turn:Turn):turn is LocalTurn {
 const string=(value:unknown):value is string=>typeof value==='string'&&value.trim().length>0
 export function parseTurn(value:unknown):ConversationTurn {
   if(!value||typeof value!=='object')throw Error('消息格式不正确')
-  const {requestId,text,status,reply,runId,position,symbol,asOf,code,createdAt}=value as Record<string,unknown>
+  const {requestId,text,status,reply,runId,resumeVersion,position,symbol,asOf,code,createdAt}=value as Record<string,unknown>
   if(!string(requestId)||requestId.length>250||!string(text)||!statuses.some(s=>s===status)||
      (runId!=null&&(!string(runId)||runId.length>250))||
      (status==='answered'&&!string(reply)))throw Error('消息或回复不完整')
   return {
     requestId,text,status:status as TurnStatus,reply:string(reply)?reply:undefined,
     runId:string(runId)?runId:undefined,code:string(code)?code:undefined,
+    ...(status==='failed'&&string(runId)&&typeof resumeVersion==='number'&&Number.isSafeInteger(resumeVersion)&&resumeVersion>0&&{resumeVersion}),
     position:typeof position==='number'&&Number.isSafeInteger(position)&&position>0?position:undefined,
     symbol:string(symbol)&&/^\d{6}\.(SH|SZ|BJ)$/.test(symbol)?symbol:undefined,
     asOf:string(asOf)&&/^\d{4}-\d\d-\d\d$/.test(asOf)?asOf:undefined,
@@ -99,21 +102,21 @@ export function abandonable(turn:Turn):boolean {
   return !localTurn(turn)&&turn.status==='reconciliation_needed'&&!!turn.symbol&&
     !turn.requestId.startsWith('legacy:')&&!unreadableStudy(turn)
 }
-export function turnLabel(turn:Turn):string {
+export function turnLabel(turn:Turn,phase?:ReplyPhase):string {
   if(!localTurn(turn)&&unreadableStudy(turn))return turn.status==='reconciliation_needed'?
     unreadableStudyMessage+'研究状态待确认，不会重复发起。':unreadableStudyMessage
   switch(turn.status){
     case 'sending':return '正在发送…'
     case 'unknown':return '还没确认送达，正在核对。不会重复发送。'
     case 'refused':return turn.error||'消息未送达，请稍后重试。'
-    case 'thinking':return '收到，正在思考…'
+    case 'thinking':return phase==='reading'?'正在读研究报告…':phase==='writing'?'正在写回答…':'收到，正在思考…'
     case 'answered':return ''
     case 'queued':return turn.position?'已排队 · 第 '+turn.position+' 位':'已排队，等待开始研究。'
     case 'starting':return '正在准备研究…'
     case 'running':return '研究进行中'
     case 'completed':return '本轮研究已结束。'
     case 'reconciliation_needed':return '正在确认进度，不会重复发起研究。'+(abandonable(turn)?'如果不再需要，可以放弃这次研究。':'')
-    case 'failed':return turn.reply?'':turn.code==='CONVERSATION_ENDED_NO_CONFIRMED_REPLY'?'这条消息已结束，没有可确认的回复。':turn.code==='NATIVE_RESEARCH_ENDED_WITHOUT_REPORT'?
+    case 'failed':return turn.reply?'':turn.resumeVersion?'这一步的结果未通过校验。已保留原始资料和已完成的研究。':turn.code==='CONVERSATION_ENDED_NO_CONFIRMED_REPLY'?'这条消息已结束，没有可确认的回复。':turn.code==='NATIVE_RESEARCH_ENDED_WITHOUT_REPORT'?
       '研究已结束，但没有发布完整报告。':turn.code==='AUTHORIZED_MODEL_UNAVAILABLE'?
       '请先在 DSH 中确认可用的模型，再发这条消息。':turn.code==='ABANDONED_BY_OWNER'?'已放弃这次研究，不会再发起。':
       turn.code==='NATIVE_START_FAILED'||turn.code==='START_NOT_ADMITTED'?'研究没能启动，可以重新提问。':turn.runId?'研究未完成。':'这条消息未能处理，请稍后再试。'
