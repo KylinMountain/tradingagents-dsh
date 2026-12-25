@@ -196,7 +196,7 @@
       "id": "upstream",
       "type": "external",
       "label": "数据上游",
-      "sublabel": "Tushare · 财联社/东财/新浪",
+      "sublabel": "行情 · 财报 · 公告 · 新闻",
       "pos": [
         610,
         370
@@ -358,7 +358,7 @@
       "dot": "emerald",
       "title": "TradingAgents Cloud",
       "items": [
-        "Tushare 数据缓存 + 按股票按天计额度",
+        "数据缓存 + 按股票按天计额度",
         "新闻：公开快讯 → 按天摘要，不返回来源",
         "邮箱验证码登录，支付宝购买套餐"
       ]

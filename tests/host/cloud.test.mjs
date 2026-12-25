@@ -44,7 +44,7 @@ test('the cloud address is the live service unless set, and must be HTTPS (or a 
   assert.equal(dailyBar({trade_date:'2026-03-09',open:1,high:1,low:1,close:1,vol:1}),null)
 })
 
-test('Tushare-shaped daily bars, a stable device id, and the key only when given',async t=>{
+test('daily bars, a stable device id, and the key only when given',async t=>{
   const fields=['ts_code','trade_date','open','high','low','close','vol','amount']
   const f=await fakeCloud(t,()=>[200,table(fields,[['600000.SH','20260306',10,11,9,10.2,100,1],['600000.SH','20260305',9,10,8.5,9.5,200,1]])])
   const client=cloudClient({url:f.url,directory:f.dir})
@@ -109,7 +109,7 @@ test('a refused key or spent quota is reported and the cloud rests; nothing swit
       ['context','unavailable',cloudSource],['fundamentals','unavailable',cloudSource],['announcements','unavailable',cloudSource],['news','unavailable',cloudSource]])
 })
 
-test('valuation and money flow follow Tushare daily_basic and moneyflow; an endpoint not offered yet is a gap, not an outage',async t=>{
+test('valuation and money flow read daily_basic and moneyflow; an endpoint not offered yet is a gap, not an outage',async t=>{
   let offered=true
   const f=await fakeCloud(t,url=>{
     if(!offered&&['/v1/daily_basic','/v1/moneyflow'].includes(url.pathname))return [404,{code:'NOT_FOUND'}]
@@ -376,7 +376,7 @@ test('the market row carries turnover and the price-limit counts, and the main i
   assert.deepEqual((await slow.context({symbol:'600000.SH',asOf:'2026-12-21'})).rows[0],bare)
 })
 
-test('cloud evidence follows Tushare fields and never looks past the research date',async t=>{
+test('cloud evidence never looks past the research date',async t=>{
   const f=await fakeCloud(t,url=>{
     switch(url.pathname){
       case '/v1/fina_indicator':return [200,table(['ts_code','ann_date','end_date','total_revenue','n_income_attr_p','or_yoy','netprofit_yoy','eps','roe_waa','grossprofit_margin','bps','ocfps'],

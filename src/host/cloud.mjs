@@ -3,8 +3,7 @@ import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { dayOf, validBaoSymbol, validDay } from './market-days.mjs'
 
-// TradingAgents cloud data service. Its contract (kept with the service) mirrors
-// Tushare's field names so the service can cache Tushare and answer as is.
+// TradingAgents cloud data service. Its contract is kept with the service.
 // Without signing in the service grants a small free quota per device. A
 // paid plan belongs to an email account. Signing in with an emailed code
 // gets this device a key of that account; signing in again on a new
@@ -34,7 +33,7 @@ const num=value=>typeof value==='number'&&Number.isFinite(value)?value:undefined
 const plain=value=>typeof value==='string'?value.replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim():''
 const shortHash=value=>createHash('sha256').update(String(value)).digest('hex').slice(0,24)
 
-/** Tushare-style {fields,items} rows as objects; anything else is refused. */
+/** {fields,items} rows as objects; anything else is refused. */
 export function tableRows(body) {
   if(typeof body?.code==='number'&&body.code!==0)throw Object.assign(Error('Cloud refused'),{code:'CLOUD_UNAVAILABLE'})
   const data=body?.data
@@ -42,7 +41,7 @@ export function tableRows(body) {
     throw Object.assign(Error('Unexpected cloud reply'),{code:'CLOUD_UNAVAILABLE'})
   return data.items.filter(Array.isArray).map(item=>Object.fromEntries(data.fields.map((f,i)=>[f,item[i]])))
 }
-/** A Tushare daily row as a bar: vol is in lots of 100 shares. */
+/** A daily row as a bar: vol is in lots of 100 shares. */
 export function dailyBar(row) {
   const date=dashed(row?.trade_date)
   const bar={date,open:num(row?.open),high:num(row?.high),low:num(row?.low),close:num(row?.close),
@@ -412,7 +411,7 @@ export function cloudEvidence(client) {
         return validDay(date)&&title&&date<=asOf?[{id:shortHash(r.datetime+title),date,title,source:plain(r.src)||undefined,text:plain(r.content)}]:[]
       }).sort((a,b)=>b.date.localeCompare(a.date)))
     },
-    /** Tushare daily_basic: valuation and turnover per trading day. */
+    /** daily_basic: valuation and turnover per trading day. */
     async valuation({symbol,asOf,days=90},signal) {
       const begin=dayOf(Date.parse(asOf)-days*86_400_000)
       const rows=await client.get('/v1/daily_basic',{ts_code:symbol,start_date:compact(begin),end_date:compact(asOf)},signal,{optional:true})
@@ -444,7 +443,7 @@ export function cloudEvidence(client) {
       return bars.flatMap((bar,i)=>i&&bar.date>=start&&bar.date<=end&&Math.abs(bar.preClose-bars[i-1].close)>0.005
         ?[{date:bar.date,preClose:bar.preClose}]:[])
     },
-    /** Tushare moneyflow: buys and sells by order size per trading day, amounts in 万元. */
+    /** moneyflow: buys and sells by order size per trading day, amounts in 万元. */
     async moneyflow({symbol,asOf,days=45},signal) {
       const begin=dayOf(Date.parse(asOf)-days*86_400_000)
       const rows=await client.get('/v1/moneyflow',{ts_code:symbol,start_date:compact(begin),end_date:compact(asOf)},signal,{optional:true})
