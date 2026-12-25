@@ -11,14 +11,14 @@ import type {Horizon,TerminalChart,TerminalEvidence,TerminalProduct,TerminalRun}
  * because its evidence is, a reading because a seat wrote it.
  */
 
-export type CardKind='chart'|'val'|'flow'|'index'|'board'|'fin'|'news'
+export type CardKind='chart'|'val'|'flow'|'chip'|'index'|'board'|'fin'|'news'
 export const cardNames:Readonly<Record<CardKind,Readonly<{code:string;name:string;family:Family}>>>={
-  chart:{code:'GP',name:'日 K 线',family:'market'},val:{code:'VAL',name:'估值',family:'val'},flow:{code:'MF',name:'资金流向',family:'flow'},
+  chart:{code:'GP',name:'日 K 线',family:'market'},val:{code:'VAL',name:'估值',family:'val'},flow:{code:'MF',name:'资金流向',family:'flow'},chip:{code:'CYQ',name:'筹码分布',family:'market'},
   index:{code:'MKT',name:'大盘与指数',family:'brd'},board:{code:'BRD',name:'所属板块与概念',family:'brd'},fin:{code:'FA',name:'财报',family:'fin'},news:{code:'NEWS',name:'新闻与公告',family:'news'}}
 const byFamily:Readonly<Record<Family,CardKind>>={market:'chart',val:'val',flow:'flow',fin:'fin',news:'news',brd:'index'}
 export function cardOf(id:string):CardKind|undefined{
   const family=familyOf(id)
-  return id.startsWith('brd-')?'board':family&&byFamily[family]
+  return id.startsWith('brd-')?'board':id.startsWith('chip-')?'chip':family&&byFamily[family]
 }
 type Pinned=Pick<TerminalRun,'evidence'|'chart'>
 export const cardItems=(run:Pick<TerminalRun,'evidence'>,kind:CardKind)=>(run.evidence??[]).filter(item=>cardOf(item.id)===kind)

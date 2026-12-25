@@ -14,7 +14,7 @@ export type Family='flow'|'market'|'fin'|'val'|'news'|'brd'
 export const families:readonly Readonly<{id:Family;code:string;name:string}>[]=[
   {id:'flow',code:'MF',name:'资金'},{id:'market',code:'GP',name:'日线'},{id:'fin',code:'FA',name:'财报'},
   {id:'val',code:'VAL',name:'估值'},{id:'news',code:'NEWS',name:'新闻公告'},{id:'brd',code:'MKT',name:'大盘板块'}]
-const prefixes:readonly (readonly [string,Family])[]=[['flow-','flow'],['spot-','market'],['market-','market'],['bars-','market'],['fin-','fin'],['val-','val'],
+const prefixes:readonly (readonly [string,Family])[]=[['flow-','flow'],['spot-','market'],['market-','market'],['bars-','market'],['chip-','market'],['fin-','fin'],['val-','val'],
   ['news-','news'],['notice-','news'],['mkt-','brd'],['brd-','brd']]
 export const familyOf=(id:string):Family|undefined=>prefixes.find(([prefix])=>id.startsWith(prefix))?.[1]
 const inOrder=(wanted:ReadonlySet<Family>)=>families.map(f=>f.id).filter(id=>wanted.has(id))
@@ -23,7 +23,7 @@ export const presentFamilies=(run:Pick<TerminalRun,'evidence'>)=>inOrder(new Set
 
 // The items each analyst is handed, as the Host's evidenceFor routes them. A test holds the two together.
 const routes:Readonly<Record<string,RegExp>>={
-  market_analyst:/^(market|val|mkt|brd)-/,volume_price_analyst:/^(market|flow|mkt)-/,smart_money_analyst:/^(flow|market|mkt|brd)-/,
+  market_analyst:/^(market|val|chip|mkt|brd)-/,volume_price_analyst:/^(market|flow|chip|mkt)-/,smart_money_analyst:/^(flow|chip|market|mkt|brd)-/,
   fundamentals_analyst:/^(fin|val|notice|brd)-/,news_analyst:/^(news|notice)-/,social_media_analyst:/^(news|notice)-/,
   macro_analyst:/^(mkt|brd|news|market|fin|val)-/}
 /** The kinds a seat has before it: an analyst its own, any other seat all the study has. */
@@ -59,7 +59,7 @@ export function answerPieces(text:string,evidence:readonly TerminalEvidence[]):P
 }
 export const citedFamilies=(pieces:readonly Piece[])=>inOrder(new Set(pieces.flatMap(piece=>(piece.evidenceIds??[]).flatMap(id=>familyOf(id)??[]))))
 
-const categories:Readonly<Record<string,Family>>={market:'market',valuation:'val',moneyflow:'flow',context:'brd',fundamentals:'fin',announcements:'news',news:'news'}
+const categories:Readonly<Record<string,Family>>={market:'market',valuation:'val',moneyflow:'flow',chips:'market',context:'brd',fundamentals:'fin',announcements:'news',news:'news'}
 /** While a study runs: the kind that came in last during gathering, then what the seats at work have before them. */
 export function workingFamilies(run:TerminalRun,flow:TeamFlow):readonly Family[]{
   const live=flow.columns.flatMap(column=>column.nodes).filter(node=>node.state==='live')
@@ -127,7 +127,7 @@ export function priceTicks(low:number,high:number,count=4):number[]{
 export type Move=Readonly<{name:string;pct:string;value:number}>
 /** The moves the daily item states. They allow for ex-rights days, which the bars alone do not. */
 export function dayMoves(run:Pick<TerminalRun,'evidence'>):Move[]{
-  const text=itemsOf(run,'market')[0]?.summary??''
+  const text=run.evidence?.find(item=>item.id.startsWith('market-'))?.summary??''
   return [...text.matchAll(/(近 \d+ 日) ([+-]\d+(?:\.\d+)?)%/g)].map(([,name,pct])=>({name,pct:pct+'%',value:Number(pct)}))
 }
 
@@ -181,6 +181,34 @@ export function results(run:Pick<TerminalRun,'evidence'>):Result[]{
     const revenue=growth(facts,'营业总收入'), profit=growth(facts,'归母净利润')
     return read&&(revenue!==undefined||profit!==undefined)?[{id:item.id,name:read[1]+' '+read[2],revenue,profit}]:[]
   }).slice(-4)
+}
+
+export type ChipBand=Readonly<{low?:number;high?:number;pct:number}>
+export type Chips=Readonly<{close?:number;avgCost?:number;profit?:number;bands:readonly ChipBand[];facts:readonly Readonly<{name:string;value:string}>[]}>
+const price=String.raw`(\d+(?:\.\d+)?)`
+/** The chip item's readings and its picture by price, the lowest band first. Null when it is worded another way. */
+export function chips(item:TerminalEvidence|undefined):Chips|null{
+  if(!item)return null
+  const text=item.summary, read=(pattern:string)=>new RegExp(pattern).exec(text)
+  const head=read('收盘 '+price+'，平均成本 '+price), profit=read('获利盘 '+price+'%'), peak=read('筹码最密集的价位约 '+price)
+  const span=(share:number)=>read(share+'% 的筹码成本在 '+price+' 到 '+price+' 之间，集中度 '+price+'%')
+  const bands=(/各价位的筹码占比由低到高为 ([^；。]+)/.exec(text)?.[1]??'').split('、').flatMap((part):ChipBand[]=>{
+    const band=new RegExp('^(?:'+price+' 以下|'+price+' 至 '+price+'|'+price+' 以上) '+price+'%$').exec(part.trim())
+    if(!band)return []
+    const [,under,low,high,over,pct]=band
+    return [{...(low??over?{low:Number(low??over)}:{}),...(high??under?{high:Number(high??under)}:{}),pct:Number(pct)}]
+  })
+  const facts=[
+    profit&&{name:'获利盘',value:profit[1]+'%'},
+    head&&{name:'平均成本',value:head[2]},
+    peak&&{name:'最密集价位',value:peak[1]},
+    ...[90,70].flatMap(share=>{
+      const found=span(share)
+      return found?[{name:share+'% 成本区间',value:found[1]+' – '+found[2]},{name:share+'% 集中度',value:found[3]+'%'}]:[]
+    }),
+  ].filter(fact=>!!fact)
+  if(!facts.length&&!bands.length)return null
+  return {...(head?{close:Number(head[1]),avgCost:Number(head[2])}:{}),...(profit?{profit:Number(profit[1])}:{}),bands,facts}
 }
 
 /** The share of stocks that rose on the study's day. */

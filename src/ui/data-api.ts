@@ -11,7 +11,9 @@ export type CloudAccount={plan?:string;planName?:string;limit?:number;remaining?
 export type CloudOffer={free:{daily:number;computers:number};plan:{name:string;cents:number;listCents:number;days:number;daily:number;computers:number}}
 export type CloudState={enabled:boolean;keyed:boolean;ownKey?:boolean;email?:string;state:'unused'|'ok'|'error'|'off';code?:string;at?:string;resetAt?:string;limit?:number;remaining?:number;
   account?:CloudAccount;offer?:CloudOffer;purchasable?:boolean;upgradeUrl?:string}
-export type DataView={configured:boolean;analysts:AnalystChoice;cloud:CloudState}
+/** Where a licence found in the environment stands with the service; absent when the installation has none. */
+export type LicenseState={state:'granted'|'refused'|'unverified'|'unchecked';code?:string;expiresAt?:string}
+export type DataView={configured:boolean;analysts:AnalystChoice;cloud:CloudState;license?:LicenseState}
 export type DataAction={action:'horizons';selected:readonly OwnerHorizon[]}|{action:'debate';rounds:1|2}|{action:'mode';mode:ResearchMode}|{action:'login_code';email:string}|{action:'login';email:string;code:string}|{action:'logout'}|{action:'cloud_key';key:string}
 const messages:Record<string,string>={EVIDENCE_UNAVAILABLE:'这只股票这一天的资料没取到。',DATA_NOT_CONFIGURED:'DSH 还没有设置数据保存位置，请联系部署的人。',INVALID_INPUT:'提交内容无效。',FORBIDDEN:'当前会话无权打开设置。',DATA_UNAVAILABLE:'暂时无法读取 DSH 的数据目录。',OWNER_REQUIRED:'当前会话无权打开设置。',UNAUTHORIZED:'当前会话无权打开设置。',INVALID_MODE:'请选择快速、标准或完整。',CLOUD_PLAN_REQUIRED:'这项功能需要升级套餐。',CLOUD_QUOTA_EXHAUSTED:'今天的数据额度用完了。',CLOUD_AUTH_FAILED:'登录已失效，请重新登录。',CLOUD_UNAVAILABLE:'云端数据服务暂时连不上，请稍后再试。',CLOUD_NOT_CONFIGURED:'云端数据服务还没开通。',CLOUD_EMAIL_INVALID:'邮箱格式不对，请检查一下。',CLOUD_CODE_INVALID:'验证码不对或已过期，请检查邮件里的 6 位数字，或重新获取。',CLOUD_CODE_LOCKED:'验证码输错太多次了，请重新获取。',CLOUD_CODE_TOO_SOON:'刚发过验证码，请 1 分钟后再试。',CLOUD_CODE_LIMIT:'今天获取验证码的次数用完了，明天再试。',CLOUD_MAIL_FAILED:'验证码邮件没发出去，请稍后再试。',CLOUD_RATE_LIMITED:'操作太频繁了，请过一会儿再试。',CLOUD_NO_PLAN:'这个邮箱现在没有可用的套餐：还没有买过，或者已经到期。',CLOUD_DEVICE_LIMIT:'这个账户登录的电脑已经满了。可以在购买页的账户里移除一台，或用邮箱登录（会自动腾出最久没用的那台）。',CLOUD_KEY_INVALID:'key 格式不对，请检查是否完整复制。'}
 export class DataRefusal extends Error {readonly code:string
@@ -129,7 +131,28 @@ const count=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0?v:un
 export function parseDataView(raw:unknown):DataView {
   const v=obj(raw)
   if(!v||v.ok!==true||typeof v.configured!=='boolean')throw new Error('DSH 返回了无法核实的数据状态。')
-  return {configured:v.configured,analysts:parseAnalysts(v.analysts),cloud:parseCloud(v.cloud)}
+  const license=parseLicense(v.license)
+  return {configured:v.configured,analysts:parseAnalysts(v.analysts),cloud:parseCloud(v.cloud),...(license?{license}:{})}
+}
+function parseLicense(raw:unknown):LicenseState|undefined{
+  const l=obj(raw), state=l?.state
+  if(state!=='granted'&&state!=='refused'&&state!=='unverified'&&state!=='unchecked')return undefined
+  const end=typeof l?.expiresAt==='string'&&Number.isFinite(Date.parse(l.expiresAt))?l.expiresAt:undefined
+  return {state,...(typeof l?.code==='string'&&/^[A-Z_]{1,40}$/.test(l.code)?{code:l.code}:{}),...(end?{expiresAt:end}:{})}
+}
+const licenseRefusals:Record<string,string>={
+  LICENSE_IN_USE:'这个 license 已经在另一台设备上使用。请签发方释放后，再在这台设备上使用。',
+  LICENSE_EXPIRED:'license 已过期，研究不再给出方向性结论。',
+  LICENSE_INVALID:'license 无效或已被吊销。',
+  LICENSE_NOT_OFFERED:'当前的数据服务还不支持 license。',
+}
+/** What the settings page says of the licence: what it turned on, or why it did not. */
+export function licenseText(license:LicenseState):{ok:boolean;text:string}{
+  // The end is the day in Beijing; one too far off to write as a date is as good as none.
+  const end=license.expiresAt?Date.parse(license.expiresAt)+28800000:NaN, day=end<Date.UTC(9999,11,31)?new Date(end).toISOString().slice(0,10):''
+  if(license.state==='granted')return {ok:true,text:'已生效：研究会给出偏多、中性或偏空的方向性结论'+(day?'，有效期至 '+day:'')+'。'}
+  if(license.state==='refused')return {ok:false,text:Object.hasOwn(licenseRefusals,license.code??'')?licenseRefusals[license.code as string]:'数据服务没有接受这个 license。'}
+  return {ok:false,text:'暂时无法向数据服务核实 license，稍后会再试；核实前研究不给出方向性结论。'}
 }
 export type Brief={slot:string;kind:string;title:string;content:string}
 const briefSlot=/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/

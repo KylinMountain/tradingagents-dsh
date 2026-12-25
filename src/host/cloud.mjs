@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
+import { chipDistribution } from './chips.mjs'
 import { dayOf, validBaoSymbol, validDay } from './market-days.mjs'
 
 // TradingAgents-AShare Cloud data service. Its contract is kept with the service.
@@ -214,6 +215,40 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
       if(result.noData)return []
       try{return tableRows(result.body)}catch{throw quiet?Object.assign(Error('CLOUD_UNAVAILABLE'),{code:'CLOUD_UNAVAILABLE'}):failed('CLOUD_UNAVAILABLE')}
     },
+    /**
+     * Present a licence (protocol 7.6): {granted:true,expiresAt?} or
+     * {granted:false,code}. It says nothing about the data service, so it
+     * neither reads nor changes its status; it throws only when the service
+     * could not be asked.
+     */
+    async license(secret,signal) {
+      const unavailable=()=>Object.assign(Error('CLOUD_UNAVAILABLE'),{code:'CLOUD_UNAVAILABLE'})
+      if(!url)throw unavailable()
+      // The key goes along when there is one, so a signed-in installation is not counted among the new free devices of its
+      // network; a key the service no longer takes says nothing of the licence, so the licence is then presented without it.
+      // The licence goes to the service and nowhere it points: a redirect is not followed.
+      const present=async auth=>fetch(url+'/v1/license',{method:'POST',redirect:'error',
+        headers:{Accept:'application/json','Content-Type':'application/json',...await deviceHeaders(),...(auth?{Authorization:'Bearer '+auth}:{})},
+        body:JSON.stringify({license:secret}),signal:AbortSignal.any([signal??new AbortController().signal,AbortSignal.timeout(timeoutMs)])})
+      let response
+      try{
+        const auth=await currentKey()
+        response=await present(auth)
+        if(auth&&response.status===401)response=await present()
+      }catch{throw unavailable()}
+      const body=await response.json().catch(()=>null)
+      if(response.ok&&body?.code===0){
+        // Only an answer that says so grants, and only null or nothing is "no end": an end that cannot be read is not one to trust.
+        const end=body.data?.expires_at, dated=typeof end==='string'&&Number.isFinite(Date.parse(end))
+        if(body.data?.stance!==true||!(end==null||dated))return {granted:false,code:'LICENSE_NOT_GRANTED'}
+        return {granted:true,...(dated?{expiresAt:end}:{})}
+      }
+      // Any refusal the service names is one, a code from after this version included.
+      if(typeof body?.code==='string'&&/^LICENSE_[A-Z_]{1,32}$/.test(body.code))return {granted:false,code:body.code}
+      // A service from before licences has no such path: the licence is not granted, and asking again will not change that soon.
+      if(response.status===404)return {granted:false,code:'LICENSE_NOT_OFFERED'}
+      throw unavailable()
+    },
     /** Current plan and what is left today, for the owner. */
     async refreshAccount(signal) {
       const result=await call('GET','/v1/account',{signal,rest:false})
@@ -373,6 +408,41 @@ export function marketDayRow(rows,asOf){
   return {date,sessions:num(first.sessions),market:marketFigures(first)}
 }
 
+/**
+ * The market session by session (protocol 6.13), the oldest first: counts of
+ * what closed up, down and unchanged, the median change in percent, the
+ * turnover in 亿元 and the closes at the limit prices. A row that is not a
+ * session on or before the date, or not later than the one before it, is
+ * dropped; a figure the service did not send is left out.
+ */
+export function marketSeriesRows(rows,asOf){
+  let last=''
+  return (Array.isArray(rows)?rows:[]).flatMap(r=>{
+    const date=dashed(r?.trade_date), m=key=>num(r[key])
+    if(!date||date>asOf||date<=last||![m('mkt_advances'),m('mkt_declines'),m('mkt_flat')].every(v=>Number.isSafeInteger(v)&&v>=0))return []
+    last=date
+    return [known({date,advances:m('mkt_advances'),declines:m('mkt_declines'),flat:m('mkt_flat'),medianPct:m('mkt_median_pct_chg'),
+      amount:m('mkt_amount'),limitUp:m('mkt_limit_up'),limitDown:m('mkt_limit_down'),limitBroken:m('mkt_limit_broken')})]
+  }).slice(-maxSessions)
+}
+
+/**
+ * The named indices' closes (protocol 6.14), each index's sessions the oldest
+ * first, the indices in the service's order.
+ */
+export function indexSeriesRows(rows,asOf){
+  const byName=new Map()
+  for(const r of Array.isArray(rows)?rows:[]){
+    const date=dashed(r?.trade_date), name=plain(r?.name).slice(0,20), close=num(r?.close)
+    if(!date||date>asOf||!name||!(close>0))continue
+    const closes=byName.get(name)??[]
+    if(!byName.has(name)){if(byName.size>=maxIndices)continue;byName.set(name,closes)}
+    if(!closes.length||date>closes.at(-1).date)closes.push({date,close})
+  }
+  return [...byName].map(([name,closes])=>({name,closes:closes.slice(-maxSessions)})).filter(index=>index.closes.length>1)
+}
+
+const maxSessions=120
 const maxIndices=10
 /**
  * The main indices (上证指数, 沪深300, …), each at its newest session on or
@@ -484,6 +554,28 @@ export function cloudEvidence(client) {
         const net=size=>{const b=num(r['buy_'+size+'_amount']),s=num(r['sell_'+size+'_amount']);return b!==undefined&&s!==undefined?b-s:undefined}
         return [{date,small:net('sm'),medium:net('md'),large:net('lg'),extraLarge:net('elg'),net:num(r.net_mf_amount)}]
       }).sort((a,b)=>b.date.localeCompare(a.date)))
+    },
+    /**
+     * Where the float was last bought (筹码分布) at the last session on or
+     * before the research date: one row, worked out here from about three
+     * years of the stock's own sessions and their turnover. The same stock
+     * and day as the rest of a study, so it spends no further unit. No row
+     * when too few sessions state their turnover.
+     */
+    async chips({symbol,asOf,days=1100},signal) {
+      const range={ts_code:symbol,start_date:compact(dayOf(Date.parse(asOf)-days*86_400_000)),end_date:compact(asOf)}
+      const bars=await client.get('/v1/daily',range,signal)
+      const basics=await client.get('/v1/daily_basic',range,signal,{optional:true})
+      const turnover=new Map(basics.flatMap(r=>{
+        const date=dashed(r.trade_date)
+        return date&&r.ts_code===symbol?[[date,num(r.turnover_rate)]]:[]
+      }))
+      const row=chipDistribution(bars.flatMap(r=>{
+        const date=dashed(r.trade_date)
+        if(!date||date>asOf||r.ts_code!==symbol)return []
+        return [{date,high:num(r.high),low:num(r.low),close:num(r.close),preClose:num(r.pre_close),turnover:turnover.get(date)}]
+      }))
+      return tag(row?[row]:[])
     },
     /**
      * The market, the boards the stock is in and the stock inside each, at the

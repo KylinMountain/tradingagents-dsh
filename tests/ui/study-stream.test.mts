@@ -29,6 +29,9 @@ test('cards follow the evidence in the order it came, the bars first; a gap is n
   assert.deepEqual(cardsOf({}),[])
   assert.equal(cardOf('notice-1'),'news')
   assert.equal(cardOf('memo-1'),undefined)
+  // The chips are worked out from the bars, and are a card of their own beside them.
+  assert.equal(cardOf('chip-1'),'chip')
+  assert.deepEqual(cardsOf({evidence:[item('market-1'),item('chip-1'),item('val-1')],chart}),['chart','chip','val'])
 })
 
 test('where the analyst reads on demand, a card comes when it reads that kind',()=>{

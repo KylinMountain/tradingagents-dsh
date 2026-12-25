@@ -193,6 +193,7 @@ directory, and pins it to the run like an imported packet:
 | Daily bars | One factual summary of the pinned chart (closes, 5/20/60-day change, moving averages, range, volume) |
 | Market | One line on the whole market at the research session: the share of stocks that rose, the median change, moves of 9.8% or more, turnover, the stocks at their price limit, and the equal-weight index over 5 and 20 sessions and against its 20-session mean; and one line on the main indices |
 | Boards | One item per board the stock is in, up to twenty (and lines naming them all when there are more): the board's members' median change over 5 and 20 sessions beside the market's, how many rose 9.8% or more, its place among the boards, 主力 net over 5 sessions and how much of it is one stock's, median P/E and P/B; then the stock inside the board: its return beside the other members' median, and its place by return, P/E and P/B |
+| Chips | One item (`chip-`) on where the float was last bought, estimated from about three years of the stock's sessions and their turnover: the average cost, the share that cost less than the close, the ranges 90% and 70% of it lies in with their concentration, the price with the most chips, the same two readings 5 and 20 sessions earlier, and the shares by price band |
 | Reported results | Up to four periodic reports disclosed on or before the research date (revenue, net profit and their year-on-year change, EPS, ROE, gross margin) |
 | Announcements | Up to ten titles from the 90 days before the research date |
 | News | Up to eight items from the 30 days before the research date |
@@ -250,6 +251,21 @@ The money flow item states the net of the large and extra-large orders. Each
 size's buys and sells are counted by order amount, so the sizes net to zero
 and the small and medium orders only mirror the main ones; the item says so
 rather than presenting them as a second signal.
+
+The chip item is an estimate and says so. Each session's turnover is the
+share of the float that changed hands; those shares are taken to have been
+bought across that session's range, most near its typical price, and the
+shares held before are taken to have been sold in proportion. Across an
+ex-rights day the earlier costs are scaled the way the exchange restated the
+previous close, so every price is in the terms of the last session. What did
+not change hands in the sessions used is left out, and the item states how
+much of the float they cover: a stock that trades little is covered less. It
+is made from `/v1/daily` and `/v1/daily_basic` for the stock a study already
+pays for, so it spends no further unit; a stock with fewer than 60 sessions
+of turnover gets no item, and the note on what is missing says so. Nor does
+one with a session that lacks its prices or its restated previous close:
+that session could not be told from an ex-rights day, and a guess would move
+every earlier cost.
 
 The price summary and the money flow item each add up a stretch of sessions.
 Beside them a study carries the same sessions one by one, for a question that
@@ -395,6 +411,38 @@ When Cloud offers `/v1/spot`, the panel polls for indices every 10 seconds, watc
 
 A current-day study admitted during trading can freeze a stock quote, index readings and breadth alongside the closed evidence. The study then looks at the session as a horizon of its own (see [Horizons](#horizons)). The live candle is an overlay on unadjusted charts and never enters the moving averages. Later prices never replace research evidence. Historical requests and imported packets do not request spot evidence.
 
+### The market page
+
+**大盘** lays out the market in three sections, each with the sessions before
+the last close as well as the close itself. 指数走势: a tile for each index
+with its close, the day's change, a line of its closes over the last 60
+sessions drawn from the first of them (every tile on one scale), and its
+change over 5, 20 and 60 sessions; under them the same for all stocks
+weighted alike, and a table of each index's distance from its 20 and 60
+session means and from the highest close of 60 sessions. 涨跌家数: how many
+stocks rose, were flat and fell, then columns of the count that rose and
+fell and of the median change for each of the last 20 sessions, and the moves
+of 9.8% or more. 市场情绪: columns of the closes at the up and down limit
+and of the turnover for each session, with the limit-ups that did not hold,
+the runs of limit-up closes and how the day before's limit-ups fared. A
+chart reads out the session under the pointer; the figures behind the charts
+are also a table at the foot of the page.
+
+During a session the page lays the snapshots over the closed figures: the
+indices' prices on their tiles and one more point on their lines, and the
+counts as one more, lighter column marked 盘中 with the time it was taken.
+Turnover so far is shown but not compared with a full day's. Once the day's
+close is synced, usually from 16:00 Beijing time, the snapshots are dropped.
+
+The figures are the service's; the page calls nothing strong or weak. It
+reads `GET /api/tradingagents/data?market=1`, the route of the strip, and the
+strip's snapshots; none of it spends a unit. A service that does not send
+the two series yet leaves the page with the close's figures and the table.
+
+Asked about the whole market, the conversation reads the same figures with
+its `ta_read_market` tool and answers from them alone, naming the session
+they are of. It forecasts nothing.
+
 ### Boards
 
 **板块** opens a paged heatmap. Size represents member count. Colour represents the selected median return or five-session net flow. A board opens its stock heatmap, sized by intraday turnover when available or absolute five-session net flow otherwise. The day column uses fresh quotes when available. Longer windows and flows use completed sessions. Both levels support a list and filtering. Select a member for **研究** and **加自选**.
@@ -421,7 +469,7 @@ evidence:
 | Horizon | Looks ahead | Turns on |
 | --- | --- | --- |
 | 盘中 `intraday` | the session still under way | the snapshot the study froze: the price against the previous close and the day's range, the indices and breadth at the same moment, read against the confirmed trend |
-| 短期 `short` | the coming days to a few weeks | price and volume, money flow, news and announcements as catalysts, the market and the boards the stock moves with |
+| 短期 `short` | the coming days to a few weeks | price and volume, money flow, what the float cost its holders (the estimated chips), news and announcements as catalysts, the market (how many stocks rose, the limit-ups, the turnover, the indices) and the boards the stock moves with |
 | 中长期 `long` | the coming quarters and beyond | reported results and their trend, valuation, the industry and the company's place in it, announcements that change the business |
 
 Under **设置 → 分析维度** the owner ticks whether the next study looks at the
@@ -473,7 +521,7 @@ long-term one, and what does not bear on the question gets in the way.
   newest reported results and the note on what could not be gathered.
 - **The rest is on a shelf**, listed by kind with one line an item: the
   day-by-day prices (`bars`), money flow with its day-by-day table (`flow`),
-  the market and the indices (`mkt`), the boards (`brd`), earlier results
+  the estimated chips (`chip`), the market and the indices (`mkt`), the boards (`brd`), earlier results
   (`fin`), announcements (`notice`) and news (`news`). A line says what an
   item is (a heading, an announcement's title, a headline), not what it says.
 - **The analyst reads what the question turns on** with the `ta_evidence`

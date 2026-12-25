@@ -54,6 +54,7 @@ test('validates exact allowed reply envelopes and UTF-16 budget',()=>{
   // Before the first words only the phase is known; it is never shown as an answer.
   const phase=parseReplyUpdate(JSON.stringify({requestId:id,phase:'reading'}))
   assert.deepEqual(phase,{kind:'preview',reply:{requestId:id,text:'',phase:'reading'}})
+  assert.deepEqual(parseReplyUpdate(JSON.stringify({requestId:id,phase:'market'})),{kind:'preview',reply:{requestId:id,text:'',phase:'market'}})
   assert.equal(parseReplyUpdate(JSON.stringify({requestId:id,phase:'other'})),null)
   assert.equal(liveReplyFor({requestId:id,text:'问',createdAt:'',status:'thinking'} as never,phase!.kind==='preview'?phase!.reply:null),undefined)
   assert.equal(parseReplyUpdate(JSON.stringify({...first,text:'\u0000'.repeat(8000)}))?.kind,'preview')

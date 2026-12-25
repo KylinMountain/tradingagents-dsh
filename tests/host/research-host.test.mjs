@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { EventEmitter } from 'node:events'
 import { createHash } from 'node:crypto'
+import { createLicense, holdLicense } from '../../src/host/license.mjs'
 import { horizonIds, horizonsAsked, ownerHorizonIds, studyHorizons, createDataStore, createResearchService, mountResearchRoute, parseProduct } from '../../src/host/research-host.mjs'
 
 const chart={symbol:'600000.SH',asOf:'2026-01-05',source:'SYNTH only',adjustment:'unadjusted',
@@ -898,7 +899,7 @@ test('a seat with no usable reply is asked once more in a fresh child, then the 
   assert.ok(actions.filter(a=>a==='release').length===2)
 })
 
-async function hostDriven(t,reply,{efforts,mode,rounds,stance,items,evidenceReading}={}){
+async function hostDriven(t,reply,{efforts,mode,rounds,stance,items,evidenceReading,license}={}){
   const domain=await import('../../src/research/run-products.mts')
   const {ctx,config,order}=await fixture(t,{mode,stance,items})
   if(rounds)config.debateRounds=rounds
@@ -938,7 +939,7 @@ async function hostDriven(t,reply,{efforts,mode,rounds,stance,items,evidenceRead
         :{basis:['Thin evidence'],risks:['Unconfirmed']}
       const product=assignment.stage==='trader'?{kind:'proposal',proposal:{
         ref:{runId:assignment.runId,evidenceVersion:assignment.evidenceVersion,revision:assignment.revision},symbol,evidenceIds,
-        ...(stance===false?{}:{stance:'neutral'}),summary:'No conclusion.',...points}}
+        ...(stance===false&&!license?{}:{stance:'neutral'}),summary:'No conclusion.',...points}}
         :['risk_judge','reviewer'].includes(assignment.role)?{kind:'judgment',verdict:'pass',text:'Acceptable.',claims:[{text:'Supported.',evidenceIds}]}
         :{kind:'report',text:'Report from '+assignment.role,claims:[{text:'Observed, about 12.5%.',evidenceIds,...(horizons.length?{horizon:horizons[0]}:{})}]}
       // A seat may read the study's evidence while it works, as its child.
@@ -949,7 +950,9 @@ async function hostDriven(t,reply,{efforts,mode,rounds,stance,items,evidenceRead
       },async dispose(){live.delete(child.id)}}
     },
   }
-  const service=createResearchService(ctx,{...config,driver:'host'},{domain})
+  const row={...config,driver:'host'}
+  if(license)holdLicense(row,license)
+  const service=createResearchService(ctx,row,{domain})
   return {ctx,service,config,order,started,options,prompts,tasks,get maxInFlight(){return maxInFlight}}
 }
 async function settle(service,runId,done){
@@ -1346,6 +1349,60 @@ test('a quick study is one seat: the director reads the evidence and the report 
   assert.ok(f.tasks.every(t=>t.status==='completed'))
 })
 
+test('a licence the service grants turns the stance on, and one it refuses leaves it off',async t=>{
+  const secret='ta_lic_'+'a1B2'.repeat(10)
+  let answer={granted:true}, asked=0
+  const cloud={configured:()=>true,async license(){asked++;return answer}}
+  const {config}=await fixture(t,{stance:false})
+  const {stance:_,...plain}=config
+  // The settings page: the full flow is offered once the licence is granted, and the licence's standing is shown, never the licence.
+  const row={...plain,receiptDirectory:join(config.receiptDirectory,'licensed')}
+  holdLicense(row,createLicense({cloud,secret}))
+  const data=createDataStore(row)
+  const view=await data.view()
+  assert.deepEqual([view.analysts.modes,view.license,asked],[['quick','standard','full'],{state:'granted'},1])
+  assert.doesNotMatch(JSON.stringify(view),/ta_lic_/)
+  assert.equal((await data.change({action:'mode',mode:'full'})).analysts.mode,'full')
+  // A row with no licence says nothing of one.
+  assert.equal(Object.hasOwn(await createDataStore({...plain,receiptDirectory:join(config.receiptDirectory,'none')}).view(),'license'),false)
+  // Refused, the choice of the full flow made while it was granted falls back, and the page says why.
+  answer={granted:false,code:'LICENSE_IN_USE'}
+  const other={...plain,receiptDirectory:join(config.receiptDirectory,'licensed')}
+  holdLicense(other,createLicense({cloud,secret}))
+  const refused=await createDataStore(other).view()
+  assert.deepEqual([refused.analysts.modes,refused.analysts.mode,refused.license],[['quick','standard'],'standard',{state:'refused',code:'LICENSE_IN_USE'}])
+
+  // A study: the licence is asked about before the study is shaped, and the study states a direction in the full flow.
+  answer={granted:true};asked=0
+  const f=await hostDriven(t,undefined,{stance:false,mode:'full',license:createLicense({cloud,secret})})
+  const {receipt}=await f.service.start(request)
+  const done=await settle(f.service,receipt.runId,v=>v.status==='completed')
+  assert.equal(asked,1)
+  assert.deepEqual([done.mode,done.report.proposal.stance],['full','neutral'])
+  assert.ok(f.started.some(a=>a.role==='risk_judge'))
+  for(const prompt of f.prompts)assert.doesNotMatch(prompt,/This study concludes no direction/)
+  // The same row with the licence refused: a standard study that concludes no direction.
+  answer={granted:false,code:'LICENSE_INVALID'}
+  const g=await hostDriven(t,undefined,{stance:false,mode:'full',license:createLicense({cloud,secret})})
+  const second=await g.service.start(request)
+  const plainStudy=await settle(g.service,second.receipt.runId,v=>['completed','failed'].includes(v.status))
+  assert.equal(plainStudy.mode,'standard')
+  assert.ok(g.prompts.length&&g.prompts.every(prompt=>/This study concludes no direction/.test(prompt)))
+  assert.ok(!g.started.some(a=>a.role==='risk_judge'))
+
+  // A licence that ends while a study is being shaped: what it allowed is read once, so the study is of one kind
+  // throughout and starts, whichever read was the last to find it granted.
+  for(const reads of [1,2,3,4]){
+    let left=reads
+    const lapsing={present:true,check:async()=>true,granted:()=>left-->0,status:()=>({state:'granted'})}
+    const h=await hostDriven(t,undefined,{stance:false,mode:'full',license:lapsing})
+    const started=await h.service.start(request)
+    assert.equal(started.ok,true,'granted for '+reads+' reads')
+    const ended=await settle(h.service,started.receipt.runId,v=>['completed','failed'].includes(v.status))
+    assert.deepEqual([ended.status,ended.report.proposal.stance],['completed','neutral'])
+  }
+})
+
 test('without the stance setting a study concludes no direction and the full flow is not offered',async t=>{
   // The data store: two modes, and a full mode from the operator or from an earlier choice falls back to standard.
   const {config}=await fixture(t,{stance:false})
@@ -1469,34 +1526,64 @@ test('the data route serves the boards of the day and a board\'s members from th
 
 test('the market of the last session is read without naming a stock, and served to the owner',async t=>{
   const {ctx,config}=await fixture(t)
-  let route, now=Date.parse('2026-12-21T12:00:00Z'), market, fails
-  const calls=[]
+  let route, now=Date.parse('2026-12-21T12:00:00Z'), market, fails, series=false, seriesDown=false
+  const calls=[], signals=[]
   const cloud={configured:()=>true,status:()=>undefined,async get(path,params,signal,options){
-    calls.push([path,params,options])
+    calls.push([path,params,options]);signals.push(signal)
     if(fails)throw Object.assign(Error('x'),{code:fails})
+    if(seriesDown&&path.endsWith('_series'))throw Object.assign(Error('x'),{code:'CLOUD_UNAVAILABLE'})
     if(path==='/v1/indices')return [{ts_code:'000001.SH',name:'上证指数',trade_date:'20261218',close:3533.79,pct_chg:-1.23,ret_5d:-2},
       {ts_code:'399006.SZ',name:'创业板指',trade_date:'20261217',close:2212.13,pct_chg:null}]
     if(path==='/v1/market')return market()
+    if(series&&path==='/v1/market_series')return [
+      {trade_date:'20261217',mkt_count:5098,mkt_advances:2600,mkt_declines:2400,mkt_flat:98,mkt_median_pct_chg:0.12,mkt_amount:15000,mkt_limit_up:61,mkt_limit_down:4,mkt_limit_broken:20},
+      {trade_date:'20261217',mkt_advances:1,mkt_declines:1,mkt_flat:1},{trade_date:'20991231',mkt_advances:1,mkt_declines:1,mkt_flat:1},{trade_date:'20261218',mkt_advances:290,mkt_declines:4780,mkt_flat:30,mkt_median_pct_chg:-5.11,mkt_amount:null}]
+    if(series&&path==='/v1/index_series')return [{ts_code:'000001.SH',name:'上证指数',trade_date:'20261217',close:3577.8,pct_chg:0.2},
+      {ts_code:'000001.SH',name:'上证指数',trade_date:'20261218',close:3533.79,pct_chg:-1.23},{ts_code:'399006.SZ',name:'创业板指',trade_date:'20261217',close:2212.13}]
+    if(path.endsWith('_series'))throw Object.assign(Error('Not offered'),{code:'CLOUD_NOT_OFFERED'})
     return []
   }}
   const data=createDataStore(config,undefined,{clock:()=>now,cloud})
   // A service from before the market's own row: the indices alone, at the newest session among them.
   market=()=>{throw Object.assign(Error('Not offered'),{code:'CLOUD_NOT_OFFERED'})}
   assert.deepEqual(await data.market(),{date:'2026-12-18',indices:[
-    {name:'上证指数',date:'2026-12-18',close:3533.79,pct:-1.23},{name:'创业板指',date:'2026-12-17',close:2212.13}]})
+    {name:'上证指数',date:'2026-12-18',close:3533.79,pct:-1.23,ret5:-2},{name:'创业板指',date:'2026-12-17',close:2212.13}]})
   // Both are about no one stock: asked for by date alone, as extras.
   assert.deepEqual(calls.map(([path,params,options])=>[path,Object.keys(params),options]),
-    [['/v1/indices',['end_date'],{optional:true,quiet:true}],['/v1/market',['end_date'],{optional:true,quiet:true}]])
+    ['/v1/indices','/v1/market','/v1/market_series','/v1/index_series'].map(path=>[path,['end_date'],{optional:true,quiet:true}]))
   // Within five minutes nothing is asked again; after it, the market's own figures and facts come too.
   await data.market()
-  assert.equal(calls.length,2)
+  assert.equal(calls.length,4)
   now+=300_001
   market=()=>[{trade_date:'20261218',sessions:20,mkt_count:5100,mkt_up_pct:5.69,mkt_median_pct_chg:-5.11,mkt_up_big:33,mkt_down_big:179,
     mkt_amount:14220,mkt_amount_avg_5d:14077,mkt_amount_avg_20d:16258,mkt_limit_up:30,mkt_limit_down:68}]
   const full=await data.market()
-  assert.deepEqual([full.date,full.indices.length,full.figures],['2026-12-18',2,{upPct:5.69,medianPct:-5.11,amount:14220,limitUp:30,limitDown:68}])
+  // Every figure the service sent, for the market page; the strip reads the few it shows.
+  assert.deepEqual([full.date,full.indices.length,full.sessions,full.figures],['2026-12-18',2,20,
+    {count:5100,upPct:5.69,medianPct:-5.11,upBig:33,downBig:179,amount:14220,amountAvg5:14077,amountAvg20:16258,limitUp:30,limitDown:68}])
   assert.deepEqual(full.facts.slice(0,3),['上涨 5.69%，涨跌中位数 -5.11%','涨幅不低于 9.8% 的 33 只、跌幅不低于 9.8% 的 179 只',
     '两市成交额 14220 亿元，近 5 个交易日日均 14077 亿元、近 20 个交易日日均 16258 亿元'])
+  // A service from before the two series sends none, and the view carries none.
+  assert.equal('series' in full||'indexSeries' in full,false)
+  // With them: the sessions the oldest first, a repeated or later-than-today one dropped, a figure not sent left out;
+  // and each index's closes, an index with one close left out as nothing to draw.
+  now+=300_001;series=true
+  const drawn=await data.market()
+  assert.deepEqual(drawn.series,[
+    {date:'2026-12-17',advances:2600,declines:2400,flat:98,medianPct:0.12,amount:15000,limitUp:61,limitDown:4,limitBroken:20},
+    {date:'2026-12-18',advances:290,declines:4780,flat:30,medianPct:-5.11}])
+  assert.deepEqual(drawn.indexSeries,[{name:'上证指数',closes:[{date:'2026-12-17',close:3577.8},{date:'2026-12-18',close:3533.79}]}])
+  // The series are extras with less time to answer than the figures: their signal is their own.
+  assert.ok(signals.at(-1) instanceof AbortSignal&&signals.at(-2)===signals.at(-1)&&signals.at(-3)===undefined)
+  // A series the service has but did not send this time: the figures stand without it, and it is asked for again in half a minute.
+  now+=300_001;seriesDown=true
+  const without=await data.market()
+  assert.deepEqual([without.date,'series' in without,'indexSeries' in without],['2026-12-18',false,false])
+  const before=calls.length
+  now+=29_000;await data.market()
+  assert.equal(calls.length,before)
+  now+=1_001;seriesDown=false
+  assert.equal((await data.market()).series.length,2)
   // When nothing answers, the failure is the caller's to show, and nothing is kept; with no service there is no market.
   now+=300_001;fails='CLOUD_UNAVAILABLE'
   await assert.rejects(data.market(),{code:'CLOUD_UNAVAILABLE'})

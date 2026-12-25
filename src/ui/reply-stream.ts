@@ -1,6 +1,7 @@
 import type {Turn} from './conversation.ts'
 
-export type ReplyPhase='reading'|'writing'
+/** reading: a study. market: the day's market. writing: the reply itself. */
+export type ReplyPhase='reading'|'market'|'writing'
 /** The text so far; while there is none, `phase` is what the assistant is doing. */
 export type ReplyPreview=Readonly<{requestId:string;text:string;phase?:ReplyPhase}>
 export type ReplyUpdate={kind:'reset'}|{kind:'preview';reply:ReplyPreview}|{kind:'settled';requestId:string}
@@ -18,7 +19,7 @@ export function parseReplyUpdate(data:string):ReplyUpdate|null {
     if(count===0)return {kind:'reset'}
     if(count!==2||typeof requestId!=='string'||!/^[a-zA-Z0-9_-]{12,128}$/.test(requestId))return null
     if(typeof text==='string'&&text.length>0&&text.length<=8000)return {kind:'preview',reply:{requestId,text}}
-    if(phase==='reading'||phase==='writing')return {kind:'preview',reply:{requestId,text:'',phase}}
+    if(phase==='reading'||phase==='market'||phase==='writing')return {kind:'preview',reply:{requestId,text:'',phase}}
     return settled===true?{kind:'settled',requestId}:null
   }catch{return null}
 }

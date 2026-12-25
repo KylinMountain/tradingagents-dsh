@@ -109,7 +109,7 @@ export function turnLabel(turn:Turn,phase?:ReplyPhase):string {
     case 'sending':return '正在发送…'
     case 'unknown':return '还没确认送达，正在核对。不会重复发送。'
     case 'refused':return turn.error||'消息未送达，请稍后重试。'
-    case 'thinking':return phase==='reading'?'正在读研究报告…':phase==='writing'?'正在写回答…':'收到，正在思考…'
+    case 'thinking':return phase==='reading'?'正在读研究报告…':phase==='market'?'正在读大盘数据…':phase==='writing'?'正在写回答…':'收到，正在思考…'
     case 'answered':return ''
     case 'queued':return turn.position?'已排队 · 第 '+turn.position+' 位':'已排队，等待开始研究。'
     case 'starting':return '正在准备研究…'

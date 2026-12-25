@@ -7,6 +7,19 @@ type Rows={indices:Spot;market:Breadth;boards:SectorSpot;members:Spot;watch:Spot
 export const shanghaiDay=()=>new Date(Date.now()+28800000).toISOString().slice(0,10)
 export const spotLabel=(stamp:string)=>stamp.slice(5,10)+' '+stamp.slice(11,19)+(stamp.slice(11,16)>='15:00'?' 收盘快照':' 盘中')
 
+// Two parts of a page that show the same rows (the strip above every page and
+// the market page) ask once between them: a read younger than this is shared.
+const sharedFor=4000
+const reads=new Map<string,{at:number;rows:Promise<unknown[]>}>()
+function read(key:string,params:URLSearchParams):Promise<unknown[]>{
+  const held=reads.get(key)
+  if(held&&Date.now()-held.at<sharedFor)return held.rows
+  const rows=fetch('/api/tradingagents/data?'+params,{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(18000)})
+    .then(async res=>{const result=res.ok?await res.json():null;return result?.ok===true&&Array.isArray(result.rows)?result.rows as unknown[]:[]})
+  reads.set(key,{at:Date.now(),rows})
+  return rows
+}
+
 // Change the key before exposing a different board's rows. A failed poll
 // removes the overlay immediately, leaving the closed series untouched.
 export function useSpot<K extends keyof Rows>(scope:K,arg='',enabled=true):Rows[K][]{
@@ -24,11 +37,8 @@ export function useSpot<K extends keyof Rows>(scope:K,arg='',enabled=true):Rows[
       busy=true
       let rows:Row[]=[]
       try{
-        const params=new URLSearchParams({spot:scope,...(arg?{arg}:{})})
-        const res=await fetch('/api/tradingagents/data?'+params,{cache:'no-store',credentials:'same-origin',
-          signal:AbortSignal.any([c.signal,AbortSignal.timeout(18000)])})
-        const result=res.ok?await res.json():null
-        if(result?.ok===true&&Array.isArray(result.rows))rows=result.rows.filter((r:Row)=>typeof r?.trade_time==='string'&&r.trade_time.slice(0,10)===shanghaiDay())
+        rows=(await read(key,new URLSearchParams({spot:scope,...(arg?{arg}:{})})) as Row[])
+          .filter(r=>typeof r?.trade_time==='string'&&r.trade_time.slice(0,10)===shanghaiDay())
       }catch{/* Optional display data. */}
       finally{busy=false;if(!c.signal.aborted)set({key,rows})}
     }

@@ -2,7 +2,7 @@ export const name='ta-research-scope'
 export const inject=['tools']
 const read=['team_task_list','team_task_get']
 const control=[...read,'ta_research_step']
-const conversation=['ta_read_research','ta_enqueue_research','ta_respond']
+const conversation=['ta_read_research','ta_read_market','ta_enqueue_research','ta_respond']
 // Reads a study's own evidence for the seat that is at work on it. Only a seat whose preset says so may call it.
 const evidence='ta_evidence'
 // What DSH mounts on every child and the guard refuses. A model that sees one tries it, to count its

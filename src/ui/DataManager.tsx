@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react'
-import {createDataClient,DataRefusal,horizonInfo,type DataAction,type DataView,type ResearchMode} from './data-api'
+import {createDataClient,DataRefusal,horizonInfo,licenseText,type DataAction,type DataView,type ResearchMode} from './data-api'
 import {dataCss} from './data-css'
 import {DataService} from './DataService'
 import {RoleIcon} from './role-icons'
@@ -69,6 +69,9 @@ export function DataManager(){
     {view&&<DataService cloud={view.cloud} available={available} busy={busy} notice={notice} clear={()=>setNotice('')} run={(action,describe)=>void run(action,describe)}/>}
     {study&&<section className="data-card">
       <h2>下一次研究</h2>
+      {view?.license&&<Setting name="License" note="一个 license 同一时间只在一台设备上生效" data-license={view.license.state}>
+        <p className={licenseText(view.license).ok?undefined:'data-error'} role="status">{licenseText(view.license).text}</p>
+      </Setting>}
       <Setting name="研究模式" note="席位越多越慢，越费模型额度" data-mode>
         <div className="choices" role="radiogroup" aria-label="研究模式">
           {researchModes.filter(m=>study.modes.includes(m.id)).map(m=><label key={m.id} className="choice">

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {closeLine,coverFacts,answerPieces,citedFamilies,dayMoves,deskStudy,families,familyOf,flowAmounts,flowDays,flowItem,gatheredFamilies,movingAverage,presentFamilies,priceTicks,readsOf,results,risers,studyAnswer,teamThreads,valuation,workingFamilies} from '../../src/ui/desk-model.ts'
+import {chips,closeLine,coverFacts,answerPieces,citedFamilies,dayMoves,deskStudy,families,familyOf,flowAmounts,flowDays,flowItem,gatheredFamilies,movingAverage,presentFamilies,priceTicks,readsOf,results,risers,studyAnswer,teamThreads,valuation,workingFamilies} from '../../src/ui/desk-model.ts'
 import {teamFlow} from '../../src/ui/research-activity.ts'
 import type {TerminalRun} from '../../src/ui/terminal-model.ts'
 // The items are built by the Host's own writers, so a change of wording there fails here.
-import {evidenceFor,marketContextItem,marketSummary,moneyflowDayItems,moneyflowItem,valuationItem} from '../../src/host/auto-evidence.mjs'
+import {chipItem,evidenceFor,marketContextItem,marketSummary,moneyflowDayItems,moneyflowItem,valuationItem} from '../../src/host/auto-evidence.mjs'
 
 const source='TradingAgents-AShare Cloud', at='2026-12-21T08:00:00.000Z'
 const bars=Array.from({length:70},(_,i)=>({date:new Date(Date.UTC(2026,8,1+i)).toISOString().slice(0,10),open:100+i,high:102+i,low:99+i,close:101+i,volume:1e6}))
@@ -129,4 +129,21 @@ test('the closes are drawn in a box of a hundred, the highest at the top',()=>{
   assert.deepEqual(closeLine(bars),{path:'M0 100L50 0L100 50',end:50})
   assert.equal(closeLine(bars.slice(0,1)),null)
   assert.equal(closeLine([bars[0],bars[0]])!.end,50)
+})
+
+test('the chip item is read back as its readings and its picture by price',()=>{
+  const item=chipItem({date:'2026-12-21',from:'2023-12-22',sessions:728,coverage:86.42,close:12.5,avgCost:11.8,profitPct:62.31,peak:11.6,
+    band90:{low:10.2,high:13.9,concentration:15.35},band70:{low:10.9,high:13.1,concentration:9.17},earlier:[{sessions:5,avgCost:11.75,profitPct:58.02}],
+    bands:[{high:10,pct:1},{low:10,high:11,pct:20},{low:11,high:12,pct:38},{low:12,high:13,pct:25.5},{low:13,high:14,pct:14.5},{low:14,pct:1}]},source)!
+  assert.equal(familyOf(item.id),'market')
+  assert.deepEqual(chips(item),{close:12.5,avgCost:11.8,profit:62.31,
+    bands:[{high:10,pct:1},{low:10,high:11,pct:20},{low:11,high:12,pct:38},{low:12,high:13,pct:25.5},{low:13,high:14,pct:14.5},{low:14,pct:1}],
+    facts:[{name:'获利盘',value:'62.31%'},{name:'平均成本',value:'11.80'},{name:'最密集价位',value:'11.60'},
+      {name:'90% 成本区间',value:'10.20 – 13.90'},{name:'90% 集中度',value:'15.35%'},{name:'70% 成本区间',value:'10.90 – 13.10'},{name:'70% 集中度',value:'9.17%'}]})
+  // The daily item stays the one the moves are read from, with chips beside it.
+  assert.deepEqual(dayMoves({evidence:[item,market]}),dayMoves({evidence:[market]}))
+  for(const role of ['market_analyst','volume_price_analyst','smart_money_analyst','news_analyst'])
+    assert.deepEqual([...readsOf(role,[...evidence,item])],presentFamilies({evidence:evidenceFor(role,[...evidence,item])}),role)
+  assert.equal(chips({id:'chip-1',summary:'筹码分布：另一种写法。'}),null)
+  assert.equal(chips(undefined),null)
 })

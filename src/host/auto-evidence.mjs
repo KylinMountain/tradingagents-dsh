@@ -9,12 +9,12 @@ import { dayOf, shiftDay, validBaoSymbol, validDay } from './market-days.mjs'
 // nothing is named in a "gap" item instead of stopping the study. Results are
 // cached per symbol and research date. Imported packets still win.
 //
-// Item ids carry their kind (market-, bars-, val-, flow-, mkt-, brd-, fin-,
-// notice-, news-, gap-) so a seat can be given the kinds it works with.
+// Item ids carry their kind (market-, bars-, val-, flow-, chip-, mkt-, brd-,
+// fin-, notice-, news-, gap-) so a seat can be given the kinds it works with.
 // The main indices are a second market item (mkt-idx-) and go where it goes;
 // the day-by-day money flow (flow-days-) goes with the money flow.
-const kinds=['valuation','moneyflow','context','fundamentals','announcements','news']
-const kindNames={market:'日线行情',valuation:'估值',moneyflow:'资金流向',context:'市场与板块',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
+const kinds=['valuation','moneyflow','chips','context','fundamentals','announcements','news']
+const kindNames={market:'日线行情',valuation:'估值',moneyflow:'资金流向',chips:'筹码分布',context:'市场与板块',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
 const freshMs=60*60_000
 const listMaxAgeMs=7*24*60*60_000
 const noticeDays=90, newsDays=30
@@ -169,6 +169,40 @@ export function moneyflowDayItems(rows,source) {
   return tableItems('flow-days-'+window[0].date,window[0].date,
     (part,i)=>'资金流向逐日（'+(i?'续 '+(i+1)+'，':'')+part.at(-1).date+' 至 '+part[0].date+'，'+part.length+' 个交易日'+(source?'，'+source:'')+'；由近到远，主力为大单与特大单净流入之和）',
     window,r=>r.date+' 主力 '+signedWan((r.large??0)+(r.extraLarge??0))+(has(r.large,r.extraLarge)?'（特大单 '+signedWan(r.extraLarge)+'、大单 '+signedWan(r.large)+'）':''))
+}
+
+/** Adjacent bands in pairs, for a picture that has to be told in fewer words; the two open ends stay. */
+const halved=bands=>bands.length<5?bands:[bands[0],...Array.from({length:Math.ceil((bands.length-2)/2)},(_,i)=>{
+  const a=bands[1+2*i], b=bands[2+2*i]
+  return 2+2*i<bands.length-1?{low:a.low,high:b.high,pct:a.pct+b.pct}:a
+}),bands.at(-1)]
+/**
+ * Where the stock's float was last bought, as the source worked it out from
+ * the sessions and their turnover: the average cost, the share that cost
+ * less than the close, the ranges most of it lies in and the picture by
+ * price. An estimate, and the item says so and how far back it reaches.
+ * Facts only: it calls no level support or pressure.
+ */
+export function chipItem(row,source) {
+  if(!row||!validDay(row.date)||!has(row.close,row.avgCost,row.profitPct)||!(row.avgCost>0))return null
+  const gap=(row.close/row.avgCost-1)*100
+  const band=(share,b)=>has(b?.low,b?.high,b?.concentration)&&share+'% 的筹码成本在 '+fixed(b.low)+' 到 '+fixed(b.high)+' 之间，集中度 '+fixed(b.concentration)+'%'
+  const facts=bands=>[
+    '收盘 '+fixed(row.close)+'，平均成本 '+fixed(row.avgCost)+'，收盘'+(gap>=0?'高于':'低于')+'平均成本 '+fixed(Math.abs(gap))+'%',
+    '获利盘 '+fixed(row.profitPct)+'%（成本低于收盘的筹码占比）',
+    band(90,row.band90),band(70,row.band70),
+    has(row.peak)&&'筹码最密集的价位约 '+fixed(row.peak),
+    ...(Array.isArray(row.earlier)?row.earlier:[]).filter(e=>has(e?.sessions,e.avgCost,e.profitPct))
+      .map(e=>e.sessions+' 个交易日前平均成本 '+fixed(e.avgCost)+'、获利盘 '+fixed(e.profitPct)+'%'),
+    bands.length>2&&'各价位的筹码占比由低到高为 '+bands.map(b=>(has(b.low)?has(b.high)?fixed(b.low)+' 至 '+fixed(b.high):fixed(b.low)+' 以上':fixed(b.high)+' 以下')+' '+fixed(b.pct,1)+'%').join('、'),
+    has(row.coverage)&&'这些交易日的换手累计覆盖流通筹码的 '+fixed(row.coverage,1)+'%，更早买入而其间没有换手的不在估算之内',
+    '估算方法是每个交易日换手的筹码按当日价格区间计入、原有筹码按比例减少，集中度为区间上下沿之差除以两者之和（越小越集中），除权除息前的成本已折算到最新价格，这不是登记结算的持仓数据',
+  ].filter(Boolean)
+  const summary=bands=>'筹码分布（'+row.date+'，按'+(validDay(row.from)?' '+row.from+' 起':'')+(has(row.sessions)?' '+row.sessions+' 个交易日的':'')+'日线与换手率估算'+(source?'，'+source:'')+'）：'+facts(bands).join('；')+'。'
+  let bands=(Array.isArray(row.bands)?row.bands:[]).filter(b=>has(b?.pct)&&(has(b.low)||has(b.high)))
+  // A figure is never cut: a picture too long for an item is told in wider bands.
+  while(bands.length>4&&summary(bands).length>maxSummary)bands=halved(bands)
+  return {id:'chip-'+row.date,publishedOn:row.date,summary:clip(summary(bands),maxSummary)}
 }
 
 const sessionsOf=row=>Number.isFinite(row.sessions)?row.sessions:20
@@ -342,6 +376,7 @@ function itemsFor(kind,state,asOf,every=false) {
       const summary=moneyflowItem(kept,state?.source)
       return summary?[summary,...moneyflowDayItems(kept,state?.source)]:[]
     }
+    case 'chips':return [chipItem(kept[0],state?.source)].filter(Boolean)
     case 'context':return kept[0]?[...wholeMarket(kept[0],state?.source,asOf),...boardItems(kept[0],state?.source)]:[]
     case 'fundamentals':return rows.filter(r=>r.published<=asOf).slice(0,maxResults).map(resultItem).filter(Boolean)
     case 'announcements':return kept.filter(r=>r.date>=shiftDay(asOf,-noticeDays)).slice(0,maxNotices)
@@ -372,13 +407,15 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       await rename(temp,path)
     }finally{await unlink(temp).catch(()=>{})}
   }
-  // A source that has no market context is not asked for one, and none is missed.
-  const offered=kinds.filter(kind=>kind!=='context'||typeof source?.context==='function')
+  // A source that has no market context, or works out no chips, is not asked for them, and none is missed.
+  const extras={context:'context',chips:'chips'}
+  const offered=kinds.filter(kind=>!Object.hasOwn(extras,kind)||typeof source?.[extras[kind]]==='function')
   async function fetchKinds({symbol,asOf},signal,onStep) {
     const out={}
     const jobs={
       valuation:()=>source.valuation({symbol,asOf},signal),
       moneyflow:()=>source.moneyflow({symbol,asOf},signal),
+      chips:()=>source.chips({symbol,asOf},signal),
       context:()=>source.context({symbol,asOf},signal),
       fundamentals:()=>source.results({symbol,asOf},signal),
       announcements:()=>source.notices({symbol,asOf,days:noticeDays},signal),
@@ -449,25 +486,25 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       coverage.market=market?'available':'missing'
       collection.push({kind:'market',status:market?'ok':'missing',count:market?chart.bars.length:0,source:chart?.source})
       const of=kind=>itemsFor(kind,cached.kinds?.[kind],asOf,everyNews)
-      const [results,notices,news,valuation,flow]=['fundamentals','announcements','news','valuation','moneyflow'].map(of)
+      const [results,notices,news,valuation,flow,chips]=['fundamentals','announcements','news','valuation','moneyflow','chips'].map(of)
       const kept=kind=>(cached.kinds?.[kind]?.rows??[]).filter(r=>r.date<=asOf)
       const around=kept('context')[0], aroundSource=cached.kinds?.context?.source
       const whole=around?wholeMarket(around,aroundSource,asOf):[]
       // The boards take what the packet has left once the chart and the other kinds are in:
       // the bytes, and the places short of one for the note on what is missing.
-      const others=[market,...days,...valuation,...flow,...results,...notices,...news,...whole].filter(Boolean)
+      const others=[market,...days,...valuation,...flow,...chips,...results,...notices,...news,...whole].filter(Boolean)
       const roomLeft=Math.min(boardBytes,packetBytes-bytesOf(chart)-bytesOf(others))
       const context=around?[...whole,...boardItems(around,aroundSource,roomLeft,maxItems-others.length-1)]:[]
       const gaps=[]
       const why=state=>state?.code==='CLOUD_NOT_OFFERED'?'（云端暂未提供）':state?.code==='CLOUD_PLAN_REQUIRED'?'（当前套餐不含）':'（来源暂时取不到）'
-      for(const [kind,list] of [['valuation',valuation],['moneyflow',flow],['context',context],['fundamentals',results],['announcements',notices],['news',news]]){
+      for(const [kind,list] of [['valuation',valuation],['moneyflow',flow],['chips',chips],['context',context],['fundamentals',results],['announcements',notices],['news',news]]){
         if(!offered.includes(kind))continue
         const state=cached.kinds?.[kind]
         items.push(...list)
         onItems?.(kind,list)
         coverage[kind]=list.length?'available':'missing'
         const status=list.length?'ok':state?.ok?'none':'unavailable'
-        collection.push({kind,status,count:list.length&&['valuation','moneyflow'].includes(kind)?kept(kind).length:list.length,source:state?.source??source.source})
+        collection.push({kind,status,count:!list.length?0:['valuation','moneyflow'].includes(kind)?kept(kind).length:kind==='chips'?kept(kind)[0]?.sessions??1:list.length,source:state?.source??source.source})
         if(!list.length)gaps.push(kindNames[kind]+(status==='none'?'（这段时间没有）':why(state)))
       }
       if(!market)gaps.unshift(kindNames.market+'（没有取到）')
@@ -497,11 +534,11 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
 
 /** Evidence ids routed to each analyst by kind; other roles see everything. */
 const routes={
-  market_analyst:['market','bars','val','mkt','brd'],volume_price_analyst:['market','bars','flow','mkt'],smart_money_analyst:['flow','market','mkt','brd'],
+  market_analyst:['market','bars','val','chip','mkt','brd'],volume_price_analyst:['market','bars','flow','chip','mkt'],smart_money_analyst:['flow','chip','market','mkt','brd'],
   fundamentals_analyst:['fin','val','notice','brd'],news_analyst:['news','notice'],social_media_analyst:['news','notice'],
   macro_analyst:['mkt','brd','news','market','fin','val'],
 }
-const kindOf=id=>/^(spot|market|bars|val|flow|mkt|brd|fin|notice|news|gap)-/.exec(id)?.[1]
+const kindOf=id=>/^(spot|market|bars|val|flow|chip|mkt|brd|fin|notice|news|gap)-/.exec(id)?.[1]
 export function evidenceFor(role,evidence) {
   // Only auto-gathered evidence has kinds; imported packets go to everyone.
   if(!Object.hasOwn(routes,role)||!evidence.every(item=>kindOf(item.id)))return evidence
@@ -514,8 +551,8 @@ export function evidenceFor(role,evidence) {
 // Reading on demand. A seat that reads on demand starts with the items every study needs and a
 // list of the rest, and asks for what its question turns on. The study's evidence is the same
 // packet either way; what changes is how much of it is put in front of a seat.
-const shelfKinds=['bars','flow','mkt','brd','fin','notice','news']
-const shelfNames={bars:'逐日行情',flow:'资金流向',mkt:'市场环境与指数',brd:'所属板块',fin:'财务业绩',notice:'公司公告',news:'新闻'}
+const shelfKinds=['bars','flow','chip','mkt','brd','fin','notice','news']
+const shelfNames={bars:'逐日行情',flow:'资金流向',chip:'筹码分布',mkt:'市场环境与指数',brd:'所属板块',fin:'财务业绩',notice:'公司公告',news:'新闻'}
 export const shelfKindIds=shelfKinds
 // What an item is, without what it says: the heading before its facts, and for news its headline.
 function shelfTitle(kind,summary){
@@ -530,7 +567,7 @@ function shelfTitle(kind,summary){
  * Splits a study's evidence into what a seat is handed at the start and what it may ask for.
  * Handed: the price summary, the valuation, the newest reported results and the note on what is
  * missing. On the shelf, by kind, one line an item: the day-by-day prices, money flow with its
- * day-by-day table, the market and the indices, the boards, earlier results, announcements and news. Returns undefined for an imported packet, whose
+ * day-by-day table, the estimated chip distribution, the market and the indices, the boards, earlier results, announcements and news. Returns undefined for an imported packet, whose
  * items have no kinds, and when nothing would be left on the shelf: such evidence goes whole.
  */
 export function shelve(evidence){
