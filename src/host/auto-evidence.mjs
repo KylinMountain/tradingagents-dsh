@@ -242,7 +242,7 @@ const maxItems=50, maxBoards=20, packetBytes=44_000, boardBytes=26_000
 const bytesOf=value=>Buffer.byteLength(JSON.stringify(value??null))
 /**
  * The boards the stock is in, one item each: what the board did, and where
- * the stock stands among its members. A board is a concept (同花顺概念) when
+ * the stock stands among its members. A board is a concept when
  * the service has concept members, the stock's industry otherwise. Either
  * way the membership is a snapshot, and the item says of when. The service
  * sends the strongest first, and every board gets an item while there is
@@ -253,7 +253,7 @@ const bytesOf=value=>Buffer.byteLength(JSON.stringify(value??null))
 export function boardItems(row,source,room=boardBytes,places=maxBoards+2) {
   if(!row?.date)return []
   const concept=row.kind==='concept', word=concept?'概念':'行业'
-  const basis=concept?'同花顺概念，'+(row.asOf?'成分截至 '+row.asOf:'按当前成分'):'按当前行业分类'
+  const basis=concept?(row.asOf?'成分截至 '+row.asOf:'按当前成分'):'按当前行业分类'
   const all=Array.isArray(row.boards)?row.boards:[]
   if(!all.length){
     if(concept)return [{id:'brd-'+row.date,publishedOn:row.date,

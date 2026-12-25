@@ -62,7 +62,7 @@ export const kindWord=(kind:'concept'|'industry')=>kind==='concept'?'概念':'�
 /** Where the membership comes from and of when, so no one reads it as history. */
 export function basisNote(view:{kind:'concept'|'industry';asOf?:string;date:string;sessions?:number}):string {
   return view.date+' 收盘的统计，窗口 '+(view.sessions??20)+' 个交易日。'
-    +(view.kind==='concept'?'同花顺概念'+(view.asOf?'，成分截至 '+view.asOf:'，按当前成分'):'行业按当前分类')+'。'
+    +(view.kind==='concept'?'概念'+(view.asOf?'成分截至 '+view.asOf:'按当前成分'):'行业按当前分类')+'。'
 }
 /** The message the owner sends to the conversation to study a member. */
 export const studyRequest=(member:{symbol:string;name:string})=>
