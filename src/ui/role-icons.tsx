@@ -1,6 +1,6 @@
 // Lucide 1.42.0 icon geometry; see LUCIDE-LICENSE.txt.
 import React from "react"
-export const roleLabels:Readonly<Record<string,string>>={"desk_analyst":"分析师","market_analyst":"市场走势","social_media_analyst":"舆情","news_analyst":"新闻","fundamentals_analyst":"基本面","macro_analyst":"宏观与行业","smart_money_analyst":"资金动向","volume_price_analyst":"量价关系","bull_researcher":"多头研究","bear_researcher":"空头研究","research_manager":"研究总监","trader":"交易员","risk_judge":"风控裁决","reviewer":"独立复核"}
+export const roleLabels:Readonly<Record<string,string>>={"desk_analyst":"分析师","market_analyst":"市场走势","social_media_analyst":"舆情","news_analyst":"新闻","fundamentals_analyst":"基本面","macro_analyst":"宏观与行业","smart_money_analyst":"资金动向","volume_price_analyst":"量价关系","bull_researcher":"多头研究","bear_researcher":"空头研究","research_manager":"研究总监","trader":"交易员","aggressive_analyst":"激进风控","neutral_analyst":"中性风控","conservative_analyst":"保守风控","risk_judge":"风控裁决","reviewer":"独立复核"}
 const definitions:Readonly<Record<string,{nodes:readonly {type:string;attrs:object}[]}>>={
   "desk_analyst": {
     "nodes": [
@@ -228,19 +228,49 @@ const definitions:Readonly<Record<string,{nodes:readonly {type:string;attrs:obje
       {
         "type": "path",
         "attrs": {
-          "d": "m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"
+          "d": "M12 18V5"
         }
       },
       {
         "type": "path",
         "attrs": {
-          "d": "m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"
+          "d": "M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4"
         }
       },
       {
         "type": "path",
         "attrs": {
-          "d": "m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"
+          "d": "M17.598 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.598 1.5"
+        }
+      },
+      {
+        "type": "path",
+        "attrs": {
+          "d": "M17.997 5.125a4 4 0 0 1 2.526 5.77"
+        }
+      },
+      {
+        "type": "path",
+        "attrs": {
+          "d": "M18 18a4 4 0 0 0 2-7.464"
+        }
+      },
+      {
+        "type": "path",
+        "attrs": {
+          "d": "M19.967 17.483A4 4 0 1 1 12 18a4 4 0 1 1-7.967-.517"
+        }
+      },
+      {
+        "type": "path",
+        "attrs": {
+          "d": "M6 18a4 4 0 0 1-2-7.464"
+        }
+      },
+      {
+        "type": "path",
+        "attrs": {
+          "d": "M6.003 5.125a4 4 0 0 0-2.526 5.77"
         }
       }
     ]
@@ -280,12 +310,88 @@ const definitions:Readonly<Record<string,{nodes:readonly {type:string;attrs:obje
         }
       }
     ]
+  },
+  "aggressive_analyst": {
+    "nodes": [
+      {
+        "type": "path",
+        "attrs": {
+          "d": "M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4"
+        }
+      }
+    ]
+  },
+  "neutral_analyst": {
+    "nodes": [
+      {
+        "type": "path",
+        "attrs": {
+          "d": "M12 3v18"
+        }
+      },
+      {
+        "type": "path",
+        "attrs": {
+          "d": "m19 8 3 8a5 5 0 0 1-6 0zV7"
+        }
+      },
+      {
+        "type": "path",
+        "attrs": {
+          "d": "M3 7h1a17 17 0 0 0 8-2 17 17 0 0 0 8 2h1"
+        }
+      },
+      {
+        "type": "path",
+        "attrs": {
+          "d": "m5 8 3 8a5 5 0 0 1-6 0zV7"
+        }
+      },
+      {
+        "type": "path",
+        "attrs": {
+          "d": "M7 21h10"
+        }
+      }
+    ]
+  },
+  "conservative_analyst": {
+    "nodes": [
+      {
+        "type": "path",
+        "attrs": {
+          "d": "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"
+        }
+      }
+    ]
+  },
+  "valuation": {
+    "nodes": [
+      {
+        "type": "path",
+        "attrs": {
+          "d": "m12 14 4-4"
+        }
+      },
+      {
+        "type": "path",
+        "attrs": {
+          "d": "M3.34 19a10 10 0 1 1 17.32 0"
+        }
+      }
+    ]
   }
+}
+function Glyph({name}:{name:string}) {
+  const icon=definitions[name]
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icon?icon.nodes.map((n,index)=>React.createElement(n.type,{...n.attrs,key:index})):<path d="M7 12h10m-5-5v10"/>}</svg>
 }
 export function RoleIcon({role}:{role:string}) {
   // The reviewer does the judge's job in the standard flow and shares its icon.
-  const icon=definitions[role==='reviewer'?'risk_judge':role]
-  return <span className="role-icon" aria-hidden="true">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{icon?icon.nodes.map((n,index)=>React.createElement(n.type,{...n.attrs,key:index})):<path d="M7 12h10m-5-5v10"/>}</svg>
-  </span>
+  return <span className="role-icon" data-role={role} aria-hidden="true"><Glyph name={role==='reviewer'?'risk_judge':role}/></span>
+}
+// A kind of evidence has the icon of the analyst who used to read it.
+const kinds:Readonly<Record<string,string>>={flow:'smart_money_analyst',market:'market_analyst',fin:'fundamentals_analyst',val:'valuation',news:'news_analyst',brd:'macro_analyst'}
+export function KindIcon({kind}:{kind:string}) {
+  return <span className="kind-icon" aria-hidden="true"><Glyph name={kinds[kind]??''}/></span>
 }

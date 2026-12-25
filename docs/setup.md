@@ -321,9 +321,13 @@ reference rather than an untraceable number: it is shown as a plain note,
 turns up in too many items by chance. Later seats receive the same list and
 are told to cite the named items when they use such a figure, and to rely on
 any other only if they find it in the evidence themselves. The check never
-refuses a product: a figure a seat worked out itself (a difference, a ratio)
-is not in the evidence and is marked too.
-It does not check the direction of a change stated in words, and it is worked
+refuses a product: a figure a seat worked out itself is not in the evidence and
+is marked too, unless the same text writes out the sum or difference it came
+from right beside it ("相差1.60个百分点（按91.18%减89.58%计）"), the cited evidence
+states both terms and the result is right, its sign included unless the wording
+gives only a size (相差, or a fall written without a minus). Those are counted
+apart ("1 个按文中写明的算式算出").
+Apart from that it does not check the direction of a change stated in words, and it is worked
 out on each read from the pinned evidence, so nothing about it is stored.
 
 ### Watchlist
@@ -474,9 +478,11 @@ long-term one, and what does not bear on the question gets in the way.
   (`fin`), announcements (`notice`) and news (`news`). A line says what an
   item is (a heading, an announcement's title, a headline), not what it says.
 - **The analyst reads what the question turns on** with the `ta_evidence`
-  tool, by kind or by id. One call may name several kinds and returns every
-  item of each in full, so twenty sessions of prices or of money flow are one
-  call and one item, not twenty. The tool reads the study's own packet and nothing
+  tool, by kind or by id. It is asked to read one kind a call, so that the
+  owner sees each kind open as the analyst comes to it; a call that names
+  several is still answered. A call returns every item of its kind in full, so
+  twenty sessions of prices or of money flow are one call and one item, not
+  twenty. The tool reads the study's own packet and nothing
   else; it is shown to the analyst's preset alone and answers only the child
   that is at work on that study.
 - **Later seats are handed what was read**: the base, plus every item the

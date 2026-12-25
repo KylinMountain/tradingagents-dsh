@@ -53,6 +53,32 @@ test('a figure the evidence does not state is reported once, as written', () => 
   assert.deepEqual(checkFigures('收入 1309.04 亿元。', []).unverified, ['1309.04 亿'])
 })
 
+test('a figure whose sum or difference is written out is worked, when its terms are in the evidence and it is right', () => {
+  const fins = ['三季报：毛利率 89.58%，营业总收入 1332.84 亿元。', '年报：毛利率 91.18%。半年报：营业总收入 922.78 亿元。']
+  const claim = (text: string) => auditProduct({ kind: 'report', text: '', evidenceIds: [], claims: [{ text, evidenceIds: ['a', 'b'] }] }, fins.map((summary, i) => ({ id: 'ab'[i]!, summary })))
+  // As a study on 600519 wrote it.
+  assert.deepEqual(claim('两期毛利率相差1.60个百分点（按91.18%减89.58%计，两期期间不同）。'), { figures: 3, worked: 1, unverified: [] })
+  assert.deepEqual(claim('三季度单季营收 410.06 亿元（1332.84亿元-922.78亿元=410.06亿元）。'), { figures: 4, worked: 2, unverified: [] })
+  // Wrong, not written out, or from a term nobody can trace: still marked.
+  assert.deepEqual(claim('相差1.70个百分点（按91.18%减89.58%计）。').unverified.map(f => f.figure), ['1.70个百分点'])
+  assert.deepEqual(claim('91.18%、89.58%，相差1.60个百分点。').unverified.map(f => f.figure), ['1.60个百分点'])
+  assert.deepEqual(claim('相差1.60个百分点（按93.18%减91.58%计）。').unverified.map(f => f.figure), ['1.60个百分点', '93.18%', '91.58%'])
+  // Two figures side by side are no sum, and a percentage is not an amount.
+  assert.deepEqual(claim('91.18% -89.58%，1.60%。').unverified.map(f => f.figure), ['1.60%'])
+  assert.deepEqual(claim('相差1.60亿元（按91.18%减89.58%计）。').unverified.map(f => f.figure), ['1.60亿'])
+  // Said after the working as well as before it, and a fall needs no minus.
+  assert.deepEqual(claim('91.18%减89.58%，提升 1.60 个百分点。'), { figures: 3, worked: 1, unverified: [] })
+  assert.deepEqual(claim('89.58%减91.18%，下降 1.60 个百分点。'), { figures: 3, worked: 1, unverified: [] })
+  assert.deepEqual(claim('净流出 410.06 亿元（922.78亿元-1332.84亿元=-410.06亿元）。'), { figures: 4, worked: 2, unverified: [] })
+  // The wrong way round is wrong, unless only the size is stated.
+  assert.deepEqual(claim('89.58%减91.18%，提升 1.60 个百分点。').unverified.map(f => f.figure), ['1.60 个百分点'])
+  assert.deepEqual(claim('91.18%减89.58%=-1.60%。').unverified.map(f => f.figure), ['-1.60%'])
+  assert.deepEqual(claim('89.58%减91.18%，相差 1.60 个百分点。').unverified, [])
+  // A figure of the same size that is about something else is not the result.
+  assert.deepEqual(claim('1332.84亿元减922.78亿元，另有商誉 410.06 亿元。').unverified.map(f => f.figure), ['410.06 亿'])
+  assert.deepEqual(claim('1332.84亿元减922.78亿元。商誉增加 410.06 亿元。').unverified.map(f => f.figure), ['410.06 亿'])
+})
+
 test('amounts match across 万 and 亿, percentages and multiples only as written', () => {
   assert.deepEqual(checkFigures('主力净流出 1.23 亿元。', [flow]).unverified, [])
   assert.deepEqual(checkFigures('主力净流出 12345 万元。', [flow]).unverified, [])

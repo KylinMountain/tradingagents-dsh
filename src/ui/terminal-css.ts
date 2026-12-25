@@ -1,8 +1,6 @@
-const dark = `color-scheme:dark;--paper:#131c21;--surface:#182229;--line:#35423f;--ink:#e9f1ed;--muted:#aabbb6;--accent:#a8aeff;--picked:#292e4c;--bubble:#242937;--ring:#a8aeff;--warning:#f0c477;--up:#ec887e;--down:#76baa4`
 export const terminalCss = `
 .ta-terminal{
-  color-scheme:light;--paper:#fff;--surface:#fff;--line:#dfe2ec;--ink:#1c2030;--muted:#5f667b;--accent:#4f56b8;--picked:#eeefff;--bubble:#f2f3f9;--ring:#4f56b8;--warning:#805212;--up:#bb514a;--down:#287c64;
-  position:relative;min-width:0;height:100%;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr);
+  position:relative;min-width:0;height:100%;min-height:0;display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr);
   background:var(--paper);color:var(--ink);font:14px/1.55 system-ui,sans-serif;
   *{box-sizing:border-box} h1,h2,h3,p{margin:0} h1,h2,h3{font-weight:540;letter-spacing:-.02em}
   button,input,textarea{font:inherit;color:inherit;min-width:0}
@@ -19,7 +17,7 @@ export const terminalCss = `
   .command-bar{display:flex;align-items:center;gap:12px;min-height:64px;padding:10px clamp(14px,2.4vw,30px);background:var(--surface);border-bottom:1px solid var(--line)}
   .command-bar strong{font-size:17px;font-weight:580;letter-spacing:-.02em}
   .views{display:flex;gap:2px;flex:1;min-width:0;margin-left:8px;overflow-x:auto;scrollbar-width:none}
-  .views button,.command-bar .settings{border-color:transparent;background:transparent;color:var(--muted);white-space:nowrap;padding:6px 12px}
+  .views button,.command-bar .settings{flex:none;border-color:transparent;background:transparent;color:var(--muted);white-space:nowrap;padding:6px 12px}
   .views button:hover:not(:disabled),.command-bar .settings:hover{border-color:transparent;color:var(--ink);background:var(--bubble)}
   .command-bar [aria-current=page],.command-bar [aria-current=page]:hover{background:var(--picked);color:var(--accent);font-weight:560}
   .command-bar .settings{margin-left:auto}
@@ -65,34 +63,6 @@ export const terminalCss = `
   .phases strong,.role-list strong{font-weight:540}.index,.phase-status,.phase-meta{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
   .phase-status{display:flex;align-items:center;gap:6px}.phase-status i{width:11px;height:11px;flex:0 0 11px;background:var(--muted);opacity:.65;border-radius:50%}
   .phase-status i.done{width:9px;flex-basis:9px;height:5px;background:transparent;border-left:2px solid var(--accent);border-bottom:2px solid var(--accent);border-radius:0;transform:translateY(-1px) rotate(-45deg);opacity:1}.phase-status i.live{background:var(--accent);opacity:1}
-  .flow{margin-top:12px;border:1px solid var(--line);border-radius:14px;overflow-x:auto;overscroll-behavior-x:contain;
-    background:radial-gradient(circle,color-mix(in srgb,var(--line) 70%,transparent) 1px,transparent 1.2px) 0 0/18px 18px,var(--surface)}
-  .flow-inner{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(136px,1fr);gap:0 32px;align-items:center;padding:14px;min-width:100%}
-  .flow-edges{position:absolute;inset:0 auto auto 0;pointer-events:none;overflow:visible}
-  .flow-edges path{fill:none;stroke:var(--line);stroke-width:1.2;stroke-linecap:round;transition:stroke .5s,stroke-width .5s,opacity .5s}
-  .flow-edges path[data-kind=feed]{opacity:.75}
-  .flow-edges path[data-state=done]{stroke:color-mix(in srgb,var(--accent) 62%,var(--line))}
-  .flow-edges path[data-state=flowing]{stroke:var(--accent);stroke-width:1.9;opacity:1;stroke-dasharray:5 7;animation:ta-flow .8s linear infinite}
-  .flow-edges path[data-kind=debate]{stroke-dasharray:3 5}
-  .flow[data-arrived] .flow-edges path{animation:ta-wire 1.4s ease-out}
-  .flow-col{position:relative;display:grid;gap:10px;align-content:center}
-  .flow-col[data-column=debate]{gap:26px}
-  .flow-col>.eyebrow{justify-self:start;background:var(--surface);border-radius:6px;padding:0 5px;margin-left:-5px}
-  .flow-node{position:relative;display:grid;grid-template-columns:24px minmax(0,1fr) 12px;gap:4px 7px;align-items:center;text-align:left;width:100%;
-    padding:8px 10px;border-radius:12px;background:var(--paper);overflow:hidden;animation:ta-rise .4s ease-out both;animation-delay:calc(var(--i,0)*45ms)}
-  .flow-node .role-icon{width:24px;height:24px;border-radius:7px}.flow-node .role-icon svg{width:15px;height:15px}
-  .flow-node strong{font-weight:580;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .flow-node em{width:9px;height:9px;border-radius:50%;justify-self:end;background:var(--muted);opacity:.5}
-  .flow-node small{grid-column:1/4;min-height:2.9em;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-  .flow-node[data-state=wait]{opacity:.62}
-  .flow-node[data-state=done]{border-color:color-mix(in srgb,var(--accent) 38%,var(--line))}
-  .flow-node[data-state=done] em{width:10px;height:6px;border-radius:0;background:transparent;opacity:1;border-left:2px solid var(--accent);border-bottom:2px solid var(--accent);transform:translateY(-2px) rotate(-45deg)}
-  .flow-node[data-state=live]{border-color:var(--accent);animation:ta-rise .4s ease-out both,ta-breathe 1.8s ease-in-out infinite}
-  .flow-node[data-state=live] em{background:var(--accent);opacity:1;animation:ta-pulse 1.2s ease-in-out infinite}
-  .flow-node[data-state=live] small{color:var(--ink)}
-  .flow-node[data-state=live]::after{content:"";position:absolute;left:0;bottom:0;height:2px;width:38%;border-radius:2px;background:linear-gradient(90deg,transparent,var(--accent),transparent);animation:ta-scan 1.5s ease-in-out infinite}
-  .flow-node[aria-pressed=true]{background:var(--picked);border-color:var(--accent)}
-  .flow-node:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 4px 14px color-mix(in srgb,var(--ink) 10%,transparent)}
   .study-foot{margin-top:18px;padding-top:12px;border-top:1px solid var(--line)}
   .study-foot .receipts{margin-top:10px}
   .receipts{color:var(--muted);font-size:12px}.receipts summary{cursor:pointer}
@@ -100,7 +70,7 @@ export const terminalCss = `
   .stance[data-hero]{padding:16px 18px;border-color:var(--stance,var(--line));box-shadow:inset 4px 0 var(--stance,var(--accent))}
   .stance[data-stance=bullish]{--stance:var(--up)}.stance[data-stance=bearish]{--stance:var(--down)}.stance[data-stance=neutral]{--stance:var(--muted)}
   .stance-head{display:flex;align-items:center;gap:10px;margin-bottom:6px}
-  .stance-pill{display:inline-block;border-radius:999px;padding:3px 14px;font-size:15px;font-weight:600;color:var(--paper);background:var(--stance,var(--accent))}
+  .stance-pill{display:inline-block;border-radius:999px;padding:3px 14px;font-size:15px;font-weight:600;color:var(--on);background:var(--stance,var(--accent))}
   .stance[data-hero] .stance-pill{font-size:18px;padding:4px 18px}
   .stance-summary{font-size:15px;line-height:1.7;margin-bottom:14px;display:grid;gap:7px;overflow-wrap:anywhere}
   .stance-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px 26px}
@@ -193,14 +163,13 @@ export const terminalCss = `
   .ticker-text p{margin:0;font-size:13px;line-height:1.55;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;animation:ta-detail .2s ease-out}
   .ticker[data-phase=thinking] .ticker-text p{color:color-mix(in srgb,var(--ink) 68%,var(--surface))}
   .ticker-text i{display:inline-block;width:7px;height:1.05em;margin-left:2px;vertical-align:-2px;background:var(--accent);border-radius:1px;animation:ta-caret 1s steps(1) infinite}
-  .flow-node small[data-writing]{color:var(--ink)}
   .composer{background:var(--paper)}.composer-inner{padding:10px 0 12px;border-top:1px solid var(--line)}
   .composer form{border:1px solid var(--line);border-radius:16px;padding:8px 10px;background:var(--surface)}
   .send-line{display:flex;align-items:center;gap:7px}.question-input{flex:1;min-width:0;display:flex}
   .composer form:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px var(--picked)}
   .send-line textarea{width:100%;field-sizing:content;min-height:34px;max-height:95px;padding:6px 4px;resize:vertical;border:0;background:transparent}.send-line textarea:disabled{resize:none}
   .send-line textarea:focus-visible{outline:none}.send-line button:disabled{background:var(--picked);color:var(--accent)}
-  .send-line button{background:var(--accent);color:var(--paper);border:0;font-size:20px;line-height:1;width:36px;height:36px;padding:4px}
+  .send-line button{background:var(--accent);color:var(--on);border:0;font-size:20px;line-height:1;width:36px;height:36px;padding:4px}
   .composer form p{padding-inline:4px}.footer{margin-top:9px;color:var(--muted);font-size:12px}
   .feedback{padding:0 0 8px}.feedback p{color:var(--muted)}.feedback strong{display:inline-flex;align-items:center;gap:6px;color:var(--warning)}.feedback svg{width:14px;height:14px;flex:none}
   .detail-rail{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;border-left:1px solid var(--line);background:var(--surface);padding:16px clamp(14px,2vw,24px);animation:ta-rail .21s ease-out both}
@@ -248,7 +217,7 @@ export const terminalCss = `
   .watch-findings{margin:2px 0;padding:0;list-style:none;display:grid;gap:5px;font-size:13px;line-height:1.55}
   .watch-findings li{padding-left:10px;border-left:2px solid var(--line)}.watch-findings small{display:block;font-size:11px}
   .watch-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}.watch-actions button{font-size:12px;padding:4px 10px}
-  .watch-actions button[data-primary]{background:var(--accent);color:var(--paper);border-color:transparent}
+  .watch-actions button[data-primary]{background:var(--accent);color:var(--on);border-color:transparent}
   .board-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 6px}.board-bar [role=group]{display:flex;gap:4px}
   .board-bar button{font-size:12px;padding:4px 10px;border-radius:999px}.board-bar button[aria-pressed=true]{background:var(--picked);color:var(--accent);border-color:transparent;font-weight:550}
   .board-bar label{flex:1;min-width:110px}.board-bar input{width:100%;font-size:13px}
@@ -276,8 +245,6 @@ export const terminalCss = `
   .sheet-shade{display:none}
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;border:0}
 }
-.ta-terminal[data-theme=dark]{${dark}}
-@media(prefers-color-scheme:dark){.ta-terminal:not([data-theme]){${dark}}}
 .ta-terminal[data-narrow=true]{
   .command-bar{gap:7px}.command-bar>strong{display:none}.command-bar button{font-size:13px;padding-inline:9px}.views{margin-left:2px}
   .workspace[data-rail=true]{grid-template-columns:minmax(0,1fr)}
@@ -305,10 +272,8 @@ export const terminalCss = `
 @keyframes ta-stage-spinner{to{transform:rotate(1turn)}}
 @keyframes ta-pulse{0%,100%{opacity:1}50%{opacity:.45}}
 @keyframes ta-breathe{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 45%,transparent)}50%{box-shadow:0 0 0 7px color-mix(in srgb,var(--accent) 0%,transparent)}}
-@keyframes ta-flow{to{stroke-dashoffset:-24}}
 @keyframes ta-caret{0%,49%{opacity:1}50%,100%{opacity:0}}
 @keyframes ta-scan{0%{transform:translateX(-110%)}100%{transform:translateX(290%)}}
-@keyframes ta-wire{0%{stroke:var(--accent);stroke-width:2.6}100%{stroke-width:1.2}}
 @keyframes ta-shimmer{from{background-position:100% 0}to{background-position:-50% 0}}
 @keyframes ta-arrive{0%{box-shadow:inset 4px 0 var(--stance,var(--accent)),0 0 0 0 color-mix(in srgb,var(--accent) 45%,transparent)}100%{box-shadow:inset 4px 0 var(--stance,var(--accent)),0 0 0 14px transparent}}
 @keyframes ta-rise{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}

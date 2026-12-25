@@ -1,4 +1,5 @@
 import type {Horizon,TerminalClaim,TerminalProduct,TerminalRun} from './terminal-model'
+import {researchRunIsSettled} from './client-api.ts'
 import {horizonIds} from './terminal-model.ts'
 
 export type ActivityLine = Readonly<{
@@ -134,7 +135,8 @@ export function auditLine(item:TerminalProduct):string|null{
   if(!audit||!audit.figures)return null
   const uncited=audit.unverified.filter(f=>f.elsewhere).length, missed=audit.unverified.length-uncited
   const said=[missed&&missed+' 个未在引用证据中找到',uncited&&uncited+' 个的出处没有列入引用'].filter(Boolean)
-  return '数字核对：'+audit.figures+' 个数字，'+(said.length?said.join('，'):'都能在引用证据中找到')
+  const worked=audit.worked?audit.worked+' 个按文中写明的算式算出，':''
+  return '数字核对：'+audit.figures+' 个数字，'+worked+(said.length?said.join('，'):(worked?'其余':'')+'都能在引用证据中找到')
 }
 const flagged=(item:TerminalProduct,part:Part,index?:number)=>{
   const missed=unverifiedIn(item,part,index), uncited=uncitedIn(item,part,index)
@@ -181,7 +183,8 @@ export function reportMarkdown(run:TerminalRun,label:(role:string)=>string,outco
   return lines.join('\n')
 }
 
-export type RelaySeat={role:string;label:string;state:'done'|'live'|'wait'}
+/** `stopped` is a seat that was at work when the study ended without it. */
+export type RelaySeat={role:string;label:string;state:'done'|'live'|'wait'|'stopped'}
 export type Relay={seats:RelaySeat[];current?:RelaySeat;gathering:boolean;finished:boolean;since?:string;
   lines:{id:string;text:string}[]}
 const teamAfterAnalysts:Record<string,readonly string[]>={
@@ -209,12 +212,13 @@ export function relayOf(run:TerminalRun,label:(role:string)=>string):Relay{
   const analysts=(run.analysts??[]).map(a=>a.role)
   const order=[...analysts,...teamAfterAnalysts[run.mode??'full'].filter(r=>!analysts.includes(r))]
   const finished=run.status==='completed'
-  const liveRole=run.live?.role
+  const over=researchRunIsSettled(run.status)
+  const liveRole=over?undefined:run.live?.role
   const seats:RelaySeat[]=order.map(role=>{
     const roster=run.analysts?.find(a=>a.role===role)
     const state=finished?'done':role===liveRole?'live'
       :roster?.status==='completed'||last.get(role)==='role_published'?'done'
-      :last.get(role)==='role_claimed'||roster&&['running','in_progress'].includes(roster.status)?'live':'wait'
+      :last.get(role)==='role_claimed'||roster&&['running','in_progress'].includes(roster.status)?over?'stopped':'live':'wait'
     return {role,label:seatName(role,label),state}
   })
   const current=seats.find(s=>s.role===liveRole)??seats.find(s=>s.state==='live')
@@ -273,7 +277,7 @@ export function teamFlow(run:TerminalRun,label:(role:string)=>string):TeamFlow{
     const next=columns[i+1]
     if(!next)return
     for(const from of column.nodes)for(const to of next.nodes)edges.push({from:from.role,to:to.role,kind:column.id==='analysts'?'feed':'pass',
-      state:from.state!=='done'||to.state==='wait'?'idle':to.state==='live'?'flowing':'done'})
+      state:from.state!=='done'||to.state==='wait'||to.state==='stopped'?'idle':to.state==='live'?'flowing':'done'})
   })
   return {columns,edges}
 }

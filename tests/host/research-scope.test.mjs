@@ -14,7 +14,7 @@ test('only the seat that reads on demand is shown the evidence tool and may call
   assert.ok(!analyst.hidden.includes('ta_evidence')&&analyst.calls('ta_evidence'))
   assert.ok(seat.hidden.includes('ta_evidence')&&!seat.calls('ta_evidence'))
   // Neither is shown the coordinator's and the conversation's tools, and neither may call them.
-  for(const s of [analyst,seat])for(const name of ['ta_research_step','ta_read_research','ta_enqueue_research','ta_respond']){
+  for(const s of [analyst,seat])for(const name of ['ta_research_step','ta_read_research','ta_enqueue_research','ta_respond','cua_run_code','team_task_update']){
     assert.ok(s.hidden.includes(name),name)
     assert.equal(s.calls(name),false,name)
   }

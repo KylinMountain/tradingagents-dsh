@@ -54,7 +54,7 @@ test('claims and the figure check are shown only when whole; a malformed one nev
   const product={kind:'published',stage:'analyst',title:'Report',text:'观点',evidenceIds:['E1','E2']}
   const claims=[{text:'市盈率 21.35',evidenceIds:['E1']},{text:'毛利率 80%',evidenceIds:['E2','E1']}]
   // The second figure is in evidence of the study that its claim does not cite.
-  const audit={figures:2,unverified:[{part:'claim',index:1,figure:'80%'},{part:'claim',index:0,figure:'21.35',elsewhere:['E2']}]}
+  const audit={figures:2,worked:1,unverified:[{part:'claim',index:1,figure:'80%'},{part:'claim',index:0,figure:'21.35',elsewhere:['E2']}]}
   const api=createTerminalHost(async()=>read({ok:true,view:{
     runId:'run-one',status:'in_progress',stage:'research',evidence:[{id:'E1',summary:'a'},{id:'E2',summary:'b'}],
     products:[{...product,claims,audit},

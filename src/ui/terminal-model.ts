@@ -1,4 +1,5 @@
 import type {ConversationPort} from './conversation'
+import type {Gathered} from './study-stream'
 export type TerminalReceipt = Readonly<{runId:string; rootSessionId:string; messageId?:string; status?:string}>
 export type TerminalRunSummary = Readonly<{runId:string; rootSessionId?:string; symbol?:string; name?:string; asOf?:string; status:string; code?:string; startedAt?:string; question?:string}>
 export type TerminalEvidence = Readonly<{id:string; summary:string}>
@@ -14,7 +15,7 @@ export type TerminalView = Readonly<{horizon:Horizon; basis:readonly string[]; r
  * `elsewhere` names evidence of the study that does state it: only the reference is missing.
  */
 export type TerminalFinding = Readonly<{part:'text'|'claim'|'basis'|'risk'; index?:number; figure:string; elsewhere?:readonly string[]}>
-export type TerminalAudit = Readonly<{figures:number; unverified:readonly TerminalFinding[]}>
+export type TerminalAudit = Readonly<{figures:number; worked?:number; unverified:readonly TerminalFinding[]}>
 export type TerminalProduct = Readonly<{
   stage:'analyst'|'research'|'trader'|'risk'; title:string; text:string; id?:string; taskId?:string;
   evidenceIds:readonly string[]; limitations?:readonly string[]; role?:string; revision?:number;
@@ -34,6 +35,8 @@ export type TerminalRun = TerminalRunSummary & Readonly<{
   stage:string; outcome?:string; nativePhase?:{stage:string;taskId:string;status:string;revision:number}; evidenceVersion?:string; pendingRoles?:readonly string[];
   evidence?:readonly TerminalEvidence[]; products?:readonly TerminalProduct[]; tasks?:readonly {id:string; title:string; status:string; revision:number}[];
   chart?:TerminalChart|null; researchQuestion?:string; analysts?:readonly TerminalAnalyst[]; timeline?:readonly TerminalEvent[]; live?:TerminalLive|null; coverage?:Readonly<Record<string,'available'|'missing'>>|null;
+  /** For a study whose analyst reads on demand: the ids it was handed and those it read, in that order. Without it every seat has everything. */
+  reading?:Readonly<{handed:readonly string[];read:readonly string[]}>;
   /** The horizons the study looks at; a study from before horizons has none. */
   horizons?:readonly Horizon[];
   /** quick: the research director alone, not reviewed. standard: one reviewer. full: the nine-seat team, with a trader and risk seats. */
@@ -48,4 +51,6 @@ export type TerminalHost = ConversationPort & {
   list(): Promise<readonly TerminalRunSummary[]>;
   recover(requestId:string): Promise<TerminalReceipt|null>;
   read(runId:string): Promise<TerminalRun | null>;
+  /** What a study asked for by this message has gathered so far; null when nothing is being gathered. */
+  gathered?(requestId:string): Promise<Gathered | null>;
 }

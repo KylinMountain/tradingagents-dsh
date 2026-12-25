@@ -2,6 +2,9 @@ import React, {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'reac
 import {DataManager} from './DataManager'
 import {MarketBar} from './MarketBar'
 import {terminalCss} from './terminal-css'
+import {themeCss} from './theme-css'
+import {deskCss} from './desk-css'
+import {Desk} from './Desk'
 import {isResearchSendKey} from './client-api'
 import {abandonable,localTurn,pendingConfirmation,turnLabel,unreadableHistory,unreadableStudy,unreadableStudyMessage,type Turn} from './conversation'
 import {followAfterScroll,scrollPosition} from './conversation-scroll'
@@ -11,29 +14,45 @@ import {useSeatStream} from './useSeatStream'
 import {SeatTicker} from './SeatTicker'
 import type {SeatLive} from './seat-stream'
 import {DetailRail, ResearchCard, type Detail, type OpenDetail} from './Research'
-import type {TerminalHost} from './terminal-model'
+import {answerPieces,deskStudy} from './desk-model'
+import {Figures} from './EvidenceViews'
+import {EvidenceCard} from './StudyStream'
+import {cardOf,cardsOf} from './study-stream'
+import {useGathered} from './useGathered'
+import {useResearch} from './useResearch'
+import type {TerminalHost,TerminalRun} from './terminal-model'
 
 export type * from './terminal-model'
 
 // The terminal's views. The conversation is one of them and stays mounted behind the others,
-// so a study goes on and the reader's place is kept; the rest are pages with the whole width.
+// so a study goes on and the reader's place is kept; the desk is the same conversation as a board
+// of the newest study; the rest are pages with the whole width.
 type Page='watchlist'|'boards'|'briefs'|'history'
-type View='chat'|Page|'settings'
-const views:readonly {id:'chat'|Page;name:string}[]=[
-  {id:'chat',name:'研究'},{id:'watchlist',name:'自选股'},{id:'boards',name:'板块'},{id:'briefs',name:'今日资讯'},{id:'history',name:'历史研究'}]
+type View='chat'|'desk'|Page|'settings'
+const views:readonly {id:'chat'|'desk'|Page;name:string}[]=[
+  {id:'chat',name:'研究'},{id:'desk',name:'个股终端'},{id:'watchlist',name:'自选股'},{id:'boards',name:'板块'},{id:'briefs',name:'今日资讯'},{id:'history',name:'历史研究'}]
 
 const examples=['分析一下贵州茅台 600519','宁德时代 300750 的基本面怎么样','平安银行 000001 最近有什么风险']
 
-function TurnView({host,turn,rail,open,fresh,arrived,reveal,seats,onRetry,onAbandon,preview}:{
-  host:TerminalHost;turn:Turn;rail:Detail|null;open:OpenDetail;fresh:boolean;arrived:boolean;reveal:(node:HTMLElement)=>void
+/** An answer about the study before it: the figures its evidence states are marked, and the cards they are from follow. */
+function Answer({text,run,open,live}:{text:string;run?:TerminalRun;open:OpenDetail;live:boolean}){
+  const pieces=run?answerPieces(text,run.evidence??[]):[{text}]
+  const cited=new Set(pieces.flatMap(piece=>(piece.evidenceIds??[]).slice(0,1).map(cardOf)))
+  return <><p className="report response" data-live-reply={live||undefined}>{run?<Figures run={run} open={open} pieces={pieces}/>:text}</p>
+    {run&&cited.size>0&&<div className="stream" data-answer>{cardsOf(run).filter(kind=>cited.has(kind)).map(kind=><EvidenceCard key={kind} kind={kind} run={run} open={open}/>)}</div>}</>
+}
+
+function TurnView({host,turn,study,newest,rail,open,fresh,arrived,reveal,seats,onRetry,onAbandon,preview}:{
+  host:TerminalHost;turn:Turn;study?:TerminalRun;newest:boolean;rail:Detail|null;open:OpenDetail;fresh:boolean;arrived:boolean;reveal:(node:HTMLElement)=>void
   seats:readonly SeatLive[];onRetry:()=>void;onAbandon:()=>void;preview:ReplyPreview|null
 }){
   const [abandoning,setAbandoning]=useState(false)
   const status=turn.status
   const hasRun=!!turn.runId
+  const gathered=useGathered(host,turn)
   const partial=liveReplyFor(turn,preview)
   const response=turn.reply??partial
-  const label=partial?'':turnLabel(turn)
+  const label=partial||gathered&&status==='thinking'?'':turnLabel(turn)
   const unreadable=!localTurn(turn)&&unreadableStudy(turn)
   if(unreadableHistory(turn))return <section className="thread-turn" data-request-id={turn.requestId} data-conversation-run-id={turn.runId}>
     <p className="muted" role="status">{unreadableStudyMessage}</p>
@@ -43,14 +62,14 @@ function TurnView({host,turn,rail,open,fresh,arrived,reveal,seats,onRetry,onAban
     <section className="overview" data-run-id={turn.runId}>
       <div className="assistant"><b className="mark" aria-hidden="true">↗</b><div className="assistant-body">
         <div className="byline"><strong>TradingAgents</strong></div>
-        {response&&<p className="report response" data-live-reply={partial!==undefined||undefined}>{response}</p>}
+        {response&&<Answer text={response} run={hasRun?undefined:study} open={open} live={partial!==undefined}/>}
         {label&&(!hasRun||unreadable||status==='reconciliation_needed'||status==='failed')&&<p className="status-copy"
           role="status" data-submission-state={status} data-thinking={fresh&&status==='thinking'}>
           {label}{status==='refused'&&<button type="button" className="inline-control" onClick={onRetry}>重试发送</button>}
           {host.abandon&&abandonable(turn)&&<button type="button" className="inline-control" disabled={abandoning}
             onClick={()=>{setAbandoning(true);void host.abandon!(turn.requestId).catch(()=>{}).finally(()=>{setAbandoning(false);onAbandon()})}}>放弃这次研究</button>}
         </p>}
-        {turn.runId&&!unreadable&&<ResearchCard host={host} runId={turn.runId} status={status} rail={rail}
+        {(turn.runId||gathered)&&!unreadable&&<ResearchCard host={host} gathered={gathered} newest={newest} runId={turn.runId} status={status} rail={rail}
           open={open} fresh={fresh} arrived={arrived} reveal={reveal} seats={seats}/>}
       </div></div>
     </section>
@@ -100,7 +119,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     window.requestAnimationFrame(()=>{const opener=railOpener.current;(opener?.isConnected?opener:composer.current)?.focus({preventScroll:true})})
   }
   const open:OpenDetail=(detail,trigger)=>{
-    if(rail?.kind==='run'&&detail.kind==='run'&&rail.runId===detail.runId&&rail.stage===detail.stage&&rail.evidenceId===detail.evidenceId){
+    if(rail?.kind==='run'&&detail.kind==='run'&&rail.runId===detail.runId&&rail.stage===detail.stage&&rail.role===detail.role&&rail.evidenceId===detail.evidenceId){
       closeRail();return
     }
     railOpener.current=trigger
@@ -171,6 +190,9 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     return ()=>window.clearTimeout(timer)
   },[completed])
 
+  const newest=deskStudy(rows), after=newest?rows.indexOf(newest):-1
+  // Read here only for the answers that came after it; the study's own turn reads it for itself.
+  const {run:study}=useResearch(!forbidden&&newest&&rows.length>after+1?host:undefined,newest?.runId,newest?.status)
   const active=rows.some(row=>row.status==='running')
   const starting=rows.some(row=>row.status==='starting')
   const queued=rows.filter(row=>row.status==='queued').length
@@ -186,9 +208,9 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
       target.closest('dialog,[role="dialog"],[role="alertdialog"],[popover],select,input,textarea,[contenteditable="true"]'))return
     event.preventDefault();event.stopPropagation();backToChat()
   }}>
-    <style>{terminalCss}</style>
+    <style>{themeCss+terminalCss+deskCss}</style>
     <div className="masthead">
-    <header className="command-bar" inert={!away&&narrow&&!!rail}>
+    <header className="command-bar" inert={(!away||shown==='desk')&&narrow&&!!rail}>
       <b className="mark" aria-hidden="true">↗</b><strong>TradingAgents</strong>
       <nav className="views" aria-label="功能">
         {views.map(item=><button type="button" key={item.id} data-view={item.id} aria-current={shown===item.id?'page':undefined}
@@ -200,14 +222,20 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     {host&&!forbidden&&shown!=='settings'&&<MarketBar/>}
     </div>
     {shown==='settings'&&<DataManager/>}
-    {host&&shown!=='chat'&&shown!=='settings'&&<DetailRail key={shown} page host={host} detail={{kind:shown}} close={backToChat} narrow={false}
+    {host&&shown==='desk'&&<div className="workspace desk-space" data-rail={!!rail}>
+      <Desk host={host} rows={rows} preview={preview} seats={seats} ready={ready} question={question} setQuestion={setQuestion} send={send}
+        open={open} toChat={backToChat} examples={examples} inert={narrow&&!!rail}
+        notice={error&&<div role="alert" className="feedback">{error} <button type="button" onClick={refresh}>刷新</button></div>}/>
+      {rail&&<DetailRail key={JSON.stringify(rail)} host={host} detail={rail} close={closeRail} narrow={narrow}/>}
+    </div>}
+    {host&&shown!=='chat'&&shown!=='desk'&&shown!=='settings'&&<DetailRail key={shown} page host={host} detail={{kind:shown}} close={backToChat} narrow={false}
       ask={text=>{
         // A study asked for from a page is a message like any other, and the conversation is where it is answered.
         if(!send(text))return
         if(transcript.current)setFollowing(transcript.current,true)
         setView('chat')
       }}/>}
-    <div className="workspace" data-rail={!!rail} hidden={away}>
+    <div className="workspace desk-space" data-rail={!!rail} hidden={away}>
       <main className="chat" inert={narrow&&!!rail}>
         <div className="timeline" ref={transcript} tabIndex={0} role="region" aria-label="研究对话记录" onScroll={e=>{
           const node=e.currentTarget
@@ -229,7 +257,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
               }
               setFirstVisible(rows[Math.max(0,first-20)].requestId)
             }}>显示更早的消息</button>}
-            {host&&displayed.map(turn=><TurnView key={turn.requestId} host={host} turn={turn} rail={rail} open={open}
+            {host&&displayed.map(turn=><TurnView key={turn.requestId} host={host} turn={turn} study={rows.indexOf(turn)>after?study:undefined} newest={rows.indexOf(turn)>=after} rail={rail} open={open}
               fresh={!error} arrived={completed?.requestId===turn.requestId} reveal={reveal} seats={seats} preview={preview?.requestId===turn.requestId?preview:null} onRetry={()=>send(turn.text,turn.requestId)} onAbandon={refresh}/>)}
             {!displayed.length&&<div className="overview welcome">
               <b className="mark" aria-hidden="true">↗</b>

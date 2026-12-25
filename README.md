@@ -19,7 +19,9 @@ Name a stock in plain Chinese. A team of agents reads the evidence, argues both 
 
 ## What you get
 
-The plugin adds a **TradingAgents** entry to the DSH sidebar, with five pages: **研究**, **自选股**, **板块**, **今日资讯** and **历史研究**. A strip above all of them shows the market at its last close: each main index's change, the share of stocks that rose, the turnover, and the stocks at their price limit. **展开** opens it into the indices' closes and the full account of the day.
+The plugin adds a **TradingAgents** entry to the DSH sidebar, with six pages: **研究**, **个股终端** (the newest study as one board: its bars, its team, its evidence and a question box), **自选股**, **板块**, **今日资讯** and **历史研究**. A strip above all of them shows the market at its last close: each main index's change, the share of stocks that rose, the turnover, and the stocks at their price limit. **展开** opens it into the indices' closes and the full account of the day.
+
+A study on the **研究** page grows downward: the analyst starts from the price chart, the valuation and the newest results, and each kind of evidence it then reads appears as its own chart. What it makes of the evidence lands beside the chart it cites; the debate, the verdict and the report follow.
 
 <table>
   <tr>

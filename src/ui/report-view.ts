@@ -54,7 +54,7 @@ export function evidenceParts(summary:string):{title:string;meta:string;facts:st
 
 const clipped=(text:string,max:number)=>text.length>max?text.slice(0,max)+'…':text
 /** What a reader calls an item: its kind in plain words, and which one when a study has several. */
-export function evidenceLabel(item:TerminalEvidence):string{
+export function evidenceLabel(item:TerminalEvidence,room=14):string{
   const kind=kindOf(item.id)
   if(!kind)return item.id
   const {title,meta,facts}=evidenceParts(item.summary)
@@ -66,7 +66,7 @@ export function evidenceLabel(item:TerminalEvidence):string{
   }
   if(kind.prefix==='notice-'||kind.prefix==='news-'){
     const headline=facts[0]?.split('。')[0]??''
-    return headline?kind.name+' · '+clipped(headline,14):kind.name
+    return headline?kind.name+' · '+clipped(headline,room):kind.name
   }
   // A day-by-day table too long for one item goes on in a second.
   return meta.startsWith('续 ')?kind.name+'（续）':kind.name

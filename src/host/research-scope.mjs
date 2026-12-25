@@ -5,6 +5,9 @@ const control=[...read,'ta_research_step']
 const conversation=['ta_read_research','ta_enqueue_research','ta_respond']
 // Reads a study's own evidence for the seat that is at work on it. Only a seat whose preset says so may call it.
 const evidence='ta_evidence'
+// What DSH mounts on every child and the guard refuses. A model that sees one tries it, to count its
+// characters for one, and ends its turn on the call with nothing handed in.
+const general=['cua_run_code','team_task_create','team_task_update']
 export function apply(ctx,config={}) {
   const seat=config.role!=='conversation'&&config.role!=='coordinator'
   const names=config.role==='conversation'?conversation:config.role==='coordinator'?[...control,...(config.delegationTools??[])]
@@ -18,7 +21,7 @@ export function apply(ctx,config={}) {
   // A seat is not shown the tools of the conversation and the coordinator, nor the evidence tool
   // unless it reads on demand: a tool it cannot call is only something to try. A deny-list may
   // name tools that are not mounted yet.
-  else if(seat)ctx.tools.restrict({deny:['ta_research_step',...conversation,...(config.evidence===true?[]:[evidence])]})
+  else if(seat)ctx.tools.restrict({deny:['ta_research_step',...conversation,...general,...(config.evidence===true?[]:[evidence])]})
   else ctx.tools.restrict({deny:[evidence]})
   // Native final pre-dispatch guard stays fail-closed for newly mounted tools.
   ctx.tools.guard(execution=>allowed.has(execution.name)?undefined:'Tool is outside the TA research preset')

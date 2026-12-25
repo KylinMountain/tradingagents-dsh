@@ -324,6 +324,28 @@ function resultItem(row) {
     summary:row.period.slice(0,4)+' 年'+label+'（截至 '+row.period+'，'+row.published+' 披露'+(row.industry?'，行业：'+row.industry:'')+'）：'+facts.join('；')+'。'}
 }
 
+/** The market's own items of a context row: what it did, and the main indices. */
+const wholeMarket=(row,source,asOf)=>[marketContextItem(row,source),
+  indexItem({indices:Array.isArray(row.indices)?row.indices.filter(x=>x?.date<=asOf):[]},source)].filter(Boolean)
+/** One kind's evidence, from the rows its source answered with. */
+function itemsFor(kind,state,asOf) {
+  const rows=state?.rows??[], kept=rows.filter(r=>r.date<=asOf)
+  switch(kind){
+    case 'valuation':return [valuationItem(kept,state?.source)].filter(Boolean)
+    case 'moneyflow':{
+      const summary=moneyflowItem(kept,state?.source)
+      return summary?[summary,...moneyflowDayItems(kept,state?.source)]:[]
+    }
+    case 'context':return kept[0]?[...wholeMarket(kept[0],state?.source,asOf),...boardItems(kept[0],state?.source)]:[]
+    case 'fundamentals':return rows.filter(r=>r.published<=asOf).slice(0,maxResults).map(resultItem).filter(Boolean)
+    case 'announcements':return kept.filter(r=>r.date>=shiftDay(asOf,-noticeDays)).slice(0,maxNotices)
+      .map(r=>({id:'notice-'+safeId(r.id),publishedOn:r.date,summary:clip('公告（'+r.date+(r.kind?'，'+r.kind:'')+'）：'+r.title,600)}))
+    case 'news':return kept.filter(r=>r.date>=shiftDay(asOf,-newsDays)).slice(0,maxNews)
+      .map(r=>({id:'news-'+safeId(r.id),publishedOn:r.date,summary:clip('新闻（'+r.date+(r.source?'，'+r.source:'')+'）：'+r.title+(r.text?'。'+clip(r.text,240):''),600)}))
+    default:return []
+  }
+}
+
 /**
  * @param directory  private data directory (evidence cache goes under it)
  * @param source     an evidence source such as cloudEvidence(client)
@@ -372,8 +394,11 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
     /**
      * Evidence for one study. Returns undefined only when nothing at all
      * could be gathered, so the caller can refuse to start an empty study.
+     * `onItems(kind,items)` is told of each kind as it comes in, for the owner
+     * to watch; what is returned is the study's evidence, and may hold fewer
+     * boards when the packet has no room for them all.
      */
-    async collect({symbol,asOf,chart},signal) {
+    async collect({symbol,asOf,chart},signal,onItems) {
       if(!usable||!validBaoSymbol(symbol)||!validDay(asOf))return undefined
       const path=join(root,symbol,asOf+'.json')
       const today=dayOf(clock())
@@ -383,7 +408,7 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       if(!cached||cached.version!==1||!(fresh||complete&&asOf<today)){
         if(!source.configured())cached={kinds:{}}
         else{
-          cached={version:1,symbol,asOf,fetchedAt:new Date(clock()).toISOString(),kinds:await fetchKinds({symbol,asOf},signal)}
+          cached={version:1,symbol,asOf,fetchedAt:new Date(clock()).toISOString(),kinds:await fetchKinds({symbol,asOf},signal,(kind,state)=>onItems?.(kind,itemsFor(kind,state,asOf)))}
           await writeCache(path,cached).catch(()=>{})
         }
       }
@@ -414,19 +439,11 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       if(market)items.push(market,...days)
       coverage.market=market?'available':'missing'
       collection.push({kind:'market',status:market?'ok':'missing',count:market?chart.bars.length:0,source:chart?.source})
-      const results=(cached.kinds?.fundamentals?.rows??[]).filter(r=>r.published<=asOf).slice(0,maxResults).map(resultItem).filter(Boolean)
-      const noticeFrom=shiftDay(asOf,-noticeDays), newsFrom=shiftDay(asOf,-newsDays)
-      const notices=(cached.kinds?.announcements?.rows??[]).filter(r=>r.date<=asOf&&r.date>=noticeFrom).slice(0,maxNotices)
-        .map(r=>({id:'notice-'+safeId(r.id),publishedOn:r.date,summary:clip('公告（'+r.date+(r.kind?'，'+r.kind:'')+'）：'+r.title,600)}))
-      const news=(cached.kinds?.news?.rows??[]).filter(r=>r.date<=asOf&&r.date>=newsFrom).slice(0,maxNews)
-        .map(r=>({id:'news-'+safeId(r.id),publishedOn:r.date,summary:clip('新闻（'+r.date+(r.source?'，'+r.source:'')+'）：'+r.title+(r.text?'。'+clip(r.text,240):''),600)}))
+      const of=kind=>itemsFor(kind,cached.kinds?.[kind],asOf)
+      const [results,notices,news,valuation,flow]=['fundamentals','announcements','news','valuation','moneyflow'].map(of)
       const kept=kind=>(cached.kinds?.[kind]?.rows??[]).filter(r=>r.date<=asOf)
-      const valuation=[valuationItem(kept('valuation'),cached.kinds?.valuation?.source)].filter(Boolean)
-      const flowSummary=moneyflowItem(kept('moneyflow'),cached.kinds?.moneyflow?.source)
-      const flow=flowSummary?[flowSummary,...moneyflowDayItems(kept('moneyflow'),cached.kinds?.moneyflow?.source)]:[]
       const around=kept('context')[0], aroundSource=cached.kinds?.context?.source
-      const whole=around?[marketContextItem(around,aroundSource),
-        indexItem({indices:Array.isArray(around.indices)?around.indices.filter(x=>x?.date<=asOf):[]},aroundSource)].filter(Boolean):[]
+      const whole=around?wholeMarket(around,aroundSource,asOf):[]
       // The boards take what the packet has left once the chart and the other kinds are in:
       // the bytes, and the places short of one for the note on what is missing.
       const others=[market,...days,...valuation,...flow,...results,...notices,...news,...whole].filter(Boolean)
@@ -438,6 +455,7 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
         if(!offered.includes(kind))continue
         const state=cached.kinds?.[kind]
         items.push(...list)
+        onItems?.(kind,list)
         coverage[kind]=list.length?'available':'missing'
         const status=list.length?'ok':state?.ok?'none':'unavailable'
         collection.push({kind,status,count:list.length&&['valuation','moneyflow'].includes(kind)?kept(kind).length:list.length,source:state?.source??source.source})
