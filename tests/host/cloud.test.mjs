@@ -105,7 +105,7 @@ test('a refused key or spent quota is reported and the cloud rests; nothing swit
   const chart={source:cloudSource,adjustment:'unadjusted',bars:[{date:'2026-03-05',open:1,high:1,low:1,close:1,volume:1},{date:'2026-03-06',open:1,high:1,low:1,close:1,volume:1}]}
   const got=await evidence.collect({symbol:'600000.SH',asOf:'2026-03-09',chart})
   assert.deepEqual(got.collection.map(c=>[c.kind,c.status,c.source]),
-    [['market','ok',cloudSource],['valuation','unavailable',cloudSource],['moneyflow','unavailable',cloudSource],
+    [['market','ok',cloudSource],['valuation','unavailable',cloudSource],['moneyflow','unavailable',cloudSource],['chips','unavailable',cloudSource],
       ['context','unavailable',cloudSource],['fundamentals','unavailable',cloudSource],['announcements','unavailable',cloudSource],['news','unavailable',cloudSource]])
 })
 
@@ -145,6 +145,42 @@ test('valuation and money flow read daily_basic and moneyflow; an endpoint not o
   assert.notEqual(client.status().code,'CLOUD_UNAVAILABLE')
 })
 
+test('chips are worked out from the stock\'s own sessions and their turnover, never past the research date',async t=>{
+  const day=i=>new Date(Date.parse('2025-06-01')+i*86_400_000).toISOString().slice(0,10).replaceAll('-','')
+  let basics=true
+  const f=await fakeCloud(t,url=>{
+    switch(url.pathname){
+      // Eighty sessions at 20, then two for one and twenty at 10; one more after the research date, and another stock's row.
+      case '/v1/daily':return [200,table(['ts_code','trade_date','open','high','low','close','vol','pre_close'],
+        [...Array.from({length:100},(_,i)=>['600000.SH',day(i),i<80?20:10,i<80?20:10,i<80?20:10,i<80?20:10,1000,i<80?20:10]),
+          ['600000.SH',day(100),30,30,30,30,1000,10],['600001.SH',day(50),99,99,99,99,1000,99]])]
+      case '/v1/daily_basic':return basics?[200,table(['ts_code','trade_date','turnover_rate','turnover_rate_f'],
+        [...Array.from({length:101},(_,i)=>['600000.SH',day(i),2,9]),['600001.SH',day(50),50,50]])]:[404,{code:'NOT_FOUND'}]
+    }
+    return [404,{code:'NO_DATA'}]
+  })
+  const source=cloudEvidence(cloudClient({url:f.url,directory:f.dir}))
+  const asOf='2025-09-08', got=await source.chips({symbol:'600000.SH',asOf})
+  assert.equal(got.source,cloudSource)
+  const [row]=got.rows
+  assert.deepEqual([got.rows.length,row.date,row.sessions,row.known,row.close],[1,asOf,100,100,10])
+  // The float bought at 20 before the split stands at 10 now, and the turnover is the float's, not the free float's.
+  assert.ok(Math.abs(row.avgCost-10)<0.02,String(row.avgCost))
+  assert.ok(Math.abs(row.coverage-(1-0.98**100)*100)<0.01,String(row.coverage))
+  // About three years of sessions, both tables over the same days.
+  const asked=f.seen.filter(s=>['/v1/daily','/v1/daily_basic'].includes(s.path))
+  assert.deepEqual(asked.map(s=>[s.path,s.params.ts_code,s.params.start_date,s.params.end_date]),
+    [['/v1/daily','600000.SH','20220904','20250908'],['/v1/daily_basic','600000.SH','20220904','20250908']])
+  const item=(await autoEvidence({directory:f.dir,source}).collect({symbol:'600000.SH',asOf,
+    chart:{source:cloudSource,adjustment:'unadjusted',bars:[{date:'2025-09-07',open:10,high:10,low:10,close:10,volume:1},{date:asOf,open:10,high:10,low:10,close:10,volume:1}]}}))
+    .items.find(i=>i.id==='chip-'+asOf)
+  assert.match(item.summary,/^筹码分布（2025-09-08，按 2025-06-01 起 100 个交易日的日线与换手率估算，TradingAgents-AShare Cloud）：收盘 10\.00，平均成本 10\.0\d，/)
+  // Too short a history gives no row; a service without the turnover table is a gap of this kind alone.
+  assert.deepEqual((await source.chips({symbol:'600000.SH',asOf:'2025-07-01'})).rows,[])
+  basics=false
+  await assert.rejects(source.chips({symbol:'600000.SH',asOf}),{code:'CLOUD_NOT_OFFERED'})
+})
+
 test('ex-rights days are the sessions whose restated previous close is not the close before; a service without it cannot tell',async t=>{
   let fields=['ts_code','trade_date','open','high','low','close','vol','amount','pre_close','pct_chg']
   const rows=[['600519.SH','20261215',1,1,1,1525,1,1,1539.8,-0.96],['600519.SH','20261216',1,1,1,1514.02,1,1,1525,-0.72],
@@ -177,7 +213,7 @@ test('announcements and news turned off on the service are a named gap; the stud
   const got=await autoEvidence({directory:f.dir,source}).collect({symbol:'600000.SH',asOf:'2026-03-09',chart})
   assert.ok(got.items.some(i=>i.id==='fin-2025-09-30'))
   assert.match(got.items.at(-1).summary,/公司公告（云端暂未提供）、新闻（云端暂未提供）/)
-  assert.deepEqual(got.coverage,{market:'available',valuation:'missing',moneyflow:'missing',context:'missing',fundamentals:'available',announcements:'missing',news:'missing'})
+  assert.deepEqual(got.coverage,{market:'available',valuation:'missing',moneyflow:'missing',chips:'missing',context:'missing',fundamentals:'available',announcements:'missing',news:'missing'})
   assert.equal(client.status().state,'ok')
 })
 

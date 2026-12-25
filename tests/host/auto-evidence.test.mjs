@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { autoEvidence, barDayItems, boardItems, evidenceFor, indexItem, marketContextItem, marketSummary, moneyflowDayItems, moneyflowItem, movePct, shelfKindOf, shelve } from '../../src/host/auto-evidence.mjs'
+import { autoEvidence, barDayItems, boardItems, chipItem, evidenceFor, indexItem, marketContextItem, marketSummary, moneyflowDayItems, moneyflowItem, movePct, shelfKindOf, shelve } from '../../src/host/auto-evidence.mjs'
 
 const day=i=>new Date(Date.parse('2026-01-01')+i*86_400_000).toISOString().slice(0,10)
 const chart={symbol:'600000.SH',asOf:'2026-03-09',source:'TradingAgents-AShare Cloud',adjustment:'unadjusted',
@@ -403,3 +403,75 @@ test('evidence is split into what a seat is handed and what it may ask for, a li
   assert.equal(shelve(undefined),undefined)
 })
 
+
+const chipRow={date:'2026-03-06',from:'2023-03-07',sessions:728,known:728,coverage:86.42,close:12.5,avgCost:11.8,profitPct:62.31,peak:11.6,
+  band90:{low:10.2,high:13.9,concentration:15.35},band70:{low:10.9,high:13.1,concentration:9.17},
+  earlier:[{sessions:5,avgCost:11.75,profitPct:58.02},{sessions:20,avgCost:11.6,profitPct:40.1}],
+  bands:[{high:10,pct:1},{low:10,high:11,pct:20.04},{low:11,high:12,pct:38},{low:12,high:13,pct:25.5},{low:13,high:14,pct:14.46},{low:14,pct:1}]}
+
+test('the chip item states the estimate as facts, and how far back it reaches',()=>{
+  assert.equal(chipItem(chipRow,'TradingAgents-AShare Cloud').summary,
+    '筹码分布（2026-03-06，按 2023-03-07 起 728 个交易日的日线与换手率估算，TradingAgents-AShare Cloud）：'
+    +'收盘 12.50，平均成本 11.80，收盘高于平均成本 5.93%；获利盘 62.31%（成本低于收盘的筹码占比）；'
+    +'90% 的筹码成本在 10.20 到 13.90 之间，集中度 15.35%；70% 的筹码成本在 10.90 到 13.10 之间，集中度 9.17%；筹码最密集的价位约 11.60；'
+    +'5 个交易日前平均成本 11.75、获利盘 58.02%；20 个交易日前平均成本 11.60、获利盘 40.10%；'
+    +'各价位的筹码占比由低到高为 10.00 以下 1.0%、10.00 至 11.00 20.0%、11.00 至 12.00 38.0%、12.00 至 13.00 25.5%、13.00 至 14.00 14.5%、14.00 以上 1.0%；'
+    +'这些交易日的换手累计覆盖流通筹码的 86.4%，更早买入而其间没有换手的不在估算之内；'
+    +'估算方法是每个交易日换手的筹码按当日价格区间计入、原有筹码按比例减少，集中度为区间上下沿之差除以两者之和（越小越集中），除权除息前的成本已折算到最新价格，这不是登记结算的持仓数据。')
+  assert.equal(chipItem(chipRow).id,'chip-2026-03-06')
+  assert.match(chipItem({...chipRow,close:11,avgCost:12.5}).summary,/收盘低于平均成本 12\.00%/)
+  // Nothing is said of a row that states no cost; what a row leaves out is left out.
+  assert.equal(chipItem({date:'2026-03-06',close:12.5}),null)
+  assert.equal(chipItem(undefined),null)
+  const bare=chipItem({date:'2026-03-06',close:12.5,avgCost:11.8,profitPct:62.31}).summary
+  assert.match(bare,/^筹码分布（2026-03-06，按日线与换手率估算）：收盘 12\.50，平均成本 11\.80，收盘高于平均成本 5\.93%；获利盘 62\.31%（成本低于收盘的筹码占比）；估算方法是/)
+})
+
+test('a picture too long for an item is told in wider bands, never cut',()=>{
+  const inner=Array.from({length:40},(_,i)=>({low:1000+i*25,high:1025+i*25,pct:2.45}))
+  const long={...chipRow,close:1500,avgCost:1480,peak:1475,band90:{low:1050,high:1950,concentration:30},band70:{low:1150,high:1850,concentration:23.33},
+    bands:[{high:1000,pct:1},...inner,{low:2000,pct:1}]}
+  const {summary}=chipItem(long,'TradingAgents-AShare Cloud')
+  assert.ok(summary.length<=1200&&!summary.includes('…'),String(summary.length))
+  // Two bands side by side are told as one: the ends stay, and the shares still add up.
+  assert.match(summary,/1000\.00 以下 1\.0%、1000\.00 至 1050\.00 4\.9%、1050\.00 至 1100\.00 4\.9%/)
+  assert.match(summary,/1950\.00 至 2000\.00 4\.9%、2000\.00 以上 1\.0%；/)
+})
+
+test('a source that works out chips adds them to a study; one that does not is not missed',async t=>{
+  const f=await fixture(t)
+  const without=await f.cache.collect({symbol:'600000.SH',asOf:'2026-03-09',chart})
+  assert.equal(without.items.some(item=>item.id.startsWith('chip-')),false)
+  assert.equal(Object.hasOwn(without.coverage,'chips'),false)
+  assert.doesNotMatch(without.items.at(-1).summary,/筹码/)
+
+  const dir=await mkdtemp(join(tmpdir(),'ta-evidence-'))
+  t.after(()=>rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:20}))
+  let rows=[chipRow], asked
+  const source={source:'TradingAgents-AShare Cloud',configured:()=>true,
+    async valuation(){return []},async moneyflow(){return []},async results(){return []},async notices(){return []},async news(){return []},
+    async chips(input){asked=input;if(rows==='down')throw Error('down');return rows}}
+  const seen=[]
+  const got=await autoEvidence({directory:dir,source,clock:()=>Date.parse('2026-03-10T02:00:00Z')}).collect({symbol:'600000.SH',asOf:'2026-03-09',chart},undefined,(kind,items)=>seen.push([kind,items.length]))
+  assert.deepEqual(asked,{symbol:'600000.SH',asOf:'2026-03-09'})
+  const at=got.items.findIndex(item=>item.id==='chip-2026-03-06')
+  assert.ok(at>0)
+  assert.equal(got.coverage.chips,'available')
+  assert.deepEqual(got.collection.find(step=>step.kind==='chips'),{kind:'chips',status:'ok',count:728,source:'TradingAgents-AShare Cloud'})
+  assert.ok(seen.some(([kind,count])=>kind==='chips'&&count===1))
+  // On the shelf for the analyst who reads on demand, and with the seats that read prices and money.
+  assert.deepEqual(shelve(got.items).shelf.find(group=>group.kind==='chip').items,[{id:'chip-2026-03-06',title:'筹码分布（2026-03-06，按 2023-03-07 起 728 个交易日的日线与换手率估算，TradingAgents-AShare Cloud）'}])
+  assert.equal(shelfKindOf('chip-2026-03-06'),'chip')
+  for(const role of ['market_analyst','volume_price_analyst','smart_money_analyst'])assert.ok(evidenceFor(role,got.items).some(item=>item.id==='chip-2026-03-06'),role)
+  assert.equal(evidenceFor('news_analyst',[...got.items,{id:'news-1',summary:'新闻'}]).some(item=>item.id==='chip-2026-03-06'),false)
+
+  // A stock with too little history, or a source that fails, is a named gap.
+  for(const [state,why] of [[[],'筹码分布（这段时间没有）'],['down','筹码分布（来源暂时取不到）']]){
+    rows=state
+    const other=await mkdtemp(join(tmpdir(),'ta-evidence-'))
+    t.after(()=>rm(other,{recursive:true,force:true,maxRetries:5,retryDelay:20}))
+    const gap=await autoEvidence({directory:other,source,clock:()=>Date.parse('2026-03-10T02:00:00Z')}).collect({symbol:'600000.SH',asOf:'2026-03-09',chart})
+    assert.equal(gap.coverage.chips,'missing')
+    assert.ok(gap.items.at(-1).summary.includes(why),gap.items.at(-1).summary)
+  }
+})

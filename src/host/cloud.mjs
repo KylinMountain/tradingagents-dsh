@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
+import { chipDistribution } from './chips.mjs'
 import { dayOf, validBaoSymbol, validDay } from './market-days.mjs'
 
 // TradingAgents-AShare Cloud data service. Its contract is kept with the service.
@@ -484,6 +485,28 @@ export function cloudEvidence(client) {
         const net=size=>{const b=num(r['buy_'+size+'_amount']),s=num(r['sell_'+size+'_amount']);return b!==undefined&&s!==undefined?b-s:undefined}
         return [{date,small:net('sm'),medium:net('md'),large:net('lg'),extraLarge:net('elg'),net:num(r.net_mf_amount)}]
       }).sort((a,b)=>b.date.localeCompare(a.date)))
+    },
+    /**
+     * Where the float was last bought (筹码分布) at the last session on or
+     * before the research date: one row, worked out here from about three
+     * years of the stock's own sessions and their turnover. The same stock
+     * and day as the rest of a study, so it spends no further unit. No row
+     * when too few sessions state their turnover.
+     */
+    async chips({symbol,asOf,days=1100},signal) {
+      const range={ts_code:symbol,start_date:compact(dayOf(Date.parse(asOf)-days*86_400_000)),end_date:compact(asOf)}
+      const bars=await client.get('/v1/daily',range,signal)
+      const basics=await client.get('/v1/daily_basic',range,signal,{optional:true})
+      const turnover=new Map(basics.flatMap(r=>{
+        const date=dashed(r.trade_date)
+        return date&&r.ts_code===symbol?[[date,num(r.turnover_rate)]]:[]
+      }))
+      const row=chipDistribution(bars.flatMap(r=>{
+        const date=dashed(r.trade_date)
+        if(!date||date>asOf||r.ts_code!==symbol)return []
+        return [{date,high:num(r.high),low:num(r.low),close:num(r.close),preClose:num(r.pre_close),turnover:turnover.get(date)}]
+      }))
+      return tag(row?[row]:[])
     },
     /**
      * The market, the boards the stock is in and the stock inside each, at the

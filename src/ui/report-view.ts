@@ -17,6 +17,7 @@ const kinds:readonly Kind[]=[
   {prefix:'val-',name:'估值',family:'stock'},
   {prefix:'flow-days-',name:'资金流向逐日',family:'stock'},
   {prefix:'flow-',name:'资金流向',family:'stock'},
+  {prefix:'chip-',name:'筹码分布',family:'stock'},
   {prefix:'fin-',name:'财报',family:'stock'},
   {prefix:'mkt-idx-',name:'主要指数',family:'market'},
   {prefix:'mkt-',name:'大盘',family:'market'},

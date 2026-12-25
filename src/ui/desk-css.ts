@@ -102,6 +102,12 @@ export const deskCss = `
   .boards{display:flex;flex-wrap:wrap;gap:6px}.boards button{font-size:12.5px;padding:4px 8px;border-color:color-mix(in srgb,var(--brd) 45%,transparent)}
   .news{display:grid;gap:7px}.news button{text-align:left;border:0;border-left:3px solid var(--c);border-radius:0;padding:4px 0 4px 10px;font-size:13.5px}
   .balance dt small{display:block;font-size:11px}
+  .chips{list-style:none;margin:12px 0;padding:0;display:grid;gap:2px;font:12px var(--mono)}
+  .chips li{display:grid;grid-template-columns:118px minmax(0,1fr) 44px;gap:8px;align-items:center;color:var(--muted)}
+  .chips b{height:9px;background:var(--track);border-radius:2px;overflow:hidden}.chips i{display:block;height:100%;background:currentColor;border-radius:2px}
+  .chips em{font-style:normal;text-align:right;color:var(--ink)}.chips span{text-align:right;white-space:nowrap}
+  .chips li[data-close]{color:var(--ink)}.chips li[data-close] span::after{content:' ◂ 收盘';color:var(--muted);font-family:inherit}
+  .breadth[data-chips] div{background:var(--track)}
   .indices{width:100%;border-collapse:separate;border-spacing:2px;font-size:12.5px}.indices th{font-weight:500;text-align:left;white-space:nowrap}.indices thead th{color:var(--muted);font-size:11.5px}
   .indices :is(td,thead th:not(:first-child)){text-align:right;padding:4px 6px}.indices td{font-family:var(--mono);white-space:nowrap;border-radius:3px}
   .indices [data-heat=up]{background:color-mix(in srgb,var(--up) var(--heat),transparent)}.indices [data-heat=down]{background:color-mix(in srgb,var(--down) calc(var(--heat)*.8),transparent)}

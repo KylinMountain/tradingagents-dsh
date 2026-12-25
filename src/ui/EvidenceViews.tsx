@@ -1,5 +1,5 @@
 import React,{useState} from 'react'
-import {answerPieces,flowAmounts,flowDays,flowItem,itemsOf,results,risers,valuation,type Piece} from './desk-model'
+import {answerPieces,chips,flowAmounts,flowDays,flowItem,itemsOf,results,risers,valuation,type Piece} from './desk-model'
 import {evidenceLabel} from './report-view'
 import {boardRows,cardItems,indexRows,indexSpans,marketFacts,newsOrder,newsShown} from './study-stream'
 import type {OpenDetail} from './Research'
@@ -56,6 +56,29 @@ export function ValuationView({run}:View){
       <p className="muted"><span>{value.low}</span><span>近 {value.days} 个交易日</span><span>{value.high}</span></p></div>}
     <dl className="facts">{value.facts.filter(fact=>range===undefined||fact.name!=='市盈率 TTM').slice(0,6).map(fact=><div key={fact.name}><dt>{fact.name}</dt><dd>{fact.value}</dd></div>)}</dl>
     {!value.facts.length&&<p>{item.summary}</p>}
+  </>
+}
+
+/**
+ * The estimated chips by price, the highest band on top as on a price axis:
+ * a band under the close in the colour of a rise, one over it in that of a
+ * fall, and the band the close is in marked.
+ */
+export function ChipView({run}:View){
+  const item=cardItems(run,'chip')[0], value=chips(item)
+  if(!item)return null
+  if(!value)return <p>{item.summary}</p>
+  const {bands,close}=value, most=Math.max(...bands.map(band=>band.pct),1e-9)
+  const holds=(band:{low?:number;high?:number})=>close!==undefined&&(band.low===undefined||close>=band.low)&&(band.high===undefined||close<band.high)
+  const side=(band:{low?:number;high?:number})=>close===undefined||holds(band)?undefined:band.high!==undefined&&band.high<=close?'up':'down'
+  return <>
+    {value.profit!==undefined&&<div className="breadth" data-chips><p><b>{value.profit}%</b> 的筹码成本低于收盘{close!==undefined&&' '+close}（估算）</p><div><i style={{width:value.profit+'%'}}/></div></div>}
+    {bands.length>2&&<ol className="chips" aria-label="各价位的筹码占比，由高到低">{[...bands].reverse().map((band,i)=>
+      <li key={i} data-tone={side(band)} data-close={holds(band)||undefined}>
+        <span>{band.low===undefined?band.high+' 以下':band.high===undefined?band.low+' 以上':band.low+' – '+band.high}</span>
+        <b><i style={{width:band.pct/most*100+'%'}}/></b><em>{band.pct}%</em></li>)}</ol>}
+    <dl className="facts">{value.facts.map(fact=><div key={fact.name}><dt>{fact.name}</dt><dd>{fact.value}</dd></div>)}</dl>
+    <p className="muted">按日线与换手率估算，不是登记结算的持仓数据。</p>
   </>
 }
 
