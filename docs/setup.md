@@ -146,6 +146,13 @@ switching to another source.
   that reason and the upgrade hint. An outage stops a study that got nothing.
   If only part failed, the study runs and the progress list says what is missing.
 
+**Usage statistics.** At most once a day the plugin sends `POST /v1/ping` with its
+version, `desktop` or `web`, and the operating system, under the same random
+device id. The service keeps the days a device was seen and the province or
+country of its address, not the address. `usageStats: false` on the
+`tradingagents-terminal` row, or `DO_NOT_TRACK=1` in the environment of DSH,
+turns it off; use it for test profiles.
+
 Daily bars are cached per stock:
 
 - **Where:** one JSON file per symbol under `bars/tradingagents-cloud/<SYMBOL>.json`
