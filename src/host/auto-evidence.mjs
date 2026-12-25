@@ -331,8 +331,8 @@ function resultItem(row) {
 /** The market's own items of a context row: what it did, and the main indices. */
 const wholeMarket=(row,source,asOf)=>[marketContextItem(row,source),
   indexItem({indices:Array.isArray(row.indices)?row.indices.filter(x=>x?.date<=asOf):[]},source)].filter(Boolean)
-// The service fills a short list up with news of the trade around the stock, and says so in the title.
-const nearby=row=>/^(?:相关动态|行业动态)：/.test(row.title)
+// The service fills a short list up with news of the trade around the stock, and says so before the text.
+const nearby=row=>/^(?:相关动态|行业动态)：/.test(row.text??'')
 /** One kind's evidence, from the rows its source answered with. `every` keeps all of the stock's own news. */
 function itemsFor(kind,state,asOf,every=false) {
   const rows=state?.rows??[], kept=rows.filter(r=>r.date<=asOf)

@@ -3,9 +3,10 @@ import {RoleIcon,roleLabels} from './role-icons'
 import {phaseNames,steadySeat,type SeatLive} from './seat-stream'
 
 /**
- * What a working seat is thinking or writing, as it comes, above the
- * question box. One seat at a time; the text is the seat's draft and is
- * marked so, because nothing here has been checked against the evidence.
+ * What a working seat is thinking or writing, as it comes: one line above
+ * the question box, a few on the desk. One seat at a time; the text is the
+ * seat's draft and is marked so, because nothing here has been checked
+ * against the evidence.
  */
 export function SeatTicker({seats}:{seats:readonly SeatLive[]}){
   const shown=useRef<{key:string;text:string;since:number}|undefined>(undefined)
@@ -20,7 +21,7 @@ export function SeatTicker({seats}:{seats:readonly SeatLive[]}){
       <RoleIcon role={seat.role}/>
       <strong>{roleLabels[seat.role]??seat.role}</strong>
       <span className="ticker-phase">{phaseNames[seat.phase]}</span>
-      {others>0&&<span>另有 {others} 席也在写</span>}
+      {others>0&&<span className="ticker-others">另有 {others} 席也在写</span>}
       <span className="ticker-note">草稿，未经核对</span>
     </header>
     {/* Streamed word by word: read aloud it would never stop, so it is for the eye only. */}

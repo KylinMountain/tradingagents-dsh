@@ -27,12 +27,18 @@ function written(line){
   const text=line.replace(image,''), beside=text.replace(link,'').replace(address,'')
   return beside!==line&&words(beside).length<12?'':text.replace(link,'$1').replace(address,'').replace(/\s+/g,' ').trim()
 }
+const blocks=/<\/?(?:address|article|blockquote|body|dd|div|dl|dt|figure|h[1-6]|hr|li|main|ol|p|section|table|td|th|tr|ul)\b[^>]*>/gi
+/** The paragraphs of a page. A page that sets its text straight in a block, as short news often is, gives the first block that reads as one: those after it are the site's own and other stories. */
+function paragraphs(content){
+  const html=content.replace(/<!--[\s\S]*?-->/g,'').replace(/<(script|style|noscript|head|nav|header|footer|aside|form)\b[\s\S]*?<\/\1>/gi,'')
+  const marked=[...html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)].map(match=>plain(match[1]))
+  if(marked.some(line=>/[。！？.!?]/.test(line)&&words(line).length>=30))return marked
+  const prose=html.split(blocks).map(plain).find(line=>/[。！？]/.test(line)&&words(line).length>=30)
+  return prose?[prose]:marked
+}
 /** The paragraphs of a page that are sentences, without its menus, scripts, headings and slogans. */
 export function articleText(content,kind='html'){
-  const lines=kind==='html'
-    ?[...content.replace(/<!--[\s\S]*?-->/g,'').replace(/<(script|style|noscript|nav|header|footer|aside|form)\b[\s\S]*?<\/\1>/gi,'')
-      .matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)].map(match=>plain(match[1]))
-    :content.split('\n').map(written)
+  const lines=kind==='html'?paragraphs(content):content.split('\n').map(written)
   const text=[...new Set(lines.filter(line=>line.length>=12&&(/[。！？；.!?;]/.test(line)||line.length>=60)))].join('\n')
   return text.length>maxArticle?text.slice(0,maxArticle-1)+'…':text
 }

@@ -17,6 +17,14 @@ test('the text of a page is its paragraphs, plain and bounded',()=>{
   assert.equal(articleText('<p>'+'长'.repeat(9000)+'</p>').length,maxArticle)
   assert.equal(articleText('一行足够长的纯文本，应当保留下来。\n短\n','text'),'一行足够长的纯文本，应当保留下来。')
 })
+test('short news set in a block without paragraphs is read too, and only its sentences',()=>{
+  const page='<head><title>某公司回答投资者提问，标题也是一句很长很长的话。</title></head><div class="menu"><a>首页</a><a>行情</a></div><p>责任编辑</p>'
+    +'<div class="article" id="artibody">\n有投资者向某公司提问。公司回答表示，三季度已进入多家客户的<b>产品验证</b>阶段。\n</div><div>本站声明：文章内容仅供参考，不构成任何建议，读者据此操作所产生的风险由其自行承担。</div>'
+  assert.equal(articleText(page),'有投资者向某公司提问。公司回答表示，三季度已进入多家客户的产品验证阶段。')
+  // Where the paragraphs are marked, the blocks around them are not read.
+  assert.equal(articleText('<div>页面自己的说明文字，写成一句完整的话，与正文没有关系。</div><p>公司公告称，中标金额为十二亿三千万元，工期两年，由全资子公司负责承接并组织实施。</p>'),
+    '公司公告称，中标金额为十二亿三千万元，工期两年，由全资子公司负责承接并组织实施。')
+})
 test('of a page given as Markdown the sentences are kept, not its menus, headings and lists of links',()=>{
   const menu=Array.from({length:60},(_,i)=>'- [栏目'+i+'](https://www.example.com/channel/'+i+'.html)').join('\n')
   const page='# 公司公告全文，今日发布。\n\n'+menu+'\n\n[首页](/) | [行情](/q)\n![图片说明，很长的一段文字。](https://img.example.com/a.png)\n2026-12-25 [另一家公司的新闻标题，很长很长。](https://www.example.com/b.html)\n\n'

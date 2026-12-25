@@ -134,6 +134,13 @@ export const terminalCss = `
   .ticker-text p{margin:0;font-size:13px;line-height:1.55;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;animation:ta-detail .2s ease-out}
   .ticker[data-phase=thinking] .ticker-text p{color:color-mix(in srgb,var(--ink) 68%,var(--surface))}
   .ticker-text i{display:inline-block;width:7px;height:1.05em;margin-left:2px;vertical-align:-2px;background:var(--accent);border-radius:1px;animation:ta-caret 1s steps(1) infinite}
+  /* Above the question box it is one line, and shows the end of what is being written. */
+  .composer .ticker{display:flex;align-items:center;gap:8px;padding:5px 11px}
+  .composer .ticker header{display:contents}.composer .ticker header>span{font-size:12px;color:var(--muted);white-space:nowrap}
+  .composer .ticker header>.ticker-phase{color:var(--accent)}.composer .ticker-note{order:2}
+  .composer .ticker-text{order:1;flex:1;width:0;min-width:0;height:auto;margin:0;flex-direction:row;
+    -webkit-mask-image:linear-gradient(to right,transparent 0,#000 1.2em);mask-image:linear-gradient(to right,transparent 0,#000 1.2em)}
+  .composer .ticker-text p{flex:none;margin-right:auto;padding-left:.6em;white-space:nowrap}
   .composer{background:var(--paper)}.composer-inner{padding:10px 0 12px;border-top:1px solid var(--line)}
   .composer form{border:1px solid var(--line);border-radius:16px;padding:8px 10px;background:var(--surface)}
   .send-line{display:flex;align-items:center;gap:7px}.question-input{flex:1;min-width:0;display:flex}
@@ -227,7 +234,7 @@ export const terminalCss = `
   .stock-pick .board-actions{margin-left:auto}.stock-pick .board-actions button:first-child{color:var(--paper);background:var(--accent)}
   .spot-price{font-weight:550;font-variant-numeric:tabular-nums}.spot-price[data-tone=up]{color:var(--up)}.spot-price[data-tone=down]{color:var(--down)}
   p.spot-price{margin-top:12px}.desk-plot svg [data-spot] rect:first-of-type{stroke:currentColor;fill-opacity:.18;stroke-width:1.6;stroke-dasharray:3 2}
-  @container (max-width:560px){.board-bar{gap:7px}.board-bar button{padding-inline:8px;font-size:12px}.heat-scale i{width:62px}.heat-scale{margin-left:0}.heat-pages{margin-left:auto}}
+  @container (max-width:560px){.composer .ticker-others,.composer .ticker-note{display:none}.board-bar{gap:7px}.board-bar button{padding-inline:8px;font-size:12px}.heat-scale i{width:62px}.heat-scale{margin-left:0}.heat-pages{margin-left:auto}}
   .sheet-shade{display:none}
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;border:0}
 }
