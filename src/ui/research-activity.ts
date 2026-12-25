@@ -1,4 +1,5 @@
 import type {Horizon,TerminalClaim,TerminalProduct,TerminalRun} from './terminal-model'
+import {researchRunIsSettled} from './client-api.ts'
 import {horizonIds} from './terminal-model.ts'
 
 export type ActivityLine = Readonly<{
@@ -181,7 +182,8 @@ export function reportMarkdown(run:TerminalRun,label:(role:string)=>string,outco
   return lines.join('\n')
 }
 
-export type RelaySeat={role:string;label:string;state:'done'|'live'|'wait'}
+/** `stopped` is a seat that was at work when the study ended without it. */
+export type RelaySeat={role:string;label:string;state:'done'|'live'|'wait'|'stopped'}
 export type Relay={seats:RelaySeat[];current?:RelaySeat;gathering:boolean;finished:boolean;since?:string;
   lines:{id:string;text:string}[]}
 const teamAfterAnalysts:Record<string,readonly string[]>={
@@ -209,12 +211,13 @@ export function relayOf(run:TerminalRun,label:(role:string)=>string):Relay{
   const analysts=(run.analysts??[]).map(a=>a.role)
   const order=[...analysts,...teamAfterAnalysts[run.mode??'full'].filter(r=>!analysts.includes(r))]
   const finished=run.status==='completed'
-  const liveRole=run.live?.role
+  const over=researchRunIsSettled(run.status)
+  const liveRole=over?undefined:run.live?.role
   const seats:RelaySeat[]=order.map(role=>{
     const roster=run.analysts?.find(a=>a.role===role)
     const state=finished?'done':role===liveRole?'live'
       :roster?.status==='completed'||last.get(role)==='role_published'?'done'
-      :last.get(role)==='role_claimed'||roster&&['running','in_progress'].includes(roster.status)?'live':'wait'
+      :last.get(role)==='role_claimed'||roster&&['running','in_progress'].includes(roster.status)?over?'stopped':'live':'wait'
     return {role,label:seatName(role,label),state}
   })
   const current=seats.find(s=>s.role===liveRole)??seats.find(s=>s.state==='live')
@@ -273,7 +276,7 @@ export function teamFlow(run:TerminalRun,label:(role:string)=>string):TeamFlow{
     const next=columns[i+1]
     if(!next)return
     for(const from of column.nodes)for(const to of next.nodes)edges.push({from:from.role,to:to.role,kind:column.id==='analysts'?'feed':'pass',
-      state:from.state!=='done'||to.state==='wait'?'idle':to.state==='live'?'flowing':'done'})
+      state:from.state!=='done'||to.state==='wait'||to.state==='stopped'?'idle':to.state==='live'?'flowing':'done'})
   })
   return {columns,edges}
 }

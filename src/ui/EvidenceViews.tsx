@@ -1,7 +1,7 @@
-import React from 'react'
+import React,{useState} from 'react'
 import {answerPieces,flowAmounts,itemsOf,results,risers,valuation,type Piece} from './desk-model'
 import {evidenceLabel} from './report-view'
-import {boardRows,cardItems,indexRows,indexSpans,marketFacts} from './study-stream'
+import {boardRows,cardItems,indexRows,indexSpans,marketFacts,newsOrder,newsShown} from './study-stream'
 import type {OpenDetail} from './Research'
 import type {TerminalEvidence,TerminalRun} from './terminal-model'
 
@@ -14,9 +14,9 @@ const opener=({run,open}:View,id:string)=>(event:React.MouseEvent<HTMLButtonElem
 export function Source({id,...view}:View&{id?:string}){
   return id&&view.run.runId?<button type="button" className="source" data-evidence-id={id} onClick={opener(view,id)}>原文 ›</button>:null
 }
-function Items({items,...view}:View&{items:readonly TerminalEvidence[]}){
-  return <div className="news">{items.map(item=>view.run.runId?<button type="button" key={item.id} data-evidence-id={item.id} onClick={opener(view,item.id)}>{evidenceLabel(item)}</button>:
-    <p key={item.id}>{evidenceLabel(item)}</p>)}</div>
+function Items({items,room,...view}:View&{items:readonly TerminalEvidence[];room?:number}){
+  return <div className="news">{items.map(item=>view.run.runId?<button type="button" key={item.id} data-evidence-id={item.id} onClick={opener(view,item.id)}>{evidenceLabel(item,room)}</button>:
+    <p key={item.id}>{evidenceLabel(item,room)}</p>)}</div>
 }
 
 /** Text with the figures the study's evidence states marked in the colour of their kind; pressing one opens its source. */
@@ -96,6 +96,9 @@ export function BoardView({run,open}:View){
   </>
 }
 export function NewsView({run,open}:View){
-  const items=itemsOf(run,'news')
-  return items.length?<Items run={run} open={open} items={items.slice(0,6)}/>:null
+  const [all,setAll]=useState(false), items=newsOrder(run)
+  return items.length?<>
+    <Items run={run} open={open} items={all?items:items.slice(0,newsShown)} room={40}/>
+    {items.length>newsShown&&<button type="button" className="link-button" onClick={()=>setAll(value=>!value)}>{all?'收起':'再看 '+(items.length-newsShown)+' 条'}</button>}
+  </>:null
 }

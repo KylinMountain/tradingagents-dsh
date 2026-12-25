@@ -3,7 +3,7 @@ import {families,type Family,type Thread} from './desk-model'
 import type {FlowNode,TeamFlow} from './research-activity'
 import {seatLine} from './seat-stream'
 
-const stateNames:Record<FlowNode['state'],string>={done:'完成',live:'研究中',wait:'待命'}
+const stateNames:Record<FlowNode['state'],string>={done:'完成',live:'研究中',wait:'待命',stopped:'没能交稿'}
 const strands=4
 type Strand={thread:Thread;seed:number;x1:number;y1:number;x2:number;y2:number}
 
@@ -101,7 +101,7 @@ export function DeskTeam({flow,threads,present,focus,writing,open}:{
     </div>
     {flow.columns.map(column=><div className="team-col" key={column.id} data-column={column.id}>
       {column.nodes.map(node=>{
-        const line=node.state==='live'?seatLine(writing[node.role]??'',40)||'正在读证据…':node.excerpt
+        const line=node.state==='live'?seatLine(writing[node.role]??'',40)||'正在读证据…':node.state==='stopped'?stateNames.stopped:node.excerpt
         return <button type="button" key={node.role} data-place={node.role} data-state={node.state} onClick={e=>open(node,e.currentTarget)}>
           <strong>{node.label}</strong><em title={stateNames[node.state]}><span className="sr-only">{stateNames[node.state]}</span></em>
           {line&&<small>{line}</small>}

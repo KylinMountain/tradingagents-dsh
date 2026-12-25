@@ -100,7 +100,7 @@ export function teamThreads(run:TerminalRun,flow:TeamFlow):Thread[]{
       const carries=new Set<Family>()
       for(const from of before)for(const family of from.carries)if(takes.has(family)){
         carries.add(family)
-        threads.push({family,from:from.id,to:node.role,state:!from.done||node.state==='wait'?'idle':node.state==='live'?'flowing':'done'})
+        threads.push({family,from:from.id,to:node.role,state:!from.done||node.state==='wait'||node.state==='stopped'?'idle':node.state==='live'?'flowing':'done'})
       }
       return {id:node.role,done:node.state==='done',carries}
     })

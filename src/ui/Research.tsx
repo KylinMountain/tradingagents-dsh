@@ -280,7 +280,8 @@ export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,re
     {stagesOf(run).map((stage,i)=>{
       const native=run.nativePhase?.stage===stage.id?run.nativePhase:run.tasks?.find(t=>t.title===nativeTitles[stage.id])
       const current=run.stage===stage.id
-      const taskStatus=waiting&&stateDot(native?.status??'pending')==='live'?'reconciliation_needed':native?.status
+      // The native task of a stage that broke off is never closed: the study's own end says what became of it.
+      const taskStatus=stateDot(native?.status??'pending')!=='live'?native?.status:waiting?'reconciliation_needed':settled?run.status:native?.status
       const spinning=researchPhaseIsRunning(run.status,taskStatus,current,running)
       const state=stage.id==='analyst'&&roster.length?'已完成 '+done+'/'+roster.length+' 席':taskStatus?statusLabel(taskStatus):'待确认'
       return <button type="button" key={stage.id} data-stage={stage.id} data-native-current={current&&!!native}

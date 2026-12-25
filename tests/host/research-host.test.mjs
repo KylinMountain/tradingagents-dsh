@@ -869,6 +869,9 @@ test('a seat with no usable reply is asked once more in a fresh child, then the 
   await assert.rejects(service.step(receipt.runId,root,signal),/Missing native role receipt \(output limit reached\)/)
   assert.equal(new Set(children).size,5)
   assert.match(prompts[0],/no code fence/)
+  // A seat that reaches for a shell to count its characters hands in nothing.
+  for(const prompt of prompts)assert.match(prompt,/Do not run code, not even to count characters/)
+  assert.match(prompts[1],/You have no tools for this reply/)
   assert.doesNotMatch(prompts[1],/previous attempt/)
   assert.match(prompts[2],/previous attempt for this seat returned no usable reply/)
   const view=await service.read(receipt.runId)
@@ -1095,7 +1098,7 @@ test('one reading returns every session of the day-by-day tables: twenty days ar
   assert.deepEqual(first.evidence.map(item=>item.id),['market-2026-12-21','val-2026-12-21','fin-2026-09-30'])
   assert.deepEqual(first.shelf.slice(0,2).map(group=>[group.kind,group.name,group.items.map(item=>item.id)]),[
     ['bars','逐日行情',['bars-2026-12-21']],['flow','资金流向',['flow-2026-12-21','flow-days-2026-12-21']]])
-  assert.match(f.prompts[0],/An item covers a stretch of sessions, not one day[^\n]*give every session of the last twenty in one item[^\n]*one call can name several and returns each in full/)
+  assert.match(f.prompts[0],/An item covers a stretch of sessions, not one day[^\n]*give every session of the last twenty in one item[^\n]*one kind a call[^\n]*returns every item of its kind in full/)
   // One call, both kinds, each table whole.
   assert.deepEqual(reading.items,[tables[1],tables[3],tables[4]])
   assert.deepEqual(view.timeline.filter(e=>e.kind==='evidence_read').map(e=>[e.category,e.count]),[['bars',1],['flow',2]])
@@ -1122,7 +1125,7 @@ test('the analyst is handed a base and reads the rest on demand; later seats are
   assert.deepEqual(first.shelf.map(group=>[group.kind,group.name,group.items.map(item=>item.id)]),[
     ['flow','资金流向',['flow-2026-12-21']],['fin','财务业绩',['fin-2026-06-30']],['notice','公司公告',['notice-1']],['news','新闻',['news-1','news-2']]])
   assert.deepEqual(first.shelf.at(-1).items[1],{id:'news-2',title:'新闻（2026-12-20，财联社）：公司中标大单'})
-  assert.match(f.prompts[0],/the only tool you use is ta_evidence[^\n]*\n[^\n]*listed in shelf, by kind[^\n]*call ta_evidence with the kinds[^\n]*Read what the horizons of this study turn on and leave the rest/)
+  assert.match(f.prompts[0],/the only tool you use is ta_evidence[^\n]*\n[^\n]*listed in shelf, by kind[^\n]*call ta_evidence for what you need, one kind a call[^\n]*Read what the horizons of this study turn on and leave the rest/)
   assert.doesNotMatch(f.prompts[0],/or fetch data/)
   // A reading returns the items whole, and says what it could not find.
   assert.deepEqual(readings[0].items,[kinded[2],kinded[7]])

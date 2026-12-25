@@ -219,6 +219,11 @@ test('the team is a graph: analysts, the two sides, then each seat alone, with a
   assert.deepEqual(edge('bull_researcher','bear_researcher'),{from:'bull_researcher',to:'bear_researcher',kind:'debate',state:'flowing'})
   assert.equal(edge('bull_researcher','research_manager')!.state,'idle')
   assert.equal(working.edges.length,2*2+1+2+1)
+  // One that broke off has nobody at work: the seat it broke off on is said to have stopped.
+  const broken=teamFlow(run({mode:'standard',status:'failed',analysts,live:{role:'bull_researcher',since:at,tools:[]},
+    timeline:[{id:'1',kind:'role_claimed',at,role:'bull_researcher',stage:'research'},{id:'2',kind:'role_published',at,role:'bear_researcher',stage:'research'}]}),label)
+  assert.deepEqual(broken.columns.flatMap(c=>c.nodes.map(n=>n.state)),['done','done','stopped','done','wait','wait'])
+  assert.ok(broken.edges.every(e=>e.state!=='flowing'))
   // A finished study has every edge done; a quick one is a single seat with nothing to connect.
   const finished=teamFlow(run({mode:'full',status:'completed',analysts}),label)
   assert.ok(finished.edges.every(e=>e.state==='done'))

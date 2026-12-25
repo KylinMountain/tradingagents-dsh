@@ -21,7 +21,7 @@ export function cardOf(id:string):CardKind|undefined{
   return id.startsWith('brd-')?'board':family&&byFamily[family]
 }
 type Pinned=Pick<TerminalRun,'evidence'|'chart'>
-export const cardItems=(run:Pinned,kind:CardKind)=>(run.evidence??[]).filter(item=>cardOf(item.id)===kind)
+export const cardItems=(run:Pick<TerminalRun,'evidence'>,kind:CardKind)=>(run.evidence??[]).filter(item=>cardOf(item.id)===kind)
 /** The cards a study has so far, the bars first and the rest in the order they came. */
 export function cardsOf(run:Pinned):CardKind[]{
   return [...new Set<CardKind>([...(run.chart?.bars.length?['chart' as const]:[]),...(run.evidence??[]).flatMap(item=>cardOf(item.id)??[])])]
@@ -61,12 +61,31 @@ const homes:Readonly<Record<string,CardKind>>={market_analyst:'chart',volume_pri
 // By stage: a full study's risk seats are called analysts too.
 const analyst=(seat:Readonly<{stage?:string}>)=>seat.stage==='analyst'
 /**
- * What the analysts made of each kind. A claim stands beside the first
- * evidence it cites; a product without claims, and a seat still at work,
- * beside the seat's own subject. Drafts come last.
+ * A card nothing was said beside takes a claim that cites its kind from a card that keeps another:
+ * the one that rests on the kind the most, the later of two alike. Nothing is said twice.
  */
-export function readingsOf(run:TerminalRun,flow:TeamFlow,seats:readonly SeatLive[]):ReadonlyMap<CardKind,readonly Reading[]>{
-  const cards=cardsOf(run), out=new Map<CardKind,Reading[]>()
+function spread(cards:readonly CardKind[],out:Map<CardKind,Reading[]>,claims:ReadonlySet<Reading>){
+  for(const kind of cards){
+    if(out.has(kind))continue
+    let best:Readonly<{from:CardKind;reading:Reading;share:number}>|undefined
+    for(const [from,readings] of out)if(readings.length>1)for(const reading of readings.filter(item=>claims.has(item))){
+      const share=reading.evidenceIds.filter(id=>cardOf(id)===kind).length/reading.evidenceIds.length
+      if(share>0&&share>=(best?.share??0))best={from,reading,share}
+    }
+    if(!best)continue
+    const {from,reading}=best
+    out.set(from,out.get(from)!.filter(other=>other!==reading))
+    out.set(kind,[reading])
+  }
+}
+/**
+ * What the analysts made of each kind. A claim stands beside the first
+ * evidence it cites, or beside another it cites that would have no reading;
+ * a product without claims, and a seat still at work, beside the seat's own
+ * subject. Drafts come last.
+ */
+export function readingsOf(run:TerminalRun,flow:TeamFlow,seats:readonly SeatLive[],cards:readonly CardKind[]=cardsOf(run)):ReadonlyMap<CardKind,readonly Reading[]>{
+  const out=new Map<CardKind,Reading[]>(), claims=new Set<Reading>()
   const add=(kind:CardKind|undefined,reading:Reading)=>{
     const at=kind&&cards.includes(kind)?kind:cards.at(-1)
     if(at)out.set(at,[...(out.get(at)??[]),reading])
@@ -74,9 +93,14 @@ export function readingsOf(run:TerminalRun,flow:TeamFlow,seats:readonly SeatLive
   for(const product of run.products??[]){
     const {role}=product
     if(!role||!analyst(product))continue
-    if(product.claims?.length)for(const claim of product.claims)add(claim.evidenceIds.map(cardOf).find(Boolean),{role,text:claim.text,evidenceIds:claim.evidenceIds,...(claim.horizon?{horizon:claim.horizon}:{})})
+    if(product.claims?.length)for(const claim of product.claims){
+      const reading={role,text:claim.text,evidenceIds:claim.evidenceIds,...(claim.horizon?{horizon:claim.horizon}:{})}
+      claims.add(reading)
+      add(claim.evidenceIds.map(cardOf).find(Boolean),reading)
+    }
     else add(homes[role],{role,text:product.text,evidenceIds:product.evidenceIds})
   }
+  spread(cards,out,claims)
   for(const node of flow.columns.flatMap(column=>column.nodes)){
     if(!analyst(node)||node.state!=='live')continue
     const seat=seats.find(item=>item.role===node.role)
@@ -85,7 +109,7 @@ export function readingsOf(run:TerminalRun,flow:TeamFlow,seats:readonly SeatLive
   return out
 }
 
-export type Turnout=Readonly<{role:string;product?:TerminalProduct;draft?:string}>
+export type Turnout=Readonly<{role:string;product?:TerminalProduct;draft?:string;stopped?:true}>
 export type Act=Readonly<{id:string;kind:'debate'|'seat';round?:number;seats:readonly Turnout[]}>
 /** After the analysts: each round of the debate with its two sides, then every later seat, in the order they spoke. */
 export function actsOf(run:TerminalRun,flow:TeamFlow,seats:readonly SeatLive[]):Act[]{
@@ -97,7 +121,9 @@ export function actsOf(run:TerminalRun,flow:TeamFlow,seats:readonly SeatLive[]):
   }
   for(const product of run.products??[])if(product.role&&!analyst(product))speak({role:product.role,product})
   for(const node of flow.columns.flatMap(column=>column.nodes))
-    if(node.state==='live'&&!analyst(node))speak({role:node.role,draft:seats.find(item=>item.role===node.role)?.text??''})
+    if(analyst(node))continue
+    else if(node.state==='live')speak({role:node.role,draft:seats.find(item=>item.role===node.role)?.text??''})
+    else if(node.state==='stopped')speak({role:node.role,stopped:true})
   return [...rounds.map((round,i):Act=>({id:'debate-'+(i+1),kind:'debate',round:i+1,seats:[...round].sort((a,b)=>sides.indexOf(a.role)-sides.indexOf(b.role))})),
     ...later.map((seat,i):Act=>({id:'seat-'+i+'-'+seat.role,kind:'seat',seats:[seat]}))]
 }
@@ -129,6 +155,14 @@ export function boardRows(items:readonly TerminalEvidence[]):BoardRow[]{
     const rank=facts.map(fact=>/^在 (\d+) 个.*排第 (\d+)$/.exec(fact)).find(Boolean)
     return (title==='概念'||title==='行业')&&move?[{id:item.id,name:meta.split('，')[0],text:move[1],value:Number.parseFloat(move[1]),...(rank?{rank:rank[2]+'/'+rank[1]}:{})}]:[]
   })
+}
+export const newsShown=6
+/** News and announcements in the order they are worth showing: what the team cited, then one of each in turn. */
+export function newsOrder(run:Pick<TerminalRun,'evidence'|'products'>):TerminalEvidence[]{
+  const cited=new Set((run.products??[]).flatMap(product=>[...product.evidenceIds,...(product.claims??[]).flatMap(claim=>claim.evidenceIds)]))
+  const items=cardItems(run,'news'), rest=items.filter(item=>!cited.has(item.id))
+  const news=rest.filter(item=>item.id.startsWith('news-')), notices=rest.filter(item=>!item.id.startsWith('news-'))
+  return [...items.filter(item=>cited.has(item.id)),...Array.from({length:Math.max(news.length,notices.length)},(_,i)=>[news[i],notices[i]]).flat().filter(item=>item!==undefined)]
 }
 /** The market item's facts after the share that rose, which is drawn. */
 export const marketFacts=(item:TerminalEvidence|undefined)=>item?evidenceParts(item.summary).facts.slice(1):[]

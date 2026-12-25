@@ -474,9 +474,11 @@ long-term one, and what does not bear on the question gets in the way.
   (`fin`), announcements (`notice`) and news (`news`). A line says what an
   item is (a heading, an announcement's title, a headline), not what it says.
 - **The analyst reads what the question turns on** with the `ta_evidence`
-  tool, by kind or by id. One call may name several kinds and returns every
-  item of each in full, so twenty sessions of prices or of money flow are one
-  call and one item, not twenty. The tool reads the study's own packet and nothing
+  tool, by kind or by id. It is asked to read one kind a call, so that the
+  owner sees each kind open as the analyst comes to it; a call that names
+  several is still answered. A call returns every item of its kind in full, so
+  twenty sessions of prices or of money flow are one call and one item, not
+  twenty. The tool reads the study's own packet and nothing
   else; it is shown to the analyst's preset alone and answers only the child
   that is at work on that study.
 - **Later seats are handed what was read**: the base, plus every item the

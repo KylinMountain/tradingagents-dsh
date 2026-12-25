@@ -1,4 +1,4 @@
-import React,{useState} from 'react'
+import React,{useEffect,useState} from 'react'
 import {DeskChart} from './DeskChart'
 import {DeskTeam} from './DeskTeam'
 import {presentFamilies,teamThreads} from './desk-model'
@@ -14,6 +14,20 @@ const views:Readonly<Record<CardKind,React.ComponentType<{run:TerminalRun;open:O
   chart:({run})=>run.chart?<DeskChart value={run.chart}/>:null,val:ValuationView,flow:FlowView,index:IndexView,board:BoardView,fin:ResultsView,news:NewsView}
 const roleName=(role:string)=>roleLabels[role]??role
 const shownAtFirst=3
+const cardPace=700
+/** The cards on the page now. Those that come together while the study runs are laid down one after another, in their order. */
+function useLaidDown(kinds:readonly CardKind[],running:boolean):readonly CardKind[]{
+  const [laid,setLaid]=useState<ReadonlySet<CardKind>>(()=>new Set(kinds))
+  const next=running?kinds.find(kind=>!laid.has(kind)):undefined
+  useEffect(()=>{
+    if(!next)return
+    const timer=window.setTimeout(()=>setLaid(before=>new Set([...before,next])),laid.size?cardPace:0)
+    return ()=>window.clearTimeout(timer)
+  },[next])
+  // What has been shown stays shown, should the study be read as running again.
+  useEffect(()=>{if(!running)setLaid(new Set(kinds))},[running,kinds.join()])
+  return running?kinds.filter(kind=>laid.has(kind)):kinds
+}
 
 function Note({reading,run,open}:{reading:Reading;run:TerminalRun;open:OpenDetail}){
   const {role,text,phase,horizon}=reading
@@ -45,10 +59,10 @@ export function EvidenceCard({kind,run,open,readings,waiting=false,asked=false}:
 }
 
 function Speech({seat,run,open}:{seat:Turnout;run:TerminalRun;open:OpenDetail}){
-  const {role,product,draft}=seat
+  const {role,product,draft,stopped}=seat
   const points=product?.claims?.map(claim=>claim.text)??[...(product?.basis??[]),...(product?.risks??[])]
-  return <article className="speech" data-role={role} data-draft={!product||undefined}>
-    <header><RoleIcon role={role}/><strong>{roleName(role)}</strong>{!product&&<span>{draft?'正在写 · 草稿':'正在读…'}</span>}
+  return <article className="speech" data-role={role} data-draft={!product&&!stopped||undefined} data-stopped={stopped}>
+    <header><RoleIcon role={role}/><strong>{roleName(role)}</strong>{!product&&<span>{stopped?'没能交稿，研究停在这里':draft?'正在写 · 草稿':'正在读…'}</span>}
       {product&&run.runId&&<button type="button" className="source" onClick={event=>open({kind:'run',runId:run.runId,stage:product.stage,role},event.currentTarget)}>全文 ›</button>}</header>
     {product?<><p><FigureText run={run} open={open} text={product.text}/></p>
       {points.length>0&&<ul>{points.slice(0,4).map((text,i)=><li key={i}><FigureText run={run} open={open} text={text}/></li>)}</ul>}</>:
@@ -65,12 +79,13 @@ function Speech({seat,run,open}:{seat:Turnout;run:TerminalRun;open:OpenDetail}){
 export function StudyStream({run,flow,seats,open,running,reported}:{
   run:TerminalRun;flow:TeamFlow;seats:readonly SeatLive[];open:OpenDetail;running:boolean;reported:boolean
 }){
-  const seen=seenRun(run), asked=askedFor(run), unread=unreadCards(run)
-  const readings=readingsOf(seen,flow,seats), acts=actsOf(run,flow,seats)
+  const seen=seenRun(run), asked=askedFor(run), kinds=cardsOf(seen), cards=useLaidDown(kinds,running)
+  const unread=[...kinds.filter(kind=>!cards.includes(kind)),...unreadCards(run)]
+  const readings=readingsOf(seen,flow,seats,cards), acts=actsOf(run,flow,seats)
   const nodes=flow.columns.flatMap(column=>column.nodes), analysts=nodes.some(node=>node.stage==='analyst')
   const reading=running&&(!run.runId||nodes.some(node=>node.stage==='analyst'&&node.state!=='done'))
   return <div className="stream" aria-label="研究过程">
-    {cardsOf(seen).map(kind=><EvidenceCard key={kind} kind={kind} run={seen} open={open} readings={readings.get(kind)} waiting={reading} asked={asked.has(kind)}/>)}
+    {cards.map(kind=><EvidenceCard key={kind} kind={kind} run={seen} open={open} readings={readings.get(kind)} waiting={reading} asked={asked.has(kind)}/>)}
     {unread.length>0&&(reading?<p className="shelf"><span>{run.runId?'已取到，分析师还没取用':'已取到，等分析师取用'}</span>{unread.map(kind=><b key={kind} data-family={cardNames[kind].family}>{cardNames[kind].name}</b>)}</p>:
       <details className="shelf"><summary>分析师没有取用：{unread.map(kind=>cardNames[kind].name).join('、')}</summary>
         <div className="stream">{unread.map(kind=><EvidenceCard key={kind} kind={kind} run={run} open={open}/>)}</div></details>)}

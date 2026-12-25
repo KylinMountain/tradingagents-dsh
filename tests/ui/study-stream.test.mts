@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {actsOf,askedFor,boardRows,cardOf,cardsOf,gatheredRun,indexRows,marketFacts,readingsOf,seenRun,unreadCards} from '../../src/ui/study-stream.ts'
+import {actsOf,askedFor,boardRows,cardOf,cardsOf,gatheredRun,indexRows,marketFacts,newsOrder,readingsOf,seenRun,unreadCards} from '../../src/ui/study-stream.ts'
 import {parseGathered} from '../../src/ui/client-api.ts'
 import {teamFlow} from '../../src/ui/research-activity.ts'
 import type {TerminalProduct,TerminalRun} from '../../src/ui/terminal-model.ts'
@@ -72,11 +72,35 @@ test('a claim stands beside the first evidence it cites, a draft beside the seat
   assert.equal(readingsOf(run({evidence:[item('news-1')],products:[product('market_analyst','analyst')]}),flow,[]).get('news')!.length,2)
 })
 
+test('a card nobody spoke to takes a claim that cites its kind from a card that keeps another',()=>{
+  const at=(claims:[string,string[]][])=>{
+    const study=run({products:[product('desk_analyst','analyst',claims)]})
+    return Object.fromEntries([...readingsOf(study,teamFlow(study,label),[])].map(([kind,list])=>[kind,list.map(r=>r.text)]))
+  }
+  // As a study on 600519 cited: the market and the news only ever second.
+  assert.deepEqual(at([['走势',['market-1',index.id]],['相对大盘',['market-1',day.id]],['量能与批价',['market-1','bars-1','news-1','news-2']],['市盈率',['val-1']]]),
+    {chart:['走势'],index:['相对大盘'],news:['量能与批价'],val:['市盈率']})
+  // The last claim of a card stays, and a kind no claim cites has none.
+  assert.deepEqual(at([['走势',['market-1','news-1']]]),{chart:['走势']})
+  // The claim that rests on the kind the most goes.
+  assert.deepEqual(at([['批价',['market-1','news-1','news-2']],['走势',['market-1','bars-1','news-1']]]),{chart:['走势'],news:['批价']})
+})
+
+test('news shows what the team cited first, then news and announcements in turn',()=>{
+  const items=['notice-1','notice-2','notice-3','news-1','news-2'].map(item)
+  assert.deepEqual(newsOrder(run({evidence:[item('val-1'),...items]})).map(i=>i.id),['news-1','notice-1','news-2','notice-2','notice-3'])
+  assert.deepEqual(newsOrder(run({evidence:items,products:[product('desk_analyst','analyst',[['批价',['news-2','notice-3']]])]})).map(i=>i.id),
+    ['notice-3','news-2','news-1','notice-1','notice-2'])
+})
+
 test('after the analysts come the rounds of the debate, then each later seat',()=>{
   const study=run({products:[product('bear_researcher','research'),product('bull_researcher','research'),product('bull_researcher','research')],timeline:working('bear_researcher')})
   const acts=actsOf(study,teamFlow(study,label),[{runId:'ta-x',role:'bear_researcher',phase:'writing',text:'反驳'}])
   assert.deepEqual(acts.map(act=>[act.id,act.seats.map(seat=>[seat.role,seat.draft])]),[
     ['debate-1',[['bull_researcher',undefined],['bear_researcher',undefined]]],['debate-2',[['bull_researcher',undefined],['bear_researcher','反驳']]]])
+  // The study broke off on the bull side: it is said to have stopped, not to be writing.
+  const broken=run({status:'failed',products:[product('bear_researcher','research')],timeline:working('bull_researcher')})
+  assert.deepEqual(actsOf(broken,teamFlow(broken,label),[]).map(act=>act.seats.map(seat=>[seat.role,seat.stopped,seat.draft])),[[['bull_researcher',true,undefined],['bear_researcher',undefined,undefined]]])
   const later=run({products:[product('research_manager','trader'),product('reviewer','risk')]})
   assert.deepEqual(actsOf(later,teamFlow(later,label),[]).map(act=>[act.kind,act.seats[0].role]),[['seat','research_manager'],['seat','reviewer']])
   // A full study's risk seats are not its analysts, whatever they are called.
