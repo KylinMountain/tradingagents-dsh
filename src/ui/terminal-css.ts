@@ -21,10 +21,8 @@ export const terminalCss = `
   .views button:hover:not(:disabled),.command-bar .settings:hover{border-color:transparent;color:var(--ink);background:var(--bubble)}
   .command-bar [aria-current=page],.command-bar [aria-current=page]:hover{background:var(--picked);color:var(--accent);font-weight:560}
   .command-bar .settings{margin-left:auto}
-  .github-star{display:flex;align-items:center;flex:none;white-space:pre;border:1px solid var(--line);border-radius:9px;padding:6px 10px;color:var(--ink);font-size:13px;font-weight:550;text-decoration:none}
-  .github-star svg{margin-right:5px}
+  .github-star{display:flex;align-items:center;gap:6px;flex:none;border:1px solid var(--line);border-radius:9px;padding:6px 10px;color:var(--ink);font-size:13px;font-weight:550;text-decoration:none}
   .github-star:hover{color:var(--accent);border-color:currentColor;background:var(--picked)}
-  &[data-narrow=true] .github-star span{display:none}
   .mark{display:grid;place-items:center;width:32px;height:32px;flex:0 0 32px;border-radius:10px;background:var(--picked);color:var(--accent)}
   .workspace[hidden]{display:none}
   .workspace{display:grid;grid-template-columns:minmax(0,1fr);min-height:0;position:relative;overflow:hidden}
