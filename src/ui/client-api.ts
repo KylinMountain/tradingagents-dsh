@@ -135,7 +135,7 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
         ?{part:f.part as TerminalFinding['part'],...(f.index===undefined?{}:{index:f.index as number}),figure:f.figure,...(elsewhere?{elsewhere}:{})}:null
     }):undefined
     const audit:TerminalAudit|undefined=check&&Number.isSafeInteger(check.figures)&&(check.figures as number)>=0&&
-      findings?.every((f):f is TerminalFinding=>!!f)?{figures:check.figures as number,unverified:findings}:undefined
+      findings?.every((f):f is TerminalFinding=>!!f)?{figures:check.figures as number,...(Number.isSafeInteger(check.worked)&&(check.worked as number)>0?{worked:check.worked as number}:{}),unverified:findings}:undefined
     return [{stage:row.stage as TerminalProduct['stage'],title:row.title,text:row.text,id:stringValue(row.id),taskId:stringValue(row.taskId),
       evidenceIds:[...new Set(references)],limitations,role:stringValue(row.role),revision:revisionValue(row.revision),
       ...(basis&&risks?{...(stance?{stance}:{}),basis,risks,...(views?{views}:{})}:{}),...(claims?{claims}:{}),...(audit?{audit}:{})}]

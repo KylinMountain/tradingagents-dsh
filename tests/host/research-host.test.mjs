@@ -1189,7 +1189,7 @@ test('a standard study: one analyst, bull and bear together, the director states
   assert.deepEqual(view.analysts.map(a=>a.role),['desk_analyst'])
   assert.deepEqual(view.horizons,['short','long'])
   // Every seat is told the horizons and to keep them apart; the analyst reads all the evidence and takes no side.
-  for(const prompt of f.prompts)assert.match(prompt,/This study is organised by horizon[^\n]*"short" is the short term[^\n]*"long" is the medium and long term[^\n]*Keep them apart/)
+  for(const prompt of f.prompts)assert.match(prompt,/This study is organised by horizon[^\n]*"short" is the short term[^\n]*"long" is the medium and long term[^\n]*Keep them apart[^\n]*In Chinese text write 短期 and 中长期, and 期限 for a horizon[^\n]*not words for the reader/)
   assert.match(f.prompts[0],/Your seat is the analyst: read all the evidence and set out what it establishes, horizon by horizon[^\n]*Take no side/)
   assert.match(f.prompts[0],/"claims":\[\{"text":"\.\.\.","evidenceIds":\["\.\.\."\],"horizon":"short"\|"long"\}\]/)
   assert.match(f.prompts[0],/two to five for each horizon, each naming in horizon the one it bears on/)

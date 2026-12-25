@@ -53,6 +53,7 @@ export function horizonsAsked(question){
   return asked.length?asked:undefined
 }
 const horizonNames={short:'the short term (the coming days to a few weeks)',long:'the medium and long term (the coming quarters and beyond)'}
+const readerNames={short:'短期',long:'中长期'}
 const horizonTurnsOn={
   short:'price and volume, money flow, news and announcements as catalysts, and the market and the boards the stock moves with',
   long:'reported results and their trend, valuation, the industry and the company\'s place in it, and announcements that change the business',
@@ -65,6 +66,8 @@ function horizonBrief(horizons,noStance){
     : 'This study looks at one horizon only: '+each+'. Leave out what bears only on another horizon.')
     +' When the evidence says little about a horizon, say so; do not fill it.'
     +(noStance?' No horizon is summed up as bullish, neutral or bearish either.':'')
+    // The reader sees 短期 and 中长期 as headings; the schema's words are not theirs.
+    +' In Chinese text write '+horizons.map(id=>readerNames[id]).join(' and ')+', and 期限 for a horizon: "horizon" and its values are names in the JSON, not words for the reader.'
 }
 const knownRoles=new Set(['desk_analyst','market_analyst','social_media_analyst','news_analyst','fundamentals_analyst','macro_analyst',
   'smart_money_analyst','volume_price_analyst','bull_researcher','bear_researcher','research_manager','trader',

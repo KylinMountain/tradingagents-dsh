@@ -321,8 +321,10 @@ reference rather than an untraceable number: it is shown as a plain note,
 turns up in too many items by chance. Later seats receive the same list and
 are told to cite the named items when they use such a figure, and to rely on
 any other only if they find it in the evidence themselves. The check never
-refuses a product: a figure a seat worked out itself (a difference, a ratio)
-is not in the evidence and is marked too.
+refuses a product: a figure a seat worked out itself is not in the evidence and
+is marked too, unless the same text writes out the sum or difference it came
+from ("按91.18%减89.58%计"), the cited evidence states both terms and the result
+is right. Those are counted apart ("1 个按文中写明的算式算出").
 It does not check the direction of a change stated in words, and it is worked
 out on each read from the pinned evidence, so nothing about it is stored.
 

@@ -15,7 +15,7 @@ export type TerminalView = Readonly<{horizon:Horizon; basis:readonly string[]; r
  * `elsewhere` names evidence of the study that does state it: only the reference is missing.
  */
 export type TerminalFinding = Readonly<{part:'text'|'claim'|'basis'|'risk'; index?:number; figure:string; elsewhere?:readonly string[]}>
-export type TerminalAudit = Readonly<{figures:number; unverified:readonly TerminalFinding[]}>
+export type TerminalAudit = Readonly<{figures:number; worked?:number; unverified:readonly TerminalFinding[]}>
 export type TerminalProduct = Readonly<{
   stage:'analyst'|'research'|'trader'|'risk'; title:string; text:string; id?:string; taskId?:string;
   evidenceIds:readonly string[]; limitations?:readonly string[]; role?:string; revision?:number;

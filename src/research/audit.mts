@@ -2,8 +2,9 @@
  * Checks the figures a seat wrote against the evidence it cites. Pure and
  * model-free: a figure is "verified" when the cited evidence states the same
  * number, allowing for rounding and for 万 / 亿 scaling. A figure the seat
- * derived itself (a difference, a ratio) is not in the evidence, so it is
- * reported too. A figure stated to a decimal place that the cited evidence
+ * derived itself is not in the evidence, so it is reported too, unless the text
+ * writes out the sum or difference it came from ("91.18%减89.58%"), both terms
+ * are in the evidence and the result is right: that one is counted as worked. A figure stated to a decimal place that the cited evidence
  * lacks but another item of the run states is reported with that item: the
  * seat left a reference out, which is not the same as a figure nobody can
  * trace. The result is a flag for the reader and for later seats; it never
@@ -15,7 +16,8 @@
 export type Claim = Readonly<{ text: string; evidenceIds: readonly string[]; horizon?: 'short' | 'long' }>
 /** `elsewhere`: up to three evidence items of the run that state the figure and that the part does not cite. */
 export type AuditFinding = Readonly<{ part: 'text' | 'claim' | 'basis' | 'risk'; index?: number; figure: string; elsewhere?: readonly string[] }>
-export type ProductAudit = Readonly<{ figures: number; unverified: readonly AuditFinding[] }>
+/** `worked`: how many figures are the result of a sum or difference written out in the same text. */
+export type ProductAudit = Readonly<{ figures: number; worked?: number; unverified: readonly AuditFinding[] }>
 type Figure = Readonly<{ written: string; value: number; place: number; scalable: boolean }>
 
 const dates = /\d{4}\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d{1,2}|\d{4}\s*年(?:\s*\d{1,2}\s*月)?(?:\s*\d{1,2}\s*日)?|\d{1,2}\s*月\s*\d{1,2}\s*日|\d{6}\s*\.\s*(?:SH|SZ|BJ)|(?<!\d)\d{8}(?!\d)/gi
@@ -63,10 +65,42 @@ function numbersIn(text: string): number[] {
 const states = (stated: readonly number[], figure: Figure) => stated.some(value =>
   (figure.scalable ? scales : [1]).some(scale => Math.abs(value * scale - figure.value) <= figure.place / 2 + 1e-9))
 
+const amount = String.raw`[+\-−–]?\s*\d[\d,]*(?:\.\d+)?\s*(?:%|％|个百分点|百分点|万亿|亿|万|元|倍)?元?`
+// In words the operator is plain. A sign alone also separates two figures ("1448.5 -0.40%"), so it needs its "=".
+const workings = [
+  new RegExp(`(${amount})\\s*(减去|减|加上|加)\\s*(${amount})`, 'g'),
+  new RegExp(`(${amount})\\s*([-−–+＋])\\s*(${amount})(?=\\s*[=＝])`, 'g'),
+]
+const percents = ['%', '％', '个百分点', '百分点']
+/** A figure as the number it stands for, sign and unit counted; percentages apart from everything else. */
+function measured(written: string) {
+  const unit = /(%|％|个百分点|百分点|万亿|亿|万)/.exec(written)?.[1]
+  const value = Number(/\d[\d,]*(?:\.\d+)?/.exec(written)![0].replaceAll(',', '')) * (/^[-−–]/.test(written) ? -1 : 1)
+  const scale = unit === '万亿' ? 1e12 : unit === '亿' ? 1e8 : unit === '万' ? 1e4 : 1
+  return { value: value * scale, scale, percent: percents.includes(unit ?? '') }
+}
+/** What the sums and differences written out in a text come to, where the evidence states both terms. */
+function workedIn(text: string, stated: readonly number[]) {
+  return workings.flatMap(form => [...text.matchAll(form)].flatMap(([, left, operator, right]) => {
+    const terms = [left!, right!].map(term => ({ ...measured(term.trim()), figure: figuresIn(term)[0] }))
+    const [a, b] = terms as [typeof terms[0], typeof terms[0]]
+    if (a.percent !== b.percent || !terms.every(term => term.figure && states(stated, term.figure))) return []
+    return [{ value: /[减\-−–]/.test(operator!) ? a.value - b.value : a.value + b.value, percent: a.percent }]
+  }))
+}
+
 function missing(text: string, sources: readonly string[], evidenceIds: readonly string[]) {
   const figures = figuresIn(text, evidenceIds)
   const stated = sources.flatMap(numbersIn)
-  return { figures: figures.length, missed: figures.filter(figure => !states(stated, figure)) }
+  const absent = figures.filter(figure => !states(stated, figure))
+  const results = absent.length ? workedIn(text, stated) : []
+  // "相差 1.60 个百分点" states the size of a difference, whichever way round it was taken.
+  const missed = absent.filter(figure => {
+    const own = measured(figure.written)
+    return !results.some(result => result.percent === own.percent &&
+      Math.abs(Math.abs(result.value) - Math.abs(own.value)) <= figure.place * own.scale / 2 + 1e-9 * own.scale)
+  })
+  return { figures: figures.length, worked: absent.length - missed.length, missed }
 }
 
 /** Figures in `text` that none of the `sources` state. */
@@ -96,13 +130,14 @@ export function auditProduct(product: unknown, evidence: Evidence): ProductAudit
   const byId = new Map(evidence.map(item => [item.id, item.summary]))
   const allIds = [...byId.keys()]
   const stated = evidence.map(item => ({ id: item.id, numbers: numbersIn(item.summary) }))
-  let figures = 0
+  let figures = 0, worked = 0
   const unverified: AuditFinding[] = []
   const check = (part: AuditFinding['part'], text: unknown, ids: unknown, index?: number) => {
     if (typeof text !== 'string') return
     const own = new Set(texts(ids))
     const result = missing(text, [...own].flatMap(id => byId.has(id) ? [byId.get(id)!] : []), allIds)
     figures += result.figures
+    worked += result.worked
     const seen = new Set<string>()
     for (const figure of result.missed) {
       if (seen.has(figure.written)) continue
@@ -124,5 +159,5 @@ export function auditProduct(product: unknown, evidence: Evidence): ProductAudit
     check('text', record.text, record.evidenceIds)
     if (Array.isArray(record.claims)) record.claims.forEach((claim, index) => check('claim', claim?.text, claim?.evidenceIds, index))
   }
-  return Object.freeze({ figures, unverified: Object.freeze(unverified) })
+  return Object.freeze({ figures, ...(worked ? { worked } : {}), unverified: Object.freeze(unverified) })
 }

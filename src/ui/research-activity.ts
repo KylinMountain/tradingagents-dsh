@@ -135,7 +135,8 @@ export function auditLine(item:TerminalProduct):string|null{
   if(!audit||!audit.figures)return null
   const uncited=audit.unverified.filter(f=>f.elsewhere).length, missed=audit.unverified.length-uncited
   const said=[missed&&missed+' 个未在引用证据中找到',uncited&&uncited+' 个的出处没有列入引用'].filter(Boolean)
-  return '数字核对：'+audit.figures+' 个数字，'+(said.length?said.join('，'):'都能在引用证据中找到')
+  const worked=audit.worked?audit.worked+' 个按文中写明的算式算出，':''
+  return '数字核对：'+audit.figures+' 个数字，'+worked+(said.length?said.join('，'):(worked?'其余':'')+'都能在引用证据中找到')
 }
 const flagged=(item:TerminalProduct,part:Part,index?:number)=>{
   const missed=unverifiedIn(item,part,index), uncited=uncitedIn(item,part,index)

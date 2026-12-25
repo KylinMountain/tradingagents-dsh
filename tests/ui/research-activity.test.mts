@@ -93,6 +93,7 @@ test('unverified figures are named where they were written, in the panel and in 
   assert.equal(unverifiedNote(['49.4%','3 倍']),'未在引用证据中找到：49.4%、3 倍')
   assert.equal(auditLine(synthesis),'数字核对：3 个数字，2 个未在引用证据中找到')
   assert.equal(auditLine(risk),'数字核对：1 个数字，都能在引用证据中找到')
+  assert.equal(auditLine({...risk,audit:{figures:9,worked:1,unverified:[]}}),'数字核对：9 个数字，1 个按文中写明的算式算出，其余都能在引用证据中找到')
   // No figures, or a product from before the check: nothing to say.
   assert.equal(auditLine({...risk,audit:{figures:0,unverified:[]}}),null)
   assert.equal(auditLine({...risk,audit:undefined}),null)
