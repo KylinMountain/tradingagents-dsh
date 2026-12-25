@@ -371,8 +371,8 @@ study:
   with a study of the same stock that day, which then reuses what was
   gathered.
 - A check starts no study and states no view. **更新研究** sends an ordinary
-  message to the conversation ("更新研究 贵州茅台 600519，上次研究截至 …"), which
-  queues a study like any other request.
+  message to the conversation ("更新研究 贵州茅台 600519，截至今天；上次研究的日期是 …"), which
+  queues a study of today like any other request.
 - A check belongs to the study it was compared with. When a newer study of
   the stock finishes, the old check is dropped.
 

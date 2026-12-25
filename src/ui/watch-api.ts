@@ -82,10 +82,14 @@ export function watchPrice(check:WatchCheck|null):string|null {
   const p=check?.price
   return p?'此后 '+p.sessions+' 个交易日，收盘 '+signed(p.pct):null
 }
-/** The message the owner sends to the conversation to study the stock again. */
+/**
+ * The message the owner sends to the conversation to study the stock again. It
+ * names today as the cutoff: a date beside 截至 is what the Host takes a study's
+ * date from, and the last study's is only background.
+ */
 export function updateRequest(item:WatchItem):string {
   const subject=item.name===item.symbol?item.symbol:item.name+' '+item.symbol.slice(0,6)
-  return item.last?'更新研究 '+subject+'，上次研究截至 '+item.last.asOf+'，重点看这之后的变化':'分析一下 '+subject
+  return item.last?'更新研究 '+subject+'，截至今天；上次研究的日期是 '+item.last.asOf+'，重点看这之后的变化':'分析一下 '+subject
 }
 
 const messages:Record<string,string>={WATCH_UNKNOWN_STOCK:'没找到这只股票，请用股票名或 6 位代码。',WATCH_FULL:'自选股已满，请先移除一些。',

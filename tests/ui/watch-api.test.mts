@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {createWatchClient,parseWatchlist,updateRequest,watchCaveat,watchPrice,watchState,WatchAmbiguous,WatchRefusal,
   type WatchItem} from '../../src/ui/watch-api.ts'
+import {studyDatePolicy} from '../../src/host/research-date.mjs'
 
 const check={at:'2026-03-06T08:00:00.000Z',asOf:'2026-03-06',baseRunId:'ta-1',baseAsOf:'2026-03-03',changed:true,
   items:[{id:'fin-2025-12-31',kind:'fin',date:'2026-03-05',text:'2025 年年报'},{id:'news-N1',kind:'news',date:'2026-03-04',text:'新闻'}],
@@ -52,7 +53,9 @@ test('each stock gets one line: new, quiet, never studied, not checked, failed o
 
 test('updating a study is a plain message to the conversation',()=>{
   const [studied,never,bare]=parseWatchlist(raw)!.items
-  assert.equal(updateRequest(studied),'更新研究 贵州茅台 600519，上次研究截至 2026-03-03，重点看这之后的变化')
+  assert.equal(updateRequest(studied),'更新研究 贵州茅台 600519，截至今天；上次研究的日期是 2026-03-03，重点看这之后的变化')
+  // The Host reads the study's date out of the message: today, not the last study's.
+  assert.equal(studyDatePolicy(updateRequest(studied),'2026-03-06T06:00:00Z').selected,'2026-03-06')
   assert.equal(updateRequest(never),'分析一下 五粮液 000858')
   assert.equal(updateRequest({...bare,last:null}),'分析一下 300750.SZ')
 })
