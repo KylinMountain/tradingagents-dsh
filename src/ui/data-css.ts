@@ -44,6 +44,7 @@ export const dataCss=`
   .buy:is(a,button:not(:disabled)):hover{background:color-mix(in srgb,var(--accent) 88%,var(--ink))}
   .buy[data-closed]{background:transparent;color:var(--muted);border:1px dashed var(--zero);font-weight:500}
   .buy+.data-meta{margin-top:10px;font-size:12px}
+  .price+.data-meta{margin:-4px 0 12px}
   .account{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 18px;margin:14px 0 20px;font-size:14px}
   dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}dd[data-soon]{color:var(--warning);font-weight:600}
   .service-actions{display:flex;gap:10px;flex-wrap:wrap}.service-actions .buy{width:auto;padding:7px 22px;font-size:14px}
@@ -57,7 +58,7 @@ export const dataCss=`
   .signin input{color:var(--ink);font-size:15px;width:100%;min-height:40px}
   .with-button{display:flex;gap:8px}.with-button input{flex:1}.with-button button{flex:none;min-width:104px;color:var(--accent);font-size:14px}
   .signin-notice{min-height:20px;font-size:13px;color:var(--accent)}
-  .signin .link-button{justify-self:center}
+  .signin .link-button{justify-self:center;text-decoration:none}
 
   .setting{display:grid;grid-template-columns:176px minmax(0,1fr);gap:20px;padding-block:16px;border-top:1px solid var(--line)}
   h2+.setting{border-top:0;padding-top:0}.setting:last-child{padding-bottom:2px}

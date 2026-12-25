@@ -49,7 +49,7 @@ test('figures are worded as what happened, and a study request is a plain messag
   assert.deepEqual([signedYi(52000),signedYi(-41000),signedYi(undefined)],['+5.20 亿','-4.10 亿','—'])
   assert.deepEqual([tone(1),tone(-1),tone(0),tone(undefined)],['up','down',undefined,undefined])
   assert.deepEqual([kindWord('concept'),kindWord('industry')],['概念','行业'])
-  assert.equal(basisNote({date:'2026-12-21',sessions:20,kind:'concept',asOf:'2026-09-21'}),'2026-12-21 收盘的统计，窗口 20 个交易日。同花顺概念，成分截至 2026-09-21。')
+  assert.equal(basisNote({date:'2026-12-21',sessions:20,kind:'concept',asOf:'2026-09-21'}),'2026-12-21 收盘的统计，窗口 20 个交易日。概念成分截至 2026-09-21。')
   assert.equal(basisNote({date:'2026-12-21',kind:'industry'}),'2026-12-21 收盘的统计，窗口 20 个交易日。行业按当前分类。')
   assert.equal(studyRequest({symbol:'300750.SZ',name:'宁德时代'}),'分析一下 宁德时代 300750')
   assert.equal(studyRequest({symbol:'300750.SZ',name:'300750.SZ'}),'分析一下 300750.SZ')

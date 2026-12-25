@@ -110,10 +110,9 @@ Deterministic model adapters are not distributed in this repository or its tarba
 
 Users do not manage data. Daily bars, reported results, announcements and
 news come from the **TradingAgents cloud data service** when a study or a chart
-needs them. Nothing is installed, and no Python is involved. The service
-follows Tushare's field names and units; its contract is kept with the
-service. It is the only automatic source. When it cannot
-answer, the plugin says why instead of switching to another source.
+needs them. Nothing is installed, and no Python is involved. It is the only
+automatic source. When it cannot answer, the plugin says why instead of
+switching to another source.
 
 - **Free without signing in:** each installation gets a small daily free
   quota, counted per stock per day against a random device id that the plugin
@@ -193,7 +192,7 @@ study starts. A cached result for a past date is reused once every kind was
 fetched; otherwise it is fetched again after an hour.
 
 The market and board items come from `/v1/market_context`, which answers
-with one row per board. A board is a concept (同花顺概念) when the cloud
+with one row per board. A board is a concept when the cloud
 service holds concept members, and the stock's industry otherwise; the item
 says which. A stock sits in many concepts, a large one in a dozen or more:
 the service orders them by their 20-session strength, and every one gets an
@@ -202,7 +201,7 @@ bytes with the chart), up to twenty. A stock in more than fit gets the
 strongest in detail, after lines that list every concept with its rank, its
 members' median change and its size.
 Concepts with too few or too many members, and lists that are not themes
-(融资融券, 沪股通, 同花顺's own indices), are left out.
+(融资融券, 沪股通, a provider's own indices), are left out.
 
 The market item also states the session's turnover beside its daily mean
 over 5 and 20 sessions, how many stocks closed at the up-limit and at the
@@ -397,7 +396,7 @@ configured there is no strip.
 ### Boards
 
 **板块** in the header opens the boards of the last closed session, as the data
-service summarises them (protocol §6.9 and §6.10): 同花顺 concept boards when
+service summarises them (protocol §6.9 and §6.10): concept boards when
 the service holds their members, industries otherwise. The line under the
 title says which, the session, the window, and the date the membership is of.
 

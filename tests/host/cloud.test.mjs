@@ -44,7 +44,7 @@ test('the cloud address is the live service unless set, and must be HTTPS (or a 
   assert.equal(dailyBar({trade_date:'2026-03-09',open:1,high:1,low:1,close:1,vol:1}),null)
 })
 
-test('Tushare-shaped daily bars, a stable device id, and the key only when given',async t=>{
+test('daily bars, a stable device id, and the key only when given',async t=>{
   const fields=['ts_code','trade_date','open','high','low','close','vol','amount']
   const f=await fakeCloud(t,()=>[200,table(fields,[['600000.SH','20260306',10,11,9,10.2,100,1],['600000.SH','20260305',9,10,8.5,9.5,200,1]])])
   const client=cloudClient({url:f.url,directory:f.dir})
@@ -109,7 +109,7 @@ test('a refused key or spent quota is reported and the cloud rests; nothing swit
       ['context','unavailable',cloudSource],['fundamentals','unavailable',cloudSource],['announcements','unavailable',cloudSource],['news','unavailable',cloudSource]])
 })
 
-test('valuation and money flow follow Tushare daily_basic and moneyflow; an endpoint not offered yet is a gap, not an outage',async t=>{
+test('valuation and money flow read daily_basic and moneyflow; an endpoint not offered yet is a gap, not an outage',async t=>{
   let offered=true
   const f=await fakeCloud(t,url=>{
     if(!offered&&['/v1/daily_basic','/v1/moneyflow'].includes(url.pathname))return [404,{code:'NOT_FOUND'}]
@@ -248,7 +248,7 @@ test('market context is the market and the stock\'s boards, one row each, never 
   const wideIds=wide.items.filter(i=>i.id.startsWith('brd-')).map(i=>i.id)
   assert.deepEqual(wideIds,['brd-all-2026-03-06','brd-all-2026-03-06-2',...upTo(20).map(i=>'brd-'+(885000+i)+'TI')])
   const [all1,all2]=wide.items.filter(i=>i.id.startsWith('brd-all-')).map(i=>i.summary)
-  assert.ok(all1.startsWith('所属概念一览（同花顺概念，成分截至 2026-03-05，2026-03-06，TradingAgents Cloud）：'
+  assert.ok(all1.startsWith('所属概念一览（成分截至 2026-03-05，2026-03-06，TradingAgents Cloud）：'
     +'该股在 45 个有统计的概念里，按近 20 个交易日成员涨跌中位数由强到弱，最强的 20 个另有详细条目：概念1（第 1/380，+2.60%，39 只）、概念2（第 2/380，+2.60%，38 只）、'),all1)
   assert.ok(all2.startsWith('所属概念一览（续 2，2026-03-06）：')&&all2.endsWith('概念45（第 45/380，+2.60%，-5 只）。'),all2)
   assert.equal(upTo(45).every(i=>(all1+all2).includes('概念'+i+'（')),true)
@@ -259,7 +259,7 @@ test('market context is the market and the stock\'s boards, one row each, never 
   assert.deepEqual(tight.slice(0,2),['brd-all-2026-03-06','brd-all-2026-03-06-2'])
   assert.ok(tight.length>2&&tight.length<8,String(tight.length))
   const first=themed.items.find(i=>i.id==='brd-885001TI').summary
-  assert.ok(first.startsWith('概念（概念1，同花顺概念，成分截至 2026-03-05，39 只成交，2026-03-06，TradingAgents Cloud）：'
+  assert.ok(first.startsWith('概念（概念1，成分截至 2026-03-05，39 只成交，2026-03-06，TradingAgents Cloud）：'
     +'当日上涨 71.43%，涨跌中位数 +0.30%，3 只涨幅不低于 9.8%；'),first)
   assert.ok(first.includes('在 380 个概念中近 5 个交易日排第 12、近 20 个交易日排第 1；'),first)
   // The concept's outflow is mostly this one stock's, and the item says so.
@@ -276,7 +276,7 @@ test('market context is the market and the stock\'s boards, one row each, never 
   rows=[line({...base,board_kind:'concept',board_as_of:'20260305'})]
   const none=await collect('none')
   assert.deepEqual(none.items.filter(i=>i.id.startsWith('brd-')).map(i=>i.summary),
-    ['所属概念（同花顺概念，成分截至 2026-03-05，2026-03-06）：这只股票不在任何有统计的概念里（成员过少、过多或不是题材的概念不统计），没有概念统计和同概念比较。'])
+    ['所属概念（成分截至 2026-03-05，2026-03-06）：这只股票不在任何有统计的概念里（成员过少、过多或不是题材的概念不统计），没有概念统计和同概念比较。'])
   assert.ok(none.items.some(i=>i.id==='mkt-2026-03-06'))
 
   // A row for a later session or another stock is dropped.
@@ -376,7 +376,7 @@ test('the market row carries turnover and the price-limit counts, and the main i
   assert.deepEqual((await slow.context({symbol:'600000.SH',asOf:'2026-12-21'})).rows[0],bare)
 })
 
-test('cloud evidence follows Tushare fields and never looks past the research date',async t=>{
+test('cloud evidence never looks past the research date',async t=>{
   const f=await fakeCloud(t,url=>{
     switch(url.pathname){
       case '/v1/fina_indicator':return [200,table(['ts_code','ann_date','end_date','total_revenue','n_income_attr_p','or_yoy','netprofit_yoy','eps','roe_waa','grossprofit_margin','bps','ocfps'],
@@ -537,13 +537,22 @@ test('the plan on sale is read from the purchase page and says nothing about the
   const client=cloudClient({url:f.url,directory:f.dir})
   await assert.rejects(client.get('/v1/daily',{}),{code:'CLOUD_QUOTA_EXHAUSTED'})
   const offer={free:{daily:5,computers:1},plan:{name:'专业版',cents:990,listCents:3990,days:30,daily:200,computers:3}}
+  assert.equal(client.purchasable(),undefined)
   assert.deepEqual(await client.refreshOffer(),offer)
+  assert.equal(client.purchasable(),undefined,'a service that does not say')
   assert.equal(f.seen.at(-1).auth,undefined,'no credential is sent for it')
   assert.equal(client.status().code,'CLOUD_QUOTA_EXHAUSTED','what the data service last said stands')
   reply=[500,{}]
   assert.deepEqual(await client.refreshOffer(),offer,'the last one read is kept')
-  reply=[200,{code:0,data:{free,plans:[]}}]
+  reply=[200,{code:0,data:{free,plans:[plan],purchasable:true}}]
+  await client.refreshOffer()
+  assert.equal(client.purchasable(),true)
+  reply=[503,{}]
+  await client.refreshOffer()
+  assert.equal(client.purchasable(),true,'the last word is kept')
+  reply=[200,{code:0,data:{free,plans:[],purchasable:false}}]
   assert.equal(await client.refreshOffer(),undefined,'nothing on sale')
+  assert.equal(client.purchasable(),false)
   assert.deepEqual([null,{plans:[plan]},{free,plans:[{...plan,price_cents:9.9}]}].map(saleOf),[undefined,undefined,undefined])
   assert.equal(await cloudClient({url:undefined}).refreshOffer(),undefined)
 })

@@ -10,10 +10,10 @@ export type CloudAccount={plan?:string;planName?:string;limit?:number;remaining?
 /** The plan the service sells now, beside what is free. Prices are in 分; `cents` is the first period's, `listCents` every later one's. */
 export type CloudOffer={free:{daily:number;computers:number};plan:{name:string;cents:number;listCents:number;days:number;daily:number;computers:number}}
 export type CloudState={enabled:boolean;keyed:boolean;ownKey?:boolean;email?:string;state:'unused'|'ok'|'error'|'off';code?:string;at?:string;resetAt?:string;limit?:number;remaining?:number;
-  account?:CloudAccount;offer?:CloudOffer;upgradeUrl?:string}
+  account?:CloudAccount;offer?:CloudOffer;purchasable?:boolean;upgradeUrl?:string}
 export type DataView={configured:boolean;analysts:AnalystChoice;cloud:CloudState}
 export type DataAction={action:'horizons';selected:readonly Horizon[]}|{action:'debate';rounds:1|2}|{action:'mode';mode:ResearchMode}|{action:'login_code';email:string}|{action:'login';email:string;code:string}|{action:'logout'}|{action:'cloud_key';key:string}
-const messages:Record<string,string>={EVIDENCE_UNAVAILABLE:'这只股票这一天的资料没取到。',DATA_NOT_CONFIGURED:'DSH 还没有设置数据保存位置，请联系部署的人。',INVALID_INPUT:'提交内容无效。',FORBIDDEN:'当前会话无权打开设置。',DATA_UNAVAILABLE:'暂时无法读取 DSH 的数据目录。',OWNER_REQUIRED:'当前会话无权打开设置。',UNAUTHORIZED:'当前会话无权打开设置。',INVALID_MODE:'请选择快速、标准或完整。',CLOUD_PLAN_REQUIRED:'这项功能需要升级套餐。',CLOUD_QUOTA_EXHAUSTED:'今天的数据额度用完了。',CLOUD_AUTH_FAILED:'登录已失效，请重新登录。',CLOUD_UNAVAILABLE:'云端数据服务暂时连不上，请稍后再试。',CLOUD_NOT_CONFIGURED:'云端数据服务还没开通。',CLOUD_EMAIL_INVALID:'邮箱格式不对，请检查一下。',CLOUD_CODE_INVALID:'验证码不对或已过期，请检查邮件里的 6 位数字，或重新获取。',CLOUD_CODE_LOCKED:'验证码输错太多次了，请重新获取。',CLOUD_CODE_TOO_SOON:'刚发过验证码，请 1 分钟后再试。',CLOUD_CODE_LIMIT:'今天获取验证码的次数用完了，明天再试。',CLOUD_MAIL_FAILED:'验证码邮件没发出去，请稍后再试。',CLOUD_RATE_LIMITED:'操作太频繁了，请过一会儿再试。',CLOUD_NO_PLAN:'这个邮箱还没有购买套餐。请用购买时的邮箱登录。',CLOUD_DEVICE_LIMIT:'这个账户登录的电脑已经满了。可以在购买页的账户里移除一台，或用邮箱登录（会自动腾出最久没用的那台）。',CLOUD_KEY_INVALID:'key 格式不对，请检查是否完整复制。'}
+const messages:Record<string,string>={EVIDENCE_UNAVAILABLE:'这只股票这一天的资料没取到。',DATA_NOT_CONFIGURED:'DSH 还没有设置数据保存位置，请联系部署的人。',INVALID_INPUT:'提交内容无效。',FORBIDDEN:'当前会话无权打开设置。',DATA_UNAVAILABLE:'暂时无法读取 DSH 的数据目录。',OWNER_REQUIRED:'当前会话无权打开设置。',UNAUTHORIZED:'当前会话无权打开设置。',INVALID_MODE:'请选择快速、标准或完整。',CLOUD_PLAN_REQUIRED:'这项功能需要升级套餐。',CLOUD_QUOTA_EXHAUSTED:'今天的数据额度用完了。',CLOUD_AUTH_FAILED:'登录已失效，请重新登录。',CLOUD_UNAVAILABLE:'云端数据服务暂时连不上，请稍后再试。',CLOUD_NOT_CONFIGURED:'云端数据服务还没开通。',CLOUD_EMAIL_INVALID:'邮箱格式不对，请检查一下。',CLOUD_CODE_INVALID:'验证码不对或已过期，请检查邮件里的 6 位数字，或重新获取。',CLOUD_CODE_LOCKED:'验证码输错太多次了，请重新获取。',CLOUD_CODE_TOO_SOON:'刚发过验证码，请 1 分钟后再试。',CLOUD_CODE_LIMIT:'今天获取验证码的次数用完了，明天再试。',CLOUD_MAIL_FAILED:'验证码邮件没发出去，请稍后再试。',CLOUD_RATE_LIMITED:'操作太频繁了，请过一会儿再试。',CLOUD_NO_PLAN:'这个邮箱现在没有可用的套餐：还没有买过，或者已经到期。',CLOUD_DEVICE_LIMIT:'这个账户登录的电脑已经满了。可以在购买页的账户里移除一台，或用邮箱登录（会自动腾出最久没用的那台）。',CLOUD_KEY_INVALID:'key 格式不对，请检查是否完整复制。'}
 export class DataRefusal extends Error {readonly code:string
   constructor(code:string){super(Object.hasOwn(messages,code)?messages[code]:'DSH 未确认这次操作。');this.code=code}
   get denied(){return ['UNAUTHORIZED','OWNER_REQUIRED','FORBIDDEN'].includes(this.code)}
@@ -60,6 +60,19 @@ function parseOffer(raw:unknown):CloudOffer|undefined{
 export const yuan=(cents:number)=>String(Math.round(cents)/100)
 /** A price not announced yet, its first digit withheld: 990 → ?.9, 3990 → ?9.9 */
 export const teaser=(cents:number)=>yuan(cents).replace(/^\d/,'?')
+/** What an early user pays for the first period, when that is less than anyone's first price. The service takes the discount off the list price and charges the lower of the two; they do not add up. */
+export function earlyPrice(cloud:CloudState){
+  const pct=cloud.account?.earlyUser?cloud.account.discountPercent:undefined, plan=cloud.offer?.plan
+  const cents=pct&&plan?Math.max(1,Math.floor(plan.listCents*(100-pct)/100)):undefined
+  return cents&&plan&&cents<plan.cents?cents:undefined
+}
+const shanghaiDay=(ms:number)=>Math.floor((ms+8*3_600_000)/86_400_000)
+/** How near a plan's end is, in Shanghai's calendar days; nothing while it is more than a week off. */
+export function expiry(value:string,now=Date.now()):{ended:boolean;text:string}|undefined{
+  const end=Date.parse(value), days=shanghaiDay(end)-shanghaiDay(now)
+  if(end<=now)return {ended:true,text:'已到期'}
+  return days>7?undefined:{ended:false,text:days?`还有 ${days} 天`:'今天到期'}
+}
 /** A plan's period as a buyer says it. */
 export const period=(days:number)=>days===30?'月':days+' 天'
 export function parseCloud(raw:unknown):CloudState{
@@ -71,10 +84,10 @@ export function parseCloud(raw:unknown):CloudState{
   return {enabled:true,keyed:c.keyed===true,...(c.ownKey===true?{ownKey:true}:{}),...(mail?{email:mail}:{}),state,
     code:str(c.code)&&/^CLOUD_[A-Z_]{1,40}$/.test(c.code)?c.code:undefined,
     at:time(c.at),resetAt:time(c.resetAt),limit:count(c.limit),remaining:count(c.remaining),
-    account:parseAccount(c.account),offer:parseOffer(c.offer),upgradeUrl:safeUpgrade(c.upgradeUrl)}
+    account:parseAccount(c.account),offer:parseOffer(c.offer),purchasable:typeof c.purchasable==='boolean'?c.purchasable:undefined,upgradeUrl:safeUpgrade(c.upgradeUrl)}
 }
-/** Whether to link to the purchase page: only once the service has said buying is open, so a click never ends at a closed one. */
-export const canBuy=(cloud:CloudState)=>!!cloud.upgradeUrl&&cloud.account?.purchasable===true
+/** Whether to link to the purchase page: only once the service has said buying is open, so a click never ends at a closed one. The purchase page's own word comes first: the account cannot be read with an expired key. */
+export const canBuy=(cloud:CloudState)=>!!cloud.upgradeUrl&&(cloud.purchasable??cloud.account?.purchasable)===true
 /** What is wrong with the data service, in one plain line for the owner; nothing when it works. */
 export function cloudText(cloud:CloudState){
   if(!cloud.enabled)return ''
