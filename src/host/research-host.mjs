@@ -359,8 +359,9 @@ function stockLabel(value){
   return typeof value==='string'&&value.trim().length>=2&&value.length<=80&&!/[\p{C}]/u.test(value)
     ?value.trim():undefined
 }
-// The exchanges pad short names (五 粮 液); nobody types the gaps.
-const named=(input,label)=>input.includes(label)||input.includes(label.replace(/\s+/g,''))
+// The exchanges pad short names (五 粮 液); nobody types the gaps. Without them some are
+// everyday words (农 产 品, 新 希 望), so such a match is marked loose: it may be the stock, and rules out no other.
+const unpadded=label=>label.replace(/\s+/g,'')
 export function resolveStockQuestion(question,rows){
   if(typeof question!=='string'||!question.trim()||question.length>2000)return undefined
   const input=foldStock(question)
@@ -371,14 +372,15 @@ export function resolveStockQuestion(question,rows){
     const name=stockLabel(row.name)
     const labels=[name,...(Array.isArray(row.aliases)?row.aliases.slice(0,32).map(stockLabel):[])].filter(Boolean)
     const hit=codes.has(row.symbol)||codes.has(row.symbol.slice(0,6))||
-      labels.some(label=>named(input,foldStock(label)))
+      labels.some(label=>input.includes(foldStock(label)))
+    const loose=labels.some(label=>input.includes(unpadded(foldStock(label))))
     const previous=bySymbol.get(row.symbol)
     const asOf=validDate(row.asOf)&&row.asOf<=shanghaiToday()?row.asOf:undefined
     bySymbol.set(row.symbol,{symbol:row.symbol,name:previous?.name??name,
-      asOf:previous?.asOf&&(!asOf||previous.asOf>asOf)?previous.asOf:asOf,hit:hit||previous?.hit})
+      asOf:previous?.asOf&&(!asOf||previous.asOf>asOf)?previous.asOf:asOf,hit:hit||previous?.hit,loose:loose||previous?.loose})
   }
-  return [...bySymbol.values()].filter(row=>row.hit).sort((a,b)=>a.symbol.localeCompare(b.symbol))
-    .map(({symbol,name,asOf})=>({symbol,name:name??symbol,...(asOf?{asOf}:{})}))
+  return [...bySymbol.values()].filter(row=>row.hit||row.loose).sort((a,b)=>a.symbol.localeCompare(b.symbol))
+    .map(({symbol,name,asOf,hit})=>({symbol,name:name??symbol,...(asOf?{asOf}:{}),...(hit?{}:{loose:true})}))
 }
 // A bare six-digit code names its exchange by prefix.
 function inferredRows(question){

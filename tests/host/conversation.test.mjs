@@ -712,3 +712,18 @@ test("DSH's model-change notice inside a turn does not hide the owner's message 
   const published=await f.exec('ta_read_research',{runId:A})
   assert.equal(published.products.length,1)
 })
+
+test('an everyday word that is also a padded stock name does not block the stock meant; one named outright does',async t=>{
+  const f=await fixture(t)
+  f.rows.delete(B)
+  const word={symbol:'000061.SZ',name:'农 产 品'}
+  f.service.resolve=async()=>[word]
+  await f.send({requestId:'everyday-word-0001',text:'再研究一下它，重点看农产品价格的影响'})
+  await until(()=>f.prompts.length===1)
+  assert.deepEqual(await f.exec('ta_enqueue_research',{symbol:target.symbol}),{queued:false,code:'UNRESOLVED_SECURITY'})
+  f.service.resolve=async()=>[{...word,loose:true}]
+  assert.equal((await f.exec('ta_enqueue_research',{symbol:target.symbol})).queued,true)
+  f.finish()
+  await until(()=>f.starts.length===1)
+  assert.equal(f.starts[0].input.symbol,target.symbol)
+})

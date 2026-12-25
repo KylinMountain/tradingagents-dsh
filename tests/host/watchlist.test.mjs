@@ -44,13 +44,13 @@ test('what is new is what was published after the study, and how far the close h
   assert.deepEqual(changesSince(undefined,items,bars),{changed:false,items:[]})
 })
 
-async function fixture(t) {
+async function fixture(t,resolve) {
   const dir=await mkdtemp(join(tmpdir(),'ta-watch-'))
   t.after(()=>rm(dir,{recursive:true,force:true}))
   const state={now:Date.parse('2026-03-06T08:00:00Z'),history:[],views:{},evidence:{items,collection:[]},cloud:undefined,calls:[]}
   const stocks=[{symbol:'600519.SH',name:'贵州茅台'},{symbol:'000858.SZ',name:'五粮液'},{symbol:'600000.SH',name:'浦发银行'},{symbol:'600036.SH',name:'招商银行'}]
   const list=createWatchlist({directory:dir,clock:()=>state.now,
-    resolve:async query=>stocks.filter(s=>query.includes(s.name)||query.includes(s.symbol.slice(0,6))||query==='银行'&&s.name.endsWith('银行')),
+    resolve:resolve??(async query=>stocks.filter(s=>query.includes(s.name)||query.includes(s.symbol.slice(0,6))||query==='银行'&&s.name.endsWith('银行'))),
     history:async()=>state.history,read:async runId=>state.views[runId],
     chart:async input=>{state.calls.push(['chart',input.symbol,input.asOf]);return {symbol:input.symbol,asOf:'2026-03-06',bars}},
     evidence:async input=>{state.calls.push(['evidence',input.symbol,input.asOf,!!input.chart]);if(state.evidence instanceof Error)throw state.evidence;return state.evidence},
@@ -76,6 +76,10 @@ test('the owner adds stocks by name or code, removes them, and the list survives
   assert.deepEqual(await f.list.change({action:'watch',query:'银行'}),
     {ok:false,code:'WATCH_AMBIGUOUS',matches:[{symbol:'600000.SH',name:'浦发银行'},{symbol:'600036.SH',name:'招商银行'}]})
   assert.deepEqual(await f.list.change({action:'watch',query:'不存在的公司'}),{ok:false,code:'WATCH_UNKNOWN_STOCK'})
+  // A loose match does not compete with a stock named outright, and is enough when it is the only one.
+  const word={symbol:'000061.SZ',name:'农 产 品',loose:true}, loose=await fixture(t,async query=>query==='农产品'?[word]:[word,{symbol:'600598.SH',name:'北大荒'}])
+  assert.deepEqual((await loose.list.change({action:'watch',query:'做农产品的北大荒'})).watchlist.items.map(i=>i.symbol),['600598.SH'])
+  assert.deepEqual((await loose.list.change({action:'watch',query:'农产品'})).watchlist.items.map(i=>i.symbol),['600598.SH','000061.SZ'])
   for(const bad of [{action:'watch',symbol:'AAPL'},{action:'watch'},{action:'watch',symbol:'600519.SH',extra:1},{action:'unwatch',symbol:'x'},
     {action:'watch_check'},{action:'other',symbol:'600519.SH'},null])
     assert.equal((await f.list.change(bad)).ok,false)

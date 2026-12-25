@@ -11,7 +11,12 @@ test('known name, alias, and canonical or numeric code resolve deterministically
     assert.deepEqual(resolveStockQuestion('研究'+subject,rows),[rows[0]].map(({aliases,...row})=>row))
   assert.deepEqual(resolveStockQuestion('研究600519.SZ',rows),[])
   const padded=[{symbol:'000858.SZ',name:'五 粮 液'}]
-  for(const typed of ['五粮液','五 粮 液'])assert.deepEqual(resolveStockQuestion('分析一下'+typed,padded),padded,'a padded name is found as people type it')
+  assert.deepEqual(resolveStockQuestion('分析一下五 粮 液',padded),padded)
+  assert.deepEqual(resolveStockQuestion('分析一下五粮液',padded),[{...padded[0],loose:true}],'a padded name is found as people type it')
+  assert.deepEqual(resolveStockQuestion('五粮液 000858',padded),padded,'a code settles it')
+  // Without its gaps a name can be an everyday word, so it is told apart from a stock that is named outright.
+  const words=[{symbol:'000061.SZ',name:'农 产 品'},{symbol:'600598.SH',name:'北大荒'}]
+  assert.deepEqual(resolveStockQuestion('北大荒受农产品价格影响大吗',words),[{...words[0],loose:true},words[1]])
   assert.deepEqual(resolveStockQuestion('没有标的',rows),[])
   assert.deepEqual(resolveStockQuestion('平安银行和茅台',rows).map(x=>x.symbol),['000001.SZ','600519.SH'])
 })

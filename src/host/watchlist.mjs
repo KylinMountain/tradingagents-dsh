@@ -113,7 +113,8 @@ export function createWatchlist({directory,clock=Date.now,...deps}={}) {
     let symbol=value?.symbol, name
     if(typeof value?.query==='string'){
       const matches=await deps.resolve?.(value.query)??[]
-      const known=matches.filter(row=>validBaoSymbol(row?.symbol))
+      const valid=matches.filter(row=>validBaoSymbol(row?.symbol)), sure=valid.filter(row=>!row.loose)
+      const known=sure.length?sure:valid
       if(!known.length)return {ok:false,code:'WATCH_UNKNOWN_STOCK'}
       if(known.length>1)return {ok:false,code:'WATCH_AMBIGUOUS',matches:known.slice(0,8).map(({symbol,name})=>({symbol,name:name??symbol}))}
       symbol=known[0].symbol;name=known[0].name
