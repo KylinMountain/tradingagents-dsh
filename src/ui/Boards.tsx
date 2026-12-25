@@ -1,7 +1,7 @@
 import {Heatmap} from './Heatmap'
 import {spotLabel,useSpot} from './useSpot'
 import React,{useEffect,useRef,useState} from 'react'
-import {boardSorts,createBoardClient,findMembers,kindWord,signedPct,signedYi,sortBoards,studyRequest,tone,
+import {boardSizes,boardSorts,createBoardClient,findMembers,kindWord,signedPct,signedYi,sortBoards,studyRequest,tone,
   type Member,type Board,type BoardList,type BoardMembers,type BoardSort} from './board-api'
 import {createWatchClient} from './watch-api'
 import {Loading} from './Loading'
@@ -39,7 +39,7 @@ export function Boards({ask}:{ask?:(text:string)=>void}){
     return ()=>controller.abort()
   },[client,picked])
   const [map,setMap]=useState(true)
-  const [page,setPage]=useState(0), [childPage,setChildPage]=useState(0)
+  const [childPage,setChildPage]=useState(0)
   const [search,setSearch]=useState(''),[selected,select]=useState('')
   const sectors=useSpot('boards','',!picked)
   const quotes=useSpot('members',picked,!!picked)
@@ -48,9 +48,10 @@ export function Boards({ask}:{ask?:(text:string)=>void}){
   const previous=new Map(list?.boards.map(b=>[b.name,b]))
   const boards:Board[]=liveBoards?[...boardPrices.values()].map(s=>{
     const base=previous.get(s.board)
-    return {...base,name:s.board,count:s.count,medianPct:s.median_pct,upPct:s.up_pct,upBig:undefined}
+    return {...base,name:s.board,count:s.count,medianPct:s.median_pct,upPct:s.up_pct,upBig:undefined,amount:s.amount_yi}
   }):[...(list?.boards??[])]
   const sorted=sortBoards(boards,by,filter)
+  const size=boardSizes(boards)
   const live=!!quotes.length
   const base=new Map(members?.members.map(m=>[m.symbol,m]))
   const prices=new Map(quotes.map(q=>[q.ts_code,q]))
@@ -66,9 +67,9 @@ export function Boards({ask}:{ask?:(text:string)=>void}){
   const order:BoardSort[]=['day','ret5','ret20','flow']
   const toolbar=<div className="board-bar">
     <div role="group" aria-label="指标">{[...boardSorts].sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id)).map(s=>
-      <button key={s.id} type="button" aria-pressed={by===s.id} onClick={()=>{setBy(s.id);setPage(0);setChildPage(0)}}>{s.id==='flow'?'主力 5 日':s.label}</button>)}</div>
+      <button key={s.id} type="button" aria-pressed={by===s.id} onClick={()=>{setBy(s.id);setChildPage(0)}}>{s.id==='flow'?'主力 5 日':s.label}</button>)}</div>
     <label><span className="sr-only">筛选名称或代码</span><input value={picked?search:filter} placeholder={picked?'搜索个股或代码':'搜索板块'} maxLength={40}
-      onChange={e=>{if(picked){setSearch(e.target.value);setChildPage(0);select('')}else{setFilter(e.target.value);setPage(0)}}}/></label>
+      onChange={e=>{if(picked){setSearch(e.target.value);setChildPage(0);select('')}else setFilter(e.target.value)}}/></label>
     <div role="group" aria-label="视图">{['热力图','列表'].map((v,i)=><button key={v} type="button" aria-pressed={map===(i===0)} onClick={()=>setMap(!i)}>{v}</button>)}</div>
   </div>
   const caption=(day:string)=><p className="muted brief-note">{stamp&&by==='day'?spotLabel(stamp):day+' 收盘'}
@@ -125,10 +126,10 @@ export function Boards({ask}:{ask?:(text:string)=>void}){
     {note&&<p role="status" className="watch-note">{note}</p>}
     {list===undefined?!note&&<Loading label="正在读取板块…" rows={8}/>:!list||!list.boards.length?<p className="muted">今天还没有板块统计。</p>:<>
       {caption(list.date)}{toolbar}
-      {map?!!sorted.length&&<Heatmap stock={false} metric={by} area="成分股数" open={enter} page={page} setPage={setPage}
-        items={sorted.map(b=>({id:b.name,name:b.name,weight:Math.max(1,b.count),
+      {map?!!sorted.length&&<Heatmap stock={false} metric={by} area={size.area} open={enter}
+        items={sorted.map(b=>({id:b.name,name:b.name,weight:size.weight(b),
           value:by==='day'?b.medianPct:by==='flow'?b.mainNet5:by==='ret5'?b.median5:b.median20,
-          note:b.count+' 只'+(b.upPct!==undefined&&by==='day'?' · 上涨 '+b.upPct.toFixed(0)+'%':'')})).sort((a,b)=>b.weight-a.weight)}/>:
+          note:(b.amount===undefined?'':'成交 '+(b.amount<10?b.amount.toFixed(1):b.amount.toFixed(0))+' 亿 · ')+b.count+' 只'+(b.upPct!==undefined&&by==='day'?' · 上涨 '+b.upPct.toFixed(0)+'%':'')})).sort((a,b)=>b.weight-a.weight)}/>:
       <div className="board-table" role="table" aria-label="板块">
         <div role="row" className="board-head"><span role="columnheader">{kindWord(list.kind)}</span><span role="columnheader">当日</span>
           <span role="columnheader">5 日</span><span role="columnheader">{list.sessions??20} 日</span><span role="columnheader">主力 5 日</span></div>

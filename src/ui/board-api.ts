@@ -4,7 +4,7 @@ import {DataRefusal} from './data-api.ts'
 
 export type Board={name:string;code?:string;count:number;upPct?:number;medianPct?:number;upBig?:number;median5?:number;median20?:number;
   rank5?:number;rank20?:number;mainNet5?:number;mainRank?:number;mainUp?:number;mainCount?:number;mainTop?:number;mainTopName?:string;
-  peMedian?:number;pbMedian?:number}
+  peMedian?:number;pbMedian?:number;/** Members' turnover that session, 亿元. */amount?:number}
 export type BoardList={date:string;sessions?:number;kind:'concept'|'industry';asOf?:string;boards:readonly Board[]}
 export type Member={symbol:string;name:string;pct?:number;ret5?:number;ret20?:number;rank20?:number;mainNet5?:number;pe?:number;pb?:number}
 export type BoardMembers={date:string;sessions?:number;kind:'concept'|'industry';asOf?:string;board:{name:string;code?:string};members:readonly Member[]}
@@ -27,7 +27,7 @@ export function parseBoards(raw:unknown):BoardList|null {
     const b=obj(item), count=num(b?.count)
     if(!b||!str(b.name)||count===undefined)return []
     return [{name:b.name.slice(0,40),...(str(b.code)?{code:b.code}:{}),count,
-      ...pick(b,['upPct','medianPct','upBig','median5','median20','rank5','rank20','mainNet5','mainRank','mainUp','mainCount','mainTop','peMedian','pbMedian'] as const),
+      ...pick(b,['upPct','medianPct','upBig','median5','median20','rank5','rank20','mainNet5','mainRank','mainUp','mainCount','mainTop','peMedian','pbMedian','amount'] as const),
       ...(str(b.mainTopName)?{mainTopName:b.mainTopName.slice(0,20)}:{})}]
   })
   return {...head(v),boards}
@@ -52,6 +52,15 @@ export function sortBoards(boards:readonly Board[],by:BoardSort,filter=''):reado
   const key=sortKey[by], text=filter.trim().toLowerCase()
   return boards.map((b,i)=>({b,i,v:key(b)})).filter(x=>!text||x.b.name.toLowerCase().includes(text))
     .sort((x,y)=>x.v===undefined||y.v===undefined?Number(x.v===undefined)-Number(y.v===undefined)||x.i-y.i:y.v-x.v||x.i-y.i).map(x=>x.b)
+}
+
+/**
+ * What a board's tile is as large as: the money its members turned over. Every
+ * tile must be measured alike, so where any board lacks it all go by member count.
+ */
+export function boardSizes(boards:readonly Board[]):{area:string;weight:(b:Board)=>number} {
+  const known=boards.length>0&&boards.every(b=>b.amount!==undefined&&b.amount>=0)
+  return known?{area:'成交额',weight:b=>b.amount!}:{area:'成分股数',weight:b=>b.count}
 }
 
 const bare=(text:string)=>text.normalize('NFKC').replace(/\s+/g,'').toLowerCase()

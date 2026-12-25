@@ -221,7 +221,7 @@ export const terminalCss = `
   .heat-grid button{position:absolute;display:flex;align-items:center;justify-content:center;flex-direction:column;overflow:hidden;border:0;border-radius:3px;line-height:1.22;gap:.18em;padding:0 2px;color:#fff;font-variant-numeric:tabular-nums;transition:filter .14s,background .2s}
   .heat-grid button:is(:hover,:focus-visible,[aria-pressed=true]){z-index:1;outline:2px solid var(--ink);outline-offset:0;filter:brightness(1.09)}
   .heat-grid :is(b,strong,small){max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
-  .heat-grid b{font-weight:550}.heat-grid strong{font-weight:680}.heat-grid small{font-size:12px;color:#fff;opacity:.9}
+  .heat-grid b{font-weight:550}.heat-grid b[data-lines]{display:-webkit-box;-webkit-box-orient:vertical;white-space:normal;overflow-wrap:anywhere;text-align:center}.heat-grid strong{font-weight:680}.heat-grid small{font-size:12px;color:#fff;opacity:.9}
   .heat-tip{padding:8px 0}.heat-tip b{color:var(--ink)}
   .stock-pick{min-height:52px;margin-top:10px;background:var(--surface);padding:12px 15px;border-radius:10px;border:1px solid var(--line);font-size:13px}
   .stock-pick .board-actions{margin-left:auto}.stock-pick .board-actions button:first-child{color:var(--paper);background:var(--accent)}

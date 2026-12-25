@@ -15,6 +15,15 @@ export function tiles<T extends {weight:number}>(items:readonly T[],width:number
   return result
 }
 
+/**
+ * The weights for a map that shows everything at once: the smallest tiles are
+ * raised to `least` of the whole, so each can still be seen and pointed at.
+ */
+export function raised<T extends {weight:number}>(items:readonly T[],least:number):T[]{
+  const floor=items.reduce((n,t)=>n+t.weight,0)*least
+  return items.map(t=>t.weight<floor?{...t,weight:floor}:t)
+}
+
 export function heatColor(value:number|undefined,cap:number){
   if(value===undefined||!Number.isFinite(value))return '#697484'
   if(!value)return '#536070'

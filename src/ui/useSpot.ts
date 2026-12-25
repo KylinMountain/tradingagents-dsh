@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react'
 
 export type Spot={trade_time:string;ts_code:string;name:string;price:number;pct_chg:number;open:number;high:number;low:number;volume:number;amount_yi:number}
 export type Breadth={trade_time:string;count:number;advances:number;declines:number;flat:number;median_pct:number;up_pct:number;amount_yi:number;limit_up?:number;limit_down?:number}
-export type SectorSpot={trade_time:string;board:string;board_kind:string;median_pct:number;count:number;up_pct:number}
+export type SectorSpot={trade_time:string;board:string;board_kind:string;median_pct:number;count:number;up_pct:number;amount_yi?:number}
 type Rows={indices:Spot;market:Breadth;boards:SectorSpot;members:Spot;watch:Spot}
 export const shanghaiDay=()=>new Date(Date.now()+28800000).toISOString().slice(0,10)
 export const spotLabel=(stamp:string)=>stamp.slice(5,10)+' '+stamp.slice(11,19)+(stamp.slice(11,16)>='15:00'?' 收盘快照':' 盘中')

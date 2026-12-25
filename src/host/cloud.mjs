@@ -278,7 +278,7 @@ export function cloudBarProvider(client) {
 /**
  * Every board at one session (protocol 6.9), as the service orders them: the
  * strongest over the window first. Statistics of what happened, nothing
- * about what to buy. Percentages in percent, 主力 net in 万元.
+ * about what to buy. Percentages in percent, 主力 net in 万元, turnover in 亿元.
  */
 export function boardRows(rows){
   const list=Array.isArray(rows)?rows:[], first=list[0], date=dashed(first?.trade_date)
@@ -293,7 +293,7 @@ export function boardRows(rows){
       median5:n('brd_median_ret_5d'),median20:n('brd_median_ret_20d'),rank5:n('brd_rank_5d'),rank20:n('brd_rank_20d'),
       mainNet5:n('brd_main_net_5d'),mainRank:n('brd_main_net_rank_5d'),mainUp:n('brd_main_net_up'),mainCount:n('brd_main_net_count'),
       mainTop:n('brd_main_net_top'),mainTopName:plain(r.brd_main_net_top_name).slice(0,20)||undefined,
-      peMedian:n('brd_pe_ttm_median'),pbMedian:n('brd_pb_median')}]
+      peMedian:n('brd_pe_ttm_median'),pbMedian:n('brd_pb_median'),amount:n('brd_amount')}]
   })
   return {date,sessions:num(first.sessions),kind:first.board_kind==='concept'?'concept':'industry',asOf:dashed(first.board_as_of),boards}
 }

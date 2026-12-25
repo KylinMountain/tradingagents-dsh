@@ -1,10 +1,10 @@
 import React,{useEffect,useRef,useState} from 'react'
-import {tiles,heatColor} from './heat'
+import {tiles,raised,heatColor} from './heat'
 import {signedPct,signedYi,type BoardSort} from './board-api'
 
 export type Tile={id:string;name:string;weight:number;value?:number;note:string}
-export function Heatmap({items,metric,area,open,stock,page,setPage,selected}:{
-  items:Tile[];metric:BoardSort;area:string;stock:boolean;open:(id:string)=>void;page:number;setPage:(p:number)=>void;selected?:string
+export function Heatmap({items,metric,area,open,stock,page=0,setPage=()=>{},selected}:{
+  items:Tile[];metric:BoardSort;area:string;stock:boolean;open:(id:string)=>void;page?:number;setPage?:(p:number)=>void;selected?:string
 }){
   const ref=useRef<HTMLDivElement>(null)
   const [width,resize]=useState(0)
@@ -14,10 +14,11 @@ export function Heatmap({items,metric,area,open,stock,page,setPage,selected}:{
     observer.observe(ref.current!)
     return ()=>observer.disconnect()
   },[])
-  const per=width<560?24:width<900?40:72
+  // A board's stocks come in pages; the boards are all on one, to be compared with each other.
+  const per=!stock?Infinity:width<560?24:width<900?40:72
   const pages=Math.max(1,Math.ceil(items.length/per)),index=Math.min(pages-1,page)
-  const group=items.slice(index*per,(index+1)*per)
-  const height=Math.round(Math.max(310,Math.min(720,width*(stock ? .39 : .48),group.length*56)+ (width<560?Math.min(360,group.length*14):0)))
+  const group=stock?items.slice(index*per,(index+1)*per):raised(items,1/(items.length*6))
+  const height=Math.round(!stock&&items.length>72?Math.max(720,Math.min(900,width*.62)):Math.max(310,Math.min(720,width*(stock ? .39 : .48),group.length*56)+ (width<560?Math.min(360,group.length*14):0)))
   const cap=metric==='flow'?Math.max(1, ...items.map(t=>Math.abs(t.value??0))):({day:stock?10:4,ret5:stock?15:8,ret20:stock?30:20})[metric]
   const fmt=metric==='flow'?signedYi:signedPct
   const current=group.find(t=>t.id===hover)??group.find(t=>t.id===selected)
@@ -29,12 +30,15 @@ export function Heatmap({items,metric,area,open,stock,page,setPage,selected}:{
     </div>
     <div className="heat-grid" ref={ref} style={{height}} onMouseLeave={()=>point('')} role="group" aria-label={stock?'个股热力图':'板块热力图'}>
       {width>0&&tiles(group,width,height).map(({item:t,x,y,w,h})=>{
-        const size=Math.min(32,Math.max(11,Math.min(w/(Math.min(8,t.name.length)+1),h/3.3,Math.sqrt(w*h)/8)))
+        const size=Math.min(32,Math.max(stock?11:10,Math.min(w/(Math.min(8,t.name.length)+1),h/3.3,Math.sqrt(w*h)/8)))
+        const valued=h>=37&&w>=46
+        // On the one map of all boards a name takes as many lines as its tile has room for.
+        const lines=stock?1:Math.max(1,Math.min(4,Math.floor((h-4-(valued?size*1.5:0))/(size*1.22))))
         const label=t.name+'　'+fmt(t.value)+'　'+t.note
         return <button type="button" key={t.id} title={label} aria-label={label} data-tile={t.id}
           aria-pressed={stock?selected===t.id:undefined} onFocus={()=>point(t.id)} onBlur={()=>point('')} onMouseEnter={()=>point(t.id)}
           onClick={()=>open(t.id)} style={{left:x,top:y,width:Math.max(1,w-2),height:Math.max(1,h-2),fontSize:size,background:heatColor(t.value,cap)}}>
-          {h>=20&&w>=28&&<b>{t.name}</b>}{h>=37&&w>=46&&<strong>{fmt(t.value)}</strong>}
+          {(stock?h>=20&&w>=28:h>=16&&w>=26&&w*lines>=Math.min(5,t.name.length)*size*.8)&&<b data-lines={lines>1||undefined} style={{WebkitLineClamp:lines}}>{t.name}</b>}{valued&&<strong>{fmt(t.value)}</strong>}
           {w>145&&h>116&&<small>{t.note}</small>}
         </button>
       })}

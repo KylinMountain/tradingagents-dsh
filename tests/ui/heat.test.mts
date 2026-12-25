@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {heatColor,tiles} from '../../src/ui/heat.ts'
+import {heatColor,raised,tiles} from '../../src/ui/heat.ts'
 
 test('treemap uses proportional area, covers the viewport without overlap and preserves every id',()=>{
   for(const [w,h] of [[310,620],[1600,600]]){
@@ -17,4 +17,15 @@ test('treemap uses proportional area, covers the viewport without overlap and pr
   assert.notEqual(heatColor(undefined,5),heatColor(0,5))
   assert.notEqual(heatColor(-1,5),heatColor(1,5))
   assert.equal(heatColor(10,5),heatColor(5,5))
+})
+
+test('on one map of several hundred boards the smallest can still be pointed at, and the order of size holds',()=>{
+  const input=Array.from({length:379},(_,i)=>({id:i,weight:4200/(i+1)**1.2}))
+  const shown=raised(input,1/(input.length*6)), layout=tiles(shown,1130,720)
+  assert.equal(layout.length,379)
+  assert.ok(Math.min(...layout.map(t=>t.w*t.h))>300)
+  assert.ok(shown.every((t,i)=>!i||t.weight<=shown[i-1].weight))
+  assert.equal(shown[0].weight,4200)
+  // Without any figure at all nothing is divided by zero.
+  assert.ok(raised([{weight:0},{weight:0}],.1).every(t=>t.weight===0))
 })

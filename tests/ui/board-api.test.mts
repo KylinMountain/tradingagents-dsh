@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {basisNote,createBoardClient,findMembers,kindWord,parseBoards,parseMembers,signedPct,signedYi,sortBoards,studyRequest,tone} from '../../src/ui/board-api.ts'
+import {basisNote,boardSizes,createBoardClient,findMembers,kindWord,parseBoards,parseMembers,signedPct,signedYi,sortBoards,studyRequest,tone} from '../../src/ui/board-api.ts'
 import {DataRefusal} from '../../src/ui/data-api.ts'
 
 const boards={date:'2026-12-21',sessions:20,kind:'concept',asOf:'2026-09-21',boards:[
@@ -78,4 +78,13 @@ test('a stock is found by the name people type, however the exchange pads it',()
   assert.deepEqual(['五粮液','五 粮 液','万科a','000858','600519.sh',' 茅台 ','宁德时代'].map(found),
     [['000858.SZ'],['000858.SZ'],['000002.SZ'],['000858.SZ'],['600519.SH'],['600519.SH'],[]])
   assert.equal(found('').length,3)
+})
+
+test('boards are sized by turnover only when every one has it, never some by money and some by count',()=>{
+  const chips={name:'芯片概念',count:881,amount:4184}, reform={name:'国企改革',count:1434,amount:3073}
+  const money=boardSizes([chips,reform])
+  assert.deepEqual([money.area,money.weight(chips)>money.weight(reform)],['成交额',true])
+  const count=boardSizes([chips,{name:'国企改革',count:1434}])
+  assert.deepEqual([count.area,count.weight(chips)],['成分股数',881])
+  assert.equal(parseBoards({ok:true,boards:{date:'2026-12-25',kind:'concept',boards:[chips]}})?.boards[0].amount,4184)
 })

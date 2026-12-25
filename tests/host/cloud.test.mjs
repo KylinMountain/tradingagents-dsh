@@ -496,12 +496,12 @@ test('boards and a board\'s members are read as the service orders them; anythin
   const view=boardRows([
     {...head,board_code:null,board:'固态电池',brd_count:120,brd_up_pct:88.3,brd_median_pct_chg:2.1,brd_up_big:6,brd_median_ret_5d:1.2,brd_median_ret_20d:9.6,
       brd_rank_5d:40,brd_rank_20d:1,brd_main_net_5d:-32000,brd_main_net_rank_5d:300,brd_main_net_up:40,brd_main_net_count:120,brd_main_net_top:-41000,
-      brd_main_net_top_code:'300750.SZ',brd_main_net_top_name:'宁德<b>时代</b>',brd_pe_ttm_median:38.2,brd_pb_median:3.1},
+      brd_main_net_top_code:'300750.SZ',brd_main_net_top_name:'宁德<b>时代</b>',brd_pe_ttm_median:38.2,brd_pb_median:3.1,brd_amount:512.34},
     {...head,board_code:'885001.TI',board:'白酒概念',brd_count:47,brd_median_ret_20d:4.4,brd_main_net_5d:null},
     {...head,board:'固态电池',brd_count:1},{...head,board:'',brd_count:5},{...head,board:'无数量'},{...head,trade_date:'20261218',board:'别的日子',brd_count:9},null])
   assert.deepEqual([view.date,view.sessions,view.kind,view.asOf,view.boards.map(b=>b.name)],['2026-12-21',20,'concept','2026-09-21',['固态电池','白酒概念']])
   assert.deepEqual(view.boards[0],{name:'固态电池',code:undefined,count:120,upPct:88.3,medianPct:2.1,upBig:6,median5:1.2,median20:9.6,rank5:40,rank20:1,
-    mainNet5:-32000,mainRank:300,mainUp:40,mainCount:120,mainTop:-41000,mainTopName:'宁德时代',peMedian:38.2,pbMedian:3.1})
+    mainNet5:-32000,mainRank:300,mainUp:40,mainCount:120,mainTop:-41000,mainTopName:'宁德时代',peMedian:38.2,pbMedian:3.1,amount:512.34})
   assert.deepEqual([view.boards[1].code,view.boards[1].mainNet5,view.boards[1].mainTopName],['885001.TI',undefined,undefined])
   assert.equal(boardRows([]),null)
   assert.equal(boardRows([{board:'x',brd_count:5}]),null)
