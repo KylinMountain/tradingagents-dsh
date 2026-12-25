@@ -149,9 +149,11 @@ switching to another source.
 **Usage statistics.** At most once a day the plugin sends `POST /v1/ping` with its
 version, `desktop` or `web`, and the operating system, under the same random
 device id. The service keeps the days a device was seen and the province or
-country of its address, not the address. `usageStats: false` on the
-`tradingagents-terminal` row, or `DO_NOT_TRACK=1` in the environment of DSH,
-turns it off; use it for test profiles.
+country of its address. The address itself is dropped once its place is known,
+and after about a week otherwise. To limit new free devices, the service also
+keeps for about a week how many each address brought, without their ids.
+`usageStats: false` on the `tradingagents-terminal` row, or `DO_NOT_TRACK=1` in
+the environment of DSH, turns it off; use it for test profiles.
 
 Daily bars are cached per stock:
 
