@@ -118,11 +118,15 @@ answer, the plugin says why instead of switching to another source.
 - **Free without signing in:** each installation gets a small daily free
   quota, counted per stock per day against a random device id that the plugin
   makes on first run.
-- **Paid plans belong to an email account.** **设置 → 数据服务** shows the plan
-  and what is left today, and an **升级套餐** link to the service's purchase page
-  (hidden while a free period is on). Payment happens only on that page
-  (Alipay). To use a plan on this computer, the owner uses **登录 / 恢复购买**:
-  types the purchase email, gets a six-digit code by mail and enters it. The
+- **Paid plans belong to an email account.** **设置 → 数据服务** shows what is
+  left today beside the plan on sale: its price, its stocks a day drawn to scale
+  against the free ones, and a button to the service's purchase page. The price
+  and the numbers are the purchase page's own (`GET /web/state`, read with the
+  account at most once a minute); when they cannot be read the button stands
+  without them. Until the service says buying is open there is no link, only
+  暂未开放 with the price's first digit withheld (¥?.9), and during a free period no plan is shown. Payment happens only on that page (Alipay). To
+  use a plan on this computer, the owner presses **登录**, types the purchase
+  email, gets a six-digit code by mail and enters it. The
   service returns a key of the account bound to this computer, kept in the
   private data directory and never shown. The same works on a new computer or
   after reinstalling. A key from the purchase result page can also be pasted.
@@ -155,8 +159,9 @@ Daily bars are cached per stock:
   into its receipt. Later cache updates never change an earlier run. The chart
   is shown to the owner; the models get a factual summary of it (see below).
 
-**数据管理 → 查看日线** reads the chart for one symbol and date through the same
-cache, without creating a Session, using a model or launching a run.
+`GET /api/tradingagents/data?symbol=&asOf=` reads the chart for one symbol and
+date through the same cache, without creating a Session, using a model or
+launching a run. No page shows it.
 
 `dataDirectoryRoot`, `baoStockPython`, `barSource`, the previous
 market-directory schedule and the whole-market sync (`marketSync` in an older
@@ -253,7 +258,7 @@ six-digit code always works. Set `autoEvidence` to `false` on the
 
 ### Research modes
 
-Under **数据管理 → 研究模式** the owner chooses how much of the team the next
+Under **设置 → 研究模式** the owner chooses how much of the team the next
 study uses. An operator may set a default with `mode` on the
 `tradingagents-terminal` row; the owner's saved choice wins over it. Studies
 already admitted keep theirs.
@@ -501,7 +506,7 @@ have every seat handed everything, as before.
 
 ### Research materials
 
-Under **数据管理 → 投研资料**, the authenticated DSH owner can import an explicitly selected JSON packet (maximum 48,000 bytes), or read the operator-configured `evidenceFile`. For coverage, optionally add a flat `coverage` map such as `{"news":"available","fundamentals":"missing"}`. Absent coverage is undeclared, not measured. Import and sync never start a run. No brokerage or data-vendor credentials are accepted.
+A study gathers its own evidence, so there is no page for this. Through `POST /api/tradingagents/data` the authenticated DSH owner can import a JSON packet (`{"action":"import","packet":…}`, maximum 48,000 bytes), or read the operator-configured `evidenceFile` (`{"action":"sync"}`). For coverage, optionally add a flat `coverage` map such as `{"news":"available","fundamentals":"missing"}`. Absent coverage is undeclared, not measured. Import and sync never start a run. No brokerage or data-vendor credentials are accepted.
 
 The private catalog is saved in the same data directory. The catalog is written atomically and bounded at 128 snapshots. Invalid packets preserve good entries. Duplicate content does not add a snapshot even if its label is changed. A historical duplicate does not change the active snapshot. An operator-configured legacy file can carry extra envelope and item metadata; only the documented fields are projected. Browser imports reject extra fields. New admission and saved packets cannot use a cutoff later than today in Shanghai. A packet that embeds a chart for the requested symbol and date is used as is; otherwise the chart is read through the bar cache. A chart alone never qualifies a run for research.
 

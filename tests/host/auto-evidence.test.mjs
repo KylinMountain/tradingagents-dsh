@@ -11,7 +11,8 @@ const chart={symbol:'600000.SH',asOf:'2026-03-09',source:'TradingAgents Cloud',a
 
 async function fixture(t,{now='2026-03-10T02:00:00Z',exRights,context,indices}={}) {
   const dir=await mkdtemp(join(tmpdir(),'ta-evidence-'))
-  t.after(()=>rm(dir,{recursive:true,force:true}))
+  // Stock names are saved in the background, so a file can land while the directory is being removed.
+  t.after(()=>rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:20}))
   const calls=[]
   const state={results:[
       {period:'2025-09-30',published:'2025-10-30',revenue:5e9,revenueYoY:12.5,profit:8e8,profitYoY:-3.2,eps:0.42,roe:6.1,grossMargin:31.2},
@@ -181,7 +182,7 @@ test('nothing gathered means no study; stock names refresh in the background',as
   assert.match(partial.items.at(-1).summary,/估值（这段时间没有）、资金流向（这段时间没有）、财务业绩（这段时间没有）、公司公告（这段时间没有）、新闻（这段时间没有）/)
   assert.equal(await f.cache.collect({symbol:'830799.BJ',asOf:'2026-03-09',chart}),undefined)
   assert.deepEqual(await f.cache.stockRows(),[])
-  await new Promise(r=>setTimeout(r,20))
+  for(let i=0;i<200&&!(await f.cache.stockRows()).length;i++)await new Promise(r=>setTimeout(r,10))
   assert.deepEqual(await f.cache.stockRows(),[{symbol:'600519.SH',name:'贵州茅台'}])
   assert.equal(f.calls.filter(c=>c==='stocks').length,1)
 })

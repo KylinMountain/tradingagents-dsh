@@ -1,13 +1,15 @@
+/** The colour of each seat's icon, wherever the seats are drawn. */
+export const roleColours=`.role-icon{--r:var(--accent);color:var(--r);background:color-mix(in srgb,var(--r) 18%,transparent)}
+  .role-icon[data-role=desk_analyst]{--r:var(--flow)}.role-icon[data-role=bull_researcher]{--r:var(--up)}.role-icon[data-role=bear_researcher]{--r:var(--down)}
+  .role-icon[data-role=research_manager]{--r:var(--val)}.role-icon[data-role=trader]{--r:var(--market)}.role-icon[data-role=aggressive_analyst]{--r:var(--up)}
+  .role-icon[data-role=neutral_analyst]{--r:var(--muted)}.role-icon[data-role=conservative_analyst]{--r:var(--market)}.role-icon:is([data-role=risk_judge],[data-role=reviewer]){--r:var(--fin)}`
 export const deskCss = `
 .ta-terminal .desk-space{
   background:radial-gradient(110% 460px at 50% 0,var(--glow),transparent),var(--paper);color:var(--ink);
   scrollbar-color:var(--zero) transparent;
   [data-tone=up]{color:var(--up)}[data-tone=down]{color:var(--down)}
   [data-family=flow]{--c:var(--flow)}[data-family=market]{--c:var(--market)}[data-family=fin]{--c:var(--fin)}
-  .role-icon{--r:var(--accent);color:var(--r);background:color-mix(in srgb,var(--r) 18%,transparent)}
-  .role-icon[data-role=desk_analyst]{--r:var(--flow)}.role-icon[data-role=bull_researcher]{--r:var(--up)}.role-icon[data-role=bear_researcher]{--r:var(--down)}
-  .role-icon[data-role=research_manager]{--r:var(--val)}.role-icon[data-role=trader]{--r:var(--market)}.role-icon[data-role=aggressive_analyst]{--r:var(--up)}
-  .role-icon[data-role=neutral_analyst]{--r:var(--muted)}.role-icon[data-role=conservative_analyst]{--r:var(--market)}.role-icon:is([data-role=risk_judge],[data-role=reviewer]){--r:var(--fin)}
+  ${roleColours}
   [data-family=val]{--c:var(--val)}[data-family=news]{--c:var(--news)}[data-family=brd]{--c:var(--brd)}
 }
 .ta-terminal .desk{

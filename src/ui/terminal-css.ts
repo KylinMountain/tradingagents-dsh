@@ -46,15 +46,8 @@ export const terminalCss = `
   .assistant{display:flex;gap:12px}.assistant-body{flex:1;min-width:0}.byline{display:flex;gap:15px;align-items:baseline;flex-wrap:wrap;margin:3px 0 12px}
   .byline strong{font-weight:560}.overview h1{font-size:30px;line-height:1.25;margin-bottom:7px}
   .status-copy{font-size:16px;margin-bottom:10px}.status-copy+button{margin-left:8px}
-  .chart,.chart-notice,.phases,.receipts,.finished{margin-top:14px}
-  .chart-notice{color:var(--muted);font-size:12px;padding:7px 0;border-block:1px solid var(--line)}
-  .chart{border-radius:13px;border:1px solid var(--line);background:var(--surface);padding:10px 14px}
-  .chart summary{cursor:pointer;display:flex;flex-wrap:wrap;align-items:start;justify-content:space-between;gap:5px}
-  .chart summary small,.chart summary strong{display:block}
-  .chart summary strong{font-size:16px;font-weight:550}
-  .chart summary small,.eyebrow{color:var(--accent);letter-spacing:.05em;font-size:11px}
-  .chart svg{width:100%;height:145px;display:block}.price-grid{stroke:var(--line)}
-  .chart svg .up{fill:var(--up);stroke:var(--up)}.chart svg .down{fill:var(--down);stroke:var(--down)}
+  .phases,.receipts,.finished{margin-top:14px}
+  .eyebrow{color:var(--accent);letter-spacing:.05em;font-size:11px}
   .phases{display:grid}
   .phases button{width:100%;display:grid;grid-template-columns:30px minmax(0,1.15fr) minmax(0,1fr) minmax(0,1.1fr) 14px;gap:7px;align-items:center;text-align:left;min-height:47px;border:1px solid transparent;border-bottom-color:var(--line);border-radius:0;padding:8px 10px;background:transparent;transition:background .18s,border-color .18s}
   .phases button[aria-pressed=true]{background:var(--picked);border-color:var(--accent);border-radius:8px}
@@ -261,9 +254,7 @@ export const terminalCss = `
   .ta-terminal .conversation{padding-block:18px 15px}
   .ta-terminal .question-bubble{padding-block:6px;margin-bottom:16px}
   .ta-terminal .byline{margin-bottom:7px}
-  .ta-terminal .chart,.ta-terminal .chart-notice,.ta-terminal .phases{margin-top:8px}
-  .ta-terminal .chart{padding-block:7px}
-  .ta-terminal .chart svg{height:clamp(66px,12vh,94px)}
+  .ta-terminal .phases{margin-top:8px}
   .ta-terminal .phases button{min-height:39px;padding-block:5px}
   .ta-terminal .composer-inner{padding-block:7px}
   .ta-terminal .role-list button{min-height:52px}

@@ -431,7 +431,8 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
     upgradeUrl??=await cloud.upgradeUrl?.()
     if(clock()-accountRead<60_000)return
     accountRead=clock()
-    await cloud.refreshAccount?.(AbortSignal.timeout(3_000)).catch(()=>{})
+    await Promise.all([cloud.refreshAccount?.(AbortSignal.timeout(3_000)).catch(()=>{}),
+      cloud.refreshOffer?.(AbortSignal.timeout(3_000)).catch(()=>{})])
   }
   let briefCache, boardCache, marketCache
   const memberCache=new Map()
@@ -449,7 +450,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
       bars:{configured:!!bars?.configured(),source:bars?.source??null},
       analysts:{rounds:chosenRounds(db),mode:chosenMode(db),modes:modesFor(config),horizons:chosenHorizons(db)},
       cloud:cloud?{enabled:true,keyed:cloud.keyed,...(cloud.ownKey?{ownKey:true}:{}),...(cloud.email?{email:cloud.email}:{}),...cloud.status(),account:cloud.account?.()??null,
-        ...(upgradeUrl?{upgradeUrl}:{})}:{enabled:false},
+        ...(cloud.offer?.()?{offer:cloud.offer()}:{}),...(upgradeUrl?{upgradeUrl}:{})}:{enabled:false},
       latest:snapshots[0]??null,snapshots,lastAttempt:db.lastAttempt,
       lastSuccess:snapshots[0]?.importedAt??null,lastFailure:db.lastFailure??null}
   }

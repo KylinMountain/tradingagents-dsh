@@ -152,4 +152,6 @@ Market data comes from **TradingAgents Cloud**, a data service that follows Tush
 
 ## Credits and license
 
-Based on [TradingAgents-AShare](https://github.com/KylinMountain/TradingAgents-AShare/tree/b212fc12d66a72fbbc3a51ee0ae6b6a42ead8345). [License](LICENSE) · [Icon notices](docs/licenses/LUCIDE-LICENSE.txt)
+Based on [TradingAgents-AShare](https://github.com/KylinMountain/TradingAgents-AShare/tree/b212fc12d66a72fbbc3a51ee0ae6b6a42ead8345).
+
+Free for noncommercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE). Commercial use needs a separate license: [open an issue](https://github.com/KylinMountain/tradingagents-dsh/issues) to ask. Third-party notices are in [PROVENANCE.md](PROVENANCE.md).
