@@ -1,6 +1,7 @@
 import React,{useEffect,useRef} from 'react'
 import {families,type Family,type Thread} from './desk-model'
 import type {FlowNode,TeamFlow} from './research-activity'
+import {KindIcon,RoleIcon} from './role-icons'
 import {seatLine} from './seat-stream'
 
 const stateNames:Record<FlowNode['state'],string>={done:'完成',live:'研究中',wait:'待命',stopped:'没能交稿'}
@@ -25,8 +26,14 @@ export function DeskTeam({flow,threads,present,focus,writing,open}:{
   useEffect(()=>{
     const node=root.current, sheet=canvas.current, ink=sheet?.getContext('2d')
     if(!node||!sheet||!ink)return
-    const colours=Object.fromEntries(families.map(f=>[f.id,getComputedStyle(node).getPropertyValue('--'+f.id).trim()]))
-    const spark=getComputedStyle(node).getPropertyValue('--spark').trim()
+    let colours:Record<string,string>={}, spark='', blend:GlobalCompositeOperation='source-over'
+    // The colours are the theme's. Threads add up to light on a dark ground; on a light one they lie over each other.
+    function dye(){
+      const style=getComputedStyle(node!), read=(name:string)=>style.getPropertyValue('--'+name).trim()
+      colours=Object.fromEntries(families.map(f=>[f.id,read(f.id)]))
+      spark=read('spark');blend=read('blend') as GlobalCompositeOperation
+    }
+    dye()
     const rank=(family:Family)=>families.findIndex(f=>f.id===family)
     const still=window.matchMedia('(prefers-reduced-motion:reduce)')
     let lines:Strand[]=[],width=0,height=0,frame=0,seen=true,drawn=0
@@ -51,7 +58,7 @@ export function DeskTeam({flow,threads,present,focus,writing,open}:{
     function paint(now:number){
       const time=still.matches?0:now/1000, wide=lit.current
       ink!.clearRect(0,0,width,height)
-      ink!.globalCompositeOperation='lighter'
+      ink!.globalCompositeOperation=blend
       const sway=(line:Strand)=>still.matches?0:Math.sin(time*.8+line.seed)*5
       for(const {id} of families)for(const state of ['idle','done','flowing'] as const){
         const own=lines.filter(line=>line.thread.family===id&&line.thread.state===state)
@@ -92,19 +99,25 @@ export function DeskTeam({flow,threads,present,focus,writing,open}:{
     sight.observe(node)
     still.addEventListener('change',redraw.current)
     const changed=redraw.current
-    return ()=>{resize.disconnect();sight.disconnect();still.removeEventListener('change',changed);window.cancelAnimationFrame(frame);redraw.current=()=>{}}
+    // The shell may change its theme while the team is on the page.
+    const shell=node.closest('.ta-terminal'), night=window.matchMedia('(prefers-color-scheme:dark)')
+    const retheme=()=>{dye();changed()}
+    const theme=new MutationObserver(retheme)
+    if(shell)theme.observe(shell,{attributes:true,attributeFilter:['data-theme']})
+    night.addEventListener('change',retheme)
+    return ()=>{resize.disconnect();sight.disconnect();theme.disconnect();night.removeEventListener('change',retheme);still.removeEventListener('change',changed);window.cancelAnimationFrame(frame);redraw.current=()=>{}}
   },[shape])
   const lights=(family:Family)=>!focus.length||focus.includes(family)
   return <div className="desk-team" ref={root} data-columns={flow.columns.length+1}>
     <canvas ref={canvas} aria-hidden="true"/>
     <div className="team-col" data-column="evidence">
-      {families.filter(f=>present.includes(f.id)).map(f=><div key={f.id} className="kind" data-place={f.id} data-family={f.id} data-off={!lights(f.id)||undefined}>{f.name}</div>)}
+      {families.filter(f=>present.includes(f.id)).map(f=><div key={f.id} className="kind" data-place={f.id} data-family={f.id} data-off={!lights(f.id)||undefined}><KindIcon kind={f.id}/>{f.name}</div>)}
     </div>
     {flow.columns.map(column=><div className="team-col" key={column.id} data-column={column.id}>
       {column.nodes.map(node=>{
         const line=node.state==='live'?seatLine(writing[node.role]??'',40)||'正在读证据…':node.state==='stopped'?stateNames.stopped:node.excerpt
         return <button type="button" key={node.role} data-place={node.role} data-state={node.state} onClick={e=>open(node,e.currentTarget)}>
-          <strong>{node.label}</strong><em title={stateNames[node.state]}><span className="sr-only">{stateNames[node.state]}</span></em>
+          <RoleIcon role={node.role}/><strong>{node.label}</strong><em title={stateNames[node.state]}><span className="sr-only">{stateNames[node.state]}</span></em>
           {line&&<small>{line}</small>}
         </button>
       })}

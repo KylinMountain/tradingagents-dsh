@@ -2,6 +2,7 @@ import React, {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'reac
 import {DataManager} from './DataManager'
 import {MarketBar} from './MarketBar'
 import {terminalCss} from './terminal-css'
+import {themeCss} from './theme-css'
 import {deskCss} from './desk-css'
 import {Desk} from './Desk'
 import {isResearchSendKey} from './client-api'
@@ -207,7 +208,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
       target.closest('dialog,[role="dialog"],[role="alertdialog"],[popover],select,input,textarea,[contenteditable="true"]'))return
     event.preventDefault();event.stopPropagation();backToChat()
   }}>
-    <style>{terminalCss+deskCss}</style>
+    <style>{themeCss+terminalCss+deskCss}</style>
     <div className="masthead">
     <header className="command-bar" inert={(!away||shown==='desk')&&narrow&&!!rail}>
       <b className="mark" aria-hidden="true">↗</b><strong>TradingAgents</strong>

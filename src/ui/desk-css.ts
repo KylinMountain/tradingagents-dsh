@@ -1,14 +1,13 @@
-/** The desk is dark whatever the shell's theme is: its colours were chosen, and checked, on this ground. */
 export const deskCss = `
 .ta-terminal .desk-space{
-  color-scheme:dark;--paper:#0e1428;--surface:#172038;--head:#1c2743;--line:#2f3d63;--ink:#eef2fc;--muted:#a3b0cc;--accent:#f0a41c;--picked:#2a3762;--bubble:#26335c;--ring:#fff;--warning:#f0c477;--up:#ff4d5e;--down:#2fd680;
-  --on:#0a0f1f;--track:#0f1730;--grid:#25304f;--zero:#5c6b94;--pale:#c4f3f5;--spark:#fff;--glow:#1b2649;
-  --flow:#3f83f8;--market:#f0a41c;--fin:#1fb2cc;--val:#a77bf7;--news:#c3c73a;--brd:#ea66ca;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"PingFang SC","Microsoft YaHei",monospace;
   background:radial-gradient(110% 460px at 50% 0,var(--glow),transparent),var(--paper);color:var(--ink);
-  /* Set into the shell's own page, which is light when the shell is, so the edge reads as a frame and not a cut. */
-  border-radius:18px 18px 0 0;scrollbar-color:var(--zero) transparent;
+  scrollbar-color:var(--zero) transparent;
   [data-tone=up]{color:var(--up)}[data-tone=down]{color:var(--down)}
   [data-family=flow]{--c:var(--flow)}[data-family=market]{--c:var(--market)}[data-family=fin]{--c:var(--fin)}
+  .role-icon{--r:var(--accent);color:var(--r);background:color-mix(in srgb,var(--r) 18%,transparent)}
+  .role-icon[data-role=desk_analyst]{--r:var(--flow)}.role-icon[data-role=bull_researcher]{--r:var(--up)}.role-icon[data-role=bear_researcher]{--r:var(--down)}
+  .role-icon[data-role=research_manager]{--r:var(--val)}.role-icon[data-role=trader]{--r:var(--market)}.role-icon[data-role=aggressive_analyst]{--r:var(--up)}
+  .role-icon[data-role=neutral_analyst]{--r:var(--muted)}.role-icon[data-role=conservative_analyst]{--r:var(--market)}.role-icon:is([data-role=risk_judge],[data-role=reviewer]){--r:var(--fin)}
   [data-family=val]{--c:var(--val)}[data-family=news]{--c:var(--news)}[data-family=brd]{--c:var(--brd)}
 }
 .ta-terminal .desk{
@@ -63,11 +62,13 @@ export const deskCss = `
   .desk-team{position:relative;flex:1;display:flex;justify-content:space-between;gap:clamp(12px,3.4cqi,60px);min-height:380px}
   .desk-team canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
   .team-col{position:relative;flex:1 1 0;min-width:0;max-width:156px;display:flex;flex-direction:column;justify-content:space-evenly;gap:6px}
-  .team-col[data-column=evidence]{flex:0 0 88px}
+  .team-col[data-column=evidence]{flex:0 0 100px}
   .kind,.team-col button{display:flex;align-items:center;flex-wrap:wrap;gap:0 6px;min-height:36px;padding:5px 9px;border:1px solid var(--line);border-radius:4px;background:var(--head);text-align:left;font-size:13px;line-height:1.35;transition:opacity .3s,border-color .3s}
   .kind{border-right:5px solid var(--c);font-weight:600}.kind[data-off]{opacity:.35}
   .team-col button strong{font-weight:600;flex:1;min-width:0}
-  .team-col button em{width:8px;height:8px;border-radius:50%;background:var(--muted);opacity:.5}
+  .team-col .role-icon{width:24px;height:24px;border-radius:6px}.team-col .role-icon svg{width:15px;height:15px}
+  .kind-icon{display:grid;color:var(--c)}.kind-icon svg{width:15px;height:15px}
+  .team-col button{position:relative;padding-inline:8px}.team-col button em{position:absolute;top:6px;right:6px;width:8px;height:8px;border-radius:50%;background:var(--muted);opacity:.5}
   .team-col button[data-state=done] em{background:var(--down);opacity:1}
   .team-col button[data-state=live]{border-color:var(--accent);animation:ta-breathe 1.8s ease-in-out infinite}
   .team-col button[data-state=live] em{background:var(--accent);opacity:1;animation:ta-pulse 1.2s ease-in-out infinite}
@@ -125,7 +126,7 @@ export const deskCss = `
   .desk-chart{grid-template-rows:auto 280px auto;flex:none}
   .note{animation:stream-in .4s ease-out both;font-size:14px;line-height:1.65}.note-by{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);margin-bottom:3px}
   .note-by strong,.speech header strong{color:var(--ink);font-weight:600}.role-icon{width:20px;height:20px;border-radius:5px}.role-icon svg{width:13px;height:13px}
-  :is(.note-by,.speech header)>span{color:var(--accent)}
+  :is(.note-by,.speech header)>span:not(.role-icon){color:var(--accent)}
   .draft{color:color-mix(in srgb,var(--ink) 74%,var(--surface))}.draft i{display:inline-block;width:7px;height:1em;margin-left:2px;vertical-align:-2px;background:var(--accent);animation:ta-caret 1s step-end infinite}
   .stream-act>.eyebrow{margin:4px 0 7px}.stream-act[data-kind=debate]>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
   .speech{padding:11px 14px 13px;font-size:14px;line-height:1.7;overflow-wrap:anywhere}.speech header{display:flex;align-items:center;gap:8px;margin-bottom:5px;font-size:12.5px}
@@ -142,7 +143,7 @@ export const deskCss = `
 }}
 @container stream (max-width:640px){.ta-terminal .stream{
   .desk-team{gap:12px}.team-col[data-column=evidence]{flex:0 0 58px}
-  .kind,.team-col button{padding:4px 5px;font-size:12px;min-height:40px}.team-col button small{display:none}.team-col button{position:relative}.team-col button em{position:absolute;top:4px;right:4px;width:6px;height:6px}
+  .kind,.team-col button{padding:4px 5px;font-size:12px;min-height:40px}.team-col button small{display:none}.kind-icon{display:none}.team-col .role-icon{width:20px;height:20px}.team-col button{padding:5px 4px}.team-col button strong{flex:1 0 100%;font-size:11.5px}.team-col button{position:relative}.team-col button em{position:absolute;top:4px;right:4px;width:6px;height:6px}
   .growth-bars small{font-size:10px}
 }}
 @keyframes desk-draw{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
@@ -154,7 +155,7 @@ export const deskCss = `
   .desk-head{gap:2px 12px;font-size:12.5px}.desk-head h1{font-size:22px}
   .panel[data-panel=TEAM]>header>span{display:none}
   .desk-team{gap:12px}.team-col[data-column=evidence]{flex:0 0 58px}
-  .kind,.team-col button{padding:4px 5px;font-size:12px;min-height:40px}.team-col button small{display:none}
+  .kind,.team-col button{padding:4px 5px;font-size:12px;min-height:40px}.team-col button small{display:none}.kind-icon{display:none}.team-col .role-icon{width:20px;height:20px}.team-col button{padding:5px 4px}.team-col button strong{flex:1 0 100%;font-size:11.5px}
   .team-col button{position:relative}.team-col button em{position:absolute;top:4px;right:4px;width:6px;height:6px}
   .growth-bars small{font-size:10px}
 }}

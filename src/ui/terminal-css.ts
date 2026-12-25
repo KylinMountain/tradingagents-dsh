@@ -1,7 +1,5 @@
-const dark = `color-scheme:dark;--paper:#131c21;--surface:#182229;--line:#35423f;--ink:#e9f1ed;--muted:#aabbb6;--accent:#a8aeff;--picked:#292e4c;--bubble:#242937;--ring:#a8aeff;--warning:#f0c477;--up:#ec887e;--down:#76baa4`
 export const terminalCss = `
 .ta-terminal{
-  color-scheme:light;--paper:#fff;--surface:#fff;--line:#dfe2ec;--ink:#1c2030;--muted:#5f667b;--accent:#4f56b8;--picked:#eeefff;--bubble:#f2f3f9;--ring:#4f56b8;--warning:#805212;--up:#bb514a;--down:#287c64;
   position:relative;min-width:0;height:100%;min-height:0;display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr);
   background:var(--paper);color:var(--ink);font:14px/1.55 system-ui,sans-serif;
   *{box-sizing:border-box} h1,h2,h3,p{margin:0} h1,h2,h3{font-weight:540;letter-spacing:-.02em}
@@ -72,7 +70,7 @@ export const terminalCss = `
   .stance[data-hero]{padding:16px 18px;border-color:var(--stance,var(--line));box-shadow:inset 4px 0 var(--stance,var(--accent))}
   .stance[data-stance=bullish]{--stance:var(--up)}.stance[data-stance=bearish]{--stance:var(--down)}.stance[data-stance=neutral]{--stance:var(--muted)}
   .stance-head{display:flex;align-items:center;gap:10px;margin-bottom:6px}
-  .stance-pill{display:inline-block;border-radius:999px;padding:3px 14px;font-size:15px;font-weight:600;color:var(--paper);background:var(--stance,var(--accent))}
+  .stance-pill{display:inline-block;border-radius:999px;padding:3px 14px;font-size:15px;font-weight:600;color:var(--on);background:var(--stance,var(--accent))}
   .stance[data-hero] .stance-pill{font-size:18px;padding:4px 18px}
   .stance-summary{font-size:15px;line-height:1.7;margin-bottom:14px;display:grid;gap:7px;overflow-wrap:anywhere}
   .stance-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px 26px}
@@ -171,7 +169,7 @@ export const terminalCss = `
   .composer form:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px var(--picked)}
   .send-line textarea{width:100%;field-sizing:content;min-height:34px;max-height:95px;padding:6px 4px;resize:vertical;border:0;background:transparent}.send-line textarea:disabled{resize:none}
   .send-line textarea:focus-visible{outline:none}.send-line button:disabled{background:var(--picked);color:var(--accent)}
-  .send-line button{background:var(--accent);color:var(--paper);border:0;font-size:20px;line-height:1;width:36px;height:36px;padding:4px}
+  .send-line button{background:var(--accent);color:var(--on);border:0;font-size:20px;line-height:1;width:36px;height:36px;padding:4px}
   .composer form p{padding-inline:4px}.footer{margin-top:9px;color:var(--muted);font-size:12px}
   .feedback{padding:0 0 8px}.feedback p{color:var(--muted)}.feedback strong{display:inline-flex;align-items:center;gap:6px;color:var(--warning)}.feedback svg{width:14px;height:14px;flex:none}
   .detail-rail{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;border-left:1px solid var(--line);background:var(--surface);padding:16px clamp(14px,2vw,24px);animation:ta-rail .21s ease-out both}
@@ -219,7 +217,7 @@ export const terminalCss = `
   .watch-findings{margin:2px 0;padding:0;list-style:none;display:grid;gap:5px;font-size:13px;line-height:1.55}
   .watch-findings li{padding-left:10px;border-left:2px solid var(--line)}.watch-findings small{display:block;font-size:11px}
   .watch-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}.watch-actions button{font-size:12px;padding:4px 10px}
-  .watch-actions button[data-primary]{background:var(--accent);color:var(--paper);border-color:transparent}
+  .watch-actions button[data-primary]{background:var(--accent);color:var(--on);border-color:transparent}
   .board-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 6px}.board-bar [role=group]{display:flex;gap:4px}
   .board-bar button{font-size:12px;padding:4px 10px;border-radius:999px}.board-bar button[aria-pressed=true]{background:var(--picked);color:var(--accent);border-color:transparent;font-weight:550}
   .board-bar label{flex:1;min-width:110px}.board-bar input{width:100%;font-size:13px}
@@ -247,8 +245,6 @@ export const terminalCss = `
   .sheet-shade{display:none}
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;border:0}
 }
-.ta-terminal[data-theme=dark]{${dark}}
-@media(prefers-color-scheme:dark){.ta-terminal:not([data-theme]){${dark}}}
 .ta-terminal[data-narrow=true]{
   .command-bar{gap:7px}.command-bar>strong{display:none}.command-bar button{font-size:13px;padding-inline:9px}.views{margin-left:2px}
   .workspace[data-rail=true]{grid-template-columns:minmax(0,1fr)}
