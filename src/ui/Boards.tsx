@@ -1,7 +1,7 @@
 import {Heatmap} from './Heatmap'
 import {spotLabel,useSpot} from './useSpot'
 import React,{useEffect,useRef,useState} from 'react'
-import {boardSizes,boardSorts,createBoardClient,findMembers,kindWord,signedPct,signedYi,sortBoards,studyRequest,tone,
+import {boardSizes,boardSorts,createBoardClient,findMembers,kindWord,liveBoards,liveMembers,signedPct,signedYi,sortBoards,studyRequest,tone,
   type Member,type Board,type BoardList,type BoardMembers,type BoardSort} from './board-api'
 import {createWatchClient} from './watch-api'
 import {Loading} from './Loading'
@@ -44,18 +44,13 @@ export function Boards({ask}:{ask?:(text:string)=>void}){
   const sectors=useSpot('boards','',!picked)
   const quotes=useSpot('members',picked,!!picked)
   const boardPrices=new Map(sectors.filter(s=>s.board_kind===list?.kind).map(s=>[s.board,s]))
-  const liveBoards=boardPrices.size>0
-  const previous=new Map(list?.boards.map(b=>[b.name,b]))
-  const boards:Board[]=liveBoards?[...boardPrices.values()].map(s=>{
-    const base=previous.get(s.board)
-    return {...base,name:s.board,count:s.count,medianPct:s.median_pct,upPct:s.up_pct,upBig:undefined,amount:s.amount_yi}
-  }):[...(list?.boards??[])]
+  const boards=liveBoards(list?.boards??[],[...boardPrices.values()])
   const sorted=sortBoards(boards,by,filter)
-  const size=boardSizes(boards)
+  // A board without a live row has no turnover today; it does not decide how the others are measured.
+  const size=boardSizes(boardPrices.size?boards.filter(b=>boardPrices.has(b.name)):boards)
   const live=!!quotes.length
-  const base=new Map(members?.members.map(m=>[m.symbol,m]))
   const prices=new Map(quotes.map(q=>[q.ts_code,q]))
-  const stocks:Member[]=live?quotes.map(q=>({...base.get(q.ts_code),name:q.name,symbol:q.ts_code,pct:q.pct_chg})):[...(members?.members??[])]
+  const stocks=liveMembers(members?.members??[],quotes)
   const metric=(m:Member)=>by==='day'?m.pct:by==='flow'?m.mainNet5:by==='ret5'?m.ret5:m.ret20
   const filtered=findMembers(stocks,search)
     .sort((a,b)=>(metric(b)??-Infinity)-(metric(a)??-Infinity))

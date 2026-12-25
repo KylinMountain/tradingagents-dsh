@@ -51,7 +51,7 @@ export function changesSince(base,items,bars,exRights) {
  * @param deps.resolve(query)            -> [{symbol,name}] stocks a text names
  * @param deps.history()                 -> studies, oldest first: {runId,symbol,asOf,status}
  * @param deps.read(runId)               -> a study's view: {asOf,evidence,report,outcome,mode}
- * @param deps.chart({symbol,asOf},signal), deps.evidence({symbol,asOf,chart},signal), deps.cloudStatus()
+ * @param deps.chart({symbol,asOf},signal), deps.evidence({symbol,asOf,chart,everyNews},signal), deps.cloudStatus()
  */
 export function createWatchlist({directory,clock=Date.now,...deps}={}) {
   const usable=typeof directory==='string'&&isAbsolute(directory)
@@ -148,7 +148,7 @@ export function createWatchlist({directory,clock=Date.now,...deps}={}) {
     const base=await studyOf((await studies()).done.get(symbol)).catch(()=>undefined)
     let chart=null, auto
     try{chart=await deps.chart?.({symbol,asOf},signal)??null}catch{/* the bars are part of what may be missing */}
-    try{auto=await deps.evidence?.({symbol,asOf,chart},signal)}catch{auto=undefined}
+    try{auto=await deps.evidence?.({symbol,asOf,chart,everyNews:true},signal)}catch{auto=undefined}
     const cloud=deps.cloudStatus?.()
     const failed=cloud?.state==='error'&&refusals.includes(cloud.code)&&
       (cloud.code==='CLOUD_NOT_CONFIGURED'||Date.parse(cloud.at)>=startedAt)?cloud.code:undefined

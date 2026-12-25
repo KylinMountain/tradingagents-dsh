@@ -134,4 +134,6 @@ test('older reports without claims and trader proposals are checked against thei
   assert.deepEqual(auditProduct({ kind: 'report', text: '中标 8.5 亿元，成交 2243123 元。', evidenceIds: ['n1'] },
     [{ id: 'n1', summary: '新闻（2026-03-08）：中标 8.5 亿元。原文：https://news.example.com/detail/2243123' }]).unverified,
   [{ part: 'text', figure: '2243123 元' }])
+  // Chinese text follows a link without a space: the link ends there, and the figures after it are still stated.
+  assert.deepEqual(checkFigures('营收 12.5 亿元，占 22.43%。', ['详见https://news.example.com/22.43，营收12.5亿元']).unverified, ['22.43%'])
 })

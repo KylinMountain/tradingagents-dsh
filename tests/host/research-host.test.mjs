@@ -1602,6 +1602,25 @@ test('resume after a parallel failure reuses completed seats, board and frozen e
   assert.equal(await resume(),false)
 })
 
+test('a study goes on with the model chosen now, and only a resume that is accepted for its state changes the model',async t=>{
+  let fail=true
+  const f=await hostDriven(t,a=>fail&&a.role==='bear_researcher'?{stopReason:'max-tokens',output:[]}:undefined,{mode:'standard'})
+  const {receipt:{runId}}=await f.service.start(request)
+  await settle(f.service,runId,v=>v.status==='failed')
+  const [{resumeVersion}]=await f.service.historyForConversation()
+  const root=f.ctx.agents.get((await f.service.read(runId)).rootSessionId), better=f.ctx.agentDefaultModel.currentSelection()
+  // The study ran with another model than the one chosen now.
+  let current={provider:'local-fixed',model:'gave bad replies'}
+  const selected=[]
+  root.model={current:()=>current,select:next=>{selected.push(next);current=next}}
+  fail=false
+  assert.equal(await f.service.resume(runId,request.requestId,resumeVersion-1,()=>true),false)
+  assert.deepEqual(selected,[])
+  assert.equal(await f.service.resume(runId,request.requestId,resumeVersion,()=>true),true)
+  assert.deepEqual(selected,[better])
+  assert.equal((await settle(f.service,runId,v=>v.status==='completed')).report.kind,'published')
+})
+
 test('a recovered director submission must validate against its original assignment before review',async t=>{
   const f=await hostDriven(t,a=>a.stage==='trader'?{stopReason:'completed',output:[{type:'text',text:'not json'}]}:undefined,{mode:'standard',stance:false})
   const {receipt:{runId}}=await f.service.start(request)

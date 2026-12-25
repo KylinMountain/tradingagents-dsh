@@ -331,8 +331,10 @@ function resultItem(row) {
 /** The market's own items of a context row: what it did, and the main indices. */
 const wholeMarket=(row,source,asOf)=>[marketContextItem(row,source),
   indexItem({indices:Array.isArray(row.indices)?row.indices.filter(x=>x?.date<=asOf):[]},source)].filter(Boolean)
-/** One kind's evidence, from the rows its source answered with. */
-function itemsFor(kind,state,asOf) {
+// The service fills a short list up with news of the trade around the stock, and says so in the title.
+const nearby=row=>/^(?:相关动态|行业动态)：/.test(row.title)
+/** One kind's evidence, from the rows its source answered with. `every` keeps all of the stock's own news. */
+function itemsFor(kind,state,asOf,every=false) {
   const rows=state?.rows??[], kept=rows.filter(r=>r.date<=asOf)
   switch(kind){
     case 'valuation':return [valuationItem(kept,state?.source)].filter(Boolean)
@@ -345,7 +347,7 @@ function itemsFor(kind,state,asOf) {
     case 'announcements':return kept.filter(r=>r.date>=shiftDay(asOf,-noticeDays)).slice(0,maxNotices)
       .map(r=>({id:'notice-'+safeId(r.id),publishedOn:r.date,summary:clip('公告（'+r.date+(r.kind?'，'+r.kind:'')+'）：'+r.title,600)}))
     // The source gives the best first; the newest of those kept lead.
-    case 'news':return kept.filter(r=>r.date>=shiftDay(asOf,-newsDays)).slice(0,maxNews)
+    case 'news':return kept.filter(r=>r.date>=shiftDay(asOf,-newsDays)).filter((r,i)=>i<maxNews||every&&!nearby(r))
       .map(r=>({id:'news-'+safeId(r.id),publishedOn:r.date,summary:withLink(clip('新闻（'+r.date+(r.source?'，'+r.source:'')+'）：'+r.title+(r.text?'。'+clip(r.text,maxNewsText):''),newsRoom),r.url)}))
       .sort((a,b)=>b.publishedOn.localeCompare(a.publishedOn))
     default:return []
@@ -403,8 +405,9 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
      * `onItems(kind,items)` is told of each kind as it comes in, for the owner
      * to watch; what is returned is the study's evidence, and may hold fewer
      * boards when the packet has no room for them all.
+     * `everyNews` is for a check of what is new: the news a study would leave out as less relevant is given too.
      */
-    async collect({symbol,asOf,chart},signal,onItems) {
+    async collect({symbol,asOf,chart,everyNews=false},signal,onItems) {
       if(!usable||!validBaoSymbol(symbol)||!validDay(asOf))return undefined
       const path=join(root,symbol,asOf+'.json')
       const today=dayOf(clock())
@@ -445,7 +448,7 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       if(market)items.push(market,...days)
       coverage.market=market?'available':'missing'
       collection.push({kind:'market',status:market?'ok':'missing',count:market?chart.bars.length:0,source:chart?.source})
-      const of=kind=>itemsFor(kind,cached.kinds?.[kind],asOf)
+      const of=kind=>itemsFor(kind,cached.kinds?.[kind],asOf,everyNews)
       const [results,notices,news,valuation,flow]=['fundamentals','announcements','news','valuation','moneyflow'].map(of)
       const kept=kind=>(cached.kinds?.[kind]?.rows??[]).filter(r=>r.date<=asOf)
       const around=kept('context')[0], aroundSource=cached.kinds?.context?.source

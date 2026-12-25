@@ -1,6 +1,7 @@
 // The boards of the day and a board's members: the service's statistics, and how the panel words them.
 // Everything here is a count, a median, a rank or a sum of what already happened.
 import {DataRefusal} from './data-api.ts'
+import type {SectorSpot,Spot} from './useSpot.ts'
 
 export type Board={name:string;code?:string;count:number;upPct?:number;medianPct?:number;upBig?:number;median5?:number;median20?:number;
   rank5?:number;rank20?:number;mainNet5?:number;mainRank?:number;mainUp?:number;mainCount?:number;mainTop?:number;mainTopName?:string;
@@ -60,7 +61,26 @@ export function sortBoards(boards:readonly Board[],by:BoardSort,filter=''):reado
  */
 export function boardSizes(boards:readonly Board[]):{area:string;weight:(b:Board)=>number} {
   const known=boards.length>0&&boards.every(b=>b.amount!==undefined&&b.amount>=0)
-  return known?{area:'成交额',weight:b=>b.amount!}:{area:'成分股数',weight:b=>b.count}
+  return known?{area:'成交额',weight:b=>b.amount??0}:{area:'成分股数',weight:b=>b.count}
+}
+
+/**
+ * The closed day's boards with the live figures laid over them. One without a live row stays, with
+ * nothing for the day: what it did the session before is not today's.
+ */
+export function liveBoards(closed:readonly Board[],rows:readonly Pick<SectorSpot,'board'|'count'|'median_pct'|'up_pct'|'amount_yi'>[]):readonly Board[] {
+  if(!rows.length)return closed
+  const live=new Map(rows.map(s=>[s.board,s])), known=new Set(closed.map(b=>b.name))
+  const now=(b:Board|undefined,s:typeof rows[number]):Board=>({...b,name:s.board,count:s.count,medianPct:s.median_pct,upPct:s.up_pct,upBig:undefined,amount:s.amount_yi})
+  return [...closed.map(b=>{const s=live.get(b.name);return s?now(b,s):{...b,medianPct:undefined,upPct:undefined,upBig:undefined,amount:undefined}}),
+    ...rows.filter(s=>!known.has(s.board)).map(s=>now(undefined,s))]
+}
+/** A board's members likewise: a suspended stock has no live quote and is still a member. */
+export function liveMembers(closed:readonly Member[],quotes:readonly Pick<Spot,'ts_code'|'name'|'pct_chg'>[]):readonly Member[] {
+  if(!quotes.length)return closed
+  const live=new Map(quotes.map(q=>[q.ts_code,q])), known=new Set(closed.map(m=>m.symbol))
+  return [...closed.map(m=>{const q=live.get(m.symbol);return {...m,name:q?.name??m.name,pct:q?.pct_chg}}),
+    ...quotes.filter(q=>!known.has(q.ts_code)).map(q=>({symbol:q.ts_code,name:q.name,pct:q.pct_chg}))]
 }
 
 const bare=(text:string)=>text.normalize('NFKC').replace(/\s+/g,'').toLowerCase()

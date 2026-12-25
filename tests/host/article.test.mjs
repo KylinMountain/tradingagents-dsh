@@ -17,6 +17,12 @@ test('the text of a page is its paragraphs, plain and bounded',()=>{
   assert.equal(articleText('<p>'+'长'.repeat(9000)+'</p>').length,maxArticle)
   assert.equal(articleText('一行足够长的纯文本，应当保留下来。\n短\n','text'),'一行足够长的纯文本，应当保留下来。')
 })
+test('of a page given as Markdown the sentences are kept, not its menus, headings and lists of links',()=>{
+  const menu=Array.from({length:60},(_,i)=>'- [栏目'+i+'](https://www.example.com/channel/'+i+'.html)').join('\n')
+  const page='# 公司公告全文，今日发布。\n\n'+menu+'\n\n[首页](/) | [行情](/q)\n![图片说明，很长的一段文字。](https://img.example.com/a.png)\n2026-12-25 [另一家公司的新闻标题，很长很长。](https://www.example.com/b.html)\n\n'
+    +'公司公告称，[某某股份](https://www.example.com/s_(1).html)全年营收同比增长 12%。详见https://www.example.com/c.html，净利润增长 30%。'
+  assert.equal(articleText(page,'text'),'公司公告称，某某股份全年营收同比增长 12%。详见，净利润增长 30%。')
+})
 test('a page that adds nothing, fails or cannot be reached leaves the item to work from',async()=>{
   const item=withLink('新闻（2026-12-21）：公司中标大单。公司公告称，中标金额为 12.3 亿元，工期两年，由子公司承接。','https://news.example.com/a/1')
   const web=(content,statusCode=200)=>({fetch:async()=>({statusCode,body:{kind:'html',content}})})

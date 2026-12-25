@@ -35,6 +35,16 @@ async function fixture(t,{now='2026-03-10T02:00:00Z',exRights,context,indices}={
   return {calls,state,cache:autoEvidence({directory:dir,source,clock:()=>clock}),setNow:v=>{clock=Date.parse(v)}}
 }
 
+test('a study takes the most relevant news; a check of what is new gets all of the stock\'s own',async t=>{
+  const f=await fixture(t)
+  f.state.news=[...Array.from({length:9},(_,i)=>({id:'N'+i,date:i===8?'2026-03-09':'2026-03-01',title:'公司新闻'+i})),{id:'R1',date:'2026-03-09',title:'行业动态：别家公司'}]
+  const ask=async extra=>(await f.cache.collect({symbol:'600000.SH',asOf:'2026-03-09',chart,...extra})).items.map(i=>i.id).filter(id=>id.startsWith('news-'))
+  assert.deepEqual(await ask(),Array.from({length:8},(_,i)=>'news-N'+i))
+  assert.deepEqual(await ask({everyNews:true}),['news-N8',...Array.from({length:8},(_,i)=>'news-N'+i)])
+  // The check keeps nothing of its own: a study after it is as before.
+  assert.equal((await ask()).length,8)
+})
+
 test('the price summary states what the pinned bars show',()=>{
   const item=marketSummary(chart)
   assert.equal(item.id,'market-'+day(69))

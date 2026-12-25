@@ -1272,7 +1272,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
           (root.session&&ctx.get('agentPresets')?.presetForSession(root.session)!==coordinator)||
           (ctx.subagents.capacityOf&&ctx.subagents.capacityOf(root).running!==0))return false
         const model=root.model.current(),selected=ctx.agentDefaultModel.currentSelection()
-        if(model?.provider!==selected?.provider||model?.model!==selected?.model)return false
+        const switched=model?.provider!==selected?.provider||model?.model!==selected?.model
         const task=id=>ctx.agentTeams.getTask(root,id)
         if(!row.run.receipts.every(r=>task(row.roleTasks[r.assignment.key].taskId)?.status==='completed'))return false
         const remaining=domain.nextAssignments(row.run)
@@ -1283,7 +1283,10 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
           if(task(row.stageTasks[stage])?.status!=='in_progress'||failed?.status!=='in_progress'||
             !last||failed.revision!==last.revision||failed.ownerId&&failed.ownerId!==link.childId)return false
         }
-        if(checkpoint(await store.read(runId))!==version||!claim())return false
+        if(checkpoint(await store.read(runId))!==version)return false
+        // The study goes on with the model the owner has chosen now, often because the last one failed it. Its seats take the root's.
+        if(switched)root.model.select(selected)
+        if(!claim())return false
         row.resumeKeys=remaining.map(a=>a.key)
         row.pendingChild=null
         delete row.pendingChildren
