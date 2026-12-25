@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { articleText, linkOf, maxArticle, openArticle, withLink } from '../../src/host/article.mjs'
+
+test('only a link to a named public site, written at the end of an item, is a page to open',()=>{
+  const at=url=>linkOf(withLink('新闻（2026-12-21）：标题。正文。',url))
+  assert.equal(at('https://news.example.com/a/1?x=2'),'https://news.example.com/a/1?x=2')
+  for(const wrong of ['http://127.0.0.1/a','http://[::1]/a','http://2130706433/','http://localhost/a','http://nas.local/a','http://box.lan/a','http://metadata.google.internal/a',
+    'https://news.example.com:8443/a','https://user:pw@news.example.com/a','file:///etc/passwd'])assert.equal(at(wrong),undefined,wrong)
+  // A link inside the text of an item is part of what was written, not where it was published.
+  assert.equal(linkOf('新闻：详见 https://news.example.com/a/1 的说明。'),undefined)
+  assert.equal(withLink('新闻：标题。'),'新闻：标题。')
+})
+test('the text of a page is its paragraphs, plain and bounded',()=>{
+  const text=articleText('<header><p>首页 行情 数据 公告 研报 登录</p></header><p class="a">公司表示，&ldquo;新产线&rdquo;一期投资 <b>37.8</b>&nbsp;亿元&#12290;</p><p>短句。</p><p>方便，快捷手机查看财经快讯</p><p>公司表示，&ldquo;新产线&rdquo;一期投资 <b>37.8</b>&nbsp;亿元&#12290;</p>')
+  assert.equal(text,'公司表示，“新产线”一期投资 37.8 亿元。')
+  assert.equal(articleText('<p>'+'长'.repeat(9000)+'</p>').length,maxArticle)
+  assert.equal(articleText('一行足够长的纯文本，应当保留下来。\n短\n','text'),'一行足够长的纯文本，应当保留下来。')
+})
+test('a page that adds nothing, fails or cannot be reached leaves the item to work from',async()=>{
+  const item=withLink('新闻（2026-12-21）：公司中标大单。公司公告称，中标金额为 12.3 亿元，工期两年，由子公司承接。','https://news.example.com/a/1')
+  const web=(content,statusCode=200)=>({fetch:async()=>({statusCode,body:{kind:'html',content}})})
+  assert.match((await openArticle(web('<p>公司公告称，中标金额为 12.3 亿元，工期两年，由子公司承接。</p>'),item)).note,/no more than the item/)
+  assert.match((await openArticle(web('<p>not found, but long enough to be a line</p>',404),item)).note,/could not be opened/)
+  assert.match((await openArticle(undefined,item)).note,/cannot be opened here/)
+  const halt=AbortSignal.abort(Error('stopped'))
+  await assert.rejects(openArticle({fetch:async(_,signal)=>signal.throwIfAborted()},item,halt),/stopped/)
+})

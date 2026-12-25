@@ -209,7 +209,7 @@ function evidenceView(view) {
   const products=(view.products??[]).map(publishedProduct).filter(Boolean)
   // mode: quick (the research director alone, not reviewed), standard or full.
   return {runId,symbol,asOf,...(spot&&{spot}),question,status,...(mode&&{mode}),products,...(code&&{code}),
-    evidence:(view.evidence??[]).map(({id,summary})=>({id,summary})),
+    evidence:(view.evidence??[]).map(({id,summary,article})=>({id,summary,...(article&&{article})})),
     report:status==='completed'&&report?.kind==='published'?{kind:'published',outcome:report.outcome,
       ...(report.synthesis&&{synthesis:publishedProduct(report.synthesis)}),...(report.risk&&{risk:publishedProduct(report.risk)}),
       ...(report.proposal&&{proposal:publishedProduct(report.proposal)}),disclaimer:report.disclaimer}:null}

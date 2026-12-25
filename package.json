@@ -25,6 +25,7 @@
   },
   "files": [
     "src/host/host.mjs",
+    "src/host/article.mjs",
     "src/host/auto-evidence.mjs",
     "src/host/bar-cache.mjs",
     "src/host/cloud.mjs",

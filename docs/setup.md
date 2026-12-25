@@ -31,7 +31,7 @@ The build produces `bundle/lib/client.js`, the conversation and native Team pres
 - An empty row was exercised in a disposable DSH Web 0.3.0-rc.2 profile with no model credential: the conversation store, the watchlist and the data cache were created under `$DSH_HOME/data/tradingagents`, and a study was declined for want of a model. A study started from an empty row on a working model is covered by `npm test` only.
 - The market strip was looked at in the same disposable profile against a local data service from before protocol §6.12: the indices are that service's, and the line of the day's figures was drawn from made-up values.
 - A study by horizon was not run on a model here. `npm test` covers its flow, prompts and validation; the settings page was exercised in a disposable DSH Web 0.3.0-rc.2 profile, and the report page was looked at with an earlier study's receipt re-sorted by hand into horizons.
-- An analyst reading evidence on demand was not run on a model here, and no child agent has called `ta_evidence` in a real DSH: `npm test` covers the split, the readings, what later seats are handed and the tool scope, with the tool called by the test in the seat's place. The day-by-day tables were checked the same way and on made-up bars and flows; none was built from the live service's rows here. That a child is shown a tool the plugin registers and may call it once its preset's guard allows was read from the DSH 0.3.0-rc.4 tools service, not observed.
+- An analyst reading evidence on demand was not run on a model here, and no child agent has called `ta_evidence` in a real DSH: `npm test` covers the split, the readings, what later seats are handed and the tool scope, with the tool called by the test in the seat's place. The day-by-day tables were checked the same way and on made-up bars and flows; none was built from the live service's rows here. That a child is shown a tool the plugin registers and may call it once its preset's guard allows was read from the DSH 0.3.0-rc.4 tools service, not observed. Opening the page behind a news item was checked with a stand-in for DSH's web service, and its reading of a page on real pages fetched outside DSH; a seat has not opened one in a real DSH.
 - Desktop installation was not exercised. The legacy website, scheduler, and API were not changed. No model credential, evidence file, fixture provider, or local receipt record is distributed in the tarball.
 
 ## One conversation, separate research runs
@@ -472,15 +472,26 @@ long-term one, and what does not bear on the question gets in the way.
   owner sees each kind open as the analyst comes to it; a call that names
   several is still answered. A call returns every item of its kind in full, so
   twenty sessions of prices or of money flow are one call and one item, not
-  twenty. The tool reads the study's own packet and nothing
-  else; it is shown to the analyst's preset alone and answers only the child
-  that is at work on that study.
+  twenty. The tool reads the study's own packet, and the pages its news items
+  link to; it is shown to the analyst's preset alone and answers only the
+  child that is at work on that study.
+- **The page behind a news item** can be opened with the same tool, by the
+  item's id (`articles`, up to three a call and six a study). The analyst names
+  an item, never an address: only a link the study's own evidence carries, to a
+  named public site, is opened, through DSH's web service and its limits. The
+  sentences of the page, up to 3,000 characters, are kept with the study as
+  the item's `article`: later seats are handed them, the figure check looks in
+  them, and the item shows them to you under 分析师读过的原文. A page that
+  cannot be opened, or that says no more than the item, is reported to the
+  analyst as such. DSH's own `web_fetch` and `web_search` stay closed to every
+  seat.
 - **Later seats are handed what was read**: the base, plus every item the
   analyst read or cited, and they are told so. An analyst that hands in having
   read nothing more leaves them nothing to go on, so they are then handed the
   whole packet; the study's steps say so.
 - **Nothing about the record changes.** The study's evidence, its version, the
-  ids a claim may cite and the figure check are those of the whole packet.
+  ids a claim may cite and the figure check are those of the whole packet; a
+  page that was opened is kept beside the packet, not in it.
   **研究过程** shows what the analyst read, by kind, with a count where an
   item is one board, reporting period, announcement or news item.
 

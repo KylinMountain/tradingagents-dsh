@@ -94,7 +94,7 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
   if(!v||v.runId!==runId||typeof v.status!=='string')throw Error('DSH 返回的研究信息对不上，请稍后再试。')
   const evidence=Array.isArray(v.evidence)?v.evidence.flatMap(item=>{
     const e=object(item)
-    return e&&nonempty(e.id)&&typeof e.summary==='string'?[{id:e.id,summary:e.summary}]:[]
+    return e&&nonempty(e.id)&&typeof e.summary==='string'?[{id:e.id,summary:e.summary,...(typeof e.article==='string'&&e.article&&{article:e.article})}]:[]
   }):[]
   const exactEvidenceIds=new Set(evidence.map(item=>item.id))
   const rawReading=object(v.reading), known=(value:unknown)=>strings(value).filter(id=>exactEvidenceIds.has(id))

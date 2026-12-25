@@ -1,3 +1,4 @@
+import { withLink } from './article.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
@@ -345,7 +346,7 @@ function itemsFor(kind,state,asOf) {
       .map(r=>({id:'notice-'+safeId(r.id),publishedOn:r.date,summary:clip('公告（'+r.date+(r.kind?'，'+r.kind:'')+'）：'+r.title,600)}))
     // The source gives the best first; the newest of those kept lead.
     case 'news':return kept.filter(r=>r.date>=shiftDay(asOf,-newsDays)).slice(0,maxNews)
-      .map(r=>({id:'news-'+safeId(r.id),publishedOn:r.date,summary:clip('新闻（'+r.date+(r.source?'，'+r.source:'')+'）：'+r.title+(r.text?'。'+clip(r.text,maxNewsText):''),newsRoom)+(r.url?'。原文：'+r.url:'')}))
+      .map(r=>({id:'news-'+safeId(r.id),publishedOn:r.date,summary:withLink(clip('新闻（'+r.date+(r.source?'，'+r.source:'')+'）：'+r.title+(r.text?'。'+clip(r.text,maxNewsText):''),newsRoom),r.url)}))
       .sort((a,b)=>b.publishedOn.localeCompare(a.publishedOn))
     default:return []
   }
