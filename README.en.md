@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/images/icon.svg" alt="The TradingAgents icon: a bull's head facing right" width="96">
+  <img src="docs/images/icon.svg" alt="The TradingAgents-AShare icon: a bull's head facing right" width="96">
 </p>
 
-<h1 align="center">TradingAgents for DeepSeek Harness</h1>
+<h1 align="center">TradingAgents-AShare for DeepSeek Harness</h1>
 
 <p align="center"><a href="README.md">简体中文</a> | <b>English</b></p>
 
@@ -30,7 +30,7 @@ Or quit the app and use a terminal (`--profile web` for DSH Web):
 dsh plugin --profile desktop add tradingagents-dsh
 ```
 
-Then open **TradingAgents** in the sidebar and type “分析一下宁德时代”. There is nothing to configure. To update, remove the plugin and add it again; your studies stay.
+Then open **TradingAgents-AShare** in the sidebar and type “分析一下宁德时代”. There is nothing to configure. To update, remove the plugin and add it again; your studies stay.
 
 ## What it does
 

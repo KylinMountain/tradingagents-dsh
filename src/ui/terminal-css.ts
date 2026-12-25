@@ -15,7 +15,7 @@ export const terminalCss = `
   .muted,small{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
   .report{white-space:pre-wrap;overflow-wrap:anywhere}
   .command-bar{display:flex;align-items:center;gap:12px;min-height:64px;padding:10px clamp(14px,2.4vw,30px);background:var(--surface);border-bottom:1px solid var(--line)}
-  .command-bar strong{font-size:17px;font-weight:580;letter-spacing:-.02em}
+  .command-bar strong{font-size:17px;font-weight:580;letter-spacing:-.02em;white-space:nowrap}
   .views{display:flex;gap:2px;flex:1;min-width:0;margin-left:8px;overflow-x:auto;scrollbar-width:none}
   .views button,.command-bar .settings{flex:none;border-color:transparent;background:transparent;color:var(--muted);white-space:nowrap;padding:6px 12px}
   .views button:hover:not(:disabled),.command-bar .settings:hover{border-color:transparent;color:var(--ink);background:var(--bubble)}

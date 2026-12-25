@@ -2,7 +2,7 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "How a TradingAgents study runs inside DSH",
+    "title": "How a TradingAgents-AShare study runs inside DSH",
     "locale": "en",
     "quality_profile": "showcase",
     "legend": {

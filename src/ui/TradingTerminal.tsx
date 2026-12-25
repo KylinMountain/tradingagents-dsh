@@ -67,7 +67,7 @@ function TurnView({host,turn,study,newest,rail,open,fresh,arrived,reveal,seats,o
     <div className="question-bubble"><small>你</small><p className="report">{turn.text}</p></div>
     <section className="overview" data-run-id={turn.runId}>
       <div className="assistant"><b className="mark"><Bull size={22}/></b><div className="assistant-body">
-        <div className="byline"><strong>TradingAgents</strong></div>
+        <div className="byline"><strong>TradingAgents-AShare</strong></div>
         {response&&<Answer text={response} run={hasRun?undefined:study} open={open} live={partial!==undefined}/>}
         {label&&(!hasRun||unreadable||status==='reconciliation_needed'||status==='failed')&&<p className="status-copy"
           role="status" data-submission-state={status} data-thinking={fresh&&status==='thinking'}>
@@ -227,7 +227,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     <style>{themeCss+terminalCss+deskCss+sheetCss}</style>
     <div className="masthead">
     <header className="command-bar" inert={(!away||shown==='desk')&&narrow&&!!rail}>
-      <b className="mark"><Bull size={22}/></b><strong>TradingAgents</strong>
+      <b className="mark"><Bull size={22}/></b><strong>TradingAgents-AShare</strong>
       <nav className="views" aria-label="功能">
         {views.map(item=><button type="button" key={item.id} data-view={item.id} aria-current={shown===item.id?'page':undefined}
           disabled={item.id!=='chat'&&(!host||forbidden)} onClick={()=>setView(item.id)}>{item.name}</button>)}

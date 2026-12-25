@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/images/icon.svg" alt="TradingAgents 图标：一只朝右的牛头" width="96">
+  <img src="docs/images/icon.svg" alt="TradingAgents-AShare 图标：一只朝右的牛头" width="96">
 </p>
 
-<h1 align="center">TradingAgents for DeepSeek Harness</h1>
+<h1 align="center">TradingAgents-AShare for DeepSeek Harness</h1>
 
 <p align="center"><b>简体中文</b> | <a href="README.en.md">English</a></p>
 
@@ -30,7 +30,7 @@
 dsh plugin --profile desktop add tradingagents-dsh
 ```
 
-然后在侧边栏打开 **TradingAgents**，输入“分析一下宁德时代”。不用配置。更新时移除再添加，已有研究不会丢。
+然后在侧边栏打开 **TradingAgents-AShare**，输入“分析一下宁德时代”。不用配置。更新时移除再添加，已有研究不会丢。
 
 ## 能做什么
 

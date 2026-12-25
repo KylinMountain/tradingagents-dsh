@@ -1,6 +1,6 @@
-# TradingAgents for DeepSeek Harness Web
+# TradingAgents-AShare for DeepSeek Harness Web
 
-A native DSH Web client module. DSH owns the page, navigation, profile and client loader; the TradingAgents module provides the `TradingAgents` sidebar entry and the panel rendered in the host's main slot. This integration is separate from the legacy TradingAgents website and its API.
+A native DSH Web client module. DSH owns the page, navigation, profile and client loader; the TradingAgents-AShare module provides the `TradingAgents-AShare` sidebar entry and the panel rendered in the host's main slot. This integration is separate from the legacy TradingAgents website and its API.
 
 ## Build and try locally
 
