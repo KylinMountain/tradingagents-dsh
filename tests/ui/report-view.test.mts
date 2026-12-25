@@ -28,6 +28,8 @@ test('an item reads as its name, where it is from and its facts, split only outs
   assert.ok(parts.facts.includes('收盘涨停 30 只、跌停 68 只（前一交易日涨停 28 只、跌停 83 只），盘中触及涨停但收盘未封住的 14 只'),parts.facts.join('|'))
   assert.equal(parts.facts.at(-1)!.endsWith('。'),false)
   // Text the Host did not write is one fact with no name.
+  assert.deepEqual(evidenceParts('新闻（2026-03-08）：公司获大单。正文。原文：https://news.example.com/a?id=1'),
+    {title:'新闻',meta:'2026-03-08',facts:['公司获大单。正文'],link:'https://news.example.com/a?id=1'})
   assert.deepEqual(evidenceParts('公司公告称拟回购股份，金额不超过 5 亿元。'),{title:'',meta:'',facts:['公司公告称拟回购股份，金额不超过 5 亿元。']})
 })
 

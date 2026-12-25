@@ -130,4 +130,8 @@ test('older reports without claims and trader proposals are checked against thei
   assert.deepEqual(auditProduct({ kind: 'report', text: '市盈率 21.35。', evidenceIds: ['missing'] }, evidence).unverified,
     [{ part: 'text', figure: '21.35', elsewhere: ['e1'] }])
   assert.deepEqual(auditProduct(null, evidence), { figures: 0, unverified: [] })
+  // The number in a news item's link is not a figure the news states.
+  assert.deepEqual(auditProduct({ kind: 'report', text: '中标 8.5 亿元，成交 2243123 元。', evidenceIds: ['n1'] },
+    [{ id: 'n1', summary: '新闻（2026-03-08）：中标 8.5 亿元。原文：https://news.example.com/detail/2243123' }]).unverified,
+  [{ part: 'text', figure: '2243123 元' }])
 })

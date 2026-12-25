@@ -161,10 +161,12 @@ test('a study gathers each kind, names what is missing, and never looks past its
   assert.equal(f.calls.length,calls)
   assert.equal(again.version,got.version)
   // An hour later the incomplete result is fetched again.
-  f.state.news=[{id:'N1',date:'2026-03-08',title:'公司获大单',source:'某报',text:'正文'.repeat(200)},{id:'N2',date:'2026-03-20',title:'未来的新闻'}]
+  f.state.news=[{id:'N1',date:'2026-03-08',title:'公司获大单',source:'某报',text:'正文'.repeat(400),url:'https://news.example.com/1'},{id:'N0',date:'2026-03-09',title:'短讯',text:''},{id:'N2',date:'2026-03-20',title:'未来的新闻'}]
   f.setNow('2026-03-10T03:30:00Z')
   const later=await f.cache.collect({symbol:'600000.SH',asOf:'2026-03-09',chart})
-  assert.ok(later.items.some(i=>i.id==='news-N1'&&i.summary.length<=600))
+  // Nearly the whole text of a flash item, and where it was published, which a cut never reaches; the newest leads.
+  assert.deepEqual(later.items.filter(i=>i.id.startsWith('news-')).map(i=>i.id),['news-N0','news-N1'])
+  assert.match(later.items.find(i=>i.id==='news-N1').summary,/^新闻（2026-03-08，某报）：公司获大单。(正文){239}正…。原文：https:\/\/news\.example\.com\/1$/)
   assert.ok(!later.items.some(i=>i.id==='news-N2'))
   assert.ok(!later.items.some(i=>i.id.startsWith('gap-')))
   // A complete past date is reused without refetching, even later.

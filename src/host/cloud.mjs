@@ -31,6 +31,8 @@ const compact=day=>day.replaceAll('-','')
 const dashed=value=>typeof value==='string'&&/^\d{8}$/.test(value)?value.slice(0,4)+'-'+value.slice(4,6)+'-'+value.slice(6):undefined
 const num=value=>typeof value==='number'&&Number.isFinite(value)?value:undefined
 const plain=value=>typeof value==='string'?value.replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim():''
+// A link an item may carry: a web address and nothing else, short enough to stay whole.
+const webLink=value=>typeof value==='string'&&/^https?:\/\/[^\s<>"'（）]{4,200}$/.test(value)?value:undefined
 const shortHash=value=>createHash('sha256').update(String(value)).digest('hex').slice(0,24)
 
 /** {fields,items} rows as objects; anything else is refused. */
@@ -403,13 +405,14 @@ export function cloudEvidence(client) {
         return date&&title&&date<=asOf?[{id:shortHash(typeof r.url==='string'&&r.url?r.url:symbol+date+title),date,title,kind:plain(r.ann_type)||undefined}]:[]
       }).sort((a,b)=>b.date.localeCompare(a.date)))
     },
+    // In the order the service gives them: what is most about the stock comes first.
     async news({symbol,asOf},signal) {
       const begin=dayOf(Date.parse(asOf)-30*86_400_000)
       const rows=await client.get('/v1/news',{ts_code:symbol,start_date:compact(begin),end_date:compact(asOf)},signal,{optional:true})
       return tag(rows.flatMap(r=>{
         const date=typeof r.datetime==='string'?r.datetime.slice(0,10):undefined, title=plain(r.title)
-        return validDay(date)&&title&&date<=asOf?[{id:shortHash(r.datetime+title),date,title,source:plain(r.src)||undefined,text:plain(r.content)}]:[]
-      }).sort((a,b)=>b.date.localeCompare(a.date)))
+        return validDay(date)&&title&&date<=asOf?[{id:shortHash(r.datetime+title),date,title,source:plain(r.src)||undefined,text:plain(r.content),url:webLink(r.url)}]:[]
+      }))
     },
     /** daily_basic: valuation and turnover per trading day. */
     async valuation({symbol,asOf,days=90},signal) {

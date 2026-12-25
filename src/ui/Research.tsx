@@ -226,6 +226,7 @@ function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Det
       {parts.meta&&<p className="muted">{parts.meta}</p>}
       {parts.facts.length>1?<ul className="evidence-facts">{parts.facts.map((fact,i)=><li key={i}>{fact}</li>)}</ul>
         :<p className="report">{parts.facts[0]??found.summary}</p>}
+      {parts.link&&<p><a href={parts.link} target="_blank" rel="noopener noreferrer">阅读原文</a></p>}
       <small className="muted">编号 {found.id}</small>
     </article>
   }

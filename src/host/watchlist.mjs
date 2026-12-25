@@ -29,9 +29,9 @@ export function changesSince(base,items,bars,exRights) {
     if(!kindOf(item?.id)||!validDay(item.publishedOn))return false
     // Published after the study's date, or on it without the study having had it.
     return item.publishedOn>base.asOf||item.publishedOn===base.asOf&&!base.evidenceIds.has(item.id)
-    // The list already says the kind and the date; the item's own "公告（date）：" lead is dropped.
+    // The list already says the kind and the date; the item's own "公告（date）：" lead is dropped, and its link.
   }).map(item=>({id:item.id,kind:kindOf(item.id),date:item.publishedOn,
-    text:clip(String(item.summary??'').replace(/^(?:公告|新闻)（[^）]*）：/,''),160)}))
+    text:clip(String(item.summary??'').replace(/^(?:公告|新闻)（[^）]*）：/,'').replace(/。原文：https?:\/\/\S+$/,''),160)}))
     .sort((a,b)=>b.date.localeCompare(a.date))
   let price
   const rows=Array.isArray(bars)?bars.filter(b=>validDay(b?.date)&&Number.isFinite(b.close)&&b.close>0):[]

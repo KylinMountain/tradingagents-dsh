@@ -18,6 +18,8 @@ const freshMs=60*60_000
 const listMaxAgeMs=7*24*60*60_000
 const noticeDays=90, newsDays=30
 const maxResults=4, maxNotices=10, maxNews=8
+// A flash item is short: nearly all are whole at this length, so nobody needs to open the link to read one.
+const maxNewsText=480, newsRoom=700
 
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const safeId=value=>String(value).replace(/[^A-Za-z0-9_-]/g,'').slice(0,80)
@@ -341,8 +343,10 @@ function itemsFor(kind,state,asOf) {
     case 'fundamentals':return rows.filter(r=>r.published<=asOf).slice(0,maxResults).map(resultItem).filter(Boolean)
     case 'announcements':return kept.filter(r=>r.date>=shiftDay(asOf,-noticeDays)).slice(0,maxNotices)
       .map(r=>({id:'notice-'+safeId(r.id),publishedOn:r.date,summary:clip('公告（'+r.date+(r.kind?'，'+r.kind:'')+'）：'+r.title,600)}))
+    // The source gives the best first; the newest of those kept lead.
     case 'news':return kept.filter(r=>r.date>=shiftDay(asOf,-newsDays)).slice(0,maxNews)
-      .map(r=>({id:'news-'+safeId(r.id),publishedOn:r.date,summary:clip('新闻（'+r.date+(r.source?'，'+r.source:'')+'）：'+r.title+(r.text?'。'+clip(r.text,240):''),600)}))
+      .map(r=>({id:'news-'+safeId(r.id),publishedOn:r.date,summary:clip('新闻（'+r.date+(r.source?'，'+r.source:'')+'）：'+r.title+(r.text?'。'+clip(r.text,maxNewsText):''),newsRoom)+(r.url?'。原文：'+r.url:'')}))
+      .sort((a,b)=>b.publishedOn.localeCompare(a.publishedOn))
     default:return []
   }
 }

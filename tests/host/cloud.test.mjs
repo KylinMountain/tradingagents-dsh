@@ -382,7 +382,8 @@ test('cloud evidence never looks past the research date',async t=>{
       case '/v1/fina_indicator':return [200,table(['ts_code','ann_date','end_date','total_revenue','n_income_attr_p','or_yoy','netprofit_yoy','eps','roe_waa','grossprofit_margin','bps','ocfps'],
         [['600000.SH','20251030','20250930',5e9,8e8,12.5,-3.2,0.42,6.1,31.2,15.1,0.8],['600000.SH','20260420','20251231',7e9,1e9,1,1,1,1,1,1,1]])]
       case '/v1/anns':return [200,table(['ts_code','ann_date','title','ann_type'],[['600000.SH','20260302','关于回购股份的公告','重大事项'],['600000.SH','20260312','晚了','']])]
-      case '/v1/news':return [200,table(['datetime','title','content','src'],[['2026-03-08 10:00:00','公司获大单','正文','某报'],['2026-03-11 09:00:00','未来','','']])]
+      case '/v1/news':return [200,table(['datetime','title','content','src','url'],[['2026-03-08 10:00:00','公司获大单','正文','某报','https://news.example.com/1'],
+        ['2026-03-11 09:00:00','未来','','',''],['2026-03-09 09:00:00','行业消息','','','javascript:alert(1)']])]
       case '/v1/stock_basic':return [200,table(['ts_code','name'],[['600519.SH','贵州茅台'],['830799.BJ','北交所']])]
     }
     return [404,{}]
@@ -396,7 +397,8 @@ test('cloud evidence never looks past the research date',async t=>{
   assert.deepEqual(notices.rows.map(r=>[r.date,r.title,r.kind]),[['2026-03-02','关于回购股份的公告','重大事项']])
   assert.equal(f.seen[1].params.start_date,'20251209')
   const news=await source.news({symbol:'600000.SH',asOf:'2026-03-09'})
-  assert.deepEqual(news.rows.map(r=>[r.date,r.title,r.source]),[['2026-03-08','公司获大单','某报']])
+  // In the service's order, the best first; a link is a web address or nothing.
+  assert.deepEqual(news.rows.map(r=>[r.date,r.title,r.source,r.url]),[['2026-03-08','公司获大单','某报','https://news.example.com/1'],['2026-03-09','行业消息',undefined,undefined]])
   assert.deepEqual(await source.stocks(),[{symbol:'600519.SH',name:'贵州茅台'}])
 })
 
