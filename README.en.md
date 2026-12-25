@@ -38,6 +38,7 @@ Then open **TradingAgents** in the sidebar and type “分析一下宁德时代�
 - **Sources you can open:** every point links to its evidence, and figures that do not match it are marked.
 - **自选股 (watchlist):** the results, announcements and news since each stock's last study.
 - **板块 (boards):** the day's boards ranked by price moves and money flow, with their members.
+- **盘中 (the session):** once the data service offers it, indices, the watchlist and the boards show timed quotes. A study made during trading freezes the quote it saw and gives the session a section of its own; one made after the close is a separate study, and both stay.
 - **今日资讯 (briefing):** market news four times a day, facts only.
 
 <table align="center">

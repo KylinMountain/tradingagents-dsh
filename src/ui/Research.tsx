@@ -1,7 +1,7 @@
 import React, {useEffect,useRef,useState} from 'react'
 import {RoleIcon,roleLabels} from './role-icons'
 import {historyDisplayState,researchPhaseIsRunning,researchRunIsSettled} from './client-api'
-import type {TerminalHost, TerminalRun, TerminalProduct, TerminalRunSummary} from './terminal-model'
+import type {SpotSnapshot, TerminalHost, TerminalRun, TerminalProduct, TerminalRunSummary} from './terminal-model'
 import {useResearch} from './useResearch'
 import {createDataClient,DataRefusal,type Brief} from './data-api'
 import {unreadableStudy,unreadableStudyMessage} from './conversation'
@@ -11,7 +11,7 @@ import {Loading} from './Loading'
 import {StudyStream} from './StudyStream'
 import {cardsOf,gatheredRun,type Gathered} from './study-stream'
 import type {SeatLive} from './seat-stream'
-import {activityLines,auditLine,claimGroups,disclaimer,elapsed,horizonFacts,horizonNames,horizonNote,missingKinds,pointGroups,quickNote,relayOf,reportMarkdown,stanceNames,teamFlow,toolLabel,uncitedIn,uncitedNote,unverifiedIn,unverifiedNote} from './research-activity'
+import {activityLines,auditLine,claimGroups,disclaimer,elapsed,horizonFacts,horizonNames,horizonNote,missingKinds,pointGroups,quickNote,relayOf,reportFile,reportMarkdown,stanceNames,studyDay,teamFlow,toolLabel,uncitedIn,uncitedNote,unverifiedIn,unverifiedNote} from './research-activity'
 import {evidenceLabel,evidenceParts,evidenceShelf,sentences} from './report-view'
 
 const stages = [
@@ -137,7 +137,7 @@ function ReportActions({run}:{run:TerminalRun}){
     if(!text)return
     const url=URL.createObjectURL(new Blob([text],{type:'text/markdown;charset=utf-8'}))
     const a=document.createElement('a')
-    a.href=url;a.download=(run.name??run.symbol??'研究')+'-'+(run.asOf??'')+'.md'
+    a.href=url;a.download=reportFile(run)
     document.body.append(a);a.click();a.remove()
     setTimeout(()=>URL.revokeObjectURL(url),1000)
     setNote('已下载')
@@ -172,8 +172,8 @@ function Report({run,open,arrived=false,reveal,market=true}:{run:TerminalRun;ope
   </section>
 }
 
-function ResearchDate({value}:{value?:string}){
-  return value?<small className="research-date">研究截至 <time dateTime={value}>{value}</time></small>:null
+function ResearchDate({of}:{of:{asOf?:string;spot?:SpotSnapshot}}){
+  return of.asOf?<small className="research-date">研究截至 <time dateTime={of.spot?.at??of.asOf}>{studyDay(of)}</time></small>:null
 }
 
 const roleName=(role:string)=>Object.hasOwn(roleLabels,role)?roleLabels[role]:role
@@ -300,7 +300,7 @@ export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,re
   const gaps=!!missingKinds(run).length&&<p className="muted" data-evidence-gaps>本次研究缺少：{missingKinds(run).join('、')}。分析师已被告知，结论里会说明。</p>
   return <>
     <div className="research-title" data-root-session-id={run.rootSessionId}>
-      <strong>{run.name??run.symbol}</strong>{run.name&&<small className="stock-code">{run.symbol}</small>}<ResearchDate value={run.asOf}/>
+      <strong>{run.name??run.symbol}</strong>{run.name&&<small className="stock-code">{run.symbol}</small>}<ResearchDate of={run}/>
       <span className="badge" role="status" data-status={visibleStatus}>
         {running?(!pinned?status==='thinking'?'正在取资料':'正在准备研究':runningPhrases[run.stage]??'正在研究'):statusLabel(waiting?visibleStatus:run.outcome??visibleStatus)}
       </span>
@@ -344,7 +344,7 @@ function History({host,select}:{host:TerminalHost;select:(id:string)=>void}){
           <strong>{item.name??item.symbol??'研究'}{item.name&&<small className="stock-code">{item.symbol}</small>}</strong>
           <span className="history-status" data-status={status}>{status?statusLabel(status):'记录暂时读不到'}</span>
           {item.question&&<p className="history-question">{item.question}</p>}
-          <small className="history-when"><ResearchDate value={item.asOf}/>{item.startedAt&&<> · {startedLabel(item.startedAt)}发起</>}</small>
+          <small className="history-when"><ResearchDate of={item}/>{item.startedAt&&<> · {startedLabel(item.startedAt)}发起</>}</small>
         </button>
       })}
   </>
@@ -415,7 +415,7 @@ function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Det
   }
   const open:OpenDetail=next=>{if(next.kind==='run')select({...panel,evidenceId:next.evidenceId})}
   if(!stage)return <>
-    <div className="research-title"><p className="badge">{statusLabel(run.outcome??run.status)}</p><ResearchDate value={run.asOf}/></div>
+    <div className="research-title"><p className="badge">{statusLabel(run.outcome??run.status)}</p><ResearchDate of={run}/></div>
     {run.researchQuestion&&<p className="report">{run.researchQuestion}</p>}
     <nav className="archived-phases" aria-label="研究阶段">{stagesOf(run).map(s=>
       <button type="button" key={s.id} onClick={()=>select({...panel,stage:s.id})}>{s.name}</button>)}</nav>

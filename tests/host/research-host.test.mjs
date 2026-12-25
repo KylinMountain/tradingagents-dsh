@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { EventEmitter } from 'node:events'
-import { horizonIds, horizonsAsked, createDataStore, createResearchService, mountResearchRoute, parseProduct } from '../../src/host/research-host.mjs'
+import { createHash } from 'node:crypto'
+import { horizonIds, horizonsAsked, ownerHorizonIds, studyHorizons, createDataStore, createResearchService, mountResearchRoute, parseProduct } from '../../src/host/research-host.mjs'
 
 const chart={symbol:'600000.SH',asOf:'2026-01-05',source:'SYNTH only',adjustment:'unadjusted',
   bars:[{date:'2026-01-05',open:12,close:13,high:14,low:11,volume:1300}]}
@@ -686,9 +687,10 @@ test('the owner chooses the horizons, the debate rounds and the mode of the next
   assert.deepEqual((await createDataStore({...config,selectedAnalysts:['news_analyst','market_analyst']}).view()).analysts,
     {rounds:1,mode:'full',modes:['quick','standard','full'],horizons:both})
   // the horizons a study looks at: both by default, one or both by the owner's choice, kept short first
-  assert.deepEqual(horizonIds,(await import('../../src/research/horizon.mts')).horizonIds)
+  const horizon=await import('../../src/research/horizon.mts')
+  assert.deepEqual([horizonIds,ownerHorizonIds],[horizon.horizonIds,horizon.ownerHorizonIds])
   assert.deepEqual(await data.horizons(),both)
-  for(const selected of [[],['week'],['short','short'],'short',['short','long','short']])
+  for(const selected of [[],['week'],['short','short'],'short',['short','long','short'],['intraday'],['intraday','short']])
     assert.equal((await data.change({action:'horizons',selected})).code,'INVALID_HORIZONS')
   assert.deepEqual((await data.change({action:'horizons',selected:['long']})).analysts.horizons,['long'])
   assert.deepEqual(await data.horizons(),['long'])
@@ -699,6 +701,12 @@ test('the owner chooses the horizons, the debate rounds and the mode of the next
   // a question that names a horizon is about that one
   assert.deepEqual(['分析一下贵州茅台','茅台短线怎么看','长期拿着宁德时代行不行','短期和中长期分别怎么看','中期分红多少',undefined].map(horizonsAsked),
     [undefined,['short'],['long'],['short','long'],undefined,undefined])
+  assert.deepEqual(['盘中怎么看茅台','日内和长期分别怎么看','茅台在大盘中的位置','我在复盘中看到茅台'].map(horizonsAsked),
+    [['intraday'],['intraday','long'],undefined,undefined])
+  // The session under way is looked at apart from the short term whenever a snapshot of it was frozen, and never without one.
+  assert.deepEqual([[undefined,both],[undefined,['long']],[['short'],both],[['long'],both],[['intraday'],both],[['intraday','long'],both]].map(([asked,chosen])=>
+    [studyHorizons(asked,chosen,true),studyHorizons(asked,chosen,false)]),[
+    [['intraday','short','long'],both],[['long'],['long']],[['intraday','short'],['short']],[['long'],['long']],[['intraday'],['short']],[['intraday','long'],both]])
   // debate rounds: one by default, two when the owner asks; nothing else accepted
   assert.equal(await data.debateRounds(),1)
   assert.equal((await data.change({action:'debate',rounds:2})).analysts.rounds,2)
@@ -920,9 +928,9 @@ async function hostDriven(t,reply,{efforts,mode,rounds,stance,items,evidenceRead
       inFlight++;maxInFlight=Math.max(maxInFlight,inFlight)
       const evidenceIds=[evidence[0].id]
       // A study by horizon tells every seat which horizons it has; the reply then has the shape it is asked for.
-      const horizons=['short','long'].filter(id=>spec.prompt[0].text.includes('"'+id+'" is the '))
+      const horizons=['intraday','short','long'].filter(id=>spec.prompt[0].text.includes('"'+id+'" is the '))
       const points=horizons.length
-        ?{views:horizons.map((horizon,i)=>({horizon,basis:i===0?['Thin evidence']:[],risks:i===horizons.length-1?['Unconfirmed']:[]}))}
+        ?{views:horizons.map((horizon,i)=>({horizon,basis:i===0||i<horizons.length-1?['Thin evidence']:[],risks:i===horizons.length-1?['Unconfirmed']:[]}))}
         :{basis:['Thin evidence'],risks:['Unconfirmed']}
       const product=assignment.stage==='trader'?{kind:'proposal',proposal:{
         ref:{runId:assignment.runId,evidenceVersion:assignment.evidenceVersion,revision:assignment.revision},symbol,evidenceIds,
@@ -1500,6 +1508,17 @@ test('keep both complete horizon groups when the model drops the object boundary
   assert.deepEqual(parseProduct(raw),product)
 })
 
+test('a dropped boundary is restored among three horizons, wherever it was lost',()=>{
+  const views=['intraday','short','long'].map(horizon=>({horizon,basis:['a'],risks:['b']}))
+  const product={kind:'proposal',proposal:{views}}, raw=JSON.stringify(product)
+  assert.deepEqual(parseProduct(raw.replace('},{"horizon":"short"',',"horizon":"short"')),product)
+  assert.deepEqual(parseProduct(raw.replace('},{"horizon":"long"',',"horizon":"long"')),product)
+  assert.deepEqual(parseProduct(raw.replaceAll('},{',',')),product)
+  // A horizon written twice is not one of them: nothing is restored, and validation refuses what is left.
+  const twice=raw.replace('"long"','"short"').replace('},{"horizon":"short","basis":["a"],"risks":["b"]}]',',"horizon":"short","basis":["a"],"risks":["b"]}]')
+  assert.equal(parseProduct(twice).proposal.views.length,2)
+})
+
 test('only known empty horizon annotations are discarded',()=>{
   const view={horizon:'short',basis:['a'],risks:['b']}
   const parse=extra=>parseProduct(JSON.stringify({kind:'proposal',proposal:{views:[{...view,...extra}]}})).proposal.views[0]
@@ -1576,6 +1595,7 @@ test('fresh quote, breadth and index are frozen once at admission, never on hist
   const frozen=await service.pin(request)
   assert.equal(frozen.ok,true)
   assert.match(frozen.pinnedEvidence.items[1].summary,/10:02:59.*11 元/)
+  assert.deepEqual(frozen.pinnedEvidence.spot,{at:quote.trade_time,price:11,pct:10})
   assert.match(frozen.pinnedEvidence.items[2].summary,/上证指数.*上涨 7 只、下跌 6 只、平盘 2 只/)
   const n=calls.length
   const old=await service.pin({...request,asOf:'2026-01-02'})
@@ -1583,6 +1603,56 @@ test('fresh quote, breadth and index are frozen once at admission, never on hist
   assert.equal(calls.length,n)
   quote.price=12
   quote.trade_time='2026-01-05T09:35:00+08:00'
-  assert.equal((await service.pin(request)).pinnedEvidence.items.length,1)
+  const stale=(await service.pin(request)).pinnedEvidence
+  assert.deepEqual([stale.items.length,stale.spot,stale.coverage],[1,undefined,undefined])
   assert.match(frozen.pinnedEvidence.items[1].summary,/11 元/)
+  // A question about the session that got no snapshot of it says what it went without.
+  assert.deepEqual((await service.pin({...request,question:'盘中怎么看？'})).pinnedEvidence.coverage,{spot:'missing'})
+})
+
+test('a study made during a session and one made after its close both stand, and only the first looks at the session',async t=>{
+  const f=await hostDriven(t,undefined,{mode:'standard',stance:false})
+  const spot={at:'2026-01-05T10:02:59+08:00',price:11,pct:10}
+  const base=(await f.service.pin(request)).pinnedEvidence
+  const pinnedEvidence={...base,spot,items:[...base.items,{id:'spot-600000',summary:'600000.SH · 北京时间 2026-01-05 10:02:59 盘中快照，尚未收盘。现价 11 元'}]}
+  const during=await f.service.start({...request,requestId:'test-study-during'},
+    {pinnedEvidence,expectedEvidenceVersion:createHash('sha256').update(JSON.stringify(pinnedEvidence)).digest('hex')})
+  const first=await settle(f.service,during.receipt.runId,v=>v.status==='completed')
+  assert.deepEqual([first.horizons,first.spot],[['intraday','short','long'],spot])
+  assert.deepEqual(first.report.proposal.views.map(v=>v.horizon),['intraday','short','long'])
+  const told=f.prompts.splice(0)
+  for(const prompt of told){
+    assert.match(prompt,/"intraday" is the session still under way[^\n]*Keep them apart[^\n]*In Chinese text write 盘中 and 短期 and 中长期/)
+    assert.match(prompt,/At the intraday horizon state its Beijing time and price[^\n]*Keep the snapshot at that horizon: the others rest on confirmed closes/)
+  }
+  assert.match(told[0],/"horizon":"intraday"\|"short"\|"long"/)
+  assert.match(told[0],/within about 1400 Chinese characters/)
+  // The same stock on the same day, after the close: a study of its own, with nothing of the session in it.
+  const after=await f.service.start({...request,requestId:'test-study-closed'})
+  const second=await settle(f.service,after.receipt.runId,v=>v.status==='completed')
+  assert.notEqual(second.runId,first.runId)
+  assert.deepEqual([second.asOf,second.horizons,second.spot],[first.asOf,['short','long'],undefined])
+  for(const prompt of f.prompts)assert.doesNotMatch(prompt,/intraday|spot-/)
+  // The first is as it was, evidence and report, and each list says which is which.
+  const {live:_a,...kept}=await f.service.read(first.runId), {live:_b,...was}=first
+  assert.deepEqual(kept,was)
+  const spots=rows=>Object.fromEntries(rows.map(row=>[row.runId,row.spot]))
+  for(const rows of [await f.service.list(),await f.service.historyForConversation()])
+    assert.deepEqual(spots(rows),{[first.runId]:spot,[second.runId]:undefined})
+})
+
+test('a study of the long term leaves a frozen session out, and one about a session it could not see says so',async t=>{
+  const f=await hostDriven(t,undefined,{mode:'quick',stance:false})
+  const base=(await f.service.pin(request)).pinnedEvidence
+  const start=async(requestId,question,extra)=>{
+    const pinnedEvidence={...base,...extra}
+    const {receipt}=await f.service.start({...request,requestId,question},{pinnedEvidence,expectedEvidenceVersion:createHash('sha256').update(JSON.stringify(pinnedEvidence)).digest('hex')})
+    return settle(f.service,receipt.runId,v=>v.status==='completed')
+  }
+  const long=await start('test-long-only','长期怎么看？',{spot:{at:'2026-01-05T10:02:59+08:00',price:11,pct:10},items:[...base.items,{id:'spot-600000',summary:'现价 11 元'}]})
+  assert.deepEqual(long.horizons,['long'])
+  assert.match(f.prompts.at(-1),/This study does not look at the session: leave them out/)
+  const blind=await start('test-no-snapshot','盘中怎么看？',{collection:[],coverage:{spot:'missing'}})
+  assert.deepEqual([blind.horizons,blind.coverage],[['short'],{spot:'missing'}])
+  assert.match(f.prompts.at(-1),/no snapshot of it could be read\. Say so/)
 })

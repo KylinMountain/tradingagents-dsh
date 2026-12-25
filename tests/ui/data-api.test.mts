@@ -40,7 +40,9 @@ test('the choices for the next study are read with their defaults',async()=>{
   assert.deepEqual([['long'],['long','short'],['week'],[],'short'].map(horizons=>parseAnalysts({horizons}).horizons),
     [['long'],['short','long'],['short','long'],['short','long'],['short','long']])
   const {horizonInfo}=await import('../../src/ui/data-api.ts')
-  assert.deepEqual(Object.keys(horizonInfo),(await import('../../src/research/horizon.mts')).horizonIds)
+  assert.deepEqual(Object.keys(horizonInfo),(await import('../../src/research/horizon.mts')).ownerHorizonIds)
+  // The session under way is never a setting, even if a Host were to report it.
+  assert.deepEqual(parseAnalysts({horizons:['intraday','short']}).horizons,['short'])
   // The modes the Host offers; one that says nothing offers all three.
   assert.deepEqual(parseAnalysts({modes:['standard','quick','deep']}).modes,['quick','standard'])
   assert.deepEqual(parseAnalysts({modes:'full'}).modes,['quick','standard','full'])

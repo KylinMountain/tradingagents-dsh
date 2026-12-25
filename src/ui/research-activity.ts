@@ -1,6 +1,6 @@
-import type {Horizon,TerminalClaim,TerminalProduct,TerminalRun} from './terminal-model'
+import type {Horizon,SpotSnapshot,TerminalClaim,TerminalProduct,TerminalRun} from './terminal-model'
 import {researchRunIsSettled} from './client-api.ts'
-import {horizonIds} from './terminal-model.ts'
+import {horizonIds,ownerHorizonIds} from './terminal-model.ts'
 
 export type ActivityLine = Readonly<{
   id:string; at?:string; text:string; excerpt?:string; live?:boolean;
@@ -9,9 +9,14 @@ export type ActivityLine = Readonly<{
 
 const kindNames:Record<string,string>={spot:'盘中快照',market:'日线行情',valuation:'估值',moneyflow:'资金流向',context:'市场与板块',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
 export const stanceNames:Record<string,string>={bullish:'偏多',neutral:'中性',bearish:'偏空'}
-export const horizonNames:Record<Horizon,string>={short:'短期',long:'中长期'}
-/** What a study's horizons are called when it looks at only one; nothing when it looks at both or has none. */
-export const horizonNote=(run:{horizons?:readonly Horizon[]})=>run.horizons?.length===1?'只看'+horizonNames[run.horizons[0]]:''
+export const horizonNames:Record<Horizon,string>={intraday:'盘中',short:'短期',long:'中长期'}
+/** The day a study runs to, and the time of the session's snapshot when it froze one: 2026-12-25 盘中 10:02. */
+export const studyDay=(run:{asOf?:string;spot?:SpotSnapshot})=>(run.asOf??'')+(run.spot?' 盘中 '+run.spot.at.slice(11,16):'')
+/** Two studies of one stock on one day are two files. */
+export const reportFile=(run:{name?:string;symbol?:string;asOf?:string;spot?:SpotSnapshot})=>
+  (run.name??run.symbol??'研究')+'-'+studyDay(run).replaceAll(' ','-').replace(':','')+'.md'
+/** Which horizons a study looks at when it leaves out the short term or the long; nothing when it has both or none. */
+export const horizonNote=({horizons}:{horizons?:readonly Horizon[]})=>horizons?.length&&!ownerHorizonIds.every(id=>horizons.includes(id))?'只看'+horizons.map(id=>horizonNames[id]).join('和'):''
 type Indexed<T>=Readonly<{index:number}&T>
 /**
  * A view's points, horizon by horizon. `index` is the point's place in the
@@ -157,7 +162,7 @@ const pointLines=(item:TerminalProduct,part:'basis'|'risk',points:readonly Index
 export function reportMarkdown(run:TerminalRun,label:(role:string)=>string,outcome:(status:string)=>string):string|null{
   const report=run.report
   if(!report)return null
-  const lines=['# '+(run.name?run.name+' '+run.symbol:run.symbol??'研究报告')+(run.asOf?' · 研究截至 '+run.asOf:'')+(horizonNote(run)?' · '+horizonNote(run):''),'']
+  const lines=['# '+(run.name?run.name+' '+run.symbol:run.symbol??'研究报告')+(run.asOf?' · 研究截至 '+studyDay(run):'')+(horizonNote(run)?' · '+horizonNote(run):''),'']
   if(run.researchQuestion)lines.push('> '+run.researchQuestion.replace(/\n+/g,' '),'')
   const proposal=report.proposal
   if(proposal?.basis){

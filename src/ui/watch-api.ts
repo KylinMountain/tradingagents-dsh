@@ -1,10 +1,12 @@
 // The owner's watched stocks: what the Host stores, and how the panel words it.
+import {spotSnapshot} from './client-api.ts'
 import {DataRefusal} from './data-api.ts'
+import type {SpotSnapshot} from './terminal-model.ts'
 
 export type WatchFinding={id:string;kind:'fin'|'notice'|'news';date:string;text:string}
 export type WatchCheck={at:string;asOf:string;baseRunId:string|null;baseAsOf?:string;changed:boolean;items:readonly WatchFinding[];
   price?:{from:string;to:string;pct:number;sessions:number};missing:readonly string[];code?:string}
-export type WatchStudy={runId:string;asOf:string;stance?:'bullish'|'neutral'|'bearish';mode?:string}
+export type WatchStudy={runId:string;asOf:string;spot?:SpotSnapshot;stance?:'bullish'|'neutral'|'bearish';mode?:string}
 export type WatchItem={symbol:string;name:string;last:WatchStudy|null;check:WatchCheck|null;running:boolean}
 export type Watchlist={items:readonly WatchItem[];max:number}
 export type WatchAction={action:'watch';symbol:string}|{action:'watch';query:string}|{action:'unwatch';symbol:string}|{action:'watch_check';symbol:string}
@@ -44,7 +46,7 @@ export function parseWatchlist(raw:unknown):Watchlist|null {
     const row=obj(value)
     if(!row||!str(row.symbol)||!symbolPattern.test(row.symbol))return []
     const s=obj(row.last)
-    const last=s&&str(s.runId)&&day(s.asOf)?{runId:s.runId,asOf:s.asOf,
+    const last=s&&str(s.runId)&&day(s.asOf)?{runId:s.runId,asOf:s.asOf,...spotSnapshot(s.spot),
       ...(stances.includes(s.stance as string)?{stance:s.stance as WatchStudy['stance']}:{}),...(str(s.mode)?{mode:s.mode}:{})}:null
     return [{symbol:row.symbol,name:str(row.name)?row.name:row.symbol,last,check:parseCheck(row.check),running:row.running===true}]
   })

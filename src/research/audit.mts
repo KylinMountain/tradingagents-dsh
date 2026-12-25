@@ -13,7 +13,7 @@
  * Not checked: bare counts ("近 5 日", "3 个季度"), dates, stock codes, and
  * the direction of a change stated in words ("下降 5%" against "+5.00%").
  */
-export type Claim = Readonly<{ text: string; evidenceIds: readonly string[]; horizon?: 'short' | 'long' }>
+export type Claim = Readonly<{ text: string; evidenceIds: readonly string[]; horizon?: 'intraday' | 'short' | 'long' }>
 /** `elsewhere`: up to three evidence items of the run that state the figure and that the part does not cite. */
 export type AuditFinding = Readonly<{ part: 'text' | 'claim' | 'basis' | 'risk'; index?: number; figure: string; elsewhere?: readonly string[] }>
 /** `worked`: how many figures are the result of a sum or difference written out in the same text. */

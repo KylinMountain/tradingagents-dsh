@@ -384,7 +384,7 @@ and `POST` with `{"action":"watch","symbol"|"query"}`,
 
 When Cloud offers `/v1/spot`, the panel polls for indices every 10 seconds, watchlist quotes every 15 seconds and market breadth and boards every minute while visible. Each reading carries Beijing exchange time. An unavailable feed leaves the dated closed series in place. The panel requests the closed tables at most once every five minutes.
 
-A current-day study admitted during trading can freeze a stock quote, index readings and breadth alongside the closed evidence. The short-term analysis compares the move with the confirmed trend. The live candle is an overlay on unadjusted charts and never enters the moving averages. Later prices never replace research evidence. Historical requests and imported packets do not request spot evidence.
+A current-day study admitted during trading can freeze a stock quote, index readings and breadth alongside the closed evidence. The study then looks at the session as a horizon of its own (see [Horizons](#horizons)). The live candle is an overlay on unadjusted charts and never enters the moving averages. Later prices never replace research evidence. Historical requests and imported packets do not request spot evidence.
 
 ### Boards
 
@@ -405,27 +405,42 @@ shown to the owner only and never sent to the models.
 
 ### Horizons
 
-A study is organised by horizon, because the short term and the medium and
-long term are different questions answered from different evidence:
+A study is organised by horizon, because the session under way, the short term
+and the medium and long term are different questions answered from different
+evidence:
 
 | Horizon | Looks ahead | Turns on |
 | --- | --- | --- |
+| 盘中 `intraday` | the session still under way | the snapshot the study froze: the price against the previous close and the day's range, the indices and breadth at the same moment, read against the confirmed trend |
 | 短期 `short` | the coming days to a few weeks | price and volume, money flow, news and announcements as catalysts, the market and the boards the stock moves with |
 | 中长期 `long` | the coming quarters and beyond | reported results and their trend, valuation, the industry and the company's place in it, announcements that change the business |
 
-Under **设置 → 分析维度** the owner ticks which the next study looks at; both
-are on by default and one must stay on. A question that names a horizon
-(短线, 短期, 波段; 中长期, 长期, 长线) gets a study of that horizon whatever the
-setting says. An operator may set a default with `horizons` (for example
+Under **设置 → 分析维度** the owner ticks whether the next study looks at the
+short term, the long term or both; both are on by default and one must stay on.
+A question that names a horizon (盘中, 日内, 分时; 短线, 短期, 波段; 中长期, 长期,
+长线) gets a study of that horizon whatever the setting says. An operator may set a default with `horizons` (for example
 `[short]`) on the `tradingagents-terminal` row; the owner's saved choice wins
 over it. The choice is fixed when a study is admitted.
+
+盘中 is not a setting. A study of the current day that froze a snapshot of the
+session looks at it beside the short term, under a heading of its own, so that
+neither is written over by the other; a study of the long term alone leaves the
+snapshot out. Without a snapshot (the service offers none, the market is closed,
+or the day is a past one) there is no 盘中 section, and a question that asked for
+one is answered for the short term and says that the snapshot is missing.
+
+Every request is a study of its own with its own frozen evidence. One made at
+10:02 and one made after the close share the date and nothing else: the first
+is shown as "2026-12-25 盘中 10:02" in the history, the report and the name of
+the exported file, and the conversation is told which is which. The watchlist
+measures what the stock did since such a study from the price the study saw.
 
 What it changes:
 
 - Every seat is told the horizons and to keep them apart: a fact that matters
   at one is not an argument at the other.
 - The analyst and the researchers name, on each claim, the horizon it speaks
-  to. With two horizons a reply whose claims name none is refused like any
+  to. With more than one horizon a reply whose claims name none is refused like any
   other unusable reply: asked once more, then the study stops.
 - The research director's summary carries its points under each horizon
   (`views`), with at least one point at every horizon. The report shows, for

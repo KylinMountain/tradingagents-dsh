@@ -8,7 +8,7 @@ import type { Claim } from './audit.mts'
 
 export { auditProduct } from './audit.mts'
 export { askProposalEvidence } from './trader.mts'
-export { horizonIds, validHorizons, type Horizon } from './horizon.mts'
+export { horizonIds, ownerHorizonIds, validHorizons, type Horizon } from './horizon.mts'
 export { deskAnalystId } from './catalog.mts'
 
 export type EvidenceItem = Readonly<{ id: string; summary: string }>
@@ -61,7 +61,7 @@ export type RunProducts = Readonly<EvidenceRequest & {
    * study; the full flow's trader and risk seats exist to state and test a stance.
    */
   noStance?: true
-  /** The horizons the study looks at, short first. Studies from before horizons have none. */
+  /** The horizons the study looks at, the nearest first. Studies from before horizons have none. */
   horizons?: readonly Horizon[]
 }>
 export type RunView = Readonly<{
@@ -72,6 +72,8 @@ export type RunView = Readonly<{
 }>
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/
+// A seat is asked for two to five claims at each horizon, and may bring six.
+const maxClaims = (horizons: number) => 6 * Math.max(2, horizons)
 const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim() !== '' && v.length <= max
 const obj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
 const exact = (v: Record<string, unknown>, keys: readonly string[]) =>
@@ -88,7 +90,7 @@ export async function openRun(ownerId: string, input: RunInput, port?: EvidenceP
   if (input.flow !== undefined && !flows.includes(input.flow)) throw new Error('Unknown research flow')
   if (input.noStance !== undefined && typeof input.noStance !== 'boolean') throw new Error('Invalid stance setting')
   if (input.noStance && !input.flow) throw new Error('A study without a stance is quick or standard')
-  if (input.horizons !== undefined && !validHorizons(input.horizons)) throw new Error('Choose the short term, the medium and long term, or both')
+  if (input.horizons !== undefined && !validHorizons(input.horizons)) throw new Error('Choose from the session under way, the short term and the medium and long term, each once')
   const horizons = input.horizons ? inHorizonOrder(input.horizons) : undefined
   // A quick study has no analyst seats, and a study by horizon has the one who reads everything. The Host opens no
   // other kind; a run without horizons, with its analysts by desk, is the shape of studies from before them.
@@ -204,7 +206,7 @@ function normalize(run: RunProducts, a: Assignment, product: unknown): Product {
     const sorted = known.length > 0 && !judge
     const horizonOf = (claim: Record<string, unknown>): Horizon | undefined =>
       Object.hasOwn(claim,'horizon') ? claim.horizon as Horizon : sorted && known.length === 1 ? known[0] : undefined
-    if (!Array.isArray(proposed) || proposed.length < 1 || proposed.length > (sorted ? 12 : 8)
+    if (!Array.isArray(proposed) || proposed.length < 1 || proposed.length > (sorted ? maxClaims(known.length) : 8)
       || !proposed.every(claim => obj(claim) && exact(claim,Object.hasOwn(claim,'horizon') ? ['text','evidenceIds','horizon'] : ['text','evidenceIds'])
         && text(claim.text,512) && references(claim.evidenceIds,1,4)
         && (Object.hasOwn(claim,'horizon') ? known.includes(claim.horizon as Horizon) : !sorted || known.length === 1)))

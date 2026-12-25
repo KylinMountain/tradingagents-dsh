@@ -2,7 +2,7 @@ import {parseTranscript, parseTurn} from './conversation.ts'
 import {readReplyStream} from './reply-stream.ts'
 import {readSeatStream} from './seat-stream.ts'
 import type {Gathered} from './study-stream.ts'
-import type { TerminalHost, TerminalSubject, TerminalReceipt, TerminalRun, TerminalProduct, TerminalChart, ChartBar, TerminalClaim, TerminalAudit, TerminalFinding, TerminalView, Horizon } from './terminal-model'
+import type { TerminalHost, TerminalSubject, TerminalReceipt, TerminalRun, TerminalProduct, TerminalChart, ChartBar, TerminalClaim, TerminalAudit, TerminalFinding, TerminalView, Horizon, SpotSnapshot } from './terminal-model'
 import { horizonIds } from './terminal-model.ts'
 
 const conversationEndpoint = '/api/tradingagents/conversation'
@@ -39,6 +39,12 @@ const stockName=(row:Record<string,unknown>)=>{
   // The exchange pads a short name with spaces (五 粮 液); nobody writes it so.
   const name=typeof row.name==='string'?row.name.replace(/(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fffA-Za-zＡ-Ｚ])/g,'').trim().slice(0,20):''
   return name&&name!==row.symbol?{name}:{}
+}
+/** The session's snapshot a study froze, whole or not at all. */
+export const spotSnapshot=(value:unknown):{spot?:SpotSnapshot}=>{
+  const row=object(value)
+  return row&&typeof row.at==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+08:00$/.test(row.at)&&Number.isFinite(row.price)&&Number.isFinite(row.pct)
+    ?{spot:{at:row.at,price:row.price as number,pct:row.pct as number}}:{}
 }
 const strings=(value:unknown):string[]=>Array.isArray(value)?value.filter((item):item is string=>typeof item==='string'):[]
 const isoDay=(value:unknown):value is string=>{
@@ -118,7 +124,7 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
     const views=viewRows?.every((view):view is TerminalView=>!!view)&&new Set(viewRows.map(view=>view!.horizon)).size===viewRows.length?viewRows:undefined
     const basis=views?views.flatMap(view=>view.basis):whole&&points(row.basis), risks=views?views.flatMap(view=>view.risks):whole&&points(row.risks)
     // Claims are shown only when every one is whole and cites evidence of this run.
-    const claimRows=Array.isArray(row.claims)&&row.claims.length>=1&&row.claims.length<=12?row.claims.map(item=>{
+    const claimRows=Array.isArray(row.claims)&&row.claims.length>=1&&row.claims.length<=6*horizonIds.length?row.claims.map(item=>{
       const claim=object(item), ids=strings(claim?.evidenceIds)
       return claim&&typeof claim.text==='string'&&!!claim.text.trim()&&claim.text.length<=512&&ids.length>=1&&ids.length<=4&&
         ids.every(id=>exactEvidenceIds.has(id))&&(claim.horizon===undefined||horizon(claim.horizon))
@@ -194,7 +200,7 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
   const phaseTask=rawPhase&&tasks.find(task=>task.id===rawPhase.taskId&&task.status===rawPhase.status&&task.revision===rawPhase.revision)
   const nativePhase=phaseTask&&typeof rawPhase?.stage==='string'&&rawPhase.stage===v.stage?
     {stage:rawPhase.stage,taskId:phaseTask.id,status:phaseTask.status,revision:phaseTask.revision}:undefined
-  return {runId,rootSessionId:stringValue(v.rootSessionId),symbol:stringValue(v.symbol),...stockName(v),asOf:isoDay(v.asOf)?v.asOf:undefined,status:v.status,code:stringValue(v.code),outcome:stringValue(v.outcome),stage:stringValue(v.stage)??'unknown',
+  return {runId,rootSessionId:stringValue(v.rootSessionId),symbol:stringValue(v.symbol),...stockName(v),asOf:isoDay(v.asOf)?v.asOf:undefined,...spotSnapshot(v.spot),status:v.status,code:stringValue(v.code),outcome:stringValue(v.outcome),stage:stringValue(v.stage)??'unknown',
     evidenceVersion:stringValue(v.evidenceVersion),pendingRoles:strings(v.pendingRoles),evidence,products,tasks,nativePhase,mode,...(reading?{reading}:{}),
     ...(Array.isArray(v.horizons)&&v.horizons.length>0&&v.horizons.every(horizon)?{horizons:horizonIds.filter(id=>(v.horizons as unknown[]).includes(id))}:{}),
     report, analysts, timeline, live, coverage, researchQuestion:stringValue(v.researchQuestion),chart:readRunChart(v.chart,v.symbol,v.asOf),
@@ -277,7 +283,7 @@ export function createTerminalHost(
       return v.runs.flatMap(item=>{
         const row=object(item)
         if(!row||!nonempty(row.runId))return []
-        return [{runId:row.runId,rootSessionId:nonempty(row.rootSessionId)?row.rootSessionId:undefined,symbol:stringValue(row.symbol),...stockName(row),asOf:stringValue(row.asOf),status:stringValue(row.status)??'unavailable',
+        return [{runId:row.runId,rootSessionId:nonempty(row.rootSessionId)?row.rootSessionId:undefined,symbol:stringValue(row.symbol),...stockName(row),asOf:stringValue(row.asOf),...spotSnapshot(row.spot),status:stringValue(row.status)??'unavailable',
           ...(typeof row.code==='string'&&{code:row.code}),
           ...(typeof row.startedAt==='string'&&Number.isFinite(Date.parse(row.startedAt))&&{startedAt:row.startedAt}),
           ...(nonempty(row.researchQuestion)&&{question:row.researchQuestion.slice(0,200)})}]

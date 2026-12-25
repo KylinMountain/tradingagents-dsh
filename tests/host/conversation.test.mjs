@@ -157,7 +157,11 @@ async function fixture(t,extra={}) {
 
 test('owner stream: A remains readable during B; one new study waits, survives restart and is published once',async t=>{
   const f=await fixture(t)
+  // Two studies of one stock on one day: A froze the session at 10:02, B rests on closes.
+  const spot={at:'2026-01-02T10:02:59+08:00',price:11,pct:1.5}
+  f.rows.set(A,{...f.rows.get(A),spot})
   assert.deepEqual((await f.turns()).map(row=>row.runId),[A,B])
+  assert.deepEqual((await f.turns()).map(row=>row.spot),[spot,undefined])
   assert.equal((await f.send(follow)).turn.status,'thinking')
   await until(()=>f.prompts.length===1)
   const prompt=f.prompts[0]
@@ -166,7 +170,11 @@ test('owner stream: A remains readable during B; one new study waits, survives r
   const input=JSON.parse(prompt.content[0].text.split('\n').at(-1))
   assert.equal(input.text,follow.text)
   assert.deepEqual(input.history.map(row=>row.runId),[A,B])
+  // The agent can tell them apart, and is told that neither replaces the other.
+  assert.deepEqual(input.history.map(row=>[row.asOf,row.spot]),[[old.asOf,spot],[old.asOf,undefined]])
+  assert.match(prompt.content[0].text,/Studies of one stock on one day are separate and none replaces another/)
   const published=await f.exec('ta_read_research',{runId:A})
+  assert.deepEqual(published.spot,spot)
   assert.equal(published.products.length,1)
   assert.deepEqual(published,JSON.parse(JSON.stringify(published)))
   assert.notEqual(published.report.synthesis.evidenceIds,published.products[0].evidenceIds)

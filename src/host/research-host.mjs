@@ -37,24 +37,42 @@ export const modesFor=config=>statesStance(config)?researchModes:researchModes.f
 const validMode=(value,config)=>modesFor(config).includes(value)
 const owner='dsh-owner'
 export const disclaimer='仅为研究参考，不构成投资建议。'
-// How far ahead a study looks; the domain's horizons, short first. A study by
-// horizon has one analyst who reads everything in place of the analysts by
-// desk, and keeps its claims and its points apart by horizon.
-export const horizonIds=['short','long']
-export const validHorizons=value=>Array.isArray(value)&&value.length>=1&&value.length<=horizonIds.length&&
-  new Set(value).size===value.length&&value.every(id=>horizonIds.includes(id))
+// How far ahead a study looks; the domain's horizons, the nearest first. A
+// study by horizon has one analyst who reads everything in place of the
+// analysts by desk, and keeps its claims and its points apart by horizon.
+export const horizonIds=['intraday','short','long']
+// What the owner and the operator choose from. The session under way is not a
+// choice: a study has that horizon when it froze a snapshot of the session.
+export const ownerHorizonIds=['short','long']
+const eachOnce=(value,ids)=>Array.isArray(value)&&value.length>=1&&value.length<=ids.length&&
+  new Set(value).size===value.length&&value.every(id=>ids.includes(id))
+export const validHorizons=value=>eachOnce(value,ownerHorizonIds)
 const inHorizonOrder=chosen=>horizonIds.filter(id=>chosen.includes(id))
 // A question that names a horizon is about that one, whatever the setting says.
-// 中期 alone is left out: it is also an interim report or dividend.
-const shortWords=/短线|短期|超短|日内|波段/, longWords=/中长期|中长线|中线|长期|长线|长远/
+// 中期 alone is left out: it is also an interim report or dividend. 大盘中 and
+// 复盘中 are the market and a review, not the session.
+const intradayWords=/(?<![大复])盘中|日内|分时/, shortWords=/短线|短期|超短|波段/, longWords=/中长期|中长线|中线|长期|长线|长远/
 export function horizonsAsked(question){
   if(typeof question!=='string')return undefined
-  const asked=[...(shortWords.test(question)?['short']:[]),...(longWords.test(question)?['long']:[])]
+  const asked=[...(intradayWords.test(question)?['intraday']:[]),...(shortWords.test(question)?['short']:[]),...(longWords.test(question)?['long']:[])]
   return asked.length?asked:undefined
 }
-const horizonNames={short:'the short term (the coming days to a few weeks)',long:'the medium and long term (the coming quarters and beyond)'}
-const readerNames={short:'短期',long:'中长期'}
+/**
+ * The horizons of one study. With a snapshot of the session, that session is a
+ * horizon of its own beside the short term, so that neither is written over by
+ * the other. Without one there is nothing to say about it, and a question
+ * about it is answered for the short term.
+ */
+export function studyHorizons(asked,chosen,snapshot){
+  const wanted=new Set(asked??chosen)
+  if(snapshot){if(wanted.has('short'))wanted.add('intraday')}
+  else if(wanted.delete('intraday'))wanted.add('short')
+  return inHorizonOrder([...wanted])
+}
+const horizonNames={intraday:'the session still under way (what the frozen snapshot shows at its Beijing time, which is not a close)',short:'the short term (the coming days to a few weeks)',long:'the medium and long term (the coming quarters and beyond)'}
+const readerNames={intraday:'盘中',short:'短期',long:'中长期'}
 const horizonTurnsOn={
+  intraday:'the spot- items: the price at the snapshot against the previous close and the day\'s open, high and low, and the indices and breadth at the same moment, read against the confirmed daily trend',
   short:'price and volume, money flow, news and announcements as catalysts, and the market and the boards the stock moves with',
   long:'reported results and their trend, valuation, the industry and the company\'s place in it, and announcements that change the business',
 }
@@ -111,11 +129,11 @@ const seatBrief=(a,noStance,horizons)=>'Your seat is the '+(a.role==='research_m
   :noStance&&plainBriefs[a.role]||seatBriefs[a.role])+(horizons?horizonDuty(a):'')
 // How long each seat's report should be: enough for its job, short enough to
 // keep the replies and every later prompt quick.
-// Two horizons are two readings, so a seat that covers both gets half as much room again.
+// Each horizon is a reading of its own, so a seat gets half as much room again for every one after the first.
 function reportLength(a,noStance,horizons){
   const {role}=a
   const base=statesView(a)?role==='trader'?300:600:role==='research_manager'?800:judges.has(role)?400:role==='desk_analyst'?700:500
-  const n=horizons?.length>1&&!judges.has(role)?base*1.5:base
+  const n=horizons&&!judges.has(role)?base*(1+(horizons.length-1)/2):base
   return statesView(a)
     ? 'Keep the proposal summary within about '+n+' Chinese characters, and each basis or risk to one sentence.'
     : 'Keep text and claims together within about '+n+' Chinese characters: text leads with '+(noStance?'what the evidence shows':'the directional view')+' and the reasoning; claims are the '+
@@ -209,7 +227,7 @@ function closeBrackets(text){
   return out+open.reverse().join('')
 }
 // A missing },{ between two complete views makes JSON.parse silently
-// overwrite the first horizon. Restore only this exact pair of field groups.
+// overwrite the first horizon. Restore only these exact field groups.
 // All values still go through the normal proposal and evidence validators.
 function parseViews(text){
   const value=JSON.parse(text)
@@ -218,14 +236,13 @@ function parseViews(text){
   for(const view of value.proposal.views){
     for(const key of ['basis_note','risks_note'])if(view?.[key]===null)delete view[key]
   }
-  if(value.proposal.views.length!==1)return value
   const boundary=/\]\s*,\s*"horizon"\s*:/g
-  const matches=[...text.matchAll(boundary)]
-  if(matches.length!==1)return value
+  const lost=[...text.matchAll(boundary)].length
+  if(!lost)return value
   let split
   try{split=JSON.parse(text.replace(boundary,']},{"horizon":'))}catch{return value}
   const views=split.proposal.views
-  if(!Array.isArray(views)||views.length!==2||!validHorizons(views.map(v=>v?.horizon))||
+  if(!Array.isArray(views)||views.length!==value.proposal.views.length+lost||!eachOnce(views.map(v=>v?.horizon),horizonIds)||
     !views.every(v=>Object.keys(v).join(',')==='horizon,basis,risks'))return value
   return split
 }
@@ -483,7 +500,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
   const validRounds=v=>v===1||v===2
   const chosenRounds=db=>validRounds(db.debateRounds)?db.debateRounds:validRounds(config.debateRounds)?config.debateRounds:1
   // The horizons the next study looks at: owner's choice, then the operator's horizons, then both.
-  const chosenHorizons=db=>inHorizonOrder(validHorizons(db.horizons)?db.horizons:validHorizons(config.horizons)?config.horizons:horizonIds)
+  const chosenHorizons=db=>inHorizonOrder(validHorizons(db.horizons)?db.horizons:validHorizons(config.horizons)?config.horizons:ownerHorizonIds)
   // How much of the team the next study uses: owner's choice, then the operator's mode, then standard.
   const chosenMode=db=>validMode(db.mode,config)?db.mode:validMode(config.mode,config)?config.mode:defaultMode
   function view(db){
@@ -652,7 +669,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
     /** The horizons the next study looks at. */
     async horizons(){
       try{return chosenHorizons(await read())}
-      catch{return inHorizonOrder(validHorizons(config.horizons)?config.horizons:horizonIds)}
+      catch{return inHorizonOrder(validHorizons(config.horizons)?config.horizons:ownerHorizonIds)}
     },
     /** quick, standard or full, for the next study. */
     async researchMode(){
@@ -721,6 +738,10 @@ function readableReceipt(row,id) {
       Array.isArray(row.run.receipts)&&row.run.receipts.every(r=>object(r?.assignment)&&object(r.product))&&
       Array.isArray(row.run.evidence)&&Array.isArray(row.run.selected))
 }
+// Studies of one stock on one day share a date. The snapshot a study froze of
+// the session tells it from one that rests on closes alone.
+const spotOf=row=>object(row.spot)&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+08:00$/.test(row.spot.at)&&
+  Number.isFinite(row.spot.price)&&Number.isFinite(row.spot.pct)?{spot:{at:row.spot.at,price:row.spot.price,pct:row.spot.pct}}:{}
 function historyTime(row) {
   const at=row.timeline?.[0]?.at
   const atMs=typeof at==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(at)?Date.parse(at):NaN
@@ -896,7 +917,12 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
   // What has come in for a study that is still being gathered, by the request that asked for it.
   const gathering=new Map()
   async function captureEvidence(input,onItems){
-    const packet=await closedEvidence(input,onItems)
+    const packet=await withSnapshot(input,await closedEvidence(input,onItems))
+    // A question about the session that got no snapshot of it is told so, rather than answered from closes alone.
+    return Array.isArray(packet?.collection)&&!packet.spot&&horizonsAsked(input.question)?.includes('intraday')
+      ?{...packet,coverage:{...packet.coverage,spot:'missing'}}:packet
+  }
+  async function withSnapshot(input,packet){
     if(!packet?.items?.length||!Array.isArray(packet.collection)||!data.spot||packet.items.length>=64||
       input.asOf!==dayOf(clock())||clock()>=standardClose(input.asOf)||packet.items.some(item=>item.id.startsWith('spot-')))return packet
     // Pin once at admission, before queuing. No replay or follow-up fetches
@@ -913,7 +939,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         if(broad&&[broad.advances,broad.declines,broad.flat].every(Number.isInteger))
           context.push('沪深 '+broad.trade_time.slice(11,19)+' 上涨 '+broad.advances+' 只、下跌 '+broad.declines+' 只、平盘 '+broad.flat+' 只，涨跌中位数 '+broad.median_pct+'%')
         const extra=context.length&&packet.items.length<63?[{id:'spot-breadth',summary:input.asOf+' 盘中大盘快照（北京时间，非收盘）：'+context.join('；')}]:[]
-        const next={...packet,items:[...packet.items,item,...extra],collection:[...packet.collection,{kind:'spot',status:'ok',count:1+extra.length}]}
+        const next={...packet,spot:{at:q.trade_time,price:q.price,pct:q.pct_chg},items:[...packet.items,item,...extra],collection:[...packet.collection,{kind:'spot',status:'ok',count:1+extra.length}]}
         if(Buffer.byteLength(JSON.stringify(next))<=128000)return next
       }
     }catch{/* The closed-day study is still usable. */}
@@ -1147,13 +1173,14 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       const chosen=await data.researchMode?.()??config.mode
       const mode=validMode(chosen,config)?chosen:defaultMode
       // Every study is organised by horizon, with the one analyst: the horizons the question names, else the owner's choice.
-      const horizons=horizonsAsked(input.question)??await data.horizons?.()??horizonIds
+      // One that froze a snapshot of the session looks at that session apart from the short term.
+      const horizons=studyHorizons(horizonsAsked(input.question),await data.horizons?.()??ownerHorizonIds,!!evidence.spot)
       const run=domain?await domain.openRun(owner,{runId,symbol:input.symbol,asOf:input.asOf,rounds:await data.debateRounds?.(),
         ...(mode==='full'?{}:{flow:mode}),horizons,...(statesStance(config)?{}:{noStance:true})},{
         read:async()=>({version:evidence.version,items:researchItems(evidence)}),
       }):undefined
       const row={...input, question:undefined,researchQuestion:input.question, inputFingerprint:hash(input),runId,
-        rootSessionId:randomUUID(),evidenceVersion:run?.evidenceVersion??hash({symbol:evidence.symbol,asOf:evidence.asOf,version:evidence.version,items:evidence.items}),status:'starting',run,stageTasks:{},roleTasks:{},timeline:[],chart:evidence.chart,snapshotSha256:evidence.snapshotSha256}
+        rootSessionId:randomUUID(),evidenceVersion:run?.evidenceVersion??hash({symbol:evidence.symbol,asOf:evidence.asOf,version:evidence.version,items:evidence.items}),status:'starting',run,stageTasks:{},roleTasks:{},timeline:[],chart:evidence.chart,snapshotSha256:evidence.snapshotSha256,...(evidence.spot?{spot:evidence.spot}:{})}
       row.subjectFingerprint=hash(subjectFor(row))
       // A study with an analyst reads its evidence on demand, unless the operator has every seat handed everything.
       if(run&&run.selected.some(readsOnDemand)&&config.evidenceReading!=='all'&&shelve(run.evidence))row.shelfRead=[]
@@ -1367,8 +1394,13 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
               ? 'This is research for reference, not investment advice. This study concludes no direction: no seat calls the stock bullish, neutral or bearish in any wording, and none forecasts its price. Seats set out and weigh what the evidence supports for and against; the conclusion is the reader\'s. Never give buy, sell or hold calls, price targets, position sizes or stop-loss levels.'
               : 'This is research for reference, not investment advice. State any directional view only as bullish, neutral or bearish. Never give buy, sell or hold calls, price targets, position sizes or stop-loss levels.',
             ...(horizons?[horizonBrief(horizons,noStance)]:[]),
-            ...(row.run.evidence.some(item=>item.id.startsWith('spot-'))?[
-              'The spot- item is a frozen intraday observation, not a daily close. For a short horizon, separately label 盘中观察, state its Beijing time and price, cite this item and compare the move with the confirmed daily trend. Explain agreement or divergence. Never compare partial turnover directly to full days, recompute closed indicators, infer a sustained move, or change a long-term conclusion on this observation alone. For long-only work leave intraday noise out.']:[]),
+            ...(horizons?.includes('intraday')?[
+              'The spot- items are a snapshot of the session frozen when this study was asked for, not a daily close. At the intraday horizon state its Beijing time and price, how the stock has moved against the indices and breadth of the same snapshot, where the price stands in the day\'s range, and whether that agrees with or departs from the confirmed daily trend; cite the spot- item, and the closed evidence it is read against. Never compare partial turnover directly to full days, recompute closed indicators, infer a sustained move or say how the session will end.'
+                +(horizons.length>1?' Keep the snapshot at that horizon: the others rest on confirmed closes, and their conclusions neither change with it nor replace it.':'')]
+              :row.run.evidence.some(item=>item.id.startsWith('spot-'))?[
+              'The spot- items are a snapshot of an unfinished session. This study does not look at the session: leave them out.']
+              :row.coverage?.spot==='missing'?[
+              'The question asks about the session under way, but no snapshot of it could be read. Say so, state the date the evidence runs to, and never present a closed session as the current one.']:[]),
             ...(horizons?.includes('short')&&(a.role==='desk_analyst'||statesView(a))?[
               'For short-term context read the available market and index evidence. Compare the stock with its benchmark and breadth. Distinguish index trend (5/20 sessions and averages) from sentiment (advances/declines, limits, broken limits and prior limit winners). Describe divergence and missing observations, cite evidence, and never invent a sentiment score.']:[]),
             seatBrief(a,noStance,horizons),
@@ -1668,7 +1700,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         since:row.timeline?.findLast(e=>e.kind==='role_claimed'&&e.taskId===seat.taskId)?.at,
         tools:await childTools(seat.childId),
       }:null
-      return {...receipt(row),...(await stockNamer())(row.symbol),live:working,coverage:object(row.coverage)?row.coverage:null,status:row.status==='failed'?'failed':uncertain?'reconciliation_needed':settled?'completed':tasks.some(task=>task.status==='in_progress')?'running':row.status==='completed'?'unavailable':row.status,
+      return {...receipt(row),...spotOf(row),...(await stockNamer())(row.symbol),live:working,coverage:object(row.coverage)?row.coverage:null,status:row.status==='failed'?'failed':uncertain?'reconciliation_needed':settled?'completed':tasks.some(task=>task.status==='in_progress')?'running':row.status==='completed'?'unavailable':row.status,
         tasks,stage:view?.stage,...(mode?{mode}:{}),...(row.run?.horizons?{horizons:row.run.horizons}:{}),nativePhase,outcome:settled?view.status:undefined,pendingRoles:view?.pendingRoles,evidence:row.run?.evidence??[],...readingOf(row),
         products,report,analysts,snapshotSha256:row.snapshotSha256,timeline:row.timeline??[],evidencePlan:row.run?{status:'authorized',version:row.evidenceVersion,items:row.run.evidence}:undefined,researchQuestion:subjectBound(row)?row.researchQuestion:undefined,chart:row.chart??null}
 
@@ -1693,7 +1725,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       await ready()
       const named=await stockNamer()
       return (await store.all()).filter(Boolean).map(row=>row.code===unreadableCode?receipt(row):
-        {...receipt(row),...named(row.symbol),startedAt:historyTime(row),...(subjectBound(row)&&{researchQuestion:row.researchQuestion})})
+        {...receipt(row),...spotOf(row),...named(row.symbol),startedAt:historyTime(row),...(subjectBound(row)&&{researchQuestion:row.researchQuestion})})
         .sort((a,b)=>(b.startedAt??'').localeCompare(a.startedAt??'')||b.runId.localeCompare(a.runId))
     },
     // Whether this Host has the run's coordinator loaded. A cold root does not
@@ -1708,7 +1740,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       if(!store)return []
       await ready()
       return (await store.all()).map(row=>row.code===unreadableCode?row:({
-        requestId:row.requestId,runId:row.runId,status:row.status,symbol:row.symbol,asOf:row.asOf,
+        requestId:row.requestId,runId:row.runId,status:row.status,symbol:row.symbol,asOf:row.asOf,...spotOf(row),
         ...(row.status==='failed'&&{code:terminalCode(row),resumeVersion:checkpoint(row)}),
         ...(subjectBound(row)&&{researchQuestion:row.researchQuestion}),
         createdAt:historyTime(row),

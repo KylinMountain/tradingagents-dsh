@@ -1,7 +1,7 @@
 import {useSpot,spotLabel} from './useSpot'
 import {signedPct,tone} from './board-api'
 import React,{useEffect,useRef,useState} from 'react'
-import {stanceNames} from './research-activity'
+import {stanceNames,studyDay} from './research-activity'
 import {Loading} from './Loading'
 import {createWatchClient,findingLabel,updateRequest,watchCaveat,watchPrice,watchState,WatchAmbiguous,
   type WatchAction,type WatchItem,type WatchMatch,type Watchlist as List} from './watch-api'
@@ -81,7 +81,7 @@ export function Watchlist({open,ask}:{open:(runId:string)=>void;ask?:(text:strin
           <header><strong>{item.name}</strong>{item.name!==item.symbol&&<small>{item.symbol}</small>}
              {quotes.filter(q=>q.ts_code===item.symbol).map(q=><span className="spot-price" key={q.ts_code} data-tone={tone(q.pct_chg)}>{q.price.toFixed(2)}　{signedPct(q.pct_chg)} <small>{spotLabel(q.trade_time)}</small></span>)}
             <span className="watch-state">{busy===item.symbol?'正在检查…':state.text}</span></header>
-          {item.last&&<p className="watch-last">上次研究 {item.last.asOf}
+          {item.last&&<p className="watch-last">上次研究 {studyDay(item.last)}
             {item.last.stance&&<> · <b data-stance={item.last.stance}>{stanceNames[item.last.stance]}</b></>}
             {item.last.mode==='quick'&&' · 快速研究，未复核'}
             {price&&' · '+price}
