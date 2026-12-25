@@ -253,7 +253,8 @@ export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,re
   host:TerminalHost;runId?:string;status:string;rail:Detail|null;open:OpenDetail;fresh:boolean;arrived?:boolean;reveal?:(node:HTMLElement)=>void
   seats?:readonly SeatLive[];gathered?:Gathered;newest:boolean
 }){
-  const [unfolded,setUnfolded]=useState(false)
+  // A study that was the newest while it was on the page stays open when another one starts: it may be being read.
+  const [unfolded,setUnfolded]=useState(newest)
   const {run:pinned,error,reload}=useResearch(host,runId,status)
   // The cards that came in while the study was gathered stay where they are when the study itself is read.
   const run=pinned??(gathered&&gatheredRun(gathered))
@@ -267,15 +268,17 @@ export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,re
   const reading=rail?.kind==='run'&&rail.runId===runId&&!rail.evidenceId?rail:undefined
   const active=reading&&!reading.role?reading.stage:undefined
   const waiting=status==='reconciliation_needed'||run.status==='reconciliation_needed'
-  const visibleStatus=waiting?'reconciliation_needed':run.status
-  const running=fresh&&!error&&!waiting&&['running','in_progress',...(pinned?[]:['starting'])].includes(run.status)&&!researchRunIsSettled(status)
+  // Gathered and in the queue, a study waits for the one before it.
+  const queued=!pinned&&status==='queued'
+  const visibleStatus=waiting?'reconciliation_needed':queued?'queued':run.status
+  const running=fresh&&!error&&!waiting&&!queued&&['running','in_progress',...(pinned?[]:['starting'])].includes(run.status)&&!researchRunIsSettled(status)
   const reported=!!run.report&&run.stage==='complete'&&run.status==='completed'
   const flow=teamFlow(run,roleName)
-  const settled=researchRunIsSettled(run.status)
+  const settled=researchRunIsSettled(run.status)||researchRunIsSettled(status)
   // The newest study unfolds down the page. An older one is its report, with its cards a press away.
   const folded=!newest&&settled&&!unfolded, count=cardsOf(run).length
-  const stream=!folded?<StudyStream key="stream" run={run} flow={flow} seats={(seats??[]).filter(seat=>seat.runId===runId)} open={open} running={running} reported={reported}/>:
-    count>0&&<p key="stream"><button type="button" onClick={()=>setUnfolded(true)}>展开这次研究的 {count} 张图表</button></p>
+  const stream=!folded?<StudyStream key="stream" run={run} flow={flow} seats={(seats??[]).filter(seat=>seat.runId===runId)} open={open} running={running} settled={settled} reported={reported}/>:
+    count>0&&<p key="stream"><button type="button" onClick={()=>setUnfolded(true)}>展开这次研究的过程：{count} 张图表、团队和各席发言</button></p>
   const stageList=<nav className="phases" aria-label="研究阶段">
     {stagesOf(run).map((stage,i)=>{
       const native=run.nativePhase?.stage===stage.id?run.nativePhase:run.tasks?.find(t=>t.title===nativeTitles[stage.id])
@@ -300,7 +303,7 @@ export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,re
     <div className="research-title" data-root-session-id={run.rootSessionId}>
       <strong>{run.name??run.symbol}</strong>{run.name&&<small className="stock-code">{run.symbol}</small>}<ResearchDate value={run.asOf}/>
       <span className="badge" role="status" data-status={visibleStatus}>
-        {running?(!pinned?'正在取资料':runningPhrases[run.stage]??'正在研究'):statusLabel(waiting?visibleStatus:run.outcome??visibleStatus)}
+        {running?(!pinned?status==='thinking'?'正在取资料':'正在准备研究':runningPhrases[run.stage]??'正在研究'):statusLabel(waiting?visibleStatus:run.outcome??visibleStatus)}
       </span>
     </div>
     {error&&<p role="status" className="muted">{error}</p>}

@@ -147,7 +147,8 @@ export type BoardRow=Readonly<{id:string;name:string;text:string;value:number;ra
 /** The stock's boards by their members' median move over the window: the list that names them all, else the detailed items. */
 export function boardRows(items:readonly TerminalEvidence[]):BoardRow[]{
   const named=items.filter(item=>item.id.startsWith('brd-all-')).flatMap(item=>
-    [...item.summary.matchAll(/([^、：（）]+)（第 (\d+\/\d+)，([+-][\d.]+%)/g)].map(([,name,rank,text])=>({id:item.id,name,rank,text,value:Number.parseFloat(text)})))
+    // A name may have brackets of its own (国企改革（央企）); it ends where its place begins.
+    [...item.summary.matchAll(/(?<=[、：])((?:(?!（第 \d+\/)[^、：])+)（第 (\d+\/\d+)，([+-][\d.]+%)/g)].map(([,name,rank,text])=>({id:item.id,name,rank,text,value:Number.parseFloat(text)})))
   if(named.length)return named
   return items.flatMap(item=>{
     const {title,meta,facts}=evidenceParts(item.summary)

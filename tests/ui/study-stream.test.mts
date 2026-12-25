@@ -3,6 +3,7 @@ import test from 'node:test'
 import {actsOf,askedFor,boardRows,cardOf,cardsOf,gatheredRun,indexRows,marketFacts,newsOrder,readingsOf,seenRun,unreadCards} from '../../src/ui/study-stream.ts'
 import {parseGathered} from '../../src/ui/client-api.ts'
 import {teamFlow} from '../../src/ui/research-activity.ts'
+import {workingFamilies} from '../../src/ui/desk-model.ts'
 import type {TerminalProduct,TerminalRun} from '../../src/ui/terminal-model.ts'
 // The items are built by the Host's own writers, so a change of wording there fails here.
 import {boardItems,indexItem,marketContextItem} from '../../src/host/auto-evidence.mjs'
@@ -39,6 +40,9 @@ test('where the analyst reads on demand, a card comes when it reads that kind',(
   assert.deepEqual(cardsOf(seenRun(after)),['chart','val','fin','news','index'])
   assert.deepEqual([...askedFor(after)],['news','index'])
   assert.deepEqual(unreadCards(after),['flow','board'])
+  // What the seats at work have before them is that, not all the study holds.
+  const desk={...before,analysts:[{role:'desk_analyst',status:'running'}],timeline:working('desk_analyst')}
+  assert.deepEqual(workingFamilies(seenRun(desk),teamFlow(desk,label)),['market','fin','val'])
   // A study whose seats are handed everything has all of it from the start.
   assert.deepEqual(seenRun(run()),run())
   assert.deepEqual([unreadCards(run()),[...askedFor(run())]],[[],[]])
@@ -119,5 +123,9 @@ test('indices and boards are read from the Host\'s wording',()=>{
   assert.ok(many[0].id.startsWith('brd-all-'))
   assert.equal(boardRows(many).length,40)
   assert.deepEqual(boardRows([item('brd-1')]),[])
+  // A name with brackets of its own is a name like any other.
+  const named=boardItems({...row,boards:Array.from({length:40},(_,i)=>({...boards[0],name:i%3?'概念'+i:'国企改革（央企'+i+'）',rank20:i+1}))},source)
+  assert.deepEqual(boardRows(named).slice(0,2).map(r=>[r.name,r.rank]),[['国企改革（央企0）','1/379'],['概念1','2/379']])
+  assert.equal(boardRows(named).length,40)
   assert.equal(marketFacts(day)[0],'涨幅不低于 9.8% 的 92 只、跌幅不低于 9.8% 的 3 只')
 })

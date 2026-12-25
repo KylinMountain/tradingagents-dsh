@@ -47,15 +47,11 @@ export function answerPieces(text:string,evidence:readonly TerminalEvidence[]):P
   let from=0
   // A board's item repeats the stock's and the market's own moves: where another item states a figure, it is that item's.
   const boardsLast=[...evidence].sort((a,b)=>Number(a.id.startsWith('brd-'))-Number(b.id.startsWith('brd-')))
-  for(const {figure,evidenceIds} of whereStated(text,boardsLast)){
+  for(const {at,end,evidenceIds} of whereStated(text,boardsLast)){
     if(!evidenceIds.length)continue
-    let at=text.indexOf(figure,from)
-    // The same digits inside a longer number are not this figure.
-    while(at>0&&/[\d.]/.test(text[at-1])&&/^\d/.test(figure))at=text.indexOf(figure,at+1)
-    if(at<0)continue
     if(at>from)pieces.push({text:text.slice(from,at)})
     // "12.96 亿元" is read as one amount.
-    from=at+figure.length+(/[万亿]$/.test(figure)&&text[at+figure.length]==='元'?1:0)
+    from=end+(/[万亿]/.test(text[end-1])&&text[end]==='元'?1:0)
     pieces.push({text:text.slice(at,from),evidenceIds,family:familyOf(evidenceIds[0])})
   }
   if(from<text.length)pieces.push({text:text.slice(from)})
@@ -136,16 +132,27 @@ export function dayMoves(run:Pick<TerminalRun,'evidence'>):Move[]{
 }
 
 export type Amount=Readonly<{name:string;text:string;value:number}>
+const dayTable=(item:TerminalEvidence)=>item.id.startsWith('flow-days-')
+/** The money flow item that adds the sessions up; the day-by-day table only where that is all there is. */
+export function flowItem(run:Pick<TerminalRun,'evidence'>):TerminalEvidence|undefined{
+  const items=itemsOf(run,'flow')
+  return items.find(item=>!dayTable(item))??items[0]
+}
 const amount=String.raw`([+-]\d+(?:\.\d+)?) (亿元|万元)`
 /** Net money by order size, in 亿元, as the flow item states it. Empty when it is worded another way. */
 export function flowAmounts(item:TerminalEvidence|undefined):Amount[]{
-  if(!item)return []
+  // A day of the table is worded like the sum, and is not one.
+  if(!item||dayTable(item))return []
   const wanted:readonly (readonly [string,string])[]=[['主力','主力（大单 \\+ 特大单）净流入 '],['特大单','其中特大单 '],['大单','、大单 '],['中小单','中小单净流入 '],['主力近 5 日','最近 5 个交易日主力净流入 ']]
   return wanted.flatMap(([name,lead])=>{
     const read=new RegExp(lead+amount).exec(item.summary)
     return read?[{name,text:read[1]+' '+read[2],value:Number(read[1])/(read[2]==='万元'?1e4:1)}]:[]
   })
 }
+
+/** The main orders' net money of each session of the day-by-day table, the newest first. */
+export const flowDays=(item:TerminalEvidence|undefined):Amount[]=>item&&dayTable(item)?
+  [...item.summary.matchAll(new RegExp('\\d{4}-(\\d\\d-\\d\\d) 主力 '+amount,'g'))].map(([,name,value,unit])=>({name,text:value+' '+unit,value:Number(value)/(unit==='万元'?1e4:1)})):[]
 
 export type Valuation=Readonly<{pe?:number;low?:number;high?:number;days?:string;facts:readonly Readonly<{name:string;value:string}>[]}>
 /** The valuation item's readings, and where its P/E stands in the range it states. */

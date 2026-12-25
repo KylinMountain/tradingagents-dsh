@@ -323,9 +323,11 @@ are told to cite the named items when they use such a figure, and to rely on
 any other only if they find it in the evidence themselves. The check never
 refuses a product: a figure a seat worked out itself is not in the evidence and
 is marked too, unless the same text writes out the sum or difference it came
-from ("按91.18%减89.58%计"), the cited evidence states both terms and the result
-is right. Those are counted apart ("1 个按文中写明的算式算出").
-It does not check the direction of a change stated in words, and it is worked
+from right beside it ("相差1.60个百分点（按91.18%减89.58%计）"), the cited evidence
+states both terms and the result is right, its sign included unless the wording
+gives only a size (相差, or a fall written without a minus). Those are counted
+apart ("1 个按文中写明的算式算出").
+Apart from that it does not check the direction of a change stated in words, and it is worked
 out on each read from the pinned evidence, so nothing about it is stored.
 
 ### Watchlist

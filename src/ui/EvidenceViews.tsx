@@ -1,5 +1,5 @@
 import React,{useState} from 'react'
-import {answerPieces,flowAmounts,itemsOf,results,risers,valuation,type Piece} from './desk-model'
+import {answerPieces,flowAmounts,flowDays,flowItem,itemsOf,results,risers,valuation,type Piece} from './desk-model'
 import {evidenceLabel} from './report-view'
 import {boardRows,cardItems,indexRows,indexSpans,marketFacts,newsOrder,newsShown} from './study-stream'
 import type {OpenDetail} from './Research'
@@ -36,9 +36,12 @@ function Balance({rows}:{rows:readonly {name:string;text:string;value:number;not
     <dd data-tone={tone(row.value)}>{row.text}</dd></div>)}</dl>
 }
 
+const daysShown=10
 export function FlowView({run}:View){
-  const item=itemsOf(run,'flow')[0], amounts=flowAmounts(item)
-  return !item?null:amounts.length?<Balance rows={amounts}/>:<p>{item.summary}</p>
+  const item=flowItem(run), amounts=flowAmounts(item), days=flowDays(item).slice(0,daysShown)
+  if(!item)return null
+  if(days.length)return <><p className="muted">主力逐日净流入，最近 {days.length} 个交易日</p><Balance rows={days}/></>
+  return amounts.length?<Balance rows={amounts}/>:<p>{item.summary}</p>
 }
 
 export function ValuationView({run}:View){

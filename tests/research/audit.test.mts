@@ -66,6 +66,17 @@ test('a figure whose sum or difference is written out is worked, when its terms 
   // Two figures side by side are no sum, and a percentage is not an amount.
   assert.deepEqual(claim('91.18% -89.58%，1.60%。').unverified.map(f => f.figure), ['1.60%'])
   assert.deepEqual(claim('相差1.60亿元（按91.18%减89.58%计）。').unverified.map(f => f.figure), ['1.60亿'])
+  // Said after the working as well as before it, and a fall needs no minus.
+  assert.deepEqual(claim('91.18%减89.58%，提升 1.60 个百分点。'), { figures: 3, worked: 1, unverified: [] })
+  assert.deepEqual(claim('89.58%减91.18%，下降 1.60 个百分点。'), { figures: 3, worked: 1, unverified: [] })
+  assert.deepEqual(claim('净流出 410.06 亿元（922.78亿元-1332.84亿元=-410.06亿元）。'), { figures: 4, worked: 2, unverified: [] })
+  // The wrong way round is wrong, unless only the size is stated.
+  assert.deepEqual(claim('89.58%减91.18%，提升 1.60 个百分点。').unverified.map(f => f.figure), ['1.60 个百分点'])
+  assert.deepEqual(claim('91.18%减89.58%=-1.60%。').unverified.map(f => f.figure), ['-1.60%'])
+  assert.deepEqual(claim('89.58%减91.18%，相差 1.60 个百分点。').unverified, [])
+  // A figure of the same size that is about something else is not the result.
+  assert.deepEqual(claim('1332.84亿元减922.78亿元，另有商誉 410.06 亿元。').unverified.map(f => f.figure), ['410.06 亿'])
+  assert.deepEqual(claim('1332.84亿元减922.78亿元。商誉增加 410.06 亿元。').unverified.map(f => f.figure), ['410.06 亿'])
 })
 
 test('amounts match across 万 and 亿, percentages and multiples only as written', () => {

@@ -3,8 +3,8 @@
  * model-free: a figure is "verified" when the cited evidence states the same
  * number, allowing for rounding and for 万 / 亿 scaling. A figure the seat
  * derived itself is not in the evidence, so it is reported too, unless the text
- * writes out the sum or difference it came from ("91.18%减89.58%"), both terms
- * are in the evidence and the result is right: that one is counted as worked. A figure stated to a decimal place that the cited evidence
+ * writes out the sum or difference it came from right beside it ("91.18%减89.58%"),
+ * both terms are in the evidence and the result is right: that one is counted as worked. A figure stated to a decimal place that the cited evidence
  * lacks but another item of the run states is reported with that item: the
  * seat left a reference out, which is not the same as a figure nobody can
  * trace. The result is a flag for the reader and for later seats; it never
@@ -18,7 +18,8 @@ export type Claim = Readonly<{ text: string; evidenceIds: readonly string[]; hor
 export type AuditFinding = Readonly<{ part: 'text' | 'claim' | 'basis' | 'risk'; index?: number; figure: string; elsewhere?: readonly string[] }>
 /** `worked`: how many figures are the result of a sum or difference written out in the same text. */
 export type ProductAudit = Readonly<{ figures: number; worked?: number; unverified: readonly AuditFinding[] }>
-type Figure = Readonly<{ written: string; value: number; place: number; scalable: boolean }>
+/** `at` and `end` are where the figure stands in the text it was read from. */
+type Figure = Readonly<{ written: string; value: number; place: number; scalable: boolean; at: number; end: number }>
 
 const dates = /\d{4}\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d{1,2}|\d{4}\s*年(?:\s*\d{1,2}\s*月)?(?:\s*\d{1,2}\s*日)?|\d{1,2}\s*月\s*\d{1,2}\s*日|\d{6}\s*\.\s*(?:SH|SZ|BJ)|(?<!\d)\d{8}(?!\d)/gi
 // The digits in an index's name (沪深300, 中证A500, 科创50) are part of the name, not a figure it states.
@@ -26,12 +27,14 @@ const indexNames = /(?:沪深|中证|上证|深证|科创|创业板|北证|国�
 const number = /(?<![\d.])[+\-−–]?\s*(\d[\d,]*(?:\.\d+)?)\s*(%|％|‰|个百分点|百分点|万亿|亿|万|元|倍)?/g
 const scales = [1, 1e4, 1e-4, 1e8, 1e-8]
 
+/** What is taken out leaves its room behind, so that a figure's place in the text stays its own. */
+const blank = (taken: string) => ' '.repeat(taken.length)
 /** The numbers in a text worth checking: those with a decimal point, a percent sign or a money or multiple unit. */
 export function figuresIn(text: string, evidenceIds: readonly string[] = []): Figure[] {
   let plain = String(text)
   // An evidence id quoted inline ("fin-2025-09-30") is a reference, not a figure.
-  for (const id of [...evidenceIds].sort((a, b) => b.length - a.length)) if (id) plain = plain.split(id).join(' ')
-  plain = plain.replace(dates, ' ').replace(indexNames, ' ')
+  for (const id of [...evidenceIds].sort((a, b) => b.length - a.length)) if (id) plain = plain.split(id).join(blank(id))
+  plain = plain.replace(dates, blank).replace(indexNames, blank)
   const found: Figure[] = []
   for (const match of plain.matchAll(number)) {
     const digits = match[1]!.replaceAll(',', '')
@@ -42,7 +45,9 @@ export function figuresIn(text: string, evidenceIds: readonly string[] = []): Fi
     if (!Number.isFinite(value)) continue
     // "约 1500 亿" is written to the hundred: the precision of a round number is its trailing zeros.
     const zeros = decimals || value === 0 ? 0 : /0*$/.exec(digits)![0].length
+    const at = match.index + match[0].length - match[0].trimStart().length
     found.push({
+      at, end: at + match[0].trim().length,
       written: match[0].trim().replace(/\s+/g, ' '), value,
       place: decimals ? 10 ** -decimals : 10 ** zeros,
       scalable: !unit || ['万亿', '亿', '万', '元'].includes(unit),
@@ -81,12 +86,33 @@ function measured(written: string) {
 }
 /** What the sums and differences written out in a text come to, where the evidence states both terms. */
 function workedIn(text: string, stated: readonly number[]) {
-  return workings.flatMap(form => [...text.matchAll(form)].flatMap(([, left, operator, right]) => {
+  return workings.flatMap(form => [...text.matchAll(form)].flatMap(match => {
+    const [whole, left, operator, right] = match
     const terms = [left!, right!].map(term => ({ ...measured(term.trim()), figure: figuresIn(term)[0] }))
     const [a, b] = terms as [typeof terms[0], typeof terms[0]]
     if (a.percent !== b.percent || !terms.every(term => term.figure && states(stated, term.figure))) return []
-    return [{ value: /[减\-−–]/.test(operator!) ? a.value - b.value : a.value + b.value, percent: a.percent }]
+    return [{ value: /[减\-−–]/.test(operator!) ? a.value - b.value : a.value + b.value, percent: a.percent, at: match.index, end: match.index + whole.length }]
   }))
+}
+const equals = /^元?\s*计?[，,]?\s*(?:[=＝≈]|等于|得到|得|约为|为|即|是)\s*约?\s*$/
+const fall = /[降减少低落缩窄跌亏]|流出/, change = new RegExp('[差增升高多涨扩]|' + fall.source), other = /另|此外|其中|还有|以及|同时/
+const working = /^元?\s*(?:[（(]|[，,]\s*(?:按|即|由|用))[^\d。；;！？\n]{0,12}$/
+/**
+ * Whether a figure is what a working beside it comes to: next after it ("A减B=C", "A减B，提升C") or
+ * right before it ("相差C（按A减B计）"), with nothing else stated in between. "相差" gives a size, whichever
+ * way round the difference was taken, and so does a fall written without its sign; any other wording has to have the sign too.
+ */
+function comesTo(figure: Figure, result: ReturnType<typeof workedIn>[number], text: string) {
+  const after = figure.at >= result.end
+  const between = after ? text.slice(result.end, figure.at) : text.slice(figure.end, result.at)
+  if (after ? !equals.test(between) && !(between.length <= 16 && !/[\d。；;！？\n]/.test(between) && change.test(between) && !other.test(between))
+    : figure.end > result.at || !working.test(between)) return false
+  const own = measured(figure.written)
+  if (own.percent !== result.percent) return false
+  const said = after ? between : /[^，,。；;：:！？\n（(]{0,12}$/.exec(text.slice(0, figure.at))![0]
+  const size = /差/.test(said) || !/^[+\-−–]/.test(figure.written) && fall.test(said)
+  const [stood, came] = size ? [Math.abs(own.value), Math.abs(result.value)] : [own.value, result.value]
+  return Math.abs(came - stood) <= figure.place * own.scale / 2 + 1e-9 * own.scale
 }
 
 function missing(text: string, sources: readonly string[], evidenceIds: readonly string[]) {
@@ -94,12 +120,7 @@ function missing(text: string, sources: readonly string[], evidenceIds: readonly
   const stated = sources.flatMap(numbersIn)
   const absent = figures.filter(figure => !states(stated, figure))
   const results = absent.length ? workedIn(text, stated) : []
-  // "相差 1.60 个百分点" states the size of a difference, whichever way round it was taken.
-  const missed = absent.filter(figure => {
-    const own = measured(figure.written)
-    return !results.some(result => result.percent === own.percent &&
-      Math.abs(Math.abs(result.value) - Math.abs(own.value)) <= figure.place * own.scale / 2 + 1e-9 * own.scale)
-  })
+  const missed = absent.filter(figure => !results.some(result => comesTo(figure, result, text)))
   return { figures: figures.length, worked: absent.length - missed.length, missed }
 }
 
@@ -112,15 +133,15 @@ export function checkFigures(text: string, sources: readonly string[], evidenceI
 type Evidence = readonly Readonly<{ id: string; summary: string }>[]
 
 /**
- * Where each figure of a text is stated: the evidence items with the same number, up to three.
+ * Where each figure of a text is stated: its place in the text, and the evidence items with the same number, up to three.
  * Only figures written to a decimal place; a whole number turns up in too many items by chance.
  * Equal numbers are all this knows: it does not say what the writer read.
  */
-export function whereStated(text: string, evidence: Evidence): readonly Readonly<{ figure: string; evidenceIds: readonly string[] }>[] {
+export function whereStated(text: string, evidence: Evidence): readonly Readonly<{ at: number; end: number; evidenceIds: readonly string[] }>[] {
   // A date's digits would pass for a scaled figure (2026 as 0.20 万).
   const stated = evidence.map(item => ({ id: item.id, numbers: numbersIn(item.summary.replace(dates, ' ')) }))
   return figuresIn(text, evidence.map(item => item.id)).filter(figure => figure.place < 1).map(figure => ({
-    figure: figure.written, evidenceIds: stated.filter(item => states(item.numbers, figure)).slice(0, 3).map(item => item.id),
+    at: figure.at, end: figure.end, evidenceIds: stated.filter(item => states(item.numbers, figure)).slice(0, 3).map(item => item.id),
   }))
 }
 const texts = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []

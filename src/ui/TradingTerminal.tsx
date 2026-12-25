@@ -119,7 +119,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     window.requestAnimationFrame(()=>{const opener=railOpener.current;(opener?.isConnected?opener:composer.current)?.focus({preventScroll:true})})
   }
   const open:OpenDetail=(detail,trigger)=>{
-    if(rail?.kind==='run'&&detail.kind==='run'&&rail.runId===detail.runId&&rail.stage===detail.stage&&rail.evidenceId===detail.evidenceId){
+    if(rail?.kind==='run'&&detail.kind==='run'&&rail.runId===detail.runId&&rail.stage===detail.stage&&rail.role===detail.role&&rail.evidenceId===detail.evidenceId){
       closeRail();return
     }
     railOpener.current=trigger

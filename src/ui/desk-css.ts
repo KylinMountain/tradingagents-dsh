@@ -22,6 +22,7 @@ export const deskCss = `
   .desk-ask input:not([type=radio],[type=checkbox]){flex:1;border:0;background:none;box-shadow:none;outline:0;padding:0;min-height:46px;font-size:16px}
   .desk-ask input::placeholder{color:var(--muted)}
   .desk-ask button{border-color:transparent;color:var(--accent);font-weight:700;min-height:44px}
+  .desk-stale{margin-bottom:8px;color:var(--warning);font-size:13px}.desk-stale button{padding:4px 10px;color:var(--ink)}
   .desk-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:8px}
   .panel{--c:var(--accent);grid-column:span 4;min-width:0;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:5px;overflow:hidden;scroll-margin:60px;transition:border-color .3s,box-shadow .3s}
   .panel[data-family=flow]{--c:var(--flow)}.panel[data-family=fin]{--c:var(--fin)}.panel[data-family=val]{--c:var(--val)}.panel[data-family=news]{--c:var(--news)}.panel[data-family=brd]{--c:var(--brd)}

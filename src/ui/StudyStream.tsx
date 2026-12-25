@@ -1,7 +1,7 @@
 import React,{useEffect,useState} from 'react'
 import {DeskChart} from './DeskChart'
 import {DeskTeam} from './DeskTeam'
-import {presentFamilies,teamThreads} from './desk-model'
+import {flowItem,presentFamilies,teamThreads} from './desk-model'
 import {BoardView,FigureText,FlowView,growthKey,IndexView,NewsView,ResultsView,Source,ValuationView} from './EvidenceViews'
 import type {OpenDetail} from './Research'
 import {horizonNames,type TeamFlow} from './research-activity'
@@ -45,7 +45,7 @@ export function EvidenceCard({kind,run,open,readings,waiting=false,asked=false}:
   const drafts=readings?.filter(reading=>reading.phase)??[], said=readings?.filter(reading=>!reading.phase)??[]
   const shown=all?said:said.slice(0,shownAtFirst)
   return <section className="stream-card" data-kind={kind} data-family={family} aria-label={name}>
-    <header><b>{code}</b><h3>{name}</h3>{asked&&<em>分析师取用</em>}<span>{kind==='fin'&&growthKey}<Source run={run} open={open} id={kind==='fin'||kind==='board'||kind==='news'?undefined:cardItems(run,kind)[0]?.id}/></span></header>
+    <header><b>{code}</b><h3>{name}</h3>{asked&&<em>分析师取用</em>}<span>{kind==='fin'&&growthKey}<Source run={run} open={open} id={kind==='fin'||kind==='board'||kind==='news'?undefined:kind==='flow'?flowItem(run)?.id:cardItems(run,kind)[0]?.id}/></span></header>
     <div className="stream-body" data-split={!!readings?.length||waiting||undefined}>
       <div className="stream-view"><View run={run} open={open}/></div>
       {(!!readings?.length||waiting)&&<div className="stream-notes">
@@ -74,16 +74,17 @@ function Speech({seat,run,open}:{seat:Turnout;run:TerminalRun;open:OpenDetail}){
  * The study down the page. New cards and seats are added at the end, so what
  * the reader is looking at does not move; only an analyst's reading is added
  * to the card it is about. Where the analyst reads on demand, a card comes when
- * it reads that kind, and what it has not read is named and not drawn.
+ * it reads that kind, and what it has not read is named and not drawn. Only a study that is over, or
+ * whose analyst has handed in, left it unread; one that has not begun, or cannot be read just now, may still come to it.
  */
-export function StudyStream({run,flow,seats,open,running,reported}:{
-  run:TerminalRun;flow:TeamFlow;seats:readonly SeatLive[];open:OpenDetail;running:boolean;reported:boolean
+export function StudyStream({run,flow,seats,open,running,settled,reported}:{
+  run:TerminalRun;flow:TeamFlow;seats:readonly SeatLive[];open:OpenDetail;running:boolean;settled:boolean;reported:boolean
 }){
   const seen=seenRun(run), asked=askedFor(run), kinds=cardsOf(seen), cards=useLaidDown(kinds,running)
   const unread=[...kinds.filter(kind=>!cards.includes(kind)),...unreadCards(run)]
   const readings=readingsOf(seen,flow,seats,cards), acts=actsOf(run,flow,seats)
   const nodes=flow.columns.flatMap(column=>column.nodes), analysts=nodes.some(node=>node.stage==='analyst')
-  const reading=running&&(!run.runId||nodes.some(node=>node.stage==='analyst'&&node.state!=='done'))
+  const reading=!settled&&(!run.runId||nodes.some(node=>node.stage==='analyst'&&node.state!=='done'))
   return <div className="stream" aria-label="研究过程">
     {cards.map(kind=><EvidenceCard key={kind} kind={kind} run={seen} open={open} readings={readings.get(kind)} waiting={reading} asked={asked.has(kind)}/>)}
     {unread.length>0&&(reading?<p className="shelf"><span>{run.runId?'已取到，分析师还没取用':'已取到，等分析师取用'}</span>{unread.map(kind=><b key={kind} data-family={cardNames[kind].family}>{cardNames[kind].name}</b>)}</p>:

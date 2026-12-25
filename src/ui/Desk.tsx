@@ -3,7 +3,7 @@ import {isResearchSendKey,researchRunIsLive,researchRunIsSettled} from './client
 import {localTurn,turnLabel,type Turn} from './conversation'
 import {DeskChart} from './DeskChart'
 import {DeskTeam} from './DeskTeam'
-import {answerPieces,citedFamilies,dayMoves,deskStudy,families,gatheredFamilies,itemsOf,presentFamilies,studyAnswer,teamThreads,workingFamilies,type Family} from './desk-model'
+import {answerPieces,citedFamilies,dayMoves,deskStudy,families,flowItem,gatheredFamilies,itemsOf,presentFamilies,studyAnswer,teamThreads,workingFamilies,type Family} from './desk-model'
 import {Breadth,Figures,FlowView,growthKey,NewsView,ResultsView,Source,tone,ValuationView} from './EvidenceViews'
 import {liveReplyFor,type ReplyPreview} from './reply-stream'
 import {evidenceLabel} from './report-view'
@@ -12,7 +12,7 @@ import {activityLines,missingKinds,relayOf,teamFlow} from './research-activity'
 import {roleLabels} from './role-icons'
 import {SeatTicker} from './SeatTicker'
 import type {SeatLive} from './seat-stream'
-import {indexRows} from './study-stream'
+import {indexRows,seenRun} from './study-stream'
 import type {TerminalHost,TerminalRun} from './terminal-model'
 import {useResearch} from './useResearch'
 
@@ -35,7 +35,7 @@ function Evidence({run,lit,open}:{run:TerminalRun;lit:ReadonlySet<Family>;open:O
     <p className="muted">{researchRunIsSettled(run.status)||run.evidence?.length?none:gatheredFamilies(run).includes(family)?'已取到，正在汇总':'还没取到'}</p>
   const market=itemsOf(run,'brd'), indices=indexRows(market.find(item=>item.id.startsWith('mkt-idx-'))), news=itemsOf(run,'news'), missing=missingKinds(run)
   return <>
-    <Panel code="MF" title="资金流向" family="flow" lit={lit.has('flow')} note={<Source {...view} id={itemsOf(run,'flow')[0]?.id}/>}>{body('flow',<FlowView {...view}/>)}</Panel>
+    <Panel code="MF" title="资金流向" family="flow" lit={lit.has('flow')} note={<Source {...view} id={flowItem(run)?.id}/>}>{body('flow',<FlowView {...view}/>)}</Panel>
     <Panel code="VAL" title="估值" family="val" lit={lit.has('val')} note={<Source {...view} id={itemsOf(run,'val')[0]?.id}/>}>{body('val',<ValuationView {...view}/>)}</Panel>
     <Panel code="FA" title="财报同比" family="fin" lit={lit.has('fin')} note={itemsOf(run,'fin').length>0&&growthKey}>{body('fin',<ResultsView {...view}/>)}</Panel>
     <Panel code="MKT" title="大盘与板块" family="brd" lit={lit.has('brd')} note={<Source {...view} id={market.find(item=>item.id.startsWith('mkt-'))?.id}/>}>{body('brd',<>
@@ -62,16 +62,18 @@ export function Desk({host,rows,preview,seats,ready,question,setQuestion,send,op
 }){
   const root=useRef<HTMLElement>(null), input=useRef<HTMLInputElement>(null), composing=useRef(false)
   const turn=rows.at(-1), study=deskStudy(rows), own=!!study&&turn?.requestId===study.requestId
-  const {run,error}=useResearch(host,study?.runId,study?.status)
+  const {run,error,reload}=useResearch(host,study?.runId,study?.status)
   const flow=useMemo(()=>run&&teamFlow(run,label),[run])
-  const threads=useMemo(()=>run&&flow?teamThreads(run,flow):[],[run,flow])
+  // The team works from what the analyst was handed and has read; the panels show all the study has.
+  const seen=useMemo(()=>run&&seenRun(run),[run])
+  const threads=useMemo(()=>seen&&flow?teamThreads(seen,flow):[],[seen,flow])
   const working=researchRunIsLive(run?.status)
   const published=own?studyAnswer(run):undefined
   const answer=published??turn?.reply??(turn&&liveReplyFor(turn,preview?.requestId===turn.requestId?preview:null))
   const pieces=useMemo(()=>answer?answerPieces(answer,run?.evidence??[]):[],[answer,run])
   // Until its report is out, a study's own message says only that it began.
-  const reading=own&&working&&!!run&&!!flow
-  const named=reading?workingFamilies(run,flow):citedFamilies(pieces)
+  const reading=own&&working&&!!run&&!!seen&&!!flow
+  const named=reading?workingFamilies(seen,flow):citedFamilies(pieces)
   const present=run?presentFamilies(run):[]
   // Panels light up to point somewhere: not for a whole report, nor when everything is being read.
   const lit=new Set(own&&!reading||present.length>1&&named.length===present.length?[]:named)
@@ -108,6 +110,7 @@ export function Desk({host,rows,preview,seats,ready,question,setQuestion,send,op
         }}/>
       <button type="submit" disabled={!question.trim()}>发送</button>
     </form>
+    {error&&<p className="desk-stale" role="status">{error} <button type="button" onClick={reload}>重新读取</button></p>}
     <div className="desk-grid" data-empty={!study||undefined}>
       <Panel code="ANS" title={reading?'正在研究':'回答'} note={turn&&!reading&&answer?(own?'研究小结':'追问'):undefined}>
         {notice}
@@ -124,10 +127,10 @@ export function Desk({host,rows,preview,seats,ready,question,setQuestion,send,op
       </Panel>
       {study&&<Panel code="GP" title="日 K 线" family="market" lit={lit.has('market')} note={itemsOf(run??{},'market')[0]&&<button type="button" className="source"
         onClick={event=>open({kind:'run',runId:run!.runId,evidenceId:itemsOf(run!,'market')[0].id},event.currentTarget)}>原文 ›</button>}>
-        {run?.chart?.bars.length?<DeskChart value={run.chart}/>:<p className="muted">{run&&!working?none:error??'正在取日线…'}</p>}
+        {run?.chart?.bars.length?<DeskChart value={run.chart}/>:<p className="muted">{run&&!working?none:error?'暂时读不到。':'正在取日线…'}</p>}
       </Panel>}
       {run&&flow&&<Panel code="TEAM" title="研究团队" note={present.length>0&&'每束线是一类资料，席位交稿后只画它引用过的'}>
-        <DeskTeam flow={flow} threads={threads} present={present} focus={reading?[]:[...lit]} writing={writing}
+        <DeskTeam flow={flow} threads={threads} present={presentFamilies(seen!)} focus={reading?[]:[...lit]} writing={writing}
           open={(node,trigger)=>open({kind:'run',runId:run.runId,stage:node.stage,role:node.role},trigger)}/>
       </Panel>}
       {run&&<Evidence run={run} lit={lit} open={open}/>}

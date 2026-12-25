@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {answerPieces,citedFamilies,dayMoves,deskStudy,families,familyOf,flowAmounts,gatheredFamilies,movingAverage,presentFamilies,priceTicks,readsOf,results,risers,studyAnswer,teamThreads,valuation,workingFamilies} from '../../src/ui/desk-model.ts'
+import {answerPieces,citedFamilies,dayMoves,deskStudy,families,familyOf,flowAmounts,flowDays,flowItem,gatheredFamilies,movingAverage,presentFamilies,priceTicks,readsOf,results,risers,studyAnswer,teamThreads,valuation,workingFamilies} from '../../src/ui/desk-model.ts'
 import {teamFlow} from '../../src/ui/research-activity.ts'
 import type {TerminalRun} from '../../src/ui/terminal-model.ts'
 // The items are built by the Host's own writers, so a change of wording there fails here.
-import {evidenceFor,marketContextItem,marketSummary,moneyflowItem,valuationItem} from '../../src/host/auto-evidence.mjs'
+import {evidenceFor,marketContextItem,marketSummary,moneyflowDayItems,moneyflowItem,valuationItem} from '../../src/host/auto-evidence.mjs'
 
 const source='TradingAgents Cloud', at='2026-12-21T08:00:00.000Z'
 const bars=Array.from({length:70},(_,i)=>({date:new Date(Date.UTC(2026,8,1+i)).toISOString().slice(0,10),open:100+i,high:102+i,low:99+i,close:101+i,volume:1e6}))
@@ -45,6 +45,7 @@ test('an answer is cut at the figures the evidence states, and says which kinds 
   // Digits inside a longer number are left alone.
   assert.deepEqual(answerPieces('比 122.84 低，为 22.84',evidence).filter(p=>p.evidenceIds).length,1)
   assert.equal(answerPieces('比 122.84 低，为 22.84',evidence).at(-1)!.text,'22.84')
+  assert.deepEqual(answerPieces('收 22.845，前值 22.84。',evidence).map(p=>[p.text,!!p.evidenceIds]),[['收 22.845，前值 ',false],['22.84',true],['。',false]])
 })
 
 test('the desk shows the newest study that can be read',()=>{
@@ -92,6 +93,18 @@ test('panels read their figures from the Host\'s wording',()=>{
   assert.equal(risers({evidence}),84.2)
   assert.deepEqual(dayMoves({evidence}).map(move=>move.name),['近 5 日','近 20 日','近 60 日'])
   assert.equal(dayMoves({evidence})[0].pct,'+'+((170/165-1)*100).toFixed(2)+'%')
+})
+
+test('the money flow is read from the item that adds it up, a day of the table never passing for the sum',()=>{
+  const rows=Array.from({length:3},(_,i)=>({date:'2026-12-'+(21-i),extraLarge:-5000,large:20000+i,medium:-9000,small:-6000}))
+  const [sum,table]=[moneyflowItem(rows,source)!,moneyflowDayItems(rows,source)[0]]
+  // In the order the analyst read them, the table may come first or alone.
+  assert.equal(flowItem({evidence:[table,sum]})!.id,sum.id)
+  assert.equal(flowItem({evidence:[table]})!.id,table.id)
+  assert.equal(flowItem({evidence:[]}),undefined)
+  assert.deepEqual(flowAmounts(table),[])
+  assert.deepEqual(flowDays(table).map(day=>[day.name,day.text]),[['12-21','+1.50 亿元'],['12-20','+1.50 亿元'],['12-19','+1.50 亿元']])
+  assert.deepEqual([flowDays(sum),flowDays(undefined)],[[],[]])
 })
 
 test('averages begin once there are enough bars, and price marks are round',()=>{
