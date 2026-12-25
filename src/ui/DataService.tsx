@@ -1,0 +1,130 @@
+import React,{useEffect,useRef,useState} from 'react'
+import {canBuy,cloudText,period,planName,quotaLeft,yuan,type CloudOffer,type CloudState,type DataAction,type DataView} from './data-api'
+
+type Act={available:boolean;run(action:DataAction,describe:(view:DataView)=>string):void}
+
+const day=(value:string)=>new Date(value).toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric'})
+const daysTo=(value:string)=>Math.max(0,Math.ceil((Date.parse(value)-Date.now())/86_400_000))
+// What one stock of the day's allowance brings, in the colours those kinds have on every other page.
+const contents:readonly [string,string][]=[['market','日线行情'],['flow','资金流向'],['val','估值'],['fin','财报'],['brd','所属板块'],['news','公告新闻']]
+
+/** A mark a stock: what a day's allowance is, drawn to scale. */
+function Marks({count,left=count,columns}:{count:number;left?:number;columns:number}){
+  const rows=Math.ceil(count/columns), step=10
+  return <svg className="marks" viewBox={`0 0 ${columns*step-2} ${rows*step-2}`} aria-hidden="true">
+    {Array.from({length:count},(_,i)=><rect key={i} x={i%columns*step} y={Math.floor(i/columns)*step} width="8" height="8" rx="2" data-used={i>=left||undefined}/>)}
+  </svg>
+}
+
+function Today({cloud}:{cloud:CloudState}){
+  const quota=quotaLeft(cloud), trouble=cloudText(cloud), spent=quota?.left===0
+  const name=cloud.ownKey?'套餐额度':cloud.keyed?'部署时设置的额度':cloud.account?.promo?'限时免费':'免费额度'
+  return <div className="service-today">
+    <h3>{!quota?'今天的额度':spent?'今天的额度用完了':'今天还能研究'}</h3>
+    {quota&&<>
+      <p className="quota-count"><strong>{quota.left}</strong> / {quota.limit} 只股票</p>
+      <div className="quota" role="meter" aria-label="今天剩余额度" aria-valuemin={0} aria-valuemax={quota.limit} aria-valuenow={quota.left}
+        data-low={quota.left/quota.limit<=.2||undefined}>
+        {quota.limit<=10?<Marks count={quota.limit} left={quota.left} columns={quota.limit}/>:<span className="quota-bar"><i style={{width:100*quota.left/quota.limit+'%'}}/></span>}
+      </div>
+    </>}
+    {trouble&&!spent?<p className="service-trouble" data-cloud-state={cloud.code}>{trouble}</p>
+      :<p className="data-meta" data-cloud-state={cloud.code??cloud.state}>{name}，每天 0 点恢复</p>}
+    <h3 className="service-contents">每只股票包含</h3>
+    <ul>{contents.map(([family,text])=><li key={family} data-family={family}>{text}</li>)}</ul>
+  </div>
+}
+
+function Buy({cloud,onLeave}:{cloud:CloudState;onLeave():void}){
+  const open=canBuy(cloud), offer=cloud.offer
+  const link=(text:string)=><a className="buy" data-buy href={cloud.upgradeUrl} target="_blank" rel="noopener noreferrer" onClick={onLeave}>{text}</a>
+  if(!offer)return open?<div className="service-plan" data-plan><h3>每天研究更多股票</h3>{link('查看套餐和价格')}</div>:null
+  const {free,plan}=offer, early=cloud.account?.earlyUser?cloud.account.discountPercent:undefined
+  return <div className="service-plan" data-plan>
+    <h3>{plan.name}，每天 {plan.daily} 只股票</h3>
+    {plan.daily<=400&&<dl className="scale">
+      <dt>免费 {free.daily}</dt><dd style={{'--share':Math.min(free.daily,40)/40} as React.CSSProperties}><Marks count={free.daily} columns={Math.min(free.daily,40)}/></dd>
+      <dt>{plan.name} {plan.daily}</dt><dd><Marks count={plan.daily} columns={40}/></dd>
+    </dl>}
+    <ul className="gains">
+      {plan.daily>=30&&free.daily<30&&<li>自选股每天全部检查一遍</li>}
+      {plan.computers>free.computers&&<li>{plan.computers} 台电脑共用，换机登录即恢复</li>}
+    </ul>
+    <p className="price">¥<strong>{yuan(plan.cents)}</strong>{plan.cents<plan.listCents?<>首{period(plan.days)}，之后 ¥{yuan(plan.listCents)} / {period(plan.days)}</>:<>/ {period(plan.days)}</>}</p>
+    {early&&<p className="data-meta" data-early-user>早期用户首次购买再享优惠 {early}%</p>}
+    {open?link('开通'+plan.name):<p className="buy" data-closed>即将开放</p>}
+    <p className="data-meta">资料种类与免费版相同，模型费用另算</p>
+  </div>
+}
+
+function Account({cloud,available,run}:{cloud:CloudState}&Act){
+  const ends=cloud.account?.expiresAt, left=ends?daysTo(ends):undefined, offer=cloud.offer
+  return <div className="service-plan" data-signed-in>
+    <h3>{planName(cloud.account?.plan,cloud.account?.planName)||'你的套餐'}</h3>
+    <dl className="account">
+      {cloud.email&&<><dt>账户</dt><dd>{cloud.email}</dd></>}
+      {ends&&<><dt>有效期至</dt><dd data-soon={left!<=7||undefined}>{day(ends)}{left!<=7&&(left?`，还有 ${left} 天`:'，今天到期')}</dd></>}
+      {offer&&canBuy(cloud)&&<><dt>续费</dt><dd>¥{yuan(offer.plan.listCents)} / {period(offer.plan.days)}，从到期日顺延</dd></>}
+    </dl>
+    <div className="service-actions">
+      {canBuy(cloud)&&<a className="buy" data-buy href={cloud.upgradeUrl} target="_blank" rel="noopener noreferrer">续费</a>}
+      <button type="button" disabled={!available} onClick={()=>run({action:'logout'},()=>'已退出，回到免费额度')}>退出登录</button>
+    </div>
+  </div>
+}
+
+/** Signing in, in a dialog of its own. What the service answers is said here, since the page behind is out of reach. */
+function SignIn({paid,close,available,busy,notice,run}:{paid:boolean;close():void;busy:boolean;notice:string}&Act){
+  const dialog=useRef<HTMLDialogElement>(null), first=useRef<HTMLInputElement>(null), codeInput=useRef<HTMLInputElement>(null)
+  const [email,setEmail]=useState(''),[code,setCode]=useState(''),[sentTo,setSentTo]=useState(''),[key,setKey]=useState(''),[byKey,setByKey]=useState(false)
+  const [resendAt,setResendAt]=useState(0),[now,setNow]=useState(Date.now())
+  useEffect(()=>{const node=dialog.current;node?.showModal();return ()=>node?.close()},[])
+  useEffect(()=>first.current?.focus(),[byKey])
+  useEffect(()=>{if(resendAt<=now)return;const t=setTimeout(()=>setNow(Date.now()),1000);return ()=>clearTimeout(t)},[resendAt,now])
+  useEffect(()=>{if(sentTo)codeInput.current?.focus()},[sentTo])
+  const to=email.trim(), wait=to===sentTo?Math.max(0,Math.ceil((resendAt-now)/1000)):0
+  const done=(view:DataView)=>{
+    if(!view.cloud.ownKey)return '没有登录成功，请再试一次'
+    close();return '已登录'+(view.cloud.email?' '+view.cloud.email:'')
+  }
+  const sendCode=()=>run({action:'login_code',email:to},()=>{setSentTo(to);setCode('');setResendAt(Date.now()+60_000);setNow(Date.now());return '验证码已发送，10 分钟内有效'})
+  return <dialog ref={dialog} className="signin" aria-labelledby="ta-signin" onClose={close} onClick={e=>{if(e.target===e.currentTarget)close()}}>
+    <form data-login onSubmit={e=>{e.preventDefault()
+      if(byKey)run({action:'cloud_key',key:key.trim()},done)
+      else if(to===sentTo)run({action:'login',email:sentTo,code},done)
+      else sendCode()}}>
+      <header><h2 id="ta-signin">{paid?'付款后登录':'登录'}</h2><button type="button" aria-label="关闭" onClick={close}>×</button></header>
+      <p className="data-meta">{byKey?'粘贴付款成功页上的 key':'用付款时的邮箱，套餐自动恢复'}</p>
+      {byKey?<label>key<input type="password" autoComplete="off" spellCheck={false} ref={first} required value={key} onChange={e=>setKey(e.currentTarget.value)}/></label>:<>
+        <label>邮箱<span className="with-button">
+          <input type="email" autoComplete="email" inputMode="email" ref={first} required placeholder="you@example.com" value={email} onChange={e=>setEmail(e.currentTarget.value)}/>
+          <button type="button" disabled={!available||!to||wait>0} onClick={sendCode}>{wait>0?wait+' 秒后重发':sentTo&&to===sentTo?'重新发送':'获取验证码'}</button>
+        </span></label>
+        <label>验证码<input ref={codeInput} autoComplete="one-time-code" inputMode="numeric" pattern="\d{6}" maxLength={6} placeholder="6 位数字" value={code}
+          onChange={e=>setCode(e.currentTarget.value.replace(/\D/g,''))}/></label>
+      </>}
+      <p className="signin-notice" role="status">{busy?'正在处理…':notice}</p>
+      <button className="buy" disabled={!available||(byKey?!key.trim():code.length!==6||!sentTo||to!==sentTo)}>登录</button>
+      <button type="button" className="link-button" onClick={()=>setByKey(!byKey)}>{byKey?'用邮箱登录':'用 key 登录'}</button>
+    </form>
+  </dialog>
+}
+
+/** The day's allowance, what more of it costs and brings, and the account that pays for it. */
+export function DataService({cloud,busy,notice,clear,...act}:{cloud:CloudState;busy:boolean;notice:string;clear():void}&Act){
+  const [signIn,setSignIn]=useState<'open'|'paid'>()
+  const show=(why:'open'|'paid')=>{clear();setSignIn(why)}
+  if(!cloud.enabled)return <section className="data-card" data-cloud>
+    <h2>数据服务</h2>
+    <p>云端数据服务还没开通，暂时取不到行情和资料。</p>
+  </section>
+  return <section className="data-card" data-cloud>
+    <header><h2>数据服务</h2>{(!cloud.ownKey||cloud.code==='CLOUD_AUTH_FAILED')&&<button type="button" data-signin onClick={()=>show('open')}>登录</button>}</header>
+    <div className="service">
+      <Today cloud={cloud}/>
+      {/* Whoever goes to the purchase page comes back to sign in. While everything is free there is nothing to buy. */}
+      {cloud.ownKey?<Account cloud={cloud} {...act}/>:!cloud.account?.promo&&<Buy cloud={cloud} onLeave={()=>show('paid')}/>}
+    </div>
+    {signIn&&<SignIn paid={signIn==='paid'} close={()=>setSignIn(undefined)} busy={busy} notice={notice} {...act}/>}
+  </section>
+}

@@ -60,6 +60,17 @@ const signInCodes={BAD_EMAIL:'CLOUD_EMAIL_INVALID',CODE_INVALID:'CLOUD_CODE_INVA
   CODE_TOO_SOON:'CLOUD_CODE_TOO_SOON',CODE_LIMIT:'CLOUD_CODE_LIMIT',MAIL_FAILED:'CLOUD_MAIL_FAILED',RATE_LIMITED:'CLOUD_RATE_LIMITED',
   PLAN_REQUIRED:'CLOUD_NO_PLAN',DEVICE_LIMIT:'CLOUD_DEVICE_LIMIT',AUTH_FAILED:'CLOUD_AUTH_FAILED'}
 
+/** What the purchase page sells now, in numbers: the plan it puts forward beside what is free. Nothing when it sells none. */
+export function saleOf(data) {
+  const n=v=>Number.isSafeInteger(v)&&v>0?v:undefined
+  const plans=Array.isArray(data?.plans)?data.plans:[], plan=plans.find(p=>p?.highlight===true)??plans[0]
+  const name=plain(plan?.name).slice(0,20), cents=n(plan?.price_cents), listCents=n(plan?.list_price_cents)
+  const daily=n(plan?.daily_units), free=n(data?.free?.daily_units)
+  if(!name||!cents||!listCents||!daily||!free)return undefined
+  return {free:{daily:free,computers:n(data.free.max_devices)??1},
+    plan:{name,cents,listCents,days:n(plan.period_days)??30,daily,computers:n(plan.max_devices)??1}}
+}
+
 /**
  * One client per host. The device id is made on first use and kept in the
  * private data directory; the anonymous free quota is counted against it.
@@ -69,7 +80,7 @@ const signInCodes={BAD_EMAIL:'CLOUD_EMAIL_INVALID',CODE_INVALID:'CLOUD_CODE_INVA
  */
 export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date.now,timeoutMs=20_000,cooldownMs=10*60_000}={}) {
   const usable=typeof directory==='string'&&isAbsolute(directory)
-  let device,saved,savedLoaded=false,account,status=url?{state:'unused'}:{state:'error',code:'CLOUD_NOT_CONFIGURED'}
+  let device,saved,savedLoaded=false,account,offer,status=url?{state:'unused'}:{state:'error',code:'CLOUD_NOT_CONFIGURED'}
   async function readJson(name) {
     if(!usable)return undefined
     try{return JSON.parse(await readFile(join(directory,name),'utf8'))}catch{return undefined}
@@ -194,6 +205,15 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
       const result=await call('GET','/v1/account',{signal,rest:false})
       account={...plan(result.body?.data),at:new Date(clock()).toISOString()}
       return account
+    },
+    offer:()=>offer,
+    /** The plan on sale and its price, as the purchase page has them. It says nothing about the data service, so its failure does not either. */
+    async refreshOffer(signal) {
+      if(!url)return undefined
+      const response=await fetch(url+'/web/state?'+new URLSearchParams({device:await deviceId()}),{headers:{Accept:'application/json'},signal})
+      const body=await response.json()
+      if(response.ok&&body?.code===0)offer=saleOf(body.data)
+      return offer
     },
     /** Ask the service to email a six-digit sign-in code. Nothing is kept here. */
     async sendCode(email,signal) {

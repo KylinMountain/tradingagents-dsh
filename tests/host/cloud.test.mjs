@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { barCache } from '../../src/host/bar-cache.mjs'
 import { autoEvidence, boardItems } from '../../src/host/auto-evidence.mjs'
-import { boardMemberRows, boardRows, cloudBarProvider, cloudClient, cloudEvidence, cloudSource, cloudUrl, dailyBar, defaultCloudUrl,
+import { boardMemberRows, boardRows, cloudBarProvider, cloudClient, saleOf, cloudEvidence, cloudSource, cloudUrl, dailyBar, defaultCloudUrl,
   tableRows, briefRows } from '../../src/host/cloud.mjs'
 
 const table=(fields,items)=>({code:0,msg:'',data:{fields,items}})
@@ -527,4 +527,23 @@ test('shared briefs keep line breaks, drop malformed rows and read newest first'
   assert.deepEqual(rows.map(r=>r.slot),['2026-12-21 11:40','2026-12-21 08:30'])
   assert.equal(rows[1].content,'一、要闻\n· 第一条粗')
   assert.deepEqual(briefRows(undefined),[])
+})
+
+test('the plan on sale is read from the purchase page and says nothing about the data service',async t=>{
+  const plan={id:'pro',name:'专业版',price_cents:990,list_price_cents:3990,price_kind:'first_period',period_days:30,daily_units:200,max_devices:3,highlight:true}
+  const free={id:'free',daily_units:5,max_devices:1}
+  let reply=[200,{code:0,data:{free,plans:[{...plan,id:'x',name:'别的',highlight:false},plan]}}]
+  const f=await fakeCloud(t,url=>url.pathname==='/web/state'?reply:[429,{code:'QUOTA_EXHAUSTED'}])
+  const client=cloudClient({url:f.url,directory:f.dir})
+  await assert.rejects(client.get('/v1/daily',{}),{code:'CLOUD_QUOTA_EXHAUSTED'})
+  const offer={free:{daily:5,computers:1},plan:{name:'专业版',cents:990,listCents:3990,days:30,daily:200,computers:3}}
+  assert.deepEqual(await client.refreshOffer(),offer)
+  assert.equal(f.seen.at(-1).auth,undefined,'no credential is sent for it')
+  assert.equal(client.status().code,'CLOUD_QUOTA_EXHAUSTED','what the data service last said stands')
+  reply=[500,{}]
+  assert.deepEqual(await client.refreshOffer(),offer,'the last one read is kept')
+  reply=[200,{code:0,data:{free,plans:[]}}]
+  assert.equal(await client.refreshOffer(),undefined,'nothing on sale')
+  assert.deepEqual([null,{plans:[plan]},{free,plans:[{...plan,price_cents:9.9}]}].map(saleOf),[undefined,undefined,undefined])
+  assert.equal(await cloudClient({url:undefined}).refreshOffer(),undefined)
 })

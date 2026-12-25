@@ -181,7 +181,7 @@ test('nothing gathered means no study; stock names refresh in the background',as
   assert.match(partial.items.at(-1).summary,/估值（这段时间没有）、资金流向（这段时间没有）、财务业绩（这段时间没有）、公司公告（这段时间没有）、新闻（这段时间没有）/)
   assert.equal(await f.cache.collect({symbol:'830799.BJ',asOf:'2026-03-09',chart}),undefined)
   assert.deepEqual(await f.cache.stockRows(),[])
-  await new Promise(r=>setTimeout(r,20))
+  for(let i=0;i<200&&!(await f.cache.stockRows()).length;i++)await new Promise(r=>setTimeout(r,10))
   assert.deepEqual(await f.cache.stockRows(),[{symbol:'600519.SH',name:'贵州茅台'}])
   assert.equal(f.calls.filter(c=>c==='stocks').length,1)
 })
