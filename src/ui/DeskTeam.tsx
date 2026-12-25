@@ -26,6 +26,7 @@ export function DeskTeam({flow,threads,present,focus,writing,open}:{
     const node=root.current, sheet=canvas.current, ink=sheet?.getContext('2d')
     if(!node||!sheet||!ink)return
     const colours=Object.fromEntries(families.map(f=>[f.id,getComputedStyle(node).getPropertyValue('--'+f.id).trim()]))
+    const spark=getComputedStyle(node).getPropertyValue('--spark').trim()
     const rank=(family:Family)=>families.findIndex(f=>f.id===family)
     const still=window.matchMedia('(prefers-reduced-motion:reduce)')
     let lines:Strand[]=[],width=0,height=0,frame=0,seen=true,drawn=0
@@ -66,7 +67,7 @@ export function DeskTeam({flow,threads,present,focus,writing,open}:{
         ink!.globalAlpha=.85*strength;ink!.lineWidth=1.2;ink!.stroke()
       }
       if(!still.matches){
-        ink!.fillStyle='#fff'
+        ink!.fillStyle=spark
         for(const line of lines){
           if(line.thread.state==='idle'||wide.size&&!wide.has(line.thread.family))continue
           const flowing=line.thread.state==='flowing', u=(time*(flowing?.7:.22)+line.seed*.37)%1,v=1-u,mid=(line.x1+line.x2)/2,w=sway(line)
