@@ -1389,6 +1389,18 @@ test('a licence the service grants turns the stance on, and one it refuses leave
   assert.equal(plainStudy.mode,'standard')
   assert.ok(g.prompts.length&&g.prompts.every(prompt=>/This study concludes no direction/.test(prompt)))
   assert.ok(!g.started.some(a=>a.role==='risk_judge'))
+
+  // A licence that ends while a study is being shaped: what it allowed is read once, so the study is of one kind
+  // throughout and starts, whichever read was the last to find it granted.
+  for(const reads of [1,2,3,4]){
+    let left=reads
+    const lapsing={present:true,check:async()=>true,granted:()=>left-->0,status:()=>({state:'granted'})}
+    const h=await hostDriven(t,undefined,{stance:false,mode:'full',license:lapsing})
+    const started=await h.service.start(request)
+    assert.equal(started.ok,true,'granted for '+reads+' reads')
+    const ended=await settle(h.service,started.receipt.runId,v=>['completed','failed'].includes(v.status))
+    assert.deepEqual([ended.status,ended.report.proposal.stance],['completed','neutral'])
+  }
 })
 
 test('without the stance setting a study concludes no direction and the full flow is not offered',async t=>{
@@ -1514,11 +1526,12 @@ test('the data route serves the boards of the day and a board\'s members from th
 
 test('the market of the last session is read without naming a stock, and served to the owner',async t=>{
   const {ctx,config}=await fixture(t)
-  let route, now=Date.parse('2026-12-21T12:00:00Z'), market, fails, series=false
-  const calls=[]
+  let route, now=Date.parse('2026-12-21T12:00:00Z'), market, fails, series=false, seriesDown=false
+  const calls=[], signals=[]
   const cloud={configured:()=>true,status:()=>undefined,async get(path,params,signal,options){
-    calls.push([path,params,options])
+    calls.push([path,params,options]);signals.push(signal)
     if(fails)throw Object.assign(Error('x'),{code:fails})
+    if(seriesDown&&path.endsWith('_series'))throw Object.assign(Error('x'),{code:'CLOUD_UNAVAILABLE'})
     if(path==='/v1/indices')return [{ts_code:'000001.SH',name:'上证指数',trade_date:'20261218',close:3533.79,pct_chg:-1.23,ret_5d:-2},
       {ts_code:'399006.SZ',name:'创业板指',trade_date:'20261217',close:2212.13,pct_chg:null}]
     if(path==='/v1/market')return market()
@@ -1560,6 +1573,17 @@ test('the market of the last session is read without naming a stock, and served 
     {date:'2026-12-17',advances:2600,declines:2400,flat:98,medianPct:0.12,amount:15000,limitUp:61,limitDown:4,limitBroken:20},
     {date:'2026-12-18',advances:290,declines:4780,flat:30,medianPct:-5.11}])
   assert.deepEqual(drawn.indexSeries,[{name:'上证指数',closes:[{date:'2026-12-17',close:3577.8},{date:'2026-12-18',close:3533.79}]}])
+  // The series are extras with less time to answer than the figures: their signal is their own.
+  assert.ok(signals.at(-1) instanceof AbortSignal&&signals.at(-2)===signals.at(-1)&&signals.at(-3)===undefined)
+  // A series the service has but did not send this time: the figures stand without it, and it is asked for again in half a minute.
+  now+=300_001;seriesDown=true
+  const without=await data.market()
+  assert.deepEqual([without.date,'series' in without,'indexSeries' in without],['2026-12-18',false,false])
+  const before=calls.length
+  now+=29_000;await data.market()
+  assert.equal(calls.length,before)
+  now+=1_001;seriesDown=false
+  assert.equal((await data.market()).series.length,2)
   // When nothing answers, the failure is the caller's to show, and nothing is kept; with no service there is no market.
   now+=300_001;fails='CLOUD_UNAVAILABLE'
   await assert.rejects(data.market(),{code:'CLOUD_UNAVAILABLE'})

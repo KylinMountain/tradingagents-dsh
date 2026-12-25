@@ -187,13 +187,27 @@ type LiveBreadth=Readonly<{trade_time:string;advances:number;declines:number;fla
  * time they were taken.
  */
 export function liveMarket(view:Pick<MarketView,'date'>,quotes:readonly LiveQuote[],broad:LiveBreadth|undefined):LiveMarket|undefined{
-  const fresh=quotes.filter(quote=>quote.trade_time.slice(0,10)>view.date), counted=broad&&broad.trade_time.slice(0,10)>view.date?broad:undefined
+  // The snapshots are read like anything else the service sends: a row without its time or its figures is no row.
+  const stamped=(row:unknown):row is {trade_time:string}=>typeof (row as {trade_time?:unknown}|null)?.trade_time==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test((row as {trade_time:string}).trade_time)
+  const whole=(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0
+  const real=(value:unknown):value is number=>typeof value==='number'&&Number.isFinite(value)
+  const fresh=quotes.filter(quote=>stamped(quote)&&quote.trade_time.slice(0,10)>view.date&&typeof quote.name==='string'&&real(quote.price)&&real(quote.pct_chg))
+  const counted=stamped(broad)&&broad.trade_time.slice(0,10)>view.date&&whole(broad.advances)&&whole(broad.declines)&&whole(broad.flat)?broad:undefined
   const stamp=[...fresh.map(quote=>quote.trade_time),...(counted?[counted.trade_time]:[])].sort().at(-1)
   if(!stamp)return undefined
   return {stamp,quotes:new Map(fresh.map(quote=>[quote.name,{price:quote.price,pct:quote.pct_chg}])),
-    ...(counted?{session:{date:counted.trade_time.slice(0,10),advances:counted.advances,declines:counted.declines,flat:counted.flat,medianPct:counted.median_pct,amount:counted.amount_yi,
-      ...(typeof counted.limit_up==='number'?{limitUp:counted.limit_up}:{}),...(typeof counted.limit_down==='number'?{limitDown:counted.limit_down}:{}),live:counted.trade_time.slice(11,16)}}:{})}
+    ...(counted?{session:{date:counted.trade_time.slice(0,10),advances:counted.advances,declines:counted.declines,flat:counted.flat,
+      ...(real(counted.median_pct)?{medianPct:counted.median_pct}:{}),...(real(counted.amount_yi)&&counted.amount_yi>=0?{amount:counted.amount_yi}:{}),
+      ...(whole(counted.limit_up)?{limitUp:counted.limit_up}:{}),...(whole(counted.limit_down)?{limitDown:counted.limit_down}:{}),live:counted.trade_time.slice(11,16)}}:{})}
 }
+/**
+ * What a snapshot taken at this time of day is called. After the close it is
+ * the day's last snapshot and no longer 盘中, though still not the synced
+ * close: one word for it wherever the page shows it.
+ */
+export const livePhase=(time:string)=>time>='15:00'?'收盘快照':'盘中'
+/** The same with the time, where there is room for it. */
+export const liveLabel=(time:string)=>time>='15:00'?'收盘快照':'盘中 '+time
 
 export function createMarketClient(request:typeof fetch=(url,options)=>fetch(url,options)) {
   return {

@@ -81,14 +81,15 @@ test('what is not a licence is never sent, and no licence asks nothing',async()=
 test('the client presents a licence with its device and reads the service\'s answer',async()=>{
   const calls=[]
   let reply
-  const fetch=async(url,options)=>{calls.push([url,options.method,options.headers,options.body]);if(reply instanceof Error)throw reply;return reply}
+  const fetch=async(url,options)=>{calls.push([url,options.method,options.headers,options.body,options.redirect]);if(reply instanceof Error)throw reply;return reply}
   const json=(status,body)=>({ok:status>=200&&status<300,status,headers:new Headers(),json:async()=>body})
   const client=cloudClient({url:'https://cloud.example',fetch,statsAllowed:false})
   reply=json(200,{code:0,data:{stance:true,expires_at:'2027-01-25T10:00:00+08:00'}})
   assert.deepEqual(await client.license(secret),{granted:true,expiresAt:'2027-01-25T10:00:00+08:00'})
-  const [url,method,headers,body]=calls[0]
-  assert.deepEqual([url,method,JSON.parse(body),'Authorization' in headers,/^[0-9a-f-]{36}$/.test(headers['X-TA-Device'])],
-    ['https://cloud.example/v1/license','POST',{license:secret},false,true])
+  // The licence is sent to the service alone: a redirect is not followed.
+  const [url,method,headers,body,redirect]=calls[0]
+  assert.deepEqual([url,method,JSON.parse(body),'Authorization' in headers,/^[0-9a-f-]{36}$/.test(headers['X-TA-Device']),redirect],
+    ['https://cloud.example/v1/license','POST',{license:secret},false,true,'error'])
   reply=json(200,{code:0,data:{stance:true,expires_at:null}})
   assert.deepEqual(await client.license(secret),{granted:true})
   for(const code of ['LICENSE_INVALID','LICENSE_EXPIRED','LICENSE_IN_USE']){
@@ -98,10 +99,34 @@ test('the client presents a licence with its device and reads the service\'s ans
   // A service from before licences has no such path; anything else is the service not answering.
   reply=json(404,{code:'NOT_FOUND'})
   assert.deepEqual(await client.license(secret),{granted:false,code:'LICENSE_NOT_OFFERED'})
-  for(const failing of [json(503,{code:'UNAVAILABLE'}),json(200,{code:0,data:{}}),Error('network')]){
+  // Only an answer that says so grants. One that does not, one whose end cannot be read (an end that is not known is not
+  // "no end"), and a refusal named by a later service are all refusals, at once: none is taken for an outage.
+  for(const data of [{},{stance:false},{stance:'true'},{stance:true,expires_at:1700000000},{stance:true,expires_at:'soon'},null]){
+    reply=json(200,{code:0,data})
+    assert.deepEqual(await client.license(secret),{granted:false,code:'LICENSE_NOT_GRANTED'})
+  }
+  reply=json(403,{code:'LICENSE_SUSPENDED'})
+  assert.deepEqual(await client.license(secret),{granted:false,code:'LICENSE_SUSPENDED'})
+  for(const failing of [json(503,{code:'UNAVAILABLE'}),json(429,{code:'RATE_LIMITED'}),json(403,{code:'LICENSE_<b>'}),json(200,null),Error('network')]){
     reply=failing
     await assert.rejects(client.license(secret),{code:'CLOUD_UNAVAILABLE'})
   }
   // Asking about a licence says nothing of the data service.
+  assert.equal(client.status().state,'unused')
+})
+
+test('a signed-in installation presents its licence with its key, and without it when the key is refused',async()=>{
+  const sent=[]
+  const json=(status,body)=>({ok:status>=200&&status<300,status,headers:new Headers(),json:async()=>body})
+  let refuseKey=false
+  const fetch=async(_url,options)=>{
+    sent.push(options.headers.Authorization)
+    return refuseKey&&options.headers.Authorization?json(401,{code:'AUTH_FAILED'}):json(200,{code:0,data:{stance:true,expires_at:null}})
+  }
+  const client=cloudClient({url:'https://cloud.example',key:'ta_live_'+'k'.repeat(32),fetch,statsAllowed:false})
+  assert.deepEqual(await client.license(secret),{granted:true})
+  refuseKey=true
+  assert.deepEqual(await client.license(secret),{granted:true})
+  assert.deepEqual(sent,['Bearer ta_live_'+'k'.repeat(32),'Bearer ta_live_'+'k'.repeat(32),undefined])
   assert.equal(client.status().state,'unused')
 })

@@ -224,17 +224,27 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
     async license(secret,signal) {
       const unavailable=()=>Object.assign(Error('CLOUD_UNAVAILABLE'),{code:'CLOUD_UNAVAILABLE'})
       if(!url)throw unavailable()
+      // The key goes along when there is one, so a signed-in installation is not counted among the new free devices of its
+      // network; a key the service no longer takes says nothing of the licence, so the licence is then presented without it.
+      // The licence goes to the service and nowhere it points: a redirect is not followed.
+      const present=async auth=>fetch(url+'/v1/license',{method:'POST',redirect:'error',
+        headers:{Accept:'application/json','Content-Type':'application/json',...await deviceHeaders(),...(auth?{Authorization:'Bearer '+auth}:{})},
+        body:JSON.stringify({license:secret}),signal:AbortSignal.any([signal??new AbortController().signal,AbortSignal.timeout(timeoutMs)])})
       let response
       try{
-        response=await fetch(url+'/v1/license',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json',...await deviceHeaders()},
-          body:JSON.stringify({license:secret}),signal:AbortSignal.any([signal??new AbortController().signal,AbortSignal.timeout(timeoutMs)])})
+        const auth=await currentKey()
+        response=await present(auth)
+        if(auth&&response.status===401)response=await present()
       }catch{throw unavailable()}
       const body=await response.json().catch(()=>null)
-      if(response.ok&&body?.code===0&&body.data?.stance===true){
-        const end=body.data.expires_at
-        return {granted:true,...(typeof end==='string'&&Number.isFinite(Date.parse(end))?{expiresAt:end}:{})}
+      if(response.ok&&body?.code===0){
+        // Only an answer that says so grants, and only null or nothing is "no end": an end that cannot be read is not one to trust.
+        const end=body.data?.expires_at, dated=typeof end==='string'&&Number.isFinite(Date.parse(end))
+        if(body.data?.stance!==true||!(end==null||dated))return {granted:false,code:'LICENSE_NOT_GRANTED'}
+        return {granted:true,...(dated?{expiresAt:end}:{})}
       }
-      if(licenseRefusals.includes(body?.code))return {granted:false,code:body.code}
+      // Any refusal the service names is one, a code from after this version included.
+      if(typeof body?.code==='string'&&/^LICENSE_[A-Z_]{1,32}$/.test(body.code))return {granted:false,code:body.code}
       // A service from before licences has no such path: the licence is not granted, and asking again will not change that soon.
       if(response.status===404)return {granted:false,code:'LICENSE_NOT_OFFERED'}
       throw unavailable()
@@ -434,7 +444,6 @@ export function indexSeriesRows(rows,asOf){
 
 const maxSessions=120
 const maxIndices=10
-const licenseRefusals=['LICENSE_INVALID','LICENSE_EXPIRED','LICENSE_IN_USE']
 /**
  * The main indices (上证指数, 沪深300, …), each at its newest session on or
  * before the research date, in the service's order. Returns and the distance

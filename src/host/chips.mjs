@@ -17,14 +17,18 @@ const cent=value=>Math.round(value*100)/100
 
 /**
  * @param sessions  [{date,high,low,close,preClose?,turnover?}]: prices as traded, turnover in percent of the float
- * @returns the distribution at the last session, or null when fewer than 60 sessions state their turnover
+ * @returns the distribution at the last session, or null when fewer than 60 sessions state their turnover, or a session
+ *   lacks its prices or (after the first) its restated previous close
  */
 export function chipDistribution(sessions) {
   const seen=new Set()
-  const days=(Array.isArray(sessions)?sessions:[]).filter(d=>validDay(d?.date)&&d.low>0&&d.high>=d.low&&d.close>0&&!seen.has(d.date)&&seen.add(d.date))
+  const days=(Array.isArray(sessions)?sessions:[]).filter(d=>validDay(d?.date)&&!seen.has(d.date)&&seen.add(d.date))
     .sort((a,b)=>a.date.localeCompare(b.date))
   const n=days.length
   if(n<minSessions)return null
+  // A session with no usable prices, or one that does not say what the exchange restated the previous close to, cannot be
+  // told from an ex-rights day: scaling the earlier costs by a guess would move every one of them, so nothing is estimated.
+  if(days.some((d,i)=>!(d.low>0&&d.high>=d.low&&d.close>0)||i>0&&!(d.preClose>0)))return null
   // What a price of each session is in the last session's terms.
   const factor=new Array(n).fill(1)
   for(let i=n-1;i>0;i--){

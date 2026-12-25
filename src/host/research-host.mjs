@@ -645,11 +645,13 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
      */
     async market(signal){
       if(!cloud?.configured?.())return null
-      if(marketCache&&clock()-marketCache.at<300_000)return marketCache.view
+      if(marketCache&&clock()<marketCache.until)return marketCache.view
       const today=shanghaiToday(), params={end_date:today.replaceAll('-','')}
       // The two series are for the market page's charts; a service from before them sends none, and the page stands without.
+      // They are extras, so they do not hold the figures up: each has a shorter time to answer.
+      const soon=AbortSignal.any([signal??new AbortController().signal,AbortSignal.timeout(8_000)])
       const [listed,own,sessions,closes]=await Promise.allSettled(['/v1/indices','/v1/market','/v1/market_series','/v1/index_series']
-        .map(path=>cloud.get(path,params,signal,{optional:true,quiet:true})))
+        .map((path,i)=>cloud.get(path,params,i<2?signal:soon,{optional:true,quiet:true})))
       // Nothing answered: the service is the problem, and the next read asks again.
       if(listed.status==='rejected'&&own.status==='rejected'&&listed.reason?.code!=='CLOUD_NOT_OFFERED')throw listed.reason
       const pick=m=>Object.fromEntries(Object.entries(m).filter(([,value])=>Number.isFinite(value)))
@@ -661,7 +663,9 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
         ...(day?{figures:pick(day.market),...(Number.isFinite(day.sessions)?{sessions:day.sessions}:{}),
           ...(typeof day.market.streakTop==='string'?{streakTop:day.market.streakTop}:{}),facts:marketFacts(day)}:{}),
         ...series('series',sessions,marketSeriesRows),...series('indexSeries',closes,indexSeriesRows)}:null
-      marketCache={at:clock(),view}
+      // A series the service has but did not send this time is asked for again soon, not after the five minutes.
+      const missed=[sessions,closes].some(got=>got.status==='rejected'&&got.reason?.code!=='CLOUD_NOT_OFFERED')
+      marketCache={until:clock()+(missed?30_000:300_000),view}
       return view
     },
     async boardMembers(name,signal){
@@ -1189,14 +1193,16 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       if(!evidence)return sourceUnavailable('EVIDENCE_UNAVAILABLE')
       if(!await authorizeModel(ctx,config))return sourceUnavailable('AUTHORIZED_MODEL_UNAVAILABLE')
       // What the licence allows is asked before the study is shaped: the flow and whether it states a direction rest on it.
+      // It is read once: a licence that ends while the study is being shaped does not leave it half one kind and half the other.
       await licenseOf(config)?.check(AbortSignal.timeout(8_000))
+      const stance=statesStance(config)
       const chosen=await data.researchMode?.()??config.mode
-      const mode=validMode(chosen,config)?chosen:defaultMode
+      const mode=validMode(chosen,config)&&(stance||chosen!=='full')?chosen:defaultMode
       // Every study is organised by horizon, with the one analyst: the horizons the question names, else the owner's choice.
       // One that froze a snapshot of the session looks at that session apart from the short term.
       const horizons=studyHorizons(horizonsAsked(input.question),await data.horizons?.()??ownerHorizonIds,!!evidence.spot)
       const run=domain?await domain.openRun(owner,{runId,symbol:input.symbol,asOf:input.asOf,rounds:await data.debateRounds?.(),
-        ...(mode==='full'?{}:{flow:mode}),horizons,...(statesStance(config)?{}:{noStance:true})},{
+        ...(mode==='full'?{}:{flow:mode}),horizons,...(stance?{}:{noStance:true})},{
         read:async()=>({version:evidence.version,items:researchItems(evidence)}),
       }):undefined
       const row={...input, question:undefined,researchQuestion:input.question, inputFingerprint:hash(input),runId,

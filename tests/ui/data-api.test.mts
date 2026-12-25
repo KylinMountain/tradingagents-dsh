@@ -157,6 +157,8 @@ test('the settings page reads where a licence stands, and says it in plain words
   // The end is the day in Beijing.
   assert.match(licenseText({state:'granted',expiresAt:'2027-01-25T23:30:00+08:00'}).text,/有效期至 2027-01-25。$/)
   assert.match(licenseText({state:'granted',expiresAt:'2027-01-25T17:00:00Z'}).text,/有效期至 2027-01-26。$/)
+  // An end too far off to write as a date is not written, and nothing throws.
+  for(const far of ['9999-12-31T23:59:59Z','+275760-09-13T00:00:00Z'])assert.deepEqual(licenseText({state:'granted',expiresAt:far}),licenseText({state:'granted'}))
   assert.deepEqual([licenseText({state:'refused',code:'LICENSE_IN_USE'}).ok,/另一台设备/.test(licenseText({state:'refused',code:'LICENSE_IN_USE'}).text)],[false,true])
   assert.match(licenseText({state:'refused',code:'LICENSE_EXPIRED'}).text,/已过期/)
   assert.match(licenseText({state:'refused',code:'LICENSE_INVALID'}).text,/无效或已被吊销/)

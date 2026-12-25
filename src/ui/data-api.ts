@@ -148,7 +148,9 @@ const licenseRefusals:Record<string,string>={
 }
 /** What the settings page says of the licence: what it turned on, or why it did not. */
 export function licenseText(license:LicenseState):{ok:boolean;text:string}{
-  if(license.state==='granted')return {ok:true,text:'已生效：研究会给出偏多、中性或偏空的方向性结论'+(license.expiresAt?'，有效期至 '+new Date(Date.parse(license.expiresAt)+28800000).toISOString().slice(0,10):'')+'。'}
+  // The end is the day in Beijing; one too far off to write as a date is as good as none.
+  const end=license.expiresAt?Date.parse(license.expiresAt)+28800000:NaN, day=end<Date.UTC(9999,11,31)?new Date(end).toISOString().slice(0,10):''
+  if(license.state==='granted')return {ok:true,text:'已生效：研究会给出偏多、中性或偏空的方向性结论'+(day?'，有效期至 '+day:'')+'。'}
   if(license.state==='refused')return {ok:false,text:Object.hasOwn(licenseRefusals,license.code??'')?licenseRefusals[license.code as string]:'数据服务没有接受这个 license。'}
   return {ok:false,text:'暂时无法向数据服务核实 license，稍后会再试；核实前研究不给出方向性结论。'}
 }

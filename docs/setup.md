@@ -262,7 +262,10 @@ not change hands in the sessions used is left out, and the item states how
 much of the float they cover: a stock that trades little is covered less. It
 is made from `/v1/daily` and `/v1/daily_basic` for the stock a study already
 pays for, so it spends no further unit; a stock with fewer than 60 sessions
-of turnover gets no item, and the note on what is missing says so.
+of turnover gets no item, and the note on what is missing says so. Nor does
+one with a session that lacks its prices or its restated previous close:
+that session could not be told from an ex-rights day, and a guess would move
+every earlier cost.
 
 The price summary and the money flow item each add up a stretch of sessions.
 Beside them a study carries the same sessions one by one, for a question that

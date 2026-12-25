@@ -1,5 +1,5 @@
 import React,{useState} from 'react'
-import {signed,toneOf,yi,type IndexCloses,type IndexQuote,type LiveMarket,type MarketSession} from './market-api'
+import {liveLabel,livePhase,signed,toneOf,yi,type IndexCloses,type IndexQuote,type LiveMarket,type MarketSession} from './market-api'
 import {linePath,rebased,sharedRange,type Column} from './market-charts'
 
 type Tone='up'|'down'
@@ -24,7 +24,7 @@ export function ColumnChart({title,list,top,below,mean,tones,read,scale}:{
   const middle=list[Math.floor((n-1)/2)]
   return <figure className="slab chart">
     <figcaption><strong>{title}</strong>
-      <p className="chart-read"><time dateTime={shown.date}>{short(shown.date)}{shown.live&&' 盘中 '+shown.live}</time>
+      <p className="chart-read"><time dateTime={shown.date}>{short(shown.date)}{shown.live&&' '+liveLabel(shown.live)}</time>
         {read(shown).map(item=><span key={item.label} data-tone={item.tone}>{item.label} <b>{item.value}</b></span>)}</p>
     </figcaption>
     <div className="chart-plot" data-below={below||undefined} onMouseLeave={()=>point(undefined)}>
@@ -44,7 +44,7 @@ export function ColumnChart({title,list,top,below,mean,tones,read,scale}:{
       {mean&&mean.value>0&&mean.value<=top&&<span className="chart-mean-label" style={{top:base-height(mean.value)+'%'}}>{mean.label}</span>}
     </div>
     <div className="chart-axis" aria-hidden="true"><time>{short(list[0].date)}</time>{n>6&&<time>{short(middle.date)}</time>}
-      <time>{short(list[n-1].date)}{list[n-1].live&&' 盘中'}</time></div>
+      <time>{short(list[n-1].date)}{list[n-1].live&&' '+livePhase(list[n-1].live as string)}</time></div>
   </figure>
 }
 
@@ -58,7 +58,7 @@ const spans:readonly (readonly [string,'ret5'|'ret20'|'ret60'])[]=[['5 日','ret
  */
 export function IndexTiles({indices,series,date,live}:{indices:readonly IndexQuote[];series:readonly IndexCloses[];date:string;live?:LiveMarket}){
   const [pointed,point]=useState<Readonly<{name:string;at:number}>>()
-  const liveDay=live?.stamp.slice(0,10)
+  const liveDay=live?.stamp.slice(0,10), liveName=live?livePhase(live.stamp.slice(11,16)):''
   const tiles=indices.map(quote=>{
     const now=live?.quotes.get(quote.name), closes=series.find(index=>index.name===quote.name)
     return {quote,now,points:closes?rebased(closes,now&&liveDay?{date:liveDay,price:now.price}:undefined):[]}
@@ -69,7 +69,7 @@ export function IndexTiles({indices,series,date,live}:{indices:readonly IndexQuo
     const pct=now?.pct??quote.pct, last=points.at(-1), first=points[0]
     const at=pointed?.name===quote.name&&pointed.at<points.length?points[pointed.at]:undefined
     return <li className="slab" key={quote.name}>
-      <p className="tile-name">{quote.name}<small>{now?'盘中':quote.date!==date?short(quote.date)+' 收盘':''}</small></p>
+      <p className="tile-name">{quote.name}<small>{now?liveName:quote.date!==date||live?short(quote.date)+' 收盘':''}</small></p>
       <p className="tile-price"><b>{(now?.price??quote.close).toFixed(2)}</b>{pct!==undefined&&<span data-tone={toneOf(pct)}>{signed(pct)}</span>}</p>
       {points.length>1&&last&&first&&<>
         <div className="tile-line" data-tone={toneOf(last.pct)} onMouseLeave={()=>point(undefined)}
@@ -82,7 +82,7 @@ export function IndexTiles({indices,series,date,live}:{indices:readonly IndexQuo
             <path className="chart-base" d={'M0 '+zero+'H100'}/><path className="tile-path" d={linePath(points,range,100,40)}/></svg>
           {at&&<i style={{left:(pointed as {at:number}).at/(points.length-1)*100+'%'}}/>}
         </div>
-        <p className="tile-read">{at?<><time dateTime={at.date}>{short(at.date)}</time> {at.live?'盘中':'收盘'} {at.close.toFixed(2)}，较 {short(first.date)} <b data-tone={toneOf(at.pct)}>{signed(at.pct)}</b></>
+        <p className="tile-read">{at?<><time dateTime={at.date}>{short(at.date)}</time> {at.live?liveName:'收盘'} {at.close.toFixed(2)}，较 {short(first.date)} <b data-tone={toneOf(at.pct)}>{signed(at.pct)}</b></>
           :<>自 {short(first.date)} 起 {points.length} 个交易日 <b data-tone={toneOf(last.pct)}>{signed(last.pct)}</b></>}</p>
       </>}
       <dl className="tile-spans">{spans.flatMap(([label,key])=>quote[key]===undefined?[]:[<div key={key}><dt>{label}</dt><dd data-tone={toneOf(quote[key] as number)}>{signed(quote[key] as number)}</dd></div>])}</dl>
@@ -99,7 +99,7 @@ export function SessionTable({sessions}:{sessions:readonly MarketSession[]}){
       <thead><tr><th scope="col">交易日</th><th scope="col">上涨</th><th scope="col">下跌</th><th scope="col">平盘</th>
         {has('medianPct')&&<th scope="col">涨跌中位数</th>}{has('limitUp')&&<th scope="col">涨停</th>}{has('limitDown')&&<th scope="col">跌停</th>}
         {has('limitBroken')&&<th scope="col">炸板</th>}{has('amount')&&<th scope="col">成交额</th>}</tr></thead>
-      <tbody>{[...sessions].reverse().map(session=><tr key={session.date}><th scope="row">{session.date}{session.live&&<small>（盘中 {session.live}）</small>}</th>
+      <tbody>{[...sessions].reverse().map(session=><tr key={session.date}><th scope="row">{session.date}{session.live&&<small>（{liveLabel(session.live)}）</small>}</th>
         <td>{session.advances}</td><td>{session.declines}</td><td>{session.flat}</td>
         {has('medianPct')&&<td>{session.medianPct===undefined?'—':signed(session.medianPct)}</td>}{has('limitUp')&&<td>{count(session.limitUp)}</td>}
         {has('limitDown')&&<td>{count(session.limitDown)}</td>}{has('limitBroken')&&<td>{count(session.limitBroken)}</td>}

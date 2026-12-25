@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {breadthBar,breadthStats,createMarketClient,indexTable,liveMarket,marketLine,moodStats,parseMarket,quoteChange,quoteTone,shortIndexName,trendStats} from '../../src/ui/market-api.ts'
+import {breadthBar,breadthStats,createMarketClient,indexTable,liveLabel,liveMarket,livePhase,marketLine,moodStats,parseMarket,quoteChange,quoteTone,shortIndexName,trendStats} from '../../src/ui/market-api.ts'
 import {closedMean,columnTop,columns,linePath,rebased,roundTop,sharedRange,signedColumn} from '../../src/ui/market-charts.ts'
 import {DataRefusal} from '../../src/ui/data-api.ts'
 
@@ -125,6 +125,18 @@ test('a session in progress is laid over the closed view only when it is a later
   // Once the day's close is synced its snapshots add nothing, and with no snapshot there is nothing to lay over.
   assert.equal(liveMarket({date:'2026-12-21'},[quote],broad),undefined)
   assert.equal(liveMarket({date:'2026-12-18'},[],undefined),undefined)
+  // A snapshot is read like anything else the service sends. Counts that are not counts are no session; a figure
+  // that is not one is left out, never drawn as a zero; a quote without its price or its time is no quote.
+  const loose=(row:unknown)=>liveMarket({date:'2026-12-18'},[],row as never)
+  for(const bad of [{...broad,advances:undefined},{...broad,declines:-1},{...broad,flat:1.5},{...broad,trade_time:undefined},{...broad,trade_time:'10:32'},null])
+    assert.equal(loose(bad),undefined)
+  assert.deepEqual(loose({...broad,median_pct:null,amount_yi:null,limit_up:'25',limit_down:3})?.session,
+    {date:'2026-12-21',advances:3000,declines:2000,flat:100,limitDown:3,live:'10:32'})
+  const quotes=[{...quote,price:null},{...quote,trade_time:7},{...quote,name:undefined},{...quote,pct_chg:NaN},null] as never
+  assert.equal(liveMarket({date:'2026-12-18'},quotes,undefined),undefined)
+  // After the close the day's last snapshot is no longer 盘中, and is called one thing wherever it shows.
+  assert.deepEqual([livePhase('14:59'),liveLabel('14:59'),livePhase('15:00'),liveLabel('15:00'),liveLabel('09:31')],
+    ['盘中','盘中 14:59','收盘快照','收盘快照','盘中 09:31'])
 })
 
 test('the sessions are drawn as columns on a round scale shared by both sides',()=>{
