@@ -255,7 +255,7 @@ export const terminalCss = `
   .heat-grid :is(b,strong,small){max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
   .heat-grid b{font-weight:550}.heat-grid strong{font-weight:680}.heat-grid small{font-size:12px;color:#fff;opacity:.9}
   .heat-tip{padding:8px 0}.heat-tip b{color:var(--ink)}
-  .stock-pick{position:sticky;bottom:0;background:var(--surface);padding:12px 15px;border-radius:10px;border:1px solid var(--line);font-size:13px}
+  .stock-pick{min-height:52px;margin-top:10px;background:var(--surface);padding:12px 15px;border-radius:10px;border:1px solid var(--line);font-size:13px}
   .stock-pick .board-actions{margin-left:auto}.stock-pick .board-actions button:first-child{color:var(--paper);background:var(--accent)}
   .spot-price{font-weight:550;font-variant-numeric:tabular-nums}.spot-price[data-tone=up]{color:var(--up)}.spot-price[data-tone=down]{color:var(--down)}
   p.spot-price{margin-top:12px}.desk-plot svg [data-spot] rect:first-of-type{stroke:currentColor;fill-opacity:.18;stroke-width:1.6;stroke-dasharray:3 2}

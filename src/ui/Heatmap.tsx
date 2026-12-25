@@ -17,7 +17,7 @@ export function Heatmap({items,metric,area,open,stock,page,setPage,selected}:{
   const per=width<560?24:width<900?40:72
   const pages=Math.max(1,Math.ceil(items.length/per)),index=Math.min(pages-1,page)
   const group=items.slice(index*per,(index+1)*per)
-  const height=Math.round(Math.max(310,Math.min(760,width*.49,group.length*56)+ (width<560?Math.min(360,group.length*14):0)))
+  const height=Math.round(Math.max(310,Math.min(720,width*(stock ? .39 : .48),group.length*56)+ (width<560?Math.min(360,group.length*14):0)))
   const cap=metric==='flow'?Math.max(1, ...items.map(t=>Math.abs(t.value??0))):({day:stock?10:4,ret5:stock?15:8,ret20:stock?30:20})[metric]
   const fmt=metric==='flow'?signedYi:signedPct
   const current=group.find(t=>t.id===hover)??group.find(t=>t.id===selected)
@@ -39,6 +39,6 @@ export function Heatmap({items,metric,area,open,stock,page,setPage,selected}:{
         </button>
       })}
     </div>
-    <div className="heat-tip">{current?<><b>{current.name}</b>　{fmt(current.value)}　{current.note}</>:stock?'点击个股，查看报价、发起研究或加入自选。':'点击板块查看个股热力图。概念之间可能包含相同的股票。'}</div>
+    <div className="heat-tip">{current?<><b>{current.name}</b>　{fmt(current.value)}　{current.note}</>:stock?'灰色表示缺少数据，按名称或代码可筛选个股。':'点击板块查看个股热力图。概念之间可能包含相同的股票。'}</div>
   </>
 }

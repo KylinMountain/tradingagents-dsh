@@ -1,6 +1,6 @@
 import {Heatmap} from './Heatmap'
 import {spotLabel,useSpot} from './useSpot'
-import React,{useEffect,useState} from 'react'
+import React,{useEffect,useRef,useState} from 'react'
 import {boardSorts,createBoardClient,kindWord,signedPct,signedYi,sortBoards,studyRequest,tone,
   type Member,type Board,type BoardList,type BoardMembers,type BoardSort} from './board-api'
 import {createWatchClient} from './watch-api'
@@ -59,6 +59,8 @@ export function Boards({ask}:{ask?:(text:string)=>void}){
   const filtered=stocks.filter(m=>(m.name+m.symbol).toLowerCase().includes(search.trim().toLowerCase()))
     .sort((a,b)=>(metric(b)??-Infinity)-(metric(a)??-Infinity))
   const chosen=filtered.find(m=>m.symbol===selected)
+  const actionsBar=useRef<HTMLDivElement>(null)
+  useEffect(()=>{if(selected)actionsBar.current?.scrollIntoView({block:'nearest'})},[selected])
   const stamp=(picked?quotes:[...boardPrices.values()]).map(q=>q.trade_time).sort().at(-1)
   const enter=(name:string)=>{setSearch('');select('');setChildPage(0);setPicked(name)}
   const order:BoardSort[]=['day','ret5','ret20','flow']
@@ -71,7 +73,7 @@ export function Boards({ask}:{ask?:(text:string)=>void}){
   </div>
   const caption=(day:string)=><p className="muted brief-note">{stamp&&by==='day'?spotLabel(stamp):day+' 收盘'}
     {' · '}{picked?filtered.length+' 只个股':sorted.length+' 个'+kindWord(list?.kind??'industry')}
-    {stamp&&(!map||by!=='day'||!!chosen)?' · 当日行情 '+spotLabel(stamp)+'，其余指标截至 '+day+' 收盘':''}
+    {stamp&&!map&&(by==='day'?' · 其余指标截至 '+day+' 收盘':' · 当日行情 '+spotLabel(stamp))}
     {list?.asOf&&!picked?' · 成分截至 '+list.asOf:''}</p>
   async function addWatch(symbol:string){
     setWatched(w=>({...w,[symbol]:'正在加入…'}))
@@ -92,16 +94,16 @@ export function Boards({ask}:{ask?:(text:string)=>void}){
       {members===undefined?!note&&<Loading label="正在读取成员…" rows={6}/>:!members?<p className="muted">这个板块今天没有统计。</p>:<>
         {caption(members.date)}{toolbar}
         {!filtered.length?<p className="muted">没有符合条件的个股。</p>:map?<>
-          <Heatmap stock metric={by} area={live?'当日成交额':'近 5 日主力净额绝对值'} page={childPage} setPage={setChildPage}
+          <div ref={actionsBar} className="stock-pick" aria-live="polite">{chosen?<><strong>{chosen.name}</strong><small>{chosen.symbol}</small>
+            {prices.has(chosen.symbol)&&<b>{prices.get(chosen.symbol)!.price.toFixed(2)} 元</b>}
+            <span>当日 {signedPct(chosen.pct)}</span>{live&&<small>{by==='day'?members.date+' 收盘统计':stamp&&spotLabel(stamp)}</small>}<span>5 日 {signedPct(chosen.ret5)}</span><span>20 日 {signedPct(chosen.ret20)}</span>
+            {actions(chosen)}</>:<small>选择下方个股，查看报价、发起研究或加入自选。</small>}</div>
+          <Heatmap stock metric={by} area={live?'当日成交额':'近 5 日主力净额绝对值'} page={childPage} setPage={n=>{setChildPage(n);select('')}}
             selected={selected} open={select} items={filtered.map(m=>{
               const q=prices.get(m.symbol)
               return {id:m.symbol,name:m.name,value:metric(m),weight:Math.max(.001,live?q?.amount_yi??0:Math.abs(m.mainNet5??0)),
                 note:m.symbol.slice(0,6)+(q?' · '+q.price.toFixed(2)+' 元':'')}
             }).sort((a,b)=>b.weight-a.weight)}/>
-          {chosen&&<div className="stock-pick"><strong>{chosen.name}</strong><small>{chosen.symbol}</small>
-            {prices.has(chosen.symbol)&&<b>{prices.get(chosen.symbol)!.price.toFixed(2)} 元</b>}
-            <span>当日 {signedPct(chosen.pct)}</span>{live&&<small>{members.date} 收盘统计</small>}<span>5 日 {signedPct(chosen.ret5)}</span><span>20 日 {signedPct(chosen.ret20)}</span>
-            {actions(chosen)}</div>}
         </>:
         <div className="board-table" role="table" data-members aria-label={picked+' 成员'}>
           <div role="row" className="board-head"><span role="columnheader">股票</span><span role="columnheader">当日</span>
