@@ -797,6 +797,10 @@ test('the owner restores a paid plan with an emailed code or a pasted key; the k
   assert.equal((await data.change({action:'login',email:'me@example.com',code:'123456',extra:1})).code,'INVALID_INPUT')
   assert.equal((await data.change({action:'cloud_key',key:null,extra:1})).code,'INVALID_INPUT')
   assert.equal((await createDataStore(config).change({action:'logout'})).code,'CLOUD_NOT_CONFIGURED')
+  // With an expired key the account cannot be read, and the page still learns that buying is open.
+  const expired={...cloud,ownKey:true,account:()=>undefined,async refreshAccount(){throw Error('CLOUD_AUTH_FAILED')},async refreshOffer(){},purchasable:()=>true}
+  const lapsed=(await createDataStore(config,undefined,{cloud:expired}).view()).cloud
+  assert.deepEqual([lapsed.account,lapsed.purchasable],[null,true])
 })
 
 test('a seat reply in a code fence or with text around it still parses',()=>{

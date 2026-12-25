@@ -80,7 +80,7 @@ export function saleOf(data) {
  */
 export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date.now,timeoutMs=20_000,cooldownMs=10*60_000}={}) {
   const usable=typeof directory==='string'&&isAbsolute(directory)
-  let device,saved,savedLoaded=false,account,offer,status=url?{state:'unused'}:{state:'error',code:'CLOUD_NOT_CONFIGURED'}
+  let device,saved,savedLoaded=false,account,offer,purchasable,status=url?{state:'unused'}:{state:'error',code:'CLOUD_NOT_CONFIGURED'}
   async function readJson(name) {
     if(!usable)return undefined
     try{return JSON.parse(await readFile(join(directory,name),'utf8'))}catch{return undefined}
@@ -207,12 +207,17 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
       return account
     },
     offer:()=>offer,
+    /** Whether buying is open, as the purchase page last said. Unlike the account it needs no key, so an expired one can still be renewed. */
+    purchasable:()=>purchasable,
     /** The plan on sale and its price, as the purchase page has them. It says nothing about the data service, so its failure does not either. */
     async refreshOffer(signal) {
       if(!url)return undefined
       const response=await fetch(url+'/web/state?'+new URLSearchParams({device:await deviceId()}),{headers:{Accept:'application/json'},signal})
       const body=await response.json()
-      if(response.ok&&body?.code===0)offer=saleOf(body.data)
+      if(response.ok&&body?.code===0){
+        offer=saleOf(body.data)
+        purchasable=typeof body.data?.purchasable==='boolean'?body.data.purchasable:undefined
+      }
       return offer
     },
     /** Ask the service to email a six-digit sign-in code. Nothing is kept here. */

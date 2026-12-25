@@ -85,6 +85,9 @@ test('the free period hides buying; max and promo plans have names; an early-use
   assert.equal(canBuy(paid),true)
   // Not told yet, as before the first read or when the service cannot be reached.
   assert.equal(canBuy({...paid,account:undefined}),false)
+  // An expired key reads no account; the purchase page's own word is enough, and comes first.
+  assert.equal(canBuy(parseCloud({enabled:true,ownKey:true,state:'error',code:'CLOUD_AUTH_FAILED',purchasable:true,upgradeUrl:paid.upgradeUrl})),true)
+  assert.equal(canBuy({...paid,purchasable:false}),false)
   assert.deepEqual([990,3990,9900].map(teaser),['?.9','?9.9','?9'])
   assert.equal(parseCloud({enabled:true,account:{discountPercent:150}}).account?.discountPercent,undefined)
   for(const bad of ['javascript:alert(1)','http://data.example.com/upgrade','https://u:p@data.example.com/upgrade','https://data.example.com/pay'])
@@ -99,6 +102,31 @@ test('the plan on sale is read whole or not at all',async()=>{
   for(const bad of [undefined,{},{free:offer.free},{...offer,free:{daily:0,computers:1}},{...offer,plan:{...offer.plan,cents:'9.9'}},{...offer,plan:{...offer.plan,name:'<>'}}])
     assert.equal(read(bad),undefined)
   assert.deepEqual([yuan(990),yuan(3990),yuan(10000),period(30),period(90)],['9.9','39.9','100','月','90 天'])
+})
+
+test('an early user is promised only the price the service would charge',async()=>{
+  const {parseCloud,earlyPrice}=await import('../../src/ui/data-api.ts')
+  const cloud=(cents:number,discountPercent?:number,earlyUser=true)=>parseCloud({enabled:true,account:{earlyUser,discountPercent},
+    offer:{free:{daily:5,computers:1},plan:{name:'专业版',cents,listCents:3990,days:30,daily:200,computers:3}}})
+  assert.equal(earlyPrice(cloud(990,20)),undefined,'the first period is cheaper already')
+  assert.equal(earlyPrice(cloud(3990,20)),3192)
+  assert.equal(earlyPrice(cloud(990,80)),798)
+  assert.deepEqual([earlyPrice(cloud(3990)),earlyPrice(cloud(3990,20,false)),earlyPrice(parseCloud({enabled:true}))],[undefined,undefined,undefined])
+})
+
+test('how near a plan is to its end is counted in Shanghai days, and an ended plan says so',async()=>{
+  const {expiry}=await import('../../src/ui/data-api.ts')
+  const now=Date.parse('2026-12-20T10:00:00+08:00'), at=(value:string)=>expiry(value,now)?.text
+  assert.equal(at('2026-12-20T18:00:00+08:00'),'今天到期')
+  assert.equal(at('2026-12-21T00:30:00+08:00'),'还有 1 天')
+  assert.equal(at('2026-12-27T23:00:00+08:00'),'还有 7 天')
+  assert.equal(at('2026-12-28T00:00:00+08:00'),undefined)
+  assert.deepEqual([at('2026-12-20T09:59:00+08:00'),at('2026-12-15T00:00:00+08:00')],['已到期','已到期'])
+  assert.equal(expiry('2026-12-15T00:00:00+08:00',now)?.ended,true)
+})
+
+test('an email without a plan in force is not told it never bought one',()=>{
+  assert.match(new DataRefusal('CLOUD_NO_PLAN').message,/还没有买过，或者已经到期/)
 })
 
 test('briefs from the host are read strictly',async()=>{

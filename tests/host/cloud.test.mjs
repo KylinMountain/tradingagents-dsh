@@ -537,13 +537,22 @@ test('the plan on sale is read from the purchase page and says nothing about the
   const client=cloudClient({url:f.url,directory:f.dir})
   await assert.rejects(client.get('/v1/daily',{}),{code:'CLOUD_QUOTA_EXHAUSTED'})
   const offer={free:{daily:5,computers:1},plan:{name:'专业版',cents:990,listCents:3990,days:30,daily:200,computers:3}}
+  assert.equal(client.purchasable(),undefined)
   assert.deepEqual(await client.refreshOffer(),offer)
+  assert.equal(client.purchasable(),undefined,'a service that does not say')
   assert.equal(f.seen.at(-1).auth,undefined,'no credential is sent for it')
   assert.equal(client.status().code,'CLOUD_QUOTA_EXHAUSTED','what the data service last said stands')
   reply=[500,{}]
   assert.deepEqual(await client.refreshOffer(),offer,'the last one read is kept')
-  reply=[200,{code:0,data:{free,plans:[]}}]
+  reply=[200,{code:0,data:{free,plans:[plan],purchasable:true}}]
+  await client.refreshOffer()
+  assert.equal(client.purchasable(),true)
+  reply=[503,{}]
+  await client.refreshOffer()
+  assert.equal(client.purchasable(),true,'the last word is kept')
+  reply=[200,{code:0,data:{free,plans:[],purchasable:false}}]
   assert.equal(await client.refreshOffer(),undefined,'nothing on sale')
+  assert.equal(client.purchasable(),false)
   assert.deepEqual([null,{plans:[plan]},{free,plans:[{...plan,price_cents:9.9}]}].map(saleOf),[undefined,undefined,undefined])
   assert.equal(await cloudClient({url:undefined}).refreshOffer(),undefined)
 })
