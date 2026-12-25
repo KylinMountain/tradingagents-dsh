@@ -36,12 +36,16 @@ Then open **TradingAgents** in the sidebar and type “分析一下宁德时代�
 - **板块 (boards):** the day's boards ranked by price moves and money flow, with their members.
 - **今日资讯 (briefing):** market news four times a day, facts only.
 
-<p align="center">
-  <a href="docs/images/study-stream.png"><img src="docs/images/study-stream.png" alt="The daily bars and the valuation, with the analyst's reading beside them." width="49%"></a>
-  <a href="docs/images/study-report.png"><img src="docs/images/study-report.png" alt="A report: facts with their sources, then the points for and against side by side." width="49%"></a>
-  <a href="docs/images/boards.png"><img src="docs/images/boards.png" alt="The boards page, ranked by how members moved." width="49%"></a>
-  <a href="docs/images/briefing.png"><img src="docs/images/briefing.png" alt="The evening briefing." width="49%"></a>
-</p>
+<table align="center">
+  <tr>
+    <td><a href="docs/images/study-stream.png"><img src="docs/images/study-stream.png" alt="The daily bars and the valuation, with the analyst's reading beside them." width="380"></a></td>
+    <td><a href="docs/images/study-report.png"><img src="docs/images/study-report.png" alt="A report: facts with their sources, then the points for and against side by side." width="380"></a></td>
+  </tr>
+  <tr>
+    <td><a href="docs/images/boards.png"><img src="docs/images/boards.png" alt="The boards page, ranked by how members moved." width="380"></a></td>
+    <td><a href="docs/images/briefing.png"><img src="docs/images/briefing.png" alt="The evening briefing." width="380"></a></td>
+  </tr>
+</table>
 
 ## How a study runs
 
