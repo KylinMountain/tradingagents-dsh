@@ -37,7 +37,7 @@ Then open **TradingAgents-AShare** in the sidebar and type “分析一下宁德
 - **研究 (studies):** ask in plain Chinese, and follow up. Short term and long term are kept apart, each with the points for and against.
 - **Sources you can open:** every point links to its evidence, and figures that do not match it are marked.
 - **自选股 (watchlist):** the results, announcements and news since each stock's last study.
-- **大盘 (the market):** how many stocks rose and fell, the limit-ups and their runs, the turnover, and where each index stands against its means and recent high. You can also just ask how the market did. Figures only; nothing is called strong or weak.
+- **大盘 (the market):** each index over its recent sessions, charts of how many stocks rose and fell, the limit-ups and limit-downs and the turnover session by session, and figures such as the runs of limit-ups; during a session the snapshots are laid over them. You can also just ask how the market did. Figures only; nothing is called strong or weak.
 - **筹码分布 (chips):** a study estimates, from the sessions and their turnover, what the float cost its holders: the average cost, the share in profit and how concentrated it is.
 - **板块 (boards):** the day's boards ranked by price moves and money flow, with their members.
 - **盘中 (the session):** once the data service offers it, indices, the watchlist and the boards show timed quotes. A study made during trading freezes the quote it saw and gives the session a section of its own; one made after the close is a separate study, and both stay.

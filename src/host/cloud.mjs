@@ -374,6 +374,41 @@ export function marketDayRow(rows,asOf){
   return {date,sessions:num(first.sessions),market:marketFigures(first)}
 }
 
+/**
+ * The market session by session (protocol 6.13), the oldest first: counts of
+ * what closed up, down and unchanged, the median change in percent, the
+ * turnover in 亿元 and the closes at the limit prices. A row that is not a
+ * session on or before the date, or not later than the one before it, is
+ * dropped; a figure the service did not send is left out.
+ */
+export function marketSeriesRows(rows,asOf){
+  let last=''
+  return (Array.isArray(rows)?rows:[]).flatMap(r=>{
+    const date=dashed(r?.trade_date), m=key=>num(r[key])
+    if(!date||date>asOf||date<=last||![m('mkt_advances'),m('mkt_declines'),m('mkt_flat')].every(v=>Number.isSafeInteger(v)&&v>=0))return []
+    last=date
+    return [known({date,advances:m('mkt_advances'),declines:m('mkt_declines'),flat:m('mkt_flat'),medianPct:m('mkt_median_pct_chg'),
+      amount:m('mkt_amount'),limitUp:m('mkt_limit_up'),limitDown:m('mkt_limit_down'),limitBroken:m('mkt_limit_broken')})]
+  }).slice(-maxSessions)
+}
+
+/**
+ * The named indices' closes (protocol 6.14), each index's sessions the oldest
+ * first, the indices in the service's order.
+ */
+export function indexSeriesRows(rows,asOf){
+  const byName=new Map()
+  for(const r of Array.isArray(rows)?rows:[]){
+    const date=dashed(r?.trade_date), name=plain(r?.name).slice(0,20), close=num(r?.close)
+    if(!date||date>asOf||!name||!(close>0))continue
+    const closes=byName.get(name)??[]
+    if(!byName.has(name)){if(byName.size>=maxIndices)continue;byName.set(name,closes)}
+    if(!closes.length||date>closes.at(-1).date)closes.push({date,close})
+  }
+  return [...byName].map(([name,closes])=>({name,closes:closes.slice(-maxSessions)})).filter(index=>index.closes.length>1)
+}
+
+const maxSessions=120
 const maxIndices=10
 /**
  * The main indices (上证指数, 沪深300, …), each at its newest session on or

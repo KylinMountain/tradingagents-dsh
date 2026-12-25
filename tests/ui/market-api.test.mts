@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {breadthBar,breadthStats,createMarketClient,indexTable,marketLine,moodStats,parseMarket,quoteChange,quoteTone,shortIndexName,trendStats} from '../../src/ui/market-api.ts'
+import {breadthBar,breadthStats,createMarketClient,indexTable,liveMarket,marketLine,moodStats,parseMarket,quoteChange,quoteTone,shortIndexName,trendStats} from '../../src/ui/market-api.ts'
+import {closedMean,columnTop,columns,linePath,rebased,roundTop,sharedRange,signedColumn} from '../../src/ui/market-charts.ts'
 import {DataRefusal} from '../../src/ui/data-api.ts'
 
 const market={date:'2026-12-18',indices:[{name:'上证指数',date:'2026-12-18',close:3533.79,pct:-1.23},{name:'创业板指',date:'2026-12-17',close:2212.13}],
@@ -90,4 +91,68 @@ test('the trend is each index and all stocks against their own recent sessions',
   // A service that sends closes alone gives a table of closes and the day's change.
   assert.deepEqual(indexTable([{name:'上证指数',date:'2026-12-18',close:3533.79,pct:-1.23}]).spans,['当日'])
   assert.deepEqual(indexTable([]),{spans:[],rows:[]})
+})
+
+const sessions=[{date:'2026-12-16',advances:2600,declines:2400,flat:98,medianPct:0.12,amount:15000,limitUp:61,limitDown:4,limitBroken:20},
+  {date:'2026-12-17',advances:1800,declines:3200,flat:90,medianPct:-0.8,amount:13000,limitUp:40,limitDown:12},
+  {date:'2026-12-18',advances:290,declines:4780,flat:30,medianPct:-5.11}]
+const closes=[{name:'上证指数',closes:[{date:'2026-12-16',close:3600},{date:'2026-12-17',close:3636},{date:'2026-12-18',close:3564}]}]
+
+test('the sessions and the closes behind the charts are read in order, and what is not one is left out',()=>{
+  const read=parseMarket({market:{...market,series:[sessions[0],{...sessions[1],limitUp:-1,amount:'x'},{date:'2026-12-17',advances:1,declines:1,flat:1},
+    {date:'2026-12-19',advances:1.5,declines:1,flat:1},sessions[2]],
+    indexSeries:[{name:'上证指数',closes:[closes[0].closes[0],{date:'2026-12-15',close:1},{date:'2026-12-17',close:0},...closes[0].closes.slice(1)]},
+      {name:'创业板指',closes:[{date:'2026-12-18',close:2212.13}]},{name:'',closes:closes[0].closes}]}})
+  // A count that is not one is left out of its session; a session out of order, or without its three counts, is no session.
+  assert.deepEqual(read?.series,[sessions[0],{date:'2026-12-17',advances:1800,declines:3200,flat:90,medianPct:-0.8,limitDown:12},sessions[2]])
+  // An index with a single close has no line to draw.
+  assert.deepEqual(read?.indexSeries,closes)
+  // One session is no series, and a service that sends neither leaves the view as it was.
+  assert.equal('series' in (parseMarket({market:{...market,series:[sessions[0]],indexSeries:[]}})??{}),false)
+  assert.deepEqual(parseMarket({market}),market)
+})
+
+test('a session in progress is laid over the closed view only when it is a later day',()=>{
+  const quote={trade_time:'2026-12-21T10:32:05+08:00',ts_code:'000001.SH',name:'上证指数',price:3580.1,pct_chg:0.45}
+  const broad={trade_time:'2026-12-21T10:32:00+08:00',count:5100,advances:3000,declines:2000,flat:100,median_pct:0.4,up_pct:58.8,amount_yi:4200,limit_up:25,limit_down:null}
+  const live=liveMarket({date:'2026-12-18'},[quote],broad)
+  assert.equal(live?.stamp,'2026-12-21T10:32:05+08:00')
+  assert.deepEqual(live?.quotes.get('上证指数'),{price:3580.1,pct:0.45})
+  // The counts become one more session, marked with the time of the snapshot; a limit count the service did not send is left out.
+  assert.deepEqual(live?.session,{date:'2026-12-21',advances:3000,declines:2000,flat:100,medianPct:0.4,amount:4200,limitUp:25,live:'10:32'})
+  // The indices alone still give the time; the counts alone too.
+  assert.deepEqual([liveMarket({date:'2026-12-18'},[quote],undefined)?.session,liveMarket({date:'2026-12-18'},[],broad)?.stamp],[undefined,broad.trade_time])
+  // Once the day's close is synced its snapshots add nothing, and with no snapshot there is nothing to lay over.
+  assert.equal(liveMarket({date:'2026-12-21'},[quote],broad),undefined)
+  assert.equal(liveMarket({date:'2026-12-18'},[],undefined),undefined)
+})
+
+test('the sessions are drawn as columns on a round scale shared by both sides',()=>{
+  const counts=columns(sessions,s=>s.advances,s=>s.declines)
+  assert.deepEqual(counts[2],{date:'2026-12-18',up:290,down:4780})
+  assert.equal(columnTop(counts),5000)
+  // A session that says nothing of a figure is no column of it; a snapshot keeps its time.
+  assert.deepEqual(columns([...sessions,{date:'2026-12-21',advances:1,declines:2,flat:3,amount:4200,live:'10:32'}],s=>s.amount),
+    [{date:'2026-12-16',up:15000},{date:'2026-12-17',up:13000},{date:'2026-12-21',up:4200,live:'10:32'}])
+  // A signed figure stands above the line when it rose and hangs below when it fell.
+  assert.deepEqual([signedColumn(0.12),signedColumn(-5.11),signedColumn(undefined)],[[0.12,0],[0,5.11],[undefined,undefined]])
+  assert.deepEqual([0,3,17,24.9,26,105,480,5000,5001,0.7].map(roundTop),[1,3,20,25,30,120,500,5000,6000,0.8])
+  // The mean leaves out a session still in progress: part of a day is not a day.
+  assert.equal(closedMean([{date:'a',up:10},{date:'b',up:20},{date:'c',up:3,live:'10:32'}]),15)
+  assert.equal(closedMean([{date:'a',up:10},{date:'c',up:3,live:'10:32'}]),undefined)
+})
+
+test('an index is drawn as its change from the first close of the window, on a scale the tiles share',()=>{
+  const line=rebased(closes[0])
+  assert.deepEqual(line.map(point=>[point.date,Number(point.pct.toFixed(2))]),[['2026-12-16',0],['2026-12-17',1],['2026-12-18',-1]])
+  // A snapshot of a later day adds a point; one of the last close's own day does not.
+  const now=rebased(closes[0],{date:'2026-12-21',price:3672}).at(-1)
+  assert.deepEqual([now?.date,now?.close,Number(now?.pct.toFixed(2)),now?.live],['2026-12-21',3672,2,true])
+  assert.equal(rebased(closes[0],{date:'2026-12-18',price:3672}).length,3)
+  const range=sharedRange([line,[{pct:4},{pct:2}]])
+  assert.deepEqual(range.map(value=>Number(value.toFixed(2))),[-1,4])
+  // Zero is always in the range, and lines that never moved still have one.
+  assert.deepEqual([sharedRange([[{pct:2},{pct:3}]]),sharedRange([])],[[0,3],[-1,1]])
+  assert.equal(linePath(line,[-2,2],100,40),'M0.00 20.00L50.00 10.00L100.00 30.00')
+  assert.equal(linePath(line.slice(0,1),[-1,1],100,40),'')
 })

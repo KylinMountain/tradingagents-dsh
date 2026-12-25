@@ -13,8 +13,16 @@ const figureKeys=['count','advances','declines','flat','upPct','medianPct','upBi
 export type IndexQuote={name:string;date:string;close:number}&{[key in typeof moveKeys[number]]?:number}
 /** Percentages in percent, turnover in 亿元; the returns are those of all stocks weighted alike. */
 export type MarketFigures={[key in typeof figureKeys[number]]?:number}
-/** sessions: how many the longer window is (20). streakTop: the stock with the longest run of limit-up closes. */
-export type MarketView={date:string;indices:readonly IndexQuote[];figures?:MarketFigures;sessions?:number;streakTop?:string;facts:readonly string[]}
+/** One session of the market: counts of stocks, the median change in percent, turnover in 亿元. live is the time of a snapshot taken before the close. */
+export type MarketSession={date:string;advances:number;declines:number;flat:number;medianPct?:number;amount?:number;limitUp?:number;limitDown?:number;limitBroken?:number;live?:string}
+/** An index's closes, the oldest first. */
+export type IndexCloses={name:string;closes:readonly Readonly<{date:string;close:number}>[]}
+/**
+ * sessions: how many the longer window is (20). streakTop: the stock with the longest run of limit-up closes.
+ * series and indexSeries are the sessions before the date, for the charts; a service from before them sends neither.
+ */
+export type MarketView={date:string;indices:readonly IndexQuote[];figures?:MarketFigures;sessions?:number;streakTop?:string;facts:readonly string[];
+  series?:readonly MarketSession[];indexSeries?:readonly IndexCloses[]}
 
 const obj=(v:unknown):Record<string,unknown>|null=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null
 const day=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)
@@ -34,10 +42,39 @@ export function parseMarket(raw:unknown):MarketView|null {
   const facts=(Array.isArray(v.facts)?v.facts:[]).filter((fact):fact is string=>typeof fact==='string'&&!!fact.trim()).slice(0,12).map(fact=>fact.slice(0,200))
   if(!indices.length&&!facts.length)return null
   const sessions=num(v.sessions), top=typeof v.streakTop==='string'?v.streakTop.trim().slice(0,40):''
-  return {date:v.date,indices,...(figures&&Object.keys(figures).length?{figures,...(sessions?{sessions}:{}),...(top?{streakTop:top}:{})}:{}),facts}
+  const series=sessionRows(v.series), indexSeries=closeRows(v.indexSeries)
+  return {date:v.date,indices,...(figures&&Object.keys(figures).length?{figures,...(sessions?{sessions}:{}),...(top?{streakTop:top}:{})}:{}),facts,
+    ...(series.length>1?{series}:{}),...(indexSeries.length?{indexSeries}:{})}
+}
+const count=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0?v:undefined
+/** Sessions in order, each with its three counts; one out of order or without them is left out, and so is a figure not sent. */
+function sessionRows(raw:unknown):MarketSession[]{
+  let last=''
+  return (Array.isArray(raw)?raw:[]).flatMap(item=>{
+    const x=obj(item), advances=count(x?.advances), declines=count(x?.declines), flat=count(x?.flat)
+    if(!x||!day(x.date)||x.date<=last||advances===undefined||declines===undefined||flat===undefined)return []
+    last=x.date
+    const rest={medianPct:num(x.medianPct),amount:num(x.amount),limitUp:count(x.limitUp),limitDown:count(x.limitDown),limitBroken:count(x.limitBroken)}
+    return [{date:x.date,advances,declines,flat,...Object.fromEntries(Object.entries(rest).filter(([,value])=>value!==undefined))}]
+  }).slice(-120)
+}
+function closeRows(raw:unknown):IndexCloses[]{
+  return (Array.isArray(raw)?raw:[]).flatMap(item=>{
+    const x=obj(item)
+    if(!x||typeof x.name!=='string'||!x.name)return []
+    let last=''
+    const closes=(Array.isArray(x.closes)?x.closes:[]).flatMap(point=>{
+      const p=obj(point), close=num(p?.close)
+      if(!p||!day(p.date)||p.date<=last||close===undefined||!(close>0))return []
+      last=p.date
+      return [{date:p.date,close}]
+    }).slice(-120)
+    return closes.length>1?[{name:x.name.slice(0,20),closes}]:[]
+  }).slice(0,10)
 }
 
-const signed=(value:number)=>(value>0?'+':'')+value.toFixed(2)+'%'
+/** A change in percent with its sign, to two places. */
+export const signed=(value:number)=>(value>0?'+':'')+value.toFixed(2)+'%'
 /** An index's change of the day, signed; nothing when the service sent none. */
 export const quoteChange=(quote:IndexQuote)=>quote.pct===undefined?undefined:signed(quote.pct)
 export const quoteTone=(quote:IndexQuote)=>!quote.pct?undefined:quote.pct>0?'up' as const:'down' as const
@@ -64,10 +101,11 @@ export function marketLine(figures:MarketFigures|undefined):readonly {label:stri
 }
 
 export type Stat=Readonly<{label:string;value:string;tone?:'up'|'down';note?:string}>
-const toneOf=(value:number)=>value>0?'up' as const:value<0?'down' as const:undefined
+export const toneOf=(value:number)=>value>0?'up' as const:value<0?'down' as const:undefined
 const move=(label:string,value:number|undefined,note?:string):Stat|false=>value!==undefined&&{label,value:signed(value),tone:toneOf(value),...(note?{note}:{})}
 const said=(stats:readonly (Stat|false)[])=>stats.filter(stat=>!!stat)
-const yi=(value:number)=>Math.round(value).toLocaleString('en-US')+' 亿'
+/** A turnover in 亿元, to the whole 亿. */
+export const yi=(value:number)=>Math.round(value).toLocaleString('en-US')+' 亿'
 
 /** How many rose and fell: the three counts as shares of a bar, the widest first to be read. Nothing when the service sent no counts. */
 export function breadthBar(figures:MarketFigures|undefined):readonly Readonly<{label:string;count:number;share:number;tone?:'up'|'down'}>[]{
@@ -136,6 +174,25 @@ export function indexTable(indices:readonly IndexQuote[]):Readonly<{spans:readon
       const value=quote[key]
       return value===undefined?undefined:{text:signed(value),value,heat:Math.round(12+Math.abs(value)/most[i]*48)}
     })}))}
+}
+
+/** The session in progress, as snapshots taken before its close: the indices' prices and the market's counts at their own times. */
+export type LiveMarket=Readonly<{stamp:string;quotes:ReadonlyMap<string,Readonly<{price:number;pct:number}>>;session?:MarketSession}>
+type LiveQuote=Readonly<{trade_time:string;name:string;price:number;pct_chg:number}>
+type LiveBreadth=Readonly<{trade_time:string;advances:number;declines:number;flat:number;median_pct:number;amount_yi:number;limit_up?:number|null;limit_down?:number|null}>
+/**
+ * What the snapshots add to the closed view: nothing unless they are of a day
+ * after its session, since a session that has been synced is final and its
+ * snapshots are not. The counts become one more session, marked with the
+ * time they were taken.
+ */
+export function liveMarket(view:Pick<MarketView,'date'>,quotes:readonly LiveQuote[],broad:LiveBreadth|undefined):LiveMarket|undefined{
+  const fresh=quotes.filter(quote=>quote.trade_time.slice(0,10)>view.date), counted=broad&&broad.trade_time.slice(0,10)>view.date?broad:undefined
+  const stamp=[...fresh.map(quote=>quote.trade_time),...(counted?[counted.trade_time]:[])].sort().at(-1)
+  if(!stamp)return undefined
+  return {stamp,quotes:new Map(fresh.map(quote=>[quote.name,{price:quote.price,pct:quote.pct_chg}])),
+    ...(counted?{session:{date:counted.trade_time.slice(0,10),advances:counted.advances,declines:counted.declines,flat:counted.flat,medianPct:counted.median_pct,amount:counted.amount_yi,
+      ...(typeof counted.limit_up==='number'?{limitUp:counted.limit_up}:{}),...(typeof counted.limit_down==='number'?{limitDown:counted.limit_down}:{}),live:counted.trade_time.slice(11,16)}}:{})}
 }
 
 export function createMarketClient(request:typeof fetch=(url,options)=>fetch(url,options)) {

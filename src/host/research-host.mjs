@@ -8,7 +8,7 @@ import { seatStream, seatStreamPath } from './seat-stream.mjs'
 import { dayOf, shiftDay, standardClose, validBaoSymbol } from './market-days.mjs'
 import { articlesPerCall, articlesPerSeat, linkOf, openArticle } from './article.mjs'
 import { evidenceFor as routeEvidence, indexItem, marketFacts, shelfKindIds, shelfKindOf, shelve } from './auto-evidence.mjs'
-import { boardMemberRows, boardRows, briefRows, cloudSource, indexRows, marketDayRow } from './cloud.mjs'
+import { boardMemberRows, boardRows, briefRows, cloudSource, indexRows, indexSeriesRows, marketDayRow, marketSeriesRows } from './cloud.mjs'
 
 export const researchPath = '/api/tradingagents/research'
 export const stockResolverPath = researchPath+'/resolve'
@@ -637,24 +637,27 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
      * stock, so nothing spends a unit. Read at most every five minutes.
      * Either half stands without the other (a service from before the
      * market's own row gives the indices alone); null when the service has
-     * neither.
+     * neither. With them, when the service sends them, the sessions before
+     * it: the market's counts and each index's closes, for the page's charts.
      */
     async market(signal){
       if(!cloud?.configured?.())return null
       if(marketCache&&clock()-marketCache.at<300_000)return marketCache.view
       const today=shanghaiToday(), params={end_date:today.replaceAll('-','')}
-      const [listed,own]=await Promise.allSettled([
-        cloud.get('/v1/indices',params,signal,{optional:true,quiet:true}),
-        cloud.get('/v1/market',params,signal,{optional:true,quiet:true})])
+      // The two series are for the market page's charts; a service from before them sends none, and the page stands without.
+      const [listed,own,sessions,closes]=await Promise.allSettled(['/v1/indices','/v1/market','/v1/market_series','/v1/index_series']
+        .map(path=>cloud.get(path,params,signal,{optional:true,quiet:true})))
       // Nothing answered: the service is the problem, and the next read asks again.
       if(listed.status==='rejected'&&own.status==='rejected'&&listed.reason?.code!=='CLOUD_NOT_OFFERED')throw listed.reason
       const pick=m=>Object.fromEntries(Object.entries(m).filter(([,value])=>Number.isFinite(value)))
+      const series=(key,got,rowsOf)=>{const rows=got.status==='fulfilled'?rowsOf(got.value,today):[];return rows.length?{[key]:rows}:{}}
       const indices=listed.status==='fulfilled'?indexRows(listed.value,today).map(({name,date,...rest})=>({name,date,...pick(rest)})):[]
       const day=own.status==='fulfilled'?marketDayRow(own.value,today):null
       const date=day?.date??indices.reduce((latest,x)=>x.date>latest?x.date:latest,'')
       const view=date?{date,indices,
         ...(day?{figures:pick(day.market),...(Number.isFinite(day.sessions)?{sessions:day.sessions}:{}),
-          ...(typeof day.market.streakTop==='string'?{streakTop:day.market.streakTop}:{}),facts:marketFacts(day)}:{})}:null
+          ...(typeof day.market.streakTop==='string'?{streakTop:day.market.streakTop}:{}),facts:marketFacts(day)}:{}),
+        ...series('series',sessions,marketSeriesRows),...series('indexSeries',closes,indexSeriesRows)}:null
       marketCache={at:clock(),view}
       return view
     },

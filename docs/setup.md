@@ -410,18 +410,31 @@ A current-day study admitted during trading can freeze a stock quote, index read
 
 ### The market page
 
-**大盘** lays out the last closed session in three sections. 涨跌家数: how many
-stocks rose, were flat and fell, the share that rose, the median change, the
-moves of 9.8% or more and the share that rose over five sessions. 市场情绪:
-the closes at the price limit beside the day before's, the limit-ups that did
-not hold and the share that did, the runs of limit-up closes, how the day
-before's limit-ups fared, and the turnover against its 5 and 20 session
-means. 趋势: each index's change over 5, 20 and 60 sessions, its distance
-from its 20 and 60 session means and from the highest close of 60 sessions,
-and the same for all stocks weighted alike. The figures are the service's;
-the page calls nothing strong or weak. It reads `GET
-/api/tradingagents/data?market=1`, the route of the strip, which spends no
-unit.
+**大盘** lays out the market in three sections, each with the sessions before
+the last close as well as the close itself. 指数走势: a tile for each index
+with its close, the day's change, a line of its closes over the last 60
+sessions drawn from the first of them (every tile on one scale), and its
+change over 5, 20 and 60 sessions; under them the same for all stocks
+weighted alike, and a table of each index's distance from its 20 and 60
+session means and from the highest close of 60 sessions. 涨跌家数: how many
+stocks rose, were flat and fell, then columns of the count that rose and
+fell and of the median change for each of the last 20 sessions, and the moves
+of 9.8% or more. 市场情绪: columns of the closes at the up and down limit
+and of the turnover for each session, with the limit-ups that did not hold,
+the runs of limit-up closes and how the day before's limit-ups fared. A
+chart reads out the session under the pointer; the figures behind the charts
+are also a table at the foot of the page.
+
+During a session the page lays the snapshots over the closed figures: the
+indices' prices on their tiles and one more point on their lines, and the
+counts as one more, lighter column marked 盘中 with the time it was taken.
+Turnover so far is shown but not compared with a full day's. Once the day's
+close is synced, usually from 16:00 Beijing time, the snapshots are dropped.
+
+The figures are the service's; the page calls nothing strong or weak. It
+reads `GET /api/tradingagents/data?market=1`, the route of the strip, and the
+strip's snapshots; none of it spends a unit. A service that does not send
+the two series yet leaves the page with the close's figures and the table.
 
 Asked about the whole market, the conversation reads the same figures with
 its `ta_read_market` tool and answers from them alone, naming the session

@@ -87,6 +87,38 @@ export const sheetCss=`
     th{font-weight:500;text-align:left;white-space:nowrap}thead th{color:var(--muted);font-size:12px}th small{color:var(--muted)}
     :is(td,thead th:not(:first-child)){text-align:right;padding:5px 8px}td{font-family:var(--mono);white-space:nowrap;border-radius:4px}
     [data-heat=up]{background:color-mix(in srgb,var(--up) var(--heat),transparent)}[data-heat=down]{background:color-mix(in srgb,var(--down) calc(var(--heat)*.8),transparent)}}
+  .breadth-bar .stat-note{margin-top:8px;font-size:12.5px;color:var(--muted)}
+  .chart{margin:0;background:var(--surface);
+    figcaption{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 18px}
+    figcaption strong{font-size:15px;font-weight:700}
+    .chart-read{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:13px;color:var(--muted);
+      time{font-family:var(--mono);color:var(--ink)}b{font-family:var(--mono);font-size:14px;color:var(--ink)}
+      [data-tone=up] b{color:var(--up)}[data-tone=down] b{color:var(--down)}}
+    .chart-plot{position:relative;height:132px;margin-top:10px}.chart-plot[data-below]{height:176px}
+    svg{display:block;width:100%;height:100%;overflow:visible}
+    svg rect{fill:var(--steel)}svg rect[data-tone=up]{fill:var(--up)}svg rect[data-tone=down]{fill:var(--down)}
+    svg .chart-band,svg .chart-hit{fill:transparent}svg g[data-at] .chart-band{fill:color-mix(in srgb,var(--ink) 7%,transparent)}
+    svg g[data-live] rect:not(.chart-band,.chart-hit){fill-opacity:.42}
+    .chart-top,.chart-bottom,.chart-mean-label{position:absolute;left:0;padding:0 4px;font:11px var(--mono);color:var(--muted);background:color-mix(in srgb,var(--surface) 88%,transparent);border-radius:3px;pointer-events:none}
+    .chart-top{top:0}.chart-bottom{bottom:0}.chart-mean-label{left:auto;right:0;transform:translateY(-110%)}
+    .chart-axis{display:flex;justify-content:space-between;margin-top:5px;font:11px var(--mono);color:var(--muted)}}
+  .chart-base,.chart-mean{fill:none;stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke}
+  .chart-mean{stroke:var(--muted);stroke-dasharray:4 3}
+  .index-tiles{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(212px,1fr));gap:12px;
+    >.slab{padding:13px 16px 14px;background:var(--surface);display:grid;gap:4px;align-content:start}
+    .tile-name{font-size:13px;color:var(--muted);display:flex;justify-content:space-between;gap:8px}.tile-name small{font-size:12px}
+    .tile-price{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-family:var(--mono)}
+    .tile-price b{font-size:22px;font-weight:700}.tile-price span{font-size:14px;font-weight:600}
+    .tile-line{position:relative;height:54px;margin-top:4px;color:var(--steel);cursor:crosshair}
+    .tile-line[data-tone=up]{color:var(--up)}.tile-line[data-tone=down]{color:var(--down)}
+    .tile-line svg{display:block;width:100%;height:100%;overflow:visible}
+    .tile-path{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+    .tile-line i{position:absolute;top:0;bottom:0;width:1px;background:var(--muted);pointer-events:none}
+    .tile-read{font-size:12px;color:var(--muted);min-height:2.9em;line-height:1.45}.tile-read b,.tile-read time{font-family:var(--mono);font-weight:600}
+    .tile-spans{margin:0;display:flex;justify-content:space-between;gap:8px;padding-top:7px;border-top:1px solid var(--line);
+      dt{font-size:11.5px;color:var(--muted)}dd{margin:0;font:600 13px var(--mono)}}}
+  .chart-table{>summary{cursor:pointer;font-size:13.5px;color:var(--muted);padding:2px 0}&[open]>summary{margin-bottom:10px}}
+  .digest>.chart-table{margin-top:4px}
 }
 @container sheet (max-width:680px){.ta-terminal .sheet{
   .pair,.cards{grid-template-columns:minmax(0,1fr)}

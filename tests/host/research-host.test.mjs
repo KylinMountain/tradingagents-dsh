@@ -1469,7 +1469,7 @@ test('the data route serves the boards of the day and a board\'s members from th
 
 test('the market of the last session is read without naming a stock, and served to the owner',async t=>{
   const {ctx,config}=await fixture(t)
-  let route, now=Date.parse('2026-12-21T12:00:00Z'), market, fails
+  let route, now=Date.parse('2026-12-21T12:00:00Z'), market, fails, series=false
   const calls=[]
   const cloud={configured:()=>true,status:()=>undefined,async get(path,params,signal,options){
     calls.push([path,params,options])
@@ -1477,6 +1477,12 @@ test('the market of the last session is read without naming a stock, and served 
     if(path==='/v1/indices')return [{ts_code:'000001.SH',name:'上证指数',trade_date:'20261218',close:3533.79,pct_chg:-1.23,ret_5d:-2},
       {ts_code:'399006.SZ',name:'创业板指',trade_date:'20261217',close:2212.13,pct_chg:null}]
     if(path==='/v1/market')return market()
+    if(series&&path==='/v1/market_series')return [
+      {trade_date:'20261217',mkt_count:5098,mkt_advances:2600,mkt_declines:2400,mkt_flat:98,mkt_median_pct_chg:0.12,mkt_amount:15000,mkt_limit_up:61,mkt_limit_down:4,mkt_limit_broken:20},
+      {trade_date:'20261217',mkt_advances:1,mkt_declines:1,mkt_flat:1},{trade_date:'20991231',mkt_advances:1,mkt_declines:1,mkt_flat:1},{trade_date:'20261218',mkt_advances:290,mkt_declines:4780,mkt_flat:30,mkt_median_pct_chg:-5.11,mkt_amount:null}]
+    if(series&&path==='/v1/index_series')return [{ts_code:'000001.SH',name:'上证指数',trade_date:'20261217',close:3577.8,pct_chg:0.2},
+      {ts_code:'000001.SH',name:'上证指数',trade_date:'20261218',close:3533.79,pct_chg:-1.23},{ts_code:'399006.SZ',name:'创业板指',trade_date:'20261217',close:2212.13}]
+    if(path.endsWith('_series'))throw Object.assign(Error('Not offered'),{code:'CLOUD_NOT_OFFERED'})
     return []
   }}
   const data=createDataStore(config,undefined,{clock:()=>now,cloud})
@@ -1486,10 +1492,10 @@ test('the market of the last session is read without naming a stock, and served 
     {name:'上证指数',date:'2026-12-18',close:3533.79,pct:-1.23,ret5:-2},{name:'创业板指',date:'2026-12-17',close:2212.13}]})
   // Both are about no one stock: asked for by date alone, as extras.
   assert.deepEqual(calls.map(([path,params,options])=>[path,Object.keys(params),options]),
-    [['/v1/indices',['end_date'],{optional:true,quiet:true}],['/v1/market',['end_date'],{optional:true,quiet:true}]])
+    ['/v1/indices','/v1/market','/v1/market_series','/v1/index_series'].map(path=>[path,['end_date'],{optional:true,quiet:true}]))
   // Within five minutes nothing is asked again; after it, the market's own figures and facts come too.
   await data.market()
-  assert.equal(calls.length,2)
+  assert.equal(calls.length,4)
   now+=300_001
   market=()=>[{trade_date:'20261218',sessions:20,mkt_count:5100,mkt_up_pct:5.69,mkt_median_pct_chg:-5.11,mkt_up_big:33,mkt_down_big:179,
     mkt_amount:14220,mkt_amount_avg_5d:14077,mkt_amount_avg_20d:16258,mkt_limit_up:30,mkt_limit_down:68}]
@@ -1499,6 +1505,16 @@ test('the market of the last session is read without naming a stock, and served 
     {count:5100,upPct:5.69,medianPct:-5.11,upBig:33,downBig:179,amount:14220,amountAvg5:14077,amountAvg20:16258,limitUp:30,limitDown:68}])
   assert.deepEqual(full.facts.slice(0,3),['上涨 5.69%，涨跌中位数 -5.11%','涨幅不低于 9.8% 的 33 只、跌幅不低于 9.8% 的 179 只',
     '两市成交额 14220 亿元，近 5 个交易日日均 14077 亿元、近 20 个交易日日均 16258 亿元'])
+  // A service from before the two series sends none, and the view carries none.
+  assert.equal('series' in full||'indexSeries' in full,false)
+  // With them: the sessions the oldest first, a repeated or later-than-today one dropped, a figure not sent left out;
+  // and each index's closes, an index with one close left out as nothing to draw.
+  now+=300_001;series=true
+  const drawn=await data.market()
+  assert.deepEqual(drawn.series,[
+    {date:'2026-12-17',advances:2600,declines:2400,flat:98,medianPct:0.12,amount:15000,limitUp:61,limitDown:4,limitBroken:20},
+    {date:'2026-12-18',advances:290,declines:4780,flat:30,medianPct:-5.11}])
+  assert.deepEqual(drawn.indexSeries,[{name:'上证指数',closes:[{date:'2026-12-17',close:3577.8},{date:'2026-12-18',close:3533.79}]}])
   // When nothing answers, the failure is the caller's to show, and nothing is kept; with no service there is no market.
   now+=300_001;fails='CLOUD_UNAVAILABLE'
   await assert.rejects(data.market(),{code:'CLOUD_UNAVAILABLE'})
