@@ -13,7 +13,7 @@ try {
   ],{encoding:'utf8'}))
   const archive=join(scratch,pack.filename)
   const expected=[
-    'LICENSE','PROVENANCE.md','README.md','package.json',
+    'LICENSE','PROVENANCE.md','README.md','README.en.md','package.json',
     'docs/licenses/APACHE-2.0.txt','docs/licenses/LUCIDE-LICENSE.txt','docs/licenses/TradingAgents-AShare.txt',
     'docs/setup.md','docs/research-roles.md','src/host/host.mjs','src/host/research-host.mjs','src/host/auto-evidence.mjs','src/host/bar-cache.mjs','src/host/cloud.mjs','src/host/defaults.mjs','src/host/market-days.mjs',
     'src/host/research-scope.mjs','src/host/watchlist.mjs','src/host/conversation.mjs','src/host/conversation-store.mjs','src/host/reply-stream.mjs','src/host/seat-stream.mjs','src/host/research-date.mjs','bundle/cordis.patch.yml',
