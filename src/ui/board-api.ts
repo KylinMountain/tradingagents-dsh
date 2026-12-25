@@ -54,6 +54,9 @@ export function sortBoards(boards:readonly Board[],by:BoardSort,filter=''):reado
     .sort((x,y)=>x.v===undefined||y.v===undefined?Number(x.v===undefined)-Number(y.v===undefined)||x.i-y.i:y.v-x.v||x.i-y.i).map(x=>x.b)
 }
 
+const bare=(text:string)=>text.normalize('NFKC').replace(/\s+/g,'').toLowerCase()
+/** The stocks a search names, by name or code. The exchange pads short names (五 粮 液, 万 科Ａ); nobody types them so. */
+export const findMembers=(members:readonly Member[],search:string):Member[]=>members.filter(m=>bare(m.name).includes(bare(search))||bare(m.symbol).includes(bare(search)))
 export const signedPct=(value:number|undefined)=>value===undefined?'—':(value>0?'+':'')+value.toFixed(2)+'%'
 /** 万元 as 亿元, signed. */
 export const signedYi=(wan:number|undefined)=>wan===undefined?'—':(wan>0?'+':'')+(wan/10_000).toFixed(2)+' 亿'

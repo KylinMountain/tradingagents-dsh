@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {basisNote,createBoardClient,kindWord,parseBoards,parseMembers,signedPct,signedYi,sortBoards,studyRequest,tone} from '../../src/ui/board-api.ts'
+import {basisNote,createBoardClient,findMembers,kindWord,parseBoards,parseMembers,signedPct,signedYi,sortBoards,studyRequest,tone} from '../../src/ui/board-api.ts'
 import {DataRefusal} from '../../src/ui/data-api.ts'
 
 const boards={date:'2026-12-21',sessions:20,kind:'concept',asOf:'2026-09-21',boards:[
@@ -70,4 +70,12 @@ test('the client asks the data route and reports a refusal as one',async()=>{
   await assert.rejects(forbidden.members('x'),DataRefusal)
   const broken=createBoardClient(async()=>new Response('oops',{status:500}))
   await assert.rejects(broken.boards(),/暂时读不到板块数据/)
+})
+
+test('a stock is found by the name people type, however the exchange pads it',()=>{
+  const members=[{symbol:'000858.SZ',name:'五 粮 液'},{symbol:'000002.SZ',name:'万 科Ａ'},{symbol:'600519.SH',name:'贵州茅台'}]
+  const found=(search:string)=>findMembers(members,search).map(m=>m.symbol)
+  assert.deepEqual(['五粮液','五 粮 液','万科a','000858','600519.sh',' 茅台 ','宁德时代'].map(found),
+    [['000858.SZ'],['000858.SZ'],['000002.SZ'],['000858.SZ'],['600519.SH'],['600519.SH'],[]])
+  assert.equal(found('').length,3)
 })

@@ -49,9 +49,11 @@ const eachOnce=(value,ids)=>Array.isArray(value)&&value.length>=1&&value.length<
 export const validHorizons=value=>eachOnce(value,ownerHorizonIds)
 const inHorizonOrder=chosen=>horizonIds.filter(id=>chosen.includes(id))
 // A question that names a horizon is about that one, whatever the setting says.
-// 中期 alone is left out: it is also an interim report or dividend. 大盘中 and
-// 复盘中 are the market and a review, not the session.
-const intradayWords=/(?<![大复])盘中|日内|分时/, shortWords=/短线|短期|超短|波段/, longWords=/中长期|中长线|中线|长期|长线|长远/
+// 中期 alone is left out: it is also an interim report or dividend. 大盘中,
+// 复盘中, 楼盘中 and 底盘中 are not the session, and neither are a span of days
+// (近5日内, 10个交易日内; a stock's code before 日内 is no span), 日内瓦,
+// 大部分时间 or 分时电价. A miss costs little: the owner's own horizons then apply.
+const intradayWords=/(?<![大复楼底])盘中|(?<!(?:(?<!\d)\d{1,3}|[一二两三四五六七八九十百几数近多余]|交易|工作|自然)\s*)日内(?!瓦)|(?<!部)分时(?![间候段电])/, shortWords=/短线|短期|超短|波段/, longWords=/中长期|中长线|中线|长期|长线|长远/
 export function horizonsAsked(question){
   if(typeof question!=='string')return undefined
   const asked=[...(intradayWords.test(question)?['intraday']:[]),...(shortWords.test(question)?['short']:[]),...(longWords.test(question)?['long']:[])]

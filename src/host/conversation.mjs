@@ -81,14 +81,15 @@ function settle(store,events,turn,passive=false) {
     const mixedPublic=turn.ptc&&(publicStep<0||records.slice(publicStep)
       .some(e=>e.type==='user/message'&&hostPtcNotice(e)))
     // Desktop may still advertise its built-in CUA tool after restrict({allow:[]}).
-    // Never stream this case. Only settle a single clean, completed text response.
+    // Never stream this case. Only settle a single clean, completed text
+    // response; the reasoning a model puts before it is no action, and is left out of the answer below.
     const header=records.slice(0,at).findLast(e=>e.type==='request/header')?.data.header
     const desktopText=publicStep>=0&&Array.isArray(header?.tools)&&header.tools.length===1&&
       header.tools[0]?.name==='cua_run_code'&&records.slice(publicStep+1,-1).every((event,index)=>
         publicStep+1+index===at||event.type==='step/end'||
         event.type==='request/header'&&event.data.header===header||
         event.type==='developer/message'&&event.data.message?.source?.kind==='tool-registry')&&
-      Array.isArray(data?.message?.content)&&data.message.content.every(part=>part.type==='text')
+      Array.isArray(data?.message?.content)&&data.message.content.every(part=>part.type==='text'||part.type==='reasoning')
     if(!mixedPublic&&data?.turn===grant.turn&&data.step===grant.step&&!data.interrupted&&(toolFreeHeader(header)||desktopText)&&
       Array.isArray(data.message?.content)&&!data.message.content.some(part=>part.type==='tool-call')){
       const answer=data.message.content.filter(part=>part.type==='text').map(part=>part.text).join('\n').trim()

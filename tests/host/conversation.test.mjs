@@ -722,7 +722,7 @@ test("DSH's model-change notice inside a turn does not hide the owner's message 
 })
 
 test('desktop CUA advertisement permits only completed text, never a live preview or a tool action',async t=>{
-  for(const kind of ['text','call','extra','mixed']){
+  for(const kind of ['text','reasoned','thought','call','extra','mixed']){
     const f=await fixture(t)
     const sub=f.subscribe()
     await f.send(follow)
@@ -736,8 +736,10 @@ test('desktop CUA advertisement permits only completed text, never a live previe
     f.frame({type:'chunk',attemptId:'desktop',revision:2,index:0,chunk:{type:'text-delta',text:'private'}})
     assert.ok(!sub.values.some(value=>value.text))
     if(kind==='call')f.event('tool/call',{...f.position,name:'cua_run_code'})
-    f.finish('completed',[{type:'text',text:'已读报告'},...(kind==='mixed'?[{type:'tool-call'}]:[])])
-    assert.equal((await f.turns()).at(-1).reply,kind==='text'?'已读报告':undefined)
+    f.finish('completed',[...(['reasoned','thought'].includes(kind)?[{type:'reasoning',text:'先想一想'}]:[]),
+      ...(kind==='thought'?[]:[{type:'text',text:'已读报告'}]),...(kind==='mixed'?[{type:'tool-call'}]:[])])
+    // What the model thought before it answered neither costs the answer nor shows in it.
+    assert.equal((await f.turns()).at(-1).reply,['text','reasoned'].includes(kind)?'已读报告':undefined)
   }
 })
 

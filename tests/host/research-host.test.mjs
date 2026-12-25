@@ -703,6 +703,10 @@ test('the owner chooses the horizons, the debate rounds and the mode of the next
     [undefined,['short'],['long'],['short','long'],undefined,undefined])
   assert.deepEqual(['盘中怎么看茅台','日内和长期分别怎么看','茅台在大盘中的位置','我在复盘中看到茅台'].map(horizonsAsked),
     [['intraday'],['intraday','long'],undefined,undefined])
+  // A span of days is not today's session, and nor are words that only contain its name.
+  for(const other of ['近5日内主力资金流向怎么样','近 5 日内资金怎么样','五粮液三日内有没有解禁','未来10个交易日内有什么催化','近几日内为什么跌','中美日内瓦会谈对中远海控有什么影响',
+    '茅台大部分时间都跑赢大盘吗','分时电价对阳光电源有什么影响','伯特利在线控底盘中的地位'])assert.equal(horizonsAsked(other),undefined,other)
+  for(const session of ['600519日内怎么看','贵州茅台 600519 日内有没有机会','今日内茅台走势','茅台今天的分时','今天盘中为什么跳水'])assert.deepEqual(horizonsAsked(session),['intraday'],session)
   // The session under way is looked at apart from the short term whenever a snapshot of it was frozen, and never without one.
   assert.deepEqual([[undefined,both],[undefined,['long']],[['short'],both],[['long'],both],[['intraday'],both],[['intraday','long'],both]].map(([asked,chosen])=>
     [studyHorizons(asked,chosen,true),studyHorizons(asked,chosen,false)]),[

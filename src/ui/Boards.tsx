@@ -1,7 +1,7 @@
 import {Heatmap} from './Heatmap'
 import {spotLabel,useSpot} from './useSpot'
 import React,{useEffect,useRef,useState} from 'react'
-import {boardSorts,createBoardClient,kindWord,signedPct,signedYi,sortBoards,studyRequest,tone,
+import {boardSorts,createBoardClient,findMembers,kindWord,signedPct,signedYi,sortBoards,studyRequest,tone,
   type Member,type Board,type BoardList,type BoardMembers,type BoardSort} from './board-api'
 import {createWatchClient} from './watch-api'
 import {Loading} from './Loading'
@@ -56,7 +56,7 @@ export function Boards({ask}:{ask?:(text:string)=>void}){
   const prices=new Map(quotes.map(q=>[q.ts_code,q]))
   const stocks:Member[]=live?quotes.map(q=>({...base.get(q.ts_code),name:q.name,symbol:q.ts_code,pct:q.pct_chg})):[...(members?.members??[])]
   const metric=(m:Member)=>by==='day'?m.pct:by==='flow'?m.mainNet5:by==='ret5'?m.ret5:m.ret20
-  const filtered=stocks.filter(m=>(m.name+m.symbol).toLowerCase().includes(search.trim().toLowerCase()))
+  const filtered=findMembers(stocks,search)
     .sort((a,b)=>(metric(b)??-Infinity)-(metric(a)??-Infinity))
   const chosen=filtered.find(m=>m.symbol===selected)
   const actionsBar=useRef<HTMLDivElement>(null)
