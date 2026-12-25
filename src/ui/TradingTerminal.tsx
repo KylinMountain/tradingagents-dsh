@@ -33,7 +33,7 @@ export type * from './terminal-model'
 type Page='market'|'watchlist'|'boards'|'briefs'|'history'
 type View='chat'|'desk'|Page|'settings'
 const views:readonly {id:'chat'|'desk'|Page;name:string}[]=[
-  {id:'chat',name:'研究'},{id:'market',name:'大盘'},{id:'watchlist',name:'自选股'},{id:'boards',name:'板块'},{id:'briefs',name:'今日资讯'},{id:'history',name:'历史研究'}]
+  {id:'chat',name:'研究'},{id:'market',name:'大盘'},{id:'boards',name:'板块'},{id:'briefs',name:'今日资讯'},{id:'watchlist',name:'自选股'},{id:'history',name:'历史研究'}]
 
 const examples=['分析一下贵州茅台 600519','宁德时代 300750 的基本面怎么样','平安银行 000001 最近有什么风险']
 

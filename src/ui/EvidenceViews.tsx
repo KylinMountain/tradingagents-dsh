@@ -78,7 +78,7 @@ export function ChipView({run}:View){
         <span>{band.low===undefined?band.high+' 以下':band.high===undefined?band.low+' 以上':band.low+' – '+band.high}</span>
         <b><i style={{width:band.pct/most*100+'%'}}/></b><em>{band.pct}%</em></li>)}</ol>}
     <dl className="facts">{value.facts.map(fact=><div key={fact.name}><dt>{fact.name}</dt><dd>{fact.value}</dd></div>)}</dl>
-    <p className="muted">按日线与换手率估算，不是登记结算的持仓数据。</p>
+    <p className="muted">红色的价位成本低于收盘，绿色的高于收盘。按日线与换手率估算，不是登记结算的持仓数据。</p>
   </>
 }
 

@@ -106,6 +106,7 @@ export const deskCss = `
   .chips li{display:grid;grid-template-columns:118px minmax(0,1fr) 44px;gap:8px;align-items:center;color:var(--muted)}
   .chips b{height:9px;background:var(--track);border-radius:2px;overflow:hidden}.chips i{display:block;height:100%;background:currentColor;border-radius:2px}
   .chips em{font-style:normal;text-align:right;color:var(--ink)}.chips span{text-align:right;white-space:nowrap}
+  .chips li[data-tone=up] i{background:var(--up)}.chips li[data-tone=down] i{background:var(--down)}
   .chips li[data-close]{color:var(--ink)}.chips li[data-close] span::after{content:' ◂ 收盘';color:var(--muted);font-family:inherit}
   .breadth[data-chips] div{background:var(--track)}
   .indices{width:100%;border-collapse:separate;border-spacing:2px;font-size:12.5px}.indices th{font-weight:500;text-align:left;white-space:nowrap}.indices thead th{color:var(--muted);font-size:11.5px}
