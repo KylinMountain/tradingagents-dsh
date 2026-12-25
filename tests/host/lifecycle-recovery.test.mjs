@@ -177,7 +177,9 @@ test('exact stopped run leaves durable failure, releases the next HTTP-admitted 
   await writeFile(f.filename(runId),damage)
   f.nativeEnd(f.nativeStarts[1].root)
   await f.enqueue(3)
-  await until(()=>f.nativeStarts.length===3)
+  // The native prompt precedes the final receipt rename. Wait for its durable binding before teardown.
+  await until(async()=>(await f.transcript()).some(row=>row.requestId===post(3).requestId&&row.status==='running'&&row.runId))
+  assert.equal(f.nativeStarts.length,3)
   const diagnosed=(await f.transcript()).find(r=>r.requestId===post(1).requestId)
   assert.deepEqual([diagnosed.status,diagnosed.code],['failed',broken])
   assert.doesNotMatch(JSON.stringify(await f.transcript()),/fixture-old-do-not-echo|ta-lifecycle-/)

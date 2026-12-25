@@ -7,7 +7,7 @@ export type ActivityLine = Readonly<{
   tools?:readonly {name:string; input:string; done:boolean}[];
 }>
 
-const kindNames:Record<string,string>={market:'日线行情',valuation:'估值',moneyflow:'资金流向',context:'市场与板块',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
+const kindNames:Record<string,string>={spot:'盘中快照',market:'日线行情',valuation:'估值',moneyflow:'资金流向',context:'市场与板块',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
 export const stanceNames:Record<string,string>={bullish:'偏多',neutral:'中性',bearish:'偏空'}
 export const horizonNames:Record<Horizon,string>={short:'短期',long:'中长期'}
 /** What a study's horizons are called when it looks at only one; nothing when it looks at both or has none. */
@@ -101,6 +101,9 @@ export function activityLines(run:TerminalRun,label:(role:string)=>string,now=Da
       case 'stage_claimed':text='开始'+stageText(e.stage,e.round);break
       case 'role_claimed':text=who+' 开始工作';break
       case 'role_published':text=who+' 已提交';break
+      case 'study_resumed':text='从「'+stageText(e.stage,e.round)+'」继续，沿用原始资料和已完成的研究';break
+      case 'role_restored':text=who+' 上次的提交已修复并通过校验';break
+      case 'role_correcting':text=who+' 正在按校验提示修正上次的提交';break
       case 'role_retried':text=who+' 没给出可用结果，重新作答';break
       case 'stage_completed':text=stageText(e.stage,e.round)+'完成';break
       case 'completed':text='研究完成';break

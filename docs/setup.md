@@ -104,6 +104,10 @@ The submitted question is stored in the private run receipt and bound to the nat
 
 The root uses DSH’s configured model and native Team board. A role receipt is validated against its admitted assignment and evidence, then completed with native CAS; plain chat text does not publish a result. Detail includes observed persisted events and confirmed task revisions, the configured analyst roster, frozen evidence references and accepted role summaries, not raw agent messages, model settings or drafts. The final report shows the validated synthesis and last Risk Judge verdict only once native tasks and validated receipts have settled. A declined verdict is not approval. Interrupted or unconfirmed state does not authorize automatic retries, and admission is not execution.
 
+When a role returns malformed output, the host first tries local format repairs and runs the same validators. A bounded JSON draft can receive one correction with the specific validation error, then one fresh generation if needed. With no usable draft the role gets just one fresh attempt. The research timeline shows each correction and retry.
+
+If these attempts fail in a host-driven study, choose **从失败处继续** on the failed conversation turn once the queue is idle. This uses the same study, date, frozen data, completed roles and DSH board. A saved director proposal can proceed directly to review if it now validates. Otherwise only unfinished roles run again, which may consume model tokens. A changed board, uncertain task ownership, missing root or unconfirmed commit prevents resumption. Reopening the plugin alone never starts a retry.
+
 Deterministic model adapters are not distributed in this repository or its tarball. Browser activation on installed Web is not a Desktop installation claim.
 
 ### Data management
@@ -378,46 +382,13 @@ and `POST` with `{"action":"watch","symbol"|"query"}`,
 
 ### The market strip
 
-Above every page but **设置** a strip states the market at its last closed
-session: each main index's change of the day (and its close when the panel is
-wide), then the share of stocks that rose, the median change, the turnover and
-the stocks that closed at their price limit. **展开** shows the indices as
-tiles and every fact the service states about the day; the panel remembers
-which way it was left. The strip is the same whatever stock is being read, so
-a report no longer carries the market of its own day as a block: that market
-is still among the study's evidence, under **本次用到的资料**.
+When Cloud offers `/v1/spot`, the panel polls for indices every 10 seconds, watchlist quotes every 15 seconds and market breadth and boards every minute while visible. Each reading carries Beijing exchange time. An unavailable feed leaves the dated closed series in place. The panel requests the closed tables at most once every five minutes.
 
-The host reads it from the data service's two whole-market endpoints
-(protocol §6.11 for the indices, §6.12 for the market's own figures), at most
-every five minutes. Neither names a stock, so the strip spends no unit. A
-service from before §6.12 gives the indices alone, and with no service
-configured there is no strip.
+A current-day study admitted during trading can freeze a stock quote, index readings and breadth alongside the closed evidence. The short-term analysis compares the move with the confirmed trend. The live candle is an overlay on unadjusted charts and never enters the moving averages. Later prices never replace research evidence. Historical requests and imported packets do not request spot evidence.
 
 ### Boards
 
-**板块** in the header opens the boards of the last closed session, as the data
-service summarises them (protocol §6.9 and §6.10): concept boards when
-the service holds their members, industries otherwise. The line under the
-title says which, the session, the window, and the date the membership is of.
-
-Each board shows the median move of its members that day, over 5 sessions and
-over the window, and the sum of their 主力 net over 5 sessions; under the name,
-how many members traded, the share that rose, how many rose 9.8% or more, and
-the member whose net is the largest in size. The list can be ordered by any of
-the four figures and filtered by name; the first 60 are shown until asked for
-all.
-
-A board opens to its members that traded, ordered by their return over the
-window, each with the day's move, the 5-session and window returns, its rank
-in the board, its 主力 net, PE and PB. **研究** sends "分析一下 …" to the
-conversation, as typing it would; **加自选** adds the stock to the watchlist.
-
-Everything on the panel is a count, a median, a rank or a sum of what already
-happened. It marks no board or stock as one to buy and says nothing about what
-comes next; current membership is applied to past sessions, as the evidence
-items say. The requests spend no unit of the data quota, and the Host asks the
-service at most every five minutes. Without a configured data service, or on
-a day it has no summary, the panel says so.
+**板块** opens a paged heatmap. Size represents member count. Colour represents the selected median return or five-session net flow. A board opens its stock heatmap, sized by intraday turnover when available or absolute five-session net flow otherwise. The day column uses fresh quotes when available. Longer windows and flows use completed sessions. Both levels support a list and filtering. Select a member for **研究** and **加自选**.
 
 The panel reads the owner-only data route: `GET /api/tradingagents/data?boards=1`
 and `?board=<name>`.

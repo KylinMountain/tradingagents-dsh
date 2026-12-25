@@ -53,7 +53,10 @@ function requireRecord(input: unknown, keys: readonly string[]): Record<string, 
   const obj = input as Record<string, unknown>
   const ownKeys = Reflect.ownKeys(obj)
   if (ownKeys.length !== keys.length || keys.some(key => !Object.hasOwn(obj, key))) {
-    throw new Error('Unexpected or missing research fields')
+    const missing=keys.filter(key=>!Object.hasOwn(obj,key))
+    const extra=Object.keys(obj).filter(key=>!keys.includes(key)).slice(0,6).map(key=>key.slice(0,40))
+    throw new Error('Unexpected or missing research fields. Required: '+keys.join(', ')+
+      (missing.length?'. Missing: '+missing.join(', '):'')+(extra.length?'. Remove: '+extra.join(', '):''))
   }
   return obj
 }

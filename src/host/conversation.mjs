@@ -80,10 +80,16 @@ function settle(store,events,turn,passive=false) {
     // request become the durable answer, including during a cold recovery.
     const mixedPublic=turn.ptc&&(publicStep<0||records.slice(publicStep)
       .some(e=>e.type==='user/message'&&hostPtcNotice(e)))
-    // Even cold recovery checks the recorded request's tool-free header and
-    // exact native step. Never use an unapproved earlier assistant message.
+    // Desktop may still advertise its built-in CUA tool after restrict({allow:[]}).
+    // Never stream this case. Only settle a single clean, completed text response.
     const header=records.slice(0,at).findLast(e=>e.type==='request/header')?.data.header
-    if(!mixedPublic&&data?.turn===grant.turn&&data.step===grant.step&&!data.interrupted&&toolFreeHeader(header)&&
+    const desktopText=publicStep>=0&&Array.isArray(header?.tools)&&header.tools.length===1&&
+      header.tools[0]?.name==='cua_run_code'&&records.slice(publicStep+1,-1).every((event,index)=>
+        publicStep+1+index===at||event.type==='step/end'||
+        event.type==='request/header'&&event.data.header===header||
+        event.type==='developer/message'&&event.data.message?.source?.kind==='tool-registry')&&
+      Array.isArray(data?.message?.content)&&data.message.content.every(part=>part.type==='text')
+    if(!mixedPublic&&data?.turn===grant.turn&&data.step===grant.step&&!data.interrupted&&(toolFreeHeader(header)||desktopText)&&
       Array.isArray(data.message?.content)&&!data.message.content.some(part=>part.type==='tool-call')){
       const answer=data.message.content.filter(part=>part.type==='text').map(part=>part.text).join('\n').trim()
       if(message(answer,maxReplyLength))return store.endTurn(rpcId,'answered',answer)
@@ -172,6 +178,7 @@ function legacyRuns(history,rows) {
 async function stream(service,store) {
   const rows=store.turns()
   const history=await service.historyForConversation()
+  const versions=new Map(history.filter(h=>h.resumeVersion).map(h=>[h.runId,h.resumeVersion]))
   const old=legacyRuns(history,rows)
   const unreadable=new Set(history.filter(row=>row.code===unreadableCode).map(row=>row.runId))
   let position=0
@@ -181,8 +188,9 @@ async function stream(service,store) {
       runId,symbol,asOf,createdAt,...(code&&{code}),
       status:status==='queued'?'running':terminal(status)||status==='starting'||status==='running'?status:'reconciliation_needed',
     })),
-    ...rows.map(row=>publicTurn(unreadable.has(row.runId)?{...row,code:unreadableCode,
-      status:terminal(row.status)?row.status:'reconciliation_needed'}:row,row.status==='queued'?++position:undefined)),
+    ...rows.map(row=>({...publicTurn(unreadable.has(row.runId)?{...row,code:unreadableCode,
+      status:terminal(row.status)?row.status:'reconciliation_needed'}:row,row.status==='queued'?++position:undefined),
+      ...(row.status==='failed'&&row.code==='NATIVE_RESEARCH_ENDED_WITHOUT_REPORT'&&versions.has(row.runId)&&{resumeVersion:versions.get(row.runId)})})),
   ]
 }
 
@@ -256,6 +264,9 @@ async function reconcile(service,store,row,receipt) {
 
 async function pump(service,store) {
   const active=store.active()
+  // A second host must not interpret the old failed receipt during the
+  // short handoff from the SQL claim to the atomic receipt replacement.
+  if(active?.status==='starting'&&active.code?.startsWith('RESUMING_')&&Date.now()-Number(active.code.slice(9))<30000)return
   if(active&&!await reconcile(service,store,active))return
   if(!store.pending())return
   for(const old of legacyRuns(await service.historyForConversation(),store.turns())){
@@ -469,6 +480,18 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
         if(req.method==='GET')return respond(res,200,{ok:true,turns:await stream(service,store)})
         if(req.method!=='POST')return reject(405,'METHOD_NOT_ALLOWED')
         const raw=await body(req)
+        if(exact(raw,['action','requestId','version'])&&raw.action==='resume'){
+          const row=typeof raw.requestId==='string'?store.lookup(raw.requestId):undefined
+          if(!row?.runId||row.status!=='failed'||row.code!=='NATIVE_RESEARCH_ENDED_WITHOUT_REPORT'||
+            !Number.isSafeInteger(raw.version)||!service.resume)return reject(409,'NOT_RESUMABLE')
+          if(store.active()||store.pending())return reject(409,'RESEARCH_BUSY')
+          if(!await authorizeModel(ctx,config))return reject(422,'AUTHORIZED_MODEL_UNAVAILABLE')
+          const ok=await service.resume(row.runId,row.jobId,raw.version,()=>!stop.signal.aborted&&store.claimResume(row))
+          if(!ok)return reject(409,'NOT_RESUMABLE')
+          store.move({...row,status:'starting'},'running')
+          setImmediate(tick)
+          return respond(res,202,{ok:true,turn:publicTurn(store.lookup(row.requestId))})
+        }
         if(exact(raw,['action','requestId'])&&raw.action==='abandon'){
           // The owner may give up on a study whose start can't be confirmed,
           // accepting that it is not retried. This only frees the queue; it

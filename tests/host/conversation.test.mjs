@@ -713,6 +713,57 @@ test("DSH's model-change notice inside a turn does not hide the owner's message 
   assert.equal(published.products.length,1)
 })
 
+test('desktop CUA advertisement permits only completed text, never a live preview or a tool action',async t=>{
+  for(const kind of ['text','call','extra','mixed']){
+    const f=await fixture(t)
+    const sub=f.subscribe()
+    await f.send(follow)
+    await until(()=>f.prompts.length===1)
+    await f.arm()
+    const header=f.agent.session.requestHeader()
+    header.tools=[{name:'cua_run_code'}]
+    if(kind==='extra')header.tools.push({name:'other'})
+    f.event('developer/message',{...f.position,message:{source:{kind:'tool-registry'}}})
+    f.frame({type:'start',...f.position,attemptId:'desktop',revision:1})
+    f.frame({type:'chunk',attemptId:'desktop',revision:2,index:0,chunk:{type:'text-delta',text:'private'}})
+    assert.ok(!sub.values.some(value=>value.text))
+    if(kind==='call')f.event('tool/call',{...f.position,name:'cua_run_code'})
+    f.finish('completed',[{type:'text',text:'已读报告'},...(kind==='mixed'?[{type:'tool-call'}]:[])])
+    assert.equal((await f.turns()).at(-1).reply,kind==='text'?'已读报告':undefined)
+  }
+})
+
+test('resume belongs to the owner and atomically claims the failed study without a new prompt',async t=>{
+  const f=await fixture(t)
+  f.rows.delete(B)
+  await f.send(future)
+  await until(()=>f.prompts.length===1)
+  await f.exec('ta_enqueue_research',target)
+  f.finish()
+  await until(()=>f.rows.has(C))
+  const run=f.rows.get(C)
+  Object.assign(run,{status:'failed',code:'NATIVE_RESEARCH_ENDED_WITHOUT_REPORT',resumeVersion:32})
+  await until(async()=>(await f.turns()).at(-1).resumeVersion===32)
+  let claims=0
+  f.service.resume=async(id,job,version,claim)=>{
+    if(id!==C||job!==run.requestId||version!==32||!claim())return false
+    claims++
+    Object.assign(run,{status:'running',code:undefined,resumeVersion:undefined})
+    return true
+  }
+  const action={action:'resume',requestId:future.requestId,version:32}
+  assert.equal((await f.send(action,'guest')).code,'OWNER_REQUIRED')
+  assert.equal((await f.send({...action,version:31})).code,'NOT_RESUMABLE')
+  const results=await Promise.all([f.send(action),f.send(action)])
+  assert.equal(results.filter(r=>r.ok).length,1)
+  assert.equal(claims,1)
+  assert.equal((await f.turns()).at(-1).status,'running')
+  Object.assign(run,done)
+  await until(async()=>(await f.turns()).at(-1).status==='completed')
+  assert.equal(f.prompts.length,1)
+  assert.equal(f.starts.length,1)
+})
+
 test('an everyday word that is also a padded stock name does not block the stock meant; one named outright does',async t=>{
   const f=await fixture(t)
   f.rows.delete(B)

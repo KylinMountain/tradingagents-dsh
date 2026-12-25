@@ -4,13 +4,13 @@
 import {DataRefusal} from './data-api.ts'
 
 export type IndexQuote={name:string;date:string;close:number;pct?:number}
-export type MarketFigures={upPct?:number;medianPct?:number;amount?:number;limitUp?:number;limitDown?:number}
+export type MarketFigures={advances?:number;declines?:number;flat?:number;upPct?:number;medianPct?:number;amount?:number;limitUp?:number;limitDown?:number}
 export type MarketView={date:string;indices:readonly IndexQuote[];figures?:MarketFigures;facts:readonly string[]}
 
 const obj=(v:unknown):Record<string,unknown>|null=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null
 const day=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)
 const num=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)?v:undefined
-const figureKeys=['upPct','medianPct','amount','limitUp','limitDown'] as const
+const figureKeys=['advances','declines','flat','upPct','medianPct','amount','limitUp','limitDown'] as const
 
 /** null when the Host has no market for the day, or sent one that says nothing. */
 export function parseMarket(raw:unknown):MarketView|null {
@@ -43,6 +43,9 @@ export function marketLine(figures:MarketFigures|undefined):readonly {label:stri
   if(!figures)return []
   const {upPct,medianPct,amount,limitUp,limitDown}=figures
   return [
+    figures.advances!==undefined&&{label:'上涨',value:String(figures.advances),tone:'up' as const},
+    figures.declines!==undefined&&{label:'下跌',value:String(figures.declines),tone:'down' as const},
+    figures.flat!==undefined&&{label:'平盘',value:String(figures.flat)},
     upPct!==undefined&&{label:'上涨家数占比',value:upPct.toFixed(1)+'%'},
     medianPct!==undefined&&{label:'涨跌中位数',value:signed(medianPct),tone:medianPct>0?'up' as const:medianPct<0?'down' as const:undefined},
     amount!==undefined&&{label:'成交额',value:Math.round(amount).toLocaleString('en-US')+' 亿'},

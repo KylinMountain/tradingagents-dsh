@@ -163,7 +163,7 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
     if(response.status===401||response.status===403)throw fail('CLOUD_AUTH_FAILED')
     if(response.status===429&&body?.code==='QUOTA_EXHAUSTED')
       throw fail('CLOUD_QUOTA_EXHAUSTED',{...quota,...(typeof body?.reset_at==='string'?{resetAt:body.reset_at}:{})})
-    const ok=()=>{status={state:'ok',at:new Date(clock()).toISOString(),...quota}}
+    const ok=()=>{if(quiet&&path==='/v1/spot')return;status={state:'ok',at:new Date(clock()).toISOString(),...quota}}
     // No data for this symbol or window is an answer, not a failure.
     if(response.status===404&&body?.code==='NO_DATA'){ok();return {noData:true}}
     if(!response.ok||typeof body?.code==='number'&&body.code!==0)throw fail('CLOUD_UNAVAILABLE')
@@ -323,7 +323,7 @@ const known=object=>Object.fromEntries(Object.entries(object).filter(([,value])=
  */
 function marketFigures(row){
   const m=key=>num(row[key])
-  return {count:m('mkt_count'),upPct:m('mkt_up_pct'),medianPct:m('mkt_median_pct_chg'),upBig:m('mkt_up_big'),downBig:m('mkt_down_big'),
+  return {count:m('mkt_count'),...(Number.isFinite(m('mkt_advances'))?{advances:m('mkt_advances'),declines:m('mkt_declines'),flat:m('mkt_flat')}:{}),upPct:m('mkt_up_pct'),medianPct:m('mkt_median_pct_chg'),upBig:m('mkt_up_big'),downBig:m('mkt_down_big'),
     upPct5:m('mkt_up_pct_5d'),ret5:m('mkt_ew_ret_5d'),ret20:m('mkt_ew_ret_20d'),vsMa20:m('mkt_ew_vs_ma20'),
     median5:m('mkt_median_ret_5d'),median20:m('mkt_median_ret_20d'),
     ...known({amount:m('mkt_amount'),amountAvg5:m('mkt_amount_avg_5d'),amountAvg20:m('mkt_amount_avg_20d'),

@@ -169,7 +169,6 @@ function Report({run,open,arrived=false,reveal,market=true}:{run:TerminalRun;ope
     {report.risk?<Publication item={report.risk} run={run} open={open}/>:
       run.mode==='quick'&&<p className="muted" data-unreviewed>{quickNote}</p>}
     <Sources run={run} open={open}/>
-    <p className="disclaimer" data-disclaimer>{disclaimer}</p>
   </section>
 }
 
@@ -422,6 +421,7 @@ function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Det
       <button type="button" key={s.id} onClick={()=>select({...panel,stage:s.id})}>{s.name}</button>)}</nav>
     {!!missingKinds(run).length&&<p className="muted" data-evidence-gaps>本次研究缺少：{missingKinds(run).join('、')}。分析师已被告知，结论里会说明。</p>}
     <Report run={run} open={open}/>
+    {run.status==='completed'&&run.report&&<p className="disclaimer" data-disclaimer>{disclaimer}</p>}
     {!run.report&&<p className="muted">还没有已发布的报告。</p>}
   </>
   const seats=run.analysts??[]

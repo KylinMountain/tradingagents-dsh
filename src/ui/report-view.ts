@@ -11,6 +11,7 @@ type Family='stock'|'market'|'news'|'other'
 type Kind=Readonly<{prefix:string;name:string;family:Family}>
 // The Host's own ids. The longer prefix first: mkt-idx- is not a mkt- item, nor flow-days- a flow- one.
 const kinds:readonly Kind[]=[
+  {prefix:'spot-',name:'盘中快照',family:'stock'},
   {prefix:'market-',name:'日线行情',family:'stock'},
   {prefix:'bars-',name:'逐日行情',family:'stock'},
   {prefix:'val-',name:'估值',family:'stock'},

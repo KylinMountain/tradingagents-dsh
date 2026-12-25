@@ -178,6 +178,7 @@ export function marketFacts(row) {
   const yiOf=value=>fixed(value,0)+' 亿元'
   const facts=[
     '上涨 '+fixed(m.upPct)+'%'+(has(m.medianPct)?'，涨跌中位数 '+pct(m.medianPct):''),
+    has(m.advances,m.declines,m.flat)&&'上涨 '+m.advances+' 只、下跌 '+m.declines+' 只、平盘 '+m.flat+' 只',
     has(m.upBig,m.downBig)&&'涨幅不低于 9.8% 的 '+m.upBig+' 只、跌幅不低于 9.8% 的 '+m.downBig+' 只',
     has(m.amount)&&['两市成交额 '+yiOf(m.amount),
       [has(m.amountAvg5)&&'近 5 个交易日日均 '+yiOf(m.amountAvg5),has(m.amountAvg20)&&'近 '+n+' 个交易日日均 '+yiOf(m.amountAvg20)].filter(Boolean).join('、')].filter(Boolean).join('，'),
@@ -492,7 +493,7 @@ const routes={
   fundamentals_analyst:['fin','val','notice','brd'],news_analyst:['news','notice'],social_media_analyst:['news','notice'],
   macro_analyst:['mkt','brd','news','market','fin','val'],
 }
-const kindOf=id=>/^(market|bars|val|flow|mkt|brd|fin|notice|news|gap)-/.exec(id)?.[1]
+const kindOf=id=>/^(spot|market|bars|val|flow|mkt|brd|fin|notice|news|gap)-/.exec(id)?.[1]
 export function evidenceFor(role,evidence) {
   // Only auto-gathered evidence has kinds; imported packets go to everyone.
   if(!Object.hasOwn(routes,role)||!evidence.every(item=>kindOf(item.id)))return evidence

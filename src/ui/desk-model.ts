@@ -14,7 +14,7 @@ export type Family='flow'|'market'|'fin'|'val'|'news'|'brd'
 export const families:readonly Readonly<{id:Family;code:string;name:string}>[]=[
   {id:'flow',code:'MF',name:'资金'},{id:'market',code:'GP',name:'日线'},{id:'fin',code:'FA',name:'财报'},
   {id:'val',code:'VAL',name:'估值'},{id:'news',code:'NEWS',name:'新闻公告'},{id:'brd',code:'MKT',name:'大盘板块'}]
-const prefixes:readonly (readonly [string,Family])[]=[['flow-','flow'],['market-','market'],['bars-','market'],['fin-','fin'],['val-','val'],
+const prefixes:readonly (readonly [string,Family])[]=[['flow-','flow'],['spot-','market'],['market-','market'],['bars-','market'],['fin-','fin'],['val-','val'],
   ['news-','news'],['notice-','news'],['mkt-','brd'],['brd-','brd']]
 export const familyOf=(id:string):Family|undefined=>prefixes.find(([prefix])=>id.startsWith(prefix))?.[1]
 const inOrder=(wanted:ReadonlySet<Family>)=>families.map(f=>f.id).filter(id=>wanted.has(id))
