@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { EventEmitter } from 'node:events'
 import { createHash } from 'node:crypto'
+import { createLicense, holdLicense } from '../../src/host/license.mjs'
 import { horizonIds, horizonsAsked, ownerHorizonIds, studyHorizons, createDataStore, createResearchService, mountResearchRoute, parseProduct } from '../../src/host/research-host.mjs'
 
 const chart={symbol:'600000.SH',asOf:'2026-01-05',source:'SYNTH only',adjustment:'unadjusted',
@@ -898,7 +899,7 @@ test('a seat with no usable reply is asked once more in a fresh child, then the 
   assert.ok(actions.filter(a=>a==='release').length===2)
 })
 
-async function hostDriven(t,reply,{efforts,mode,rounds,stance,items,evidenceReading}={}){
+async function hostDriven(t,reply,{efforts,mode,rounds,stance,items,evidenceReading,license}={}){
   const domain=await import('../../src/research/run-products.mts')
   const {ctx,config,order}=await fixture(t,{mode,stance,items})
   if(rounds)config.debateRounds=rounds
@@ -938,7 +939,7 @@ async function hostDriven(t,reply,{efforts,mode,rounds,stance,items,evidenceRead
         :{basis:['Thin evidence'],risks:['Unconfirmed']}
       const product=assignment.stage==='trader'?{kind:'proposal',proposal:{
         ref:{runId:assignment.runId,evidenceVersion:assignment.evidenceVersion,revision:assignment.revision},symbol,evidenceIds,
-        ...(stance===false?{}:{stance:'neutral'}),summary:'No conclusion.',...points}}
+        ...(stance===false&&!license?{}:{stance:'neutral'}),summary:'No conclusion.',...points}}
         :['risk_judge','reviewer'].includes(assignment.role)?{kind:'judgment',verdict:'pass',text:'Acceptable.',claims:[{text:'Supported.',evidenceIds}]}
         :{kind:'report',text:'Report from '+assignment.role,claims:[{text:'Observed, about 12.5%.',evidenceIds,...(horizons.length?{horizon:horizons[0]}:{})}]}
       // A seat may read the study's evidence while it works, as its child.
@@ -949,7 +950,9 @@ async function hostDriven(t,reply,{efforts,mode,rounds,stance,items,evidenceRead
       },async dispose(){live.delete(child.id)}}
     },
   }
-  const service=createResearchService(ctx,{...config,driver:'host'},{domain})
+  const row={...config,driver:'host'}
+  if(license)holdLicense(row,license)
+  const service=createResearchService(ctx,row,{domain})
   return {ctx,service,config,order,started,options,prompts,tasks,get maxInFlight(){return maxInFlight}}
 }
 async function settle(service,runId,done){
@@ -1344,6 +1347,48 @@ test('a quick study is one seat: the director reads the evidence and the report 
   // Its board has the one stage it uses.
   assert.deepEqual(f.tasks.map(t=>t.subject),['Proposal','research_manager'])
   assert.ok(f.tasks.every(t=>t.status==='completed'))
+})
+
+test('a licence the service grants turns the stance on, and one it refuses leaves it off',async t=>{
+  const secret='ta_lic_'+'a1B2'.repeat(10)
+  let answer={granted:true}, asked=0
+  const cloud={configured:()=>true,async license(){asked++;return answer}}
+  const {config}=await fixture(t,{stance:false})
+  const {stance:_,...plain}=config
+  // The settings page: the full flow is offered once the licence is granted, and the licence's standing is shown, never the licence.
+  const row={...plain,receiptDirectory:join(config.receiptDirectory,'licensed')}
+  holdLicense(row,createLicense({cloud,secret}))
+  const data=createDataStore(row)
+  const view=await data.view()
+  assert.deepEqual([view.analysts.modes,view.license,asked],[['quick','standard','full'],{state:'granted'},1])
+  assert.doesNotMatch(JSON.stringify(view),/ta_lic_/)
+  assert.equal((await data.change({action:'mode',mode:'full'})).analysts.mode,'full')
+  // A row with no licence says nothing of one.
+  assert.equal(Object.hasOwn(await createDataStore({...plain,receiptDirectory:join(config.receiptDirectory,'none')}).view(),'license'),false)
+  // Refused, the choice of the full flow made while it was granted falls back, and the page says why.
+  answer={granted:false,code:'LICENSE_IN_USE'}
+  const other={...plain,receiptDirectory:join(config.receiptDirectory,'licensed')}
+  holdLicense(other,createLicense({cloud,secret}))
+  const refused=await createDataStore(other).view()
+  assert.deepEqual([refused.analysts.modes,refused.analysts.mode,refused.license],[['quick','standard'],'standard',{state:'refused',code:'LICENSE_IN_USE'}])
+
+  // A study: the licence is asked about before the study is shaped, and the study states a direction in the full flow.
+  answer={granted:true};asked=0
+  const f=await hostDriven(t,undefined,{stance:false,mode:'full',license:createLicense({cloud,secret})})
+  const {receipt}=await f.service.start(request)
+  const done=await settle(f.service,receipt.runId,v=>v.status==='completed')
+  assert.equal(asked,1)
+  assert.deepEqual([done.mode,done.report.proposal.stance],['full','neutral'])
+  assert.ok(f.started.some(a=>a.role==='risk_judge'))
+  for(const prompt of f.prompts)assert.doesNotMatch(prompt,/This study concludes no direction/)
+  // The same row with the licence refused: a standard study that concludes no direction.
+  answer={granted:false,code:'LICENSE_INVALID'}
+  const g=await hostDriven(t,undefined,{stance:false,mode:'full',license:createLicense({cloud,secret})})
+  const second=await g.service.start(request)
+  const plainStudy=await settle(g.service,second.receipt.runId,v=>['completed','failed'].includes(v.status))
+  assert.equal(plainStudy.mode,'standard')
+  assert.ok(g.prompts.length&&g.prompts.every(prompt=>/This study concludes no direction/.test(prompt)))
+  assert.ok(!g.started.some(a=>a.role==='risk_judge'))
 })
 
 test('without the stance setting a study concludes no direction and the full flow is not offered',async t=>{

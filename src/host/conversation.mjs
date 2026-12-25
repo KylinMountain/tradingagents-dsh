@@ -1,5 +1,6 @@
 import { isAbsolute } from 'node:path'
 import { conversationStore } from './conversation-store.mjs'
+import { licenseOf, statesStance } from './license.mjs'
 import { resolveStudyDate, studyDatePolicy, studyDateReply } from './research-date.mjs'
 import { desktopHeader, maxReplyLength, replyStream, replyStreamPath, toolFreeHeader } from './reply-stream.mjs'
 
@@ -341,7 +342,8 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
     }
     if(!owned(ctx,agent,id))throw Error('Conversation agent unavailable')
     if(!bound)store.bind(id)
-    const text=await foregroundPrompt(service,store,store.byRpc(rpcId),config.stance===true)
+    await licenseOf(config)?.check(AbortSignal.timeout(8_000))
+    const text=await foregroundPrompt(service,store,store.byRpc(rpcId),statesStance(config))
     const selected=ctx.agentDefaultModel.currentSelection(),actual=agent.model.current()
     if(!selected||!await authorizeModel(ctx,config)){
       store.endTurn(rpcId,'failed',null,'AUTHORIZED_MODEL_UNAVAILABLE')

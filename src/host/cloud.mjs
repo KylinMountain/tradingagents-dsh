@@ -215,6 +215,30 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
       if(result.noData)return []
       try{return tableRows(result.body)}catch{throw quiet?Object.assign(Error('CLOUD_UNAVAILABLE'),{code:'CLOUD_UNAVAILABLE'}):failed('CLOUD_UNAVAILABLE')}
     },
+    /**
+     * Present a licence (protocol 7.6): {granted:true,expiresAt?} or
+     * {granted:false,code}. It says nothing about the data service, so it
+     * neither reads nor changes its status; it throws only when the service
+     * could not be asked.
+     */
+    async license(secret,signal) {
+      const unavailable=()=>Object.assign(Error('CLOUD_UNAVAILABLE'),{code:'CLOUD_UNAVAILABLE'})
+      if(!url)throw unavailable()
+      let response
+      try{
+        response=await fetch(url+'/v1/license',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json',...await deviceHeaders()},
+          body:JSON.stringify({license:secret}),signal:AbortSignal.any([signal??new AbortController().signal,AbortSignal.timeout(timeoutMs)])})
+      }catch{throw unavailable()}
+      const body=await response.json().catch(()=>null)
+      if(response.ok&&body?.code===0&&body.data?.stance===true){
+        const end=body.data.expires_at
+        return {granted:true,...(typeof end==='string'&&Number.isFinite(Date.parse(end))?{expiresAt:end}:{})}
+      }
+      if(licenseRefusals.includes(body?.code))return {granted:false,code:body.code}
+      // A service from before licences has no such path: the licence is not granted, and asking again will not change that soon.
+      if(response.status===404)return {granted:false,code:'LICENSE_NOT_OFFERED'}
+      throw unavailable()
+    },
     /** Current plan and what is left today, for the owner. */
     async refreshAccount(signal) {
       const result=await call('GET','/v1/account',{signal,rest:false})
@@ -410,6 +434,7 @@ export function indexSeriesRows(rows,asOf){
 
 const maxSessions=120
 const maxIndices=10
+const licenseRefusals=['LICENSE_INVALID','LICENSE_EXPIRED','LICENSE_IN_USE']
 /**
  * The main indices (上证指数, 沪深300, …), each at its newest session on or
  * before the research date, in the service's order. Returns and the distance

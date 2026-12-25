@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {createDataClient,DataRefusal,parseBriefs,parseDataView} from '../../src/ui/data-api.ts'
+import {createDataClient,DataRefusal,licenseText,parseBriefs,parseDataView} from '../../src/ui/data-api.ts'
 const state={ok:true,configured:true,sourceConfigured:true,bars:{configured:true,source:'TradingAgents-AShare Cloud'},
   latest:{symbol:'600000.SH',path:'/discarded',secret:'discarded'},snapshots:[],lastAttempt:null}
 const json=(value:unknown)=>new Response(JSON.stringify(value))
@@ -142,4 +142,25 @@ test('briefs from the host are read strictly',async()=>{
   assert.equal((await client.briefs()).length,1)
   const refused=createDataClient(async()=>new Response(JSON.stringify({ok:false,code:'CLOUD_UNAVAILABLE'}),{status:503}))
   await assert.rejects(refused.briefs(),DataRefusal)
+})
+
+test('the settings page reads where a licence stands, and says it in plain words',()=>{
+  const base={ok:true,configured:true,analysts:{},cloud:{enabled:false}}
+  assert.equal(Object.hasOwn(parseDataView(base),'license'),false)
+  assert.deepEqual(parseDataView({...base,license:{state:'granted',expiresAt:'2027-01-25T23:30:00+08:00',secret:'x'}}).license,{state:'granted',expiresAt:'2027-01-25T23:30:00+08:00'})
+  assert.deepEqual(parseDataView({...base,license:{state:'refused',code:'LICENSE_IN_USE'}}).license,{state:'refused',code:'LICENSE_IN_USE'})
+  // What is not a known state is no licence; a code or a date that is not one is dropped.
+  for(const license of [null,'granted',{state:'none'},{state:'valid'}])assert.equal(parseDataView({...base,license}).license,undefined)
+  assert.deepEqual(parseDataView({...base,license:{state:'refused',code:'<b>',expiresAt:'soon'}}).license,{state:'refused'})
+
+  assert.deepEqual(licenseText({state:'granted'}),{ok:true,text:'已生效：研究会给出偏多、中性或偏空的方向性结论。'})
+  // The end is the day in Beijing.
+  assert.match(licenseText({state:'granted',expiresAt:'2027-01-25T23:30:00+08:00'}).text,/有效期至 2027-01-25。$/)
+  assert.match(licenseText({state:'granted',expiresAt:'2027-01-25T17:00:00Z'}).text,/有效期至 2027-01-26。$/)
+  assert.deepEqual([licenseText({state:'refused',code:'LICENSE_IN_USE'}).ok,/另一台设备/.test(licenseText({state:'refused',code:'LICENSE_IN_USE'}).text)],[false,true])
+  assert.match(licenseText({state:'refused',code:'LICENSE_EXPIRED'}).text,/已过期/)
+  assert.match(licenseText({state:'refused',code:'LICENSE_INVALID'}).text,/无效或已被吊销/)
+  assert.match(licenseText({state:'refused',code:'LICENSE_NOT_OFFERED'}).text,/还不支持/)
+  assert.match(licenseText({state:'refused',code:'SOMETHING_NEW'}).text,/没有接受/)
+  for(const state of ['unverified','unchecked'] as const)assert.match(licenseText({state}).text,/暂时无法向数据服务核实/)
 })

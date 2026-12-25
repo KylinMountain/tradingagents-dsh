@@ -8,6 +8,7 @@ import { seatStream, seatStreamPath } from './seat-stream.mjs'
 import { dayOf, shiftDay, standardClose, validBaoSymbol } from './market-days.mjs'
 import { articlesPerCall, articlesPerSeat, linkOf, openArticle } from './article.mjs'
 import { evidenceFor as routeEvidence, indexItem, marketFacts, shelfKindIds, shelfKindOf, shelve } from './auto-evidence.mjs'
+import { licenseOf, statesStance } from './license.mjs'
 import { boardMemberRows, boardRows, briefRows, cloudSource, indexRows, indexSeriesRows, marketDayRow, marketSeriesRows } from './cloud.mjs'
 
 export const researchPath = '/api/tradingagents/research'
@@ -29,11 +30,12 @@ const stagesOf=run=>run?.flow==='quick'?[stages[2]]:stages
 // which the domain knows as a run without a flow.
 export const researchModes=['quick','standard','full']
 export const defaultMode='standard'
-// Whether a study concludes a direction (偏多, 中性 or 偏空). Off unless the
-// operator's config sets stance: true. Without it a study sums up the points
-// for and against and leaves the conclusion to the reader, and the full flow,
-// whose trader and risk seats exist to state and test a stance, is not offered.
-export const statesStance=config=>config?.stance===true
+// Whether a study concludes a direction (偏多, 中性 or 偏空): off unless the
+// operator's config sets stance: true or the installation holds a granted
+// licence (license.mjs). Without it a study sums up the points for and against
+// and leaves the conclusion to the reader, and the full flow, whose trader and
+// risk seats exist to state and test a stance, is not offered.
+export { statesStance }
 export const modesFor=config=>statesStance(config)?researchModes:researchModes.filter(mode=>mode!=='full')
 const validMode=(value,config)=>modesFor(config).includes(value)
 const owner='dsh-owner'
@@ -513,6 +515,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
       analysts:{rounds:chosenRounds(db),mode:chosenMode(db),modes:modesFor(config),horizons:chosenHorizons(db)},
       cloud:cloud?{enabled:true,keyed:cloud.keyed,...(cloud.ownKey?{ownKey:true}:{}),...(cloud.email?{email:cloud.email}:{}),...cloud.status(),account:cloud.account?.()??null,
         ...(cloud.offer?.()?{offer:cloud.offer()}:{}),...(cloud.purchasable?.()!==undefined?{purchasable:cloud.purchasable()}:{}),...(upgradeUrl?{upgradeUrl}:{})}:{enabled:false},
+      ...(licenseOf(config)?.present?{license:licenseOf(config).status()}:{}),
       latest:snapshots[0]??null,snapshots,lastAttempt:db.lastAttempt,
       lastSuccess:snapshots[0]?.importedAt??null,lastFailure:db.lastFailure??null}
   }
@@ -607,7 +610,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
           r.low>0&&r.low<=Math.min(r.open,r.price)&&r.high>=Math.max(r.open,r.price)&&Number.isSafeInteger(r.volume)&&r.volume>0&&r.amount_yi>=0
       })
     },
-    async view(){await cloud?.signedIn?.();await refreshCloud();return view(await read())},
+    async view(){await cloud?.signedIn?.();await Promise.all([refreshCloud(),licenseOf(config)?.check(AbortSignal.timeout(8_000))]);return view(await read())},
     /** The cloud's last outcome, for telling the owner when it fell back. */
     cloudStatus(){return cloud?.status()},
     /** The cloud's shared news briefs, read at most every five minutes. */
@@ -1185,6 +1188,8 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       if(evidence?.refused)return sourceUnavailable(evidence.refused)
       if(!evidence)return sourceUnavailable('EVIDENCE_UNAVAILABLE')
       if(!await authorizeModel(ctx,config))return sourceUnavailable('AUTHORIZED_MODEL_UNAVAILABLE')
+      // What the licence allows is asked before the study is shaped: the flow and whether it states a direction rest on it.
+      await licenseOf(config)?.check(AbortSignal.timeout(8_000))
       const chosen=await data.researchMode?.()??config.mode
       const mode=validMode(chosen,config)?chosen:defaultMode
       // Every study is organised by horizon, with the one analyst: the horizons the question names, else the owner's choice.

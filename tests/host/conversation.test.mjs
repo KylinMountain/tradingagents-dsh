@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { setTimeout as wait } from 'node:timers/promises'
 import { EventEmitter } from 'node:events'
 import { conversationPath, mountConversationRoute } from '../../src/host/conversation.mjs'
+import { createLicense, holdLicense } from '../../src/host/license.mjs'
 import { conversationStore } from '../../src/host/conversation-store.mjs'
 import { replyStreamPath } from '../../src/host/reply-stream.mjs'
 
@@ -108,8 +109,10 @@ async function fixture(t,extra={}) {
   }
   function mount(){
     dispose?.()
-    const {market:_,...config}=extra
-    dispose=mountConversationRoute(ctx,{receiptDirectory:dir,...config},service,{
+    const {market:_,license,...config}=extra
+    const row={receiptDirectory:dir,...config}
+    if(license)holdLicense(row,license)
+    dispose=mountConversationRoute(ctx,row,service,{
       interval:8,authorizeModel:async()=>true,body:async req=>req.value,respond:(_,status,data)=>({status,...data}),market:extra.market,
     })
     assert.equal(routes.get(conversationPath).auth,'required')
@@ -229,6 +232,18 @@ test('the assistant gives no direction of its own unless the operator\'s config 
   await until(()=>stated.prompts.length===1)
   assert.match(stated.prompts[0].content[0].text,/\nDescribe any directional view only as 偏多, 中性 or 偏空/)
   assert.doesNotMatch(stated.prompts[0].content[0].text,/Give no directional view/)
+})
+
+test('a granted licence lets the conversation describe a direction, and a refused one does not',async t=>{
+  const secret='ta_lic_'+'a1B2'.repeat(10)
+  for(const [answer,expected,refusedWording] of [[{granted:true},/\nDescribe any directional view only as 偏多, 中性 or 偏空/,/Give no directional view/],
+    [{granted:false,code:'LICENSE_EXPIRED'},/\nGive no directional view of a stock/,/Describe any directional view/]]){
+    const f=await fixture(t,{license:createLicense({cloud:{configured:()=>true,license:async()=>answer},secret})})
+    await f.send({requestId:'license-turn-'+(answer.granted?'granted0':'refused0'),text:'五粮液现在偏多还是偏空？'})
+    await until(()=>f.prompts.length===1)
+    assert.match(f.prompts[0].content[0].text,expected)
+    assert.doesNotMatch(f.prompts[0].content[0].text,refusedWording)
+  }
 })
 
 test('a new turn binds an explicit user date without relying on the model argument',async t=>{

@@ -310,7 +310,8 @@ Before, a seat knew only its role id.
 
 ### Conclusions and wording
 
-A study concludes no direction. The research director's summary (研究小结)
+Without a licence (below), a study concludes no direction. The research
+director's summary (研究小结)
 says what the evidence establishes and what stays unresolved, then lists the
 points in favour (有利的论据) and the points against with the risks
 (不利的论据和风险). No seat calls the stock bullish, neutral or bearish or
@@ -322,6 +323,35 @@ to give buy, sell or hold calls, price targets, position sizes or stop-loss
 levels. Every published report ends with "仅为研究参考，不构成投资建议。"
 The conversation assistant follows the same rule when it answers about a
 study.
+
+### A licence
+
+A licence is a secret issued by the operator of TradingAgents-AShare Cloud to
+one person (`ta_lic_` and 40 letters and digits). With one, a study states a
+direction: 偏多, 中性 or 偏空, with its basis and risks, and the full flow
+with its trader and risk seats is offered in 设置. Nothing else changes: no
+seat gives buy, sell or hold calls, price targets, position sizes or
+stop-loss levels, and every report still ends with the same line.
+
+Set it in the environment DSH is started in:
+
+```
+TRADINGAGENTS_LICENSE=ta_lic_…
+```
+
+A desktop app does not read a shell profile, so there the same value can be
+set as `license` on the `tradingagents-terminal` plugin row instead; the
+environment wins when both are set.
+
+- The plugin presents the licence to the service before a study and when 设置
+  opens. 设置 shows where it stands, never the licence itself.
+- **One installation holds a licence at a time**: the first to present it.
+  Another installation is refused (这个 license 已经在另一台设备上使用) until
+  the issuer releases it. The installation is the one the data folder
+  belongs to, so moving to a new machine or a new data folder needs a release.
+- A granted answer is kept for ten minutes, and for up to six hours while the
+  service cannot be reached. A licence that was never confirmed turns nothing
+  on, and one past its end stops at its end.
 
 ### Claims and the figure check
 
