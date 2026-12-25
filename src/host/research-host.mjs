@@ -76,7 +76,7 @@ const horizonNames={intraday:'the session still under way (what the frozen snaps
 const readerNames={intraday:'盘中',short:'短期',long:'中长期'}
 const horizonTurnsOn={
   intraday:'the spot- items: the price at the snapshot against the previous close and the day\'s open, high and low, and the indices and breadth at the same moment, read against the confirmed daily trend',
-  short:'price and volume, money flow, news and announcements as catalysts, and the market and the boards the stock moves with',
+  short:'price and volume, money flow, what the float cost its holders (the estimated chips), news and announcements as catalysts, and the market and the boards the stock moves with: how many stocks rose, the limit-ups and the turnover as well as the indices',
   long:'reported results and their trend, valuation, the industry and the company\'s place in it, and announcements that change the business',
 }
 // What every seat of a study by horizon is told about the horizons.

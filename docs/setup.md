@@ -453,7 +453,7 @@ evidence:
 | Horizon | Looks ahead | Turns on |
 | --- | --- | --- |
 | 盘中 `intraday` | the session still under way | the snapshot the study froze: the price against the previous close and the day's range, the indices and breadth at the same moment, read against the confirmed trend |
-| 短期 `short` | the coming days to a few weeks | price and volume, money flow, news and announcements as catalysts, the market and the boards the stock moves with |
+| 短期 `short` | the coming days to a few weeks | price and volume, money flow, what the float cost its holders (the estimated chips), news and announcements as catalysts, the market (how many stocks rose, the limit-ups, the turnover, the indices) and the boards the stock moves with |
 | 中长期 `long` | the coming quarters and beyond | reported results and their trend, valuation, the industry and the company's place in it, announcements that change the business |
 
 Under **设置 → 分析维度** the owner ticks whether the next study looks at the
