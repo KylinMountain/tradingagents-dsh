@@ -21,7 +21,7 @@ export const terminalCss = `
   .views button:hover:not(:disabled),.command-bar .settings:hover{border-color:transparent;color:var(--ink);background:var(--bubble)}
   .command-bar [aria-current=page],.command-bar [aria-current=page]:hover{background:var(--picked);color:var(--accent);font-weight:560}
   .command-bar .settings{margin-left:auto}
-  .mark{display:grid;place-items:center;width:32px;height:32px;flex:0 0 32px;border-radius:10px;background:var(--picked);color:var(--accent);font:300 23px/1 system-ui}
+  .mark{display:grid;place-items:center;width:32px;height:32px;flex:0 0 32px;border-radius:10px;background:var(--picked);color:var(--accent)}
   .workspace[hidden]{display:none}
   .workspace{display:grid;grid-template-columns:minmax(0,1fr);min-height:0;position:relative;overflow:hidden}
   .workspace[data-rail=true]{grid-template-columns:minmax(0,1fr) minmax(320px,34%)}
@@ -34,7 +34,7 @@ export const terminalCss = `
   .question-bubble{width:fit-content;background:var(--bubble);border-radius:18px 18px 4px 18px;margin:0 0 28px auto;max-width:min(82%,630px);padding:10px 20px;font-size:16px}
   .thread-turn+.thread-turn{margin-top:36px}
   .welcome{display:grid;justify-items:center;text-align:center;padding-top:clamp(36px,15vh,180px)}
-  .welcome .mark{width:48px;height:48px;font-size:32px;border-radius:15px;margin-bottom:20px}
+  .welcome .mark{width:48px;height:48px;border-radius:15px;margin-bottom:20px}
   .welcome .muted{font-size:15px}.earlier{display:block;margin:0 auto 24px}
   .research-title,.queue-note{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
   .research-title strong{font-size:16px;font-weight:550}.research-title .badge{margin:0}.research-date{white-space:nowrap}

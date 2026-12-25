@@ -1,6 +1,10 @@
-# TradingAgents for DeepSeek Harness
+<p align="center">
+  <img src="docs/images/icon.svg" alt="The TradingAgents icon: a bull's head facing right" width="96">
+</p>
 
-[简体中文](README.md) | **English**
+<h1 align="center">TradingAgents for DeepSeek Harness</h1>
+
+<p align="center"><a href="README.md">简体中文</a> | <b>English</b></p>
 
 **An A-share research desk inside DeepSeek Harness.** Name a stock and a team of agents reads the evidence, argues both sides, has the result reviewed, and hands you a report with a source for every point. It calls no direction: that is yours.
 

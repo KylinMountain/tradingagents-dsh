@@ -5,6 +5,7 @@ import {terminalCss} from './terminal-css'
 import {themeCss} from './theme-css'
 import {deskCss} from './desk-css'
 import {Desk} from './Desk'
+import {Bull} from './Bull'
 import {isResearchSendKey} from './client-api'
 import {abandonable,localTurn,pendingConfirmation,turnLabel,unreadableHistory,unreadableStudy,unreadableStudyMessage,type Turn} from './conversation'
 import {followAfterScroll,scrollPosition} from './conversation-scroll'
@@ -61,7 +62,7 @@ function TurnView({host,turn,study,newest,rail,open,fresh,arrived,reveal,seats,o
   return <section className="thread-turn" data-request-id={turn.requestId} data-conversation-run-id={turn.runId}>
     <div className="question-bubble"><small>你</small><p className="report">{turn.text}</p></div>
     <section className="overview" data-run-id={turn.runId}>
-      <div className="assistant"><b className="mark" aria-hidden="true">↗</b><div className="assistant-body">
+      <div className="assistant"><b className="mark"><Bull size={22}/></b><div className="assistant-body">
         <div className="byline"><strong>TradingAgents</strong></div>
         {response&&<Answer text={response} run={hasRun?undefined:study} open={open} live={partial!==undefined}/>}
         {label&&(!hasRun||unreadable||status==='reconciliation_needed'||status==='failed')&&<p className="status-copy"
@@ -212,7 +213,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     <style>{themeCss+terminalCss+deskCss}</style>
     <div className="masthead">
     <header className="command-bar" inert={(!away||shown==='desk')&&narrow&&!!rail}>
-      <b className="mark" aria-hidden="true">↗</b><strong>TradingAgents</strong>
+      <b className="mark"><Bull size={22}/></b><strong>TradingAgents</strong>
       <nav className="views" aria-label="功能">
         {views.map(item=><button type="button" key={item.id} data-view={item.id} aria-current={shown===item.id?'page':undefined}
           disabled={item.id!=='chat'&&(!host||forbidden)} onClick={()=>setView(item.id)}>{item.name}</button>)}
@@ -261,7 +262,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
             {host&&displayed.map(turn=><TurnView key={turn.requestId} host={host} turn={turn} study={rows.indexOf(turn)>after?study:undefined} newest={rows.indexOf(turn)>=after} rail={rail} open={open}
               fresh={!error} arrived={completed?.requestId===turn.requestId} reveal={reveal} seats={seats} preview={preview?.requestId===turn.requestId?preview:null} onRetry={()=>send(turn.text,turn.requestId)} onAbandon={refresh}/>)}
             {!displayed.length&&<div className="overview welcome">
-              <b className="mark" aria-hidden="true">↗</b>
+              <b className="mark"><Bull size={34}/></b>
               <h1>想研究哪只股票？</h1>
               <p className="muted">{!ready&&host&&!error?'正在恢复上次对话…':'说个股票名或代码就能开始，行情、财报、公告和新闻会自动准备好。'}</p>
               {ready&&host&&!forbidden&&<div className="examples" aria-label="试试这些">

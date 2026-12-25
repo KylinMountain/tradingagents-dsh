@@ -1,6 +1,10 @@
-# TradingAgents for DeepSeek Harness
+<p align="center">
+  <img src="docs/images/icon.svg" alt="TradingAgents 图标：一只朝右的牛头" width="96">
+</p>
 
-**简体中文** | [English](README.en.md)
+<h1 align="center">TradingAgents for DeepSeek Harness</h1>
+
+<p align="center"><b>简体中文</b> | <a href="README.en.md">English</a></p>
 
 **装在 DeepSeek Harness 里的 A 股研究台。** 说出一只股票，一组智能体读资料、多空辩论、独立复核，交出一份每条都有出处的报告。它不判断看多看空，结论由你下。
 
