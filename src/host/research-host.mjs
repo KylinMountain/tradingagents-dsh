@@ -359,6 +359,8 @@ function stockLabel(value){
   return typeof value==='string'&&value.trim().length>=2&&value.length<=80&&!/[\p{C}]/u.test(value)
     ?value.trim():undefined
 }
+// The exchanges pad short names (五 粮 液); nobody types the gaps.
+const named=(input,label)=>input.includes(label)||input.includes(label.replace(/\s+/g,''))
 export function resolveStockQuestion(question,rows){
   if(typeof question!=='string'||!question.trim()||question.length>2000)return undefined
   const input=foldStock(question)
@@ -369,7 +371,7 @@ export function resolveStockQuestion(question,rows){
     const name=stockLabel(row.name)
     const labels=[name,...(Array.isArray(row.aliases)?row.aliases.slice(0,32).map(stockLabel):[])].filter(Boolean)
     const hit=codes.has(row.symbol)||codes.has(row.symbol.slice(0,6))||
-      labels.some(label=>input.includes(foldStock(label)))
+      labels.some(label=>named(input,foldStock(label)))
     const previous=bySymbol.get(row.symbol)
     const asOf=validDate(row.asOf)&&row.asOf<=shanghaiToday()?row.asOf:undefined
     bySymbol.set(row.symbol,{symbol:row.symbol,name:previous?.name??name,

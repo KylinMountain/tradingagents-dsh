@@ -10,6 +10,8 @@ test('known name, alias, and canonical or numeric code resolve deterministically
   for(const subject of ['贵州茅台','茅台','600519','６００５１９．ｓｈ'])
     assert.deepEqual(resolveStockQuestion('研究'+subject,rows),[rows[0]].map(({aliases,...row})=>row))
   assert.deepEqual(resolveStockQuestion('研究600519.SZ',rows),[])
+  const padded=[{symbol:'000858.SZ',name:'五 粮 液'}]
+  for(const typed of ['五粮液','五 粮 液'])assert.deepEqual(resolveStockQuestion('分析一下'+typed,padded),padded,'a padded name is found as people type it')
   assert.deepEqual(resolveStockQuestion('没有标的',rows),[])
   assert.deepEqual(resolveStockQuestion('平安银行和茅台',rows).map(x=>x.symbol),['000001.SZ','600519.SH'])
 })
