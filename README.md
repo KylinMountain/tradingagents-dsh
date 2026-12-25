@@ -36,16 +36,12 @@ dsh plugin --profile desktop add tradingagents-dsh
 - **板块**：当天各板块的涨跌和资金排名，点开看成员股。
 - **今日资讯**：每天四次的市场要闻，只写事实。
 
-<table>
-  <tr>
-    <td width="50%"><a href="docs/images/study-stream.png"><img src="docs/images/study-stream.png" alt="日 K 线和估值图，旁边是分析师的解读。"></a></td>
-    <td width="50%"><a href="docs/images/study-report.png"><img src="docs/images/study-report.png" alt="报告：事实和出处，下面并排列出有利和不利的论据。"></a></td>
-  </tr>
-  <tr>
-    <td><a href="docs/images/boards.png"><img src="docs/images/boards.png" alt="板块页：按成员股涨跌排序。"></a></td>
-    <td><a href="docs/images/briefing.png"><img src="docs/images/briefing.png" alt="今日资讯页：夜间要闻。"></a></td>
-  </tr>
-</table>
+<p align="center">
+  <a href="docs/images/study-stream.png"><img src="docs/images/study-stream.png" alt="日 K 线和估值图，旁边是分析师的解读。" width="49%"></a>
+  <a href="docs/images/study-report.png"><img src="docs/images/study-report.png" alt="报告：事实和出处，下面并排列出有利和不利的论据。" width="49%"></a>
+  <a href="docs/images/boards.png"><img src="docs/images/boards.png" alt="板块页：按成员股涨跌排序。" width="49%"></a>
+  <a href="docs/images/briefing.png"><img src="docs/images/briefing.png" alt="今日资讯页：夜间要闻。" width="49%"></a>
+</p>
 
 ## 研究怎么跑
 
