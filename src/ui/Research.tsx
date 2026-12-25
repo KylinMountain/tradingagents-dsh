@@ -7,6 +7,7 @@ import {unreadableStudy,unreadableStudyMessage} from './conversation'
 import {Watchlist} from './Watchlist'
 import {Boards} from './Boards'
 import {Briefs} from './Briefs'
+import {Market} from './Market'
 import {Loading} from './Loading'
 import {Publications,Report} from './Report'
 import {StudyStream} from './StudyStream'
@@ -30,7 +31,7 @@ const runningPhrases:Record<string,string>={analyst:'分析师在看资料',rese
 const nativeTitles:Record<string,string>={analyst:'Analysis',research:'Research',trader:'Proposal',risk:'Risk review'}
 const stateDot=(status:string)=>status==='completed'?'done':status==='running'||status==='in_progress'?'live':'idle'
 
-export type Detail = {kind:'history'} | {kind:'briefs'} | {kind:'watchlist'} | {kind:'boards'} | {
+export type Detail = {kind:'history'} | {kind:'briefs'} | {kind:'market'} | {kind:'watchlist'} | {kind:'boards'} | {
   kind:'run'; runId:string; stage?:string; role?:string; evidenceId?:string; fromHistory?:boolean
 }
 export type OpenDetail=(next:Detail,trigger:HTMLButtonElement)=>void
@@ -298,7 +299,7 @@ export function DetailRail({host,detail,close,narrow,ask,page=false}:{host:Termi
     return ()=>document.removeEventListener('keydown',keyboard)
   },[narrow,close,page,deep])
   const select=(next:Detail)=>setPath(old=>[...old,next])
-  const title=panel.kind==='history'?'历史研究':panel.kind==='briefs'?'今日资讯':panel.kind==='watchlist'?'自选股':panel.kind==='boards'?'板块':panel.evidenceId?'资料':panel.role?roleLabels[panel.role]??panel.role:
+  const title=panel.kind==='history'?'历史研究':panel.kind==='briefs'?'今日资讯':panel.kind==='market'?'大盘':panel.kind==='watchlist'?'自选股':panel.kind==='boards'?'板块':panel.evidenceId?'资料':panel.role?roleLabels[panel.role]??panel.role:
     panel.stage?stageNames[panel.stage]:'研究详情'
   const content=<>
     <div className="rail-top">
@@ -307,10 +308,11 @@ export function DetailRail({host,detail,close,narrow,ask,page=false}:{host:Termi
       {!page&&<button type="button" ref={exit} aria-label="关闭详情" onClick={close}>×</button>}
     </div>
     <div className="detail-content" key={title}>
-      {/* An item of evidence is headed by its own name, and the digests by their cover. */}
-      {!(panel.kind==='run'&&panel.evidenceId)&&panel.kind!=='briefs'&&<h2>{panel.kind==='run'&&panel.role&&<RoleIcon role={panel.role}/>}{title}</h2>}
+      {/* An item of evidence is headed by its own name, and the digests and the market by their cover. */}
+      {!(panel.kind==='run'&&panel.evidenceId)&&panel.kind!=='briefs'&&panel.kind!=='market'&&<h2>{panel.kind==='run'&&panel.role&&<RoleIcon role={panel.role}/>}{title}</h2>}
       {panel.kind==='history'?<History host={host} select={runId=>select({kind:'run',runId,fromHistory:true})}/>:
         panel.kind==='briefs'?<Briefs/>:
+        panel.kind==='market'?<Market/>:
         panel.kind==='watchlist'?<Watchlist ask={ask} open={runId=>select({kind:'run',runId,fromHistory:true})}/>:
         panel.kind==='boards'?<Boards ask={ask}/>:
         <ResearchDetail host={host} panel={panel} select={select}/>}

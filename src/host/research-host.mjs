@@ -7,8 +7,8 @@ import { mountConversationRoute } from './conversation.mjs'
 import { seatStream, seatStreamPath } from './seat-stream.mjs'
 import { dayOf, shiftDay, standardClose, validBaoSymbol } from './market-days.mjs'
 import { articlesPerCall, articlesPerSeat, linkOf, openArticle } from './article.mjs'
-import { evidenceFor as routeEvidence, marketFacts, shelfKindIds, shelfKindOf, shelve } from './auto-evidence.mjs'
-import { boardMemberRows, boardRows, briefRows, indexRows, marketDayRow } from './cloud.mjs'
+import { evidenceFor as routeEvidence, indexItem, marketFacts, shelfKindIds, shelfKindOf, shelve } from './auto-evidence.mjs'
+import { boardMemberRows, boardRows, briefRows, cloudSource, indexRows, marketDayRow } from './cloud.mjs'
 
 export const researchPath = '/api/tradingagents/research'
 export const stockResolverPath = researchPath+'/resolve'
@@ -631,11 +631,13 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
       return view
     },
     /**
-     * The market at its last closed session, for the strip above every page:
-     * the main indices and the market's own figures, both about no one stock,
-     * so neither spends a unit. Read at most every five minutes. Either half
-     * stands without the other (a service from before the market's own row
-     * gives the indices alone); null when the service has neither.
+     * The market at its last closed session, for the strip above every page
+     * and for the market page: the main indices with how far each stands
+     * from its own history, and the market's own figures, all about no one
+     * stock, so nothing spends a unit. Read at most every five minutes.
+     * Either half stands without the other (a service from before the
+     * market's own row gives the indices alone); null when the service has
+     * neither.
      */
     async market(signal){
       if(!cloud?.configured?.())return null
@@ -646,12 +648,13 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
         cloud.get('/v1/market',params,signal,{optional:true,quiet:true})])
       // Nothing answered: the service is the problem, and the next read asks again.
       if(listed.status==='rejected'&&own.status==='rejected'&&listed.reason?.code!=='CLOUD_NOT_OFFERED')throw listed.reason
-      const indices=listed.status==='fulfilled'?indexRows(listed.value,today).map(({name,date,close,pct})=>({name,date,close,...(Number.isFinite(pct)?{pct}:{})})):[]
+      const pick=m=>Object.fromEntries(Object.entries(m).filter(([,value])=>Number.isFinite(value)))
+      const indices=listed.status==='fulfilled'?indexRows(listed.value,today).map(({name,date,...rest})=>({name,date,...pick(rest)})):[]
       const day=own.status==='fulfilled'?marketDayRow(own.value,today):null
-      const pick=(m,keys)=>Object.fromEntries(keys.filter(key=>Number.isFinite(m[key])).map(key=>[key,m[key]]))
       const date=day?.date??indices.reduce((latest,x)=>x.date>latest?x.date:latest,'')
       const view=date?{date,indices,
-        ...(day?{figures:pick(day.market,['advances','declines','flat','upPct','medianPct','amount','limitUp','limitDown']),facts:marketFacts(day)}:{})}:null
+        ...(day?{figures:pick(day.market),...(Number.isFinite(day.sessions)?{sessions:day.sessions}:{}),
+          ...(typeof day.market.streakTop==='string'?{streakTop:day.market.streakTop}:{}),facts:marketFacts(day)}:{})}:null
       marketCache={at:clock(),view}
       return view
     },
@@ -1807,7 +1810,12 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud) {
       if(!seats.attach(res,peer.signal))return respond(res,503,{ok:false,code:'STREAM_UNAVAILABLE'})
     }}),
   ]
-  const disposeConversation=mountConversationRoute(ctx,config,service,{authorizeModel:permittedNativeModel,body,respond})
+  // What the conversation may say of the whole market: the Host's own wording of the day's figures and of the indices.
+  const marketForConversation=async signal=>{
+    const view=await data.market(signal)
+    return view?{date:view.date,source:cloudSource,facts:view.facts??[],indices:indexItem({indices:view.indices},cloudSource)?.summary}:null
+  }
+  const disposeConversation=mountConversationRoute(ctx,config,service,{authorizeModel:permittedNativeModel,body,respond,market:marketForConversation})
   // The watched stocks live beside the data catalog and read studies through the service.
   const watchBase=config?.dataDirectory??(typeof config?.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)
     ?join(config.receiptDirectory,'data'):undefined)

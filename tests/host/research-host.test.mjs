@@ -1483,7 +1483,7 @@ test('the market of the last session is read without naming a stock, and served 
   // A service from before the market's own row: the indices alone, at the newest session among them.
   market=()=>{throw Object.assign(Error('Not offered'),{code:'CLOUD_NOT_OFFERED'})}
   assert.deepEqual(await data.market(),{date:'2026-12-18',indices:[
-    {name:'上证指数',date:'2026-12-18',close:3533.79,pct:-1.23},{name:'创业板指',date:'2026-12-17',close:2212.13}]})
+    {name:'上证指数',date:'2026-12-18',close:3533.79,pct:-1.23,ret5:-2},{name:'创业板指',date:'2026-12-17',close:2212.13}]})
   // Both are about no one stock: asked for by date alone, as extras.
   assert.deepEqual(calls.map(([path,params,options])=>[path,Object.keys(params),options]),
     [['/v1/indices',['end_date'],{optional:true,quiet:true}],['/v1/market',['end_date'],{optional:true,quiet:true}]])
@@ -1494,7 +1494,9 @@ test('the market of the last session is read without naming a stock, and served 
   market=()=>[{trade_date:'20261218',sessions:20,mkt_count:5100,mkt_up_pct:5.69,mkt_median_pct_chg:-5.11,mkt_up_big:33,mkt_down_big:179,
     mkt_amount:14220,mkt_amount_avg_5d:14077,mkt_amount_avg_20d:16258,mkt_limit_up:30,mkt_limit_down:68}]
   const full=await data.market()
-  assert.deepEqual([full.date,full.indices.length,full.figures],['2026-12-18',2,{upPct:5.69,medianPct:-5.11,amount:14220,limitUp:30,limitDown:68}])
+  // Every figure the service sent, for the market page; the strip reads the few it shows.
+  assert.deepEqual([full.date,full.indices.length,full.sessions,full.figures],['2026-12-18',2,20,
+    {count:5100,upPct:5.69,medianPct:-5.11,upBig:33,downBig:179,amount:14220,amountAvg5:14077,amountAvg20:16258,limitUp:30,limitDown:68}])
   assert.deepEqual(full.facts.slice(0,3),['上涨 5.69%，涨跌中位数 -5.11%','涨幅不低于 9.8% 的 33 只、跌幅不低于 9.8% 的 179 只',
     '两市成交额 14220 亿元，近 5 个交易日日均 14077 亿元、近 20 个交易日日均 16258 亿元'])
   // When nothing answers, the failure is the caller's to show, and nothing is kept; with no service there is no market.

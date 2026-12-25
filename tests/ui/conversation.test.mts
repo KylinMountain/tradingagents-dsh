@@ -71,6 +71,7 @@ test('empty answers, unknown statuses, and malformed run identifiers fail closed
   assert.equal(turnLabel({...first,status:'answered',reply:'result'}),'')
   assert.match(turnLabel({...first,status:'thinking'} as Turn),/正在思考/)
   assert.equal(turnLabel({...first,status:'thinking'} as Turn,'reading'),'正在读研究报告…')
+  assert.equal(turnLabel({...first,status:'thinking'} as Turn,'market'),'正在读大盘数据…')
   assert.equal(turnLabel({...first,status:'thinking'} as Turn,'writing'),'正在写回答…')
 })
 

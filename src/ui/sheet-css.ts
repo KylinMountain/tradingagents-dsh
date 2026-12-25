@@ -70,8 +70,24 @@ export const sheetCss=`
 }
 .ta-terminal .sheet[data-published-report]{--side:clamp(16px,3.2vw,36px);margin-top:18px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--sheet)}
 .ta-terminal .sheet[data-plain]{--side:0px;.sheet-body{padding-block:8px}h3{font-size:20px}}
-.ta-terminal .sheet[data-digest]{--side:max(18px,calc((100cqi - 1000px)/2));min-height:100%;background:var(--sheet)}
-.ta-terminal .detail-page[data-view=briefs]{padding:0;.page-body{max-width:none;min-height:100%}}
+.ta-terminal .sheet:is([data-digest],[data-market]){--side:max(18px,calc((100cqi - 1000px)/2));min-height:100%;background:var(--sheet)}
+.ta-terminal .detail-page:is([data-view=briefs],[data-view=market]){padding:0;.page-body{max-width:none;min-height:100%}}
+.ta-terminal .sheet[data-market]{
+  .stats{margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px;
+    >.slab{padding:13px 16px 14px;background:var(--surface)}
+    dt{font-size:13px;color:var(--muted);line-height:1.5}dd{margin:0;font-size:22px;font-weight:700;line-height:1.4;white-space:nowrap}
+    .stat-note{font-size:12.5px;font-weight:400;color:var(--muted);white-space:normal;line-height:1.5}}
+  .breadth-bar{background:var(--surface);
+    >div{display:flex;gap:3px;height:16px;border-radius:4px;overflow:hidden}
+    >div i{min-width:2px;background:var(--zero)}>div i[data-tone=up]{background:var(--up)}>div i[data-tone=down]{background:var(--down)}
+    ul{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 18px;margin-top:10px;font-size:14px}
+    li b{font-size:22px;font-weight:700}li small{color:var(--muted);font-size:12.5px}li:not([data-tone]){color:var(--muted)}}
+  .trend-table{background:var(--surface);overflow-x:auto;padding:12px 14px}
+  .indices{width:100%;border-collapse:separate;border-spacing:3px;font-size:13.5px;
+    th{font-weight:500;text-align:left;white-space:nowrap}thead th{color:var(--muted);font-size:12px}th small{color:var(--muted)}
+    :is(td,thead th:not(:first-child)){text-align:right;padding:5px 8px}td{font-family:var(--mono);white-space:nowrap;border-radius:4px}
+    [data-heat=up]{background:color-mix(in srgb,var(--up) var(--heat),transparent)}[data-heat=down]{background:color-mix(in srgb,var(--down) calc(var(--heat)*.8),transparent)}}
+}
 @container sheet (max-width:680px){.ta-terminal .sheet{
   .pair,.cards{grid-template-columns:minmax(0,1fr)}
   .cover-chart{inset:30% 14px 42% 34%;opacity:.35;small{display:none}}.report-actions{margin-left:0;flex-basis:100%}

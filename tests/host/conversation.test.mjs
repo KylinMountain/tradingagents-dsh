@@ -108,8 +108,9 @@ async function fixture(t,extra={}) {
   }
   function mount(){
     dispose?.()
-    dispose=mountConversationRoute(ctx,{receiptDirectory:dir,...extra},service,{
-      interval:8,authorizeModel:async()=>true,body:async req=>req.value,respond:(_,status,data)=>({status,...data}),
+    const {market:_,...config}=extra
+    dispose=mountConversationRoute(ctx,{receiptDirectory:dir,...config},service,{
+      interval:8,authorizeModel:async()=>true,body:async req=>req.value,respond:(_,status,data)=>({status,...data}),market:extra.market,
     })
     assert.equal(routes.get(conversationPath).auth,'required')
     assert.equal(routes.get(replyStreamPath).auth,'required')
@@ -806,4 +807,44 @@ test('a message says what is being done until its first words: reading a study, 
   assert.deepEqual(sub.values.at(-1),{requestId:follow.requestId,phase:'writing'})
   f.frame({type:'chunk',attemptId:'first',revision:2,index:0,chunk:{type:'text-delta',text:'第一句'}})
   assert.deepEqual(sub.values.at(-1),{requestId:follow.requestId,text:'第一句'})
+})
+
+test('a question about the whole market is answered from the day\'s figures, read without a study',async t=>{
+  let view={date:'2026-01-02',source:'TradingAgents-AShare Cloud',facts:['上涨 62.10%，涨跌中位数 +0.41%','收盘涨停 58 只、跌停 3 只'],
+    indices:'指数（2026-01-02）：上证指数收 3533.79 点，当日 +0.83%。'}
+  const asked=[]
+  const f=await fixture(t,{market:async signal=>{asked.push(signal instanceof AbortSignal);if(view==='down')throw Error('down');return view}})
+  const question={requestId:'market-question-0001',text:'今天大盘怎么样，情绪如何？'}
+  assert.equal((await f.send(question)).turn.status,'thinking')
+  await until(()=>f.prompts.length===1)
+  const text=f.prompts[0].content[0].text
+  assert.match(text,/Your only available tools are ta_read_research, ta_read_market, ta_respond and ta_enqueue_research/)
+  assert.match(text,/call ta_read_market, then ta_respond\(\{\}\) in its own tool step/)
+  assert.match(text,/forecast nothing: no view of where the market goes next/)
+  // The owner is told what is being read while there is nothing to show yet.
+  const live=f.subscribe()
+  const got=await f.exec('ta_read_market',{})
+  assert.deepEqual(got,{available:true,session:'2026-01-02',source:'TradingAgents-AShare Cloud',market:view.facts,indices:view.indices,
+    note:'Closed sessions only: these are the figures of 2026-01-02, not of a session still under way.'})
+  assert.deepEqual(asked,[true])
+  assert.deepEqual(live.values.at(-1),{requestId:question.requestId,phase:'market'})
+  assert.equal(f.starts.length,0)
+  // It takes no arguments, and names no stock.
+  await assert.rejects(f.exec('ta_read_market',{symbol:'600519.SH'}),/Invalid conversation arguments/)
+  // Nothing to read, or a service that fails, is said and not made up for.
+  for(const state of [null,'down',{date:'2026-01-02',facts:[]}]){
+    view=state
+    const none=await f.exec('ta_read_market',{})
+    assert.equal(none.available,false)
+    assert.match(none.note,/do not answer about the market from memory/)
+  }
+  live.res.end()
+})
+
+test('without a market to read the tool says so; outside an open owner message it is refused',async t=>{
+  const f=await fixture(t)
+  await assert.rejects(f.exec('ta_read_market',{}))
+  await f.send({requestId:'market-question-0002',text:'大盘趋势怎么样'})
+  await until(()=>f.prompts.length===1)
+  assert.equal((await f.exec('ta_read_market',{})).available,false)
 })
