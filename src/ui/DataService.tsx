@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react'
-import {canBuy,cloudText,period,planName,quotaLeft,yuan,type CloudOffer,type CloudState,type DataAction,type DataView} from './data-api'
+import {canBuy,cloudText,period,planName,quotaLeft,teaser,yuan,type CloudOffer,type CloudState,type DataAction,type DataView} from './data-api'
 
 type Act={available:boolean;run(action:DataAction,describe:(view:DataView)=>string):void}
 
@@ -40,6 +40,7 @@ function Buy({cloud,onLeave}:{cloud:CloudState;onLeave():void}){
   const link=(text:string)=><a className="buy" data-buy href={cloud.upgradeUrl} target="_blank" rel="noopener noreferrer" onClick={onLeave}>{text}</a>
   if(!offer)return open?<div className="service-plan" data-plan><h3>每天研究更多股票</h3>{link('查看套餐和价格')}</div>:null
   const {free,plan}=offer, early=cloud.account?.earlyUser?cloud.account.discountPercent:undefined
+  const price=open?yuan:teaser
   return <div className="service-plan" data-plan>
     <h3>{plan.name}，每天 {plan.daily} 只股票</h3>
     {plan.daily<=400&&<dl className="scale">
@@ -50,7 +51,7 @@ function Buy({cloud,onLeave}:{cloud:CloudState;onLeave():void}){
       {plan.daily>=30&&free.daily<30&&<li>自选股每天全部检查一遍</li>}
       {plan.computers>free.computers&&<li>{plan.computers} 台电脑共用，换机登录即恢复</li>}
     </ul>
-    <p className="price">¥<strong>{yuan(plan.cents)}</strong>{plan.cents<plan.listCents?<>首{period(plan.days)}，之后 ¥{yuan(plan.listCents)} / {period(plan.days)}</>:<>/ {period(plan.days)}</>}</p>
+    <p className="price">¥<strong>{price(plan.cents)}</strong>{plan.cents<plan.listCents?<>首{period(plan.days)}，之后 ¥{price(plan.listCents)} / {period(plan.days)}</>:<>/ {period(plan.days)}</>}</p>
     {early&&<p className="data-meta" data-early-user>早期用户首次购买再享优惠 {early}%</p>}
     {open?link('开通'+plan.name):<p className="buy" data-closed>暂未开放</p>}
     <p className="data-meta">资料种类与免费版相同，模型费用另算</p>

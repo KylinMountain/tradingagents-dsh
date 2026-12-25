@@ -75,7 +75,7 @@ test('plan, quota and the purchase page come from the service; other pages are n
 })
 
 test('the free period hides buying; max and promo plans have names; an early-user discount is read',async()=>{
-  const {parseCloud,canBuy,planName}=await import('../../src/ui/data-api.ts')
+  const {parseCloud,canBuy,planName,teaser}=await import('../../src/ui/data-api.ts')
   assert.equal(planName('max'),'旗舰版');assert.equal(planName('promo'),'限时免费');assert.equal(planName('x1','季卡'),'季卡')
   const promo=parseCloud({enabled:true,state:'ok',upgradeUrl:'https://data.example.com/upgrade?device=d1',
     account:{plan:'promo',planName:'限时免费',limit:50,remaining:49,promo:true,purchasable:false,earlyUser:true,discountPercent:30}})
@@ -85,6 +85,7 @@ test('the free period hides buying; max and promo plans have names; an early-use
   assert.equal(canBuy(paid),true)
   // Not told yet, as before the first read or when the service cannot be reached.
   assert.equal(canBuy({...paid,account:undefined}),false)
+  assert.deepEqual([990,3990,9900].map(teaser),['?.9','?9.9','?9'])
   assert.equal(parseCloud({enabled:true,account:{discountPercent:150}}).account?.discountPercent,undefined)
   for(const bad of ['javascript:alert(1)','http://data.example.com/upgrade','https://u:p@data.example.com/upgrade','https://data.example.com/pay'])
     assert.equal(parseCloud({enabled:true,upgradeUrl:bad}).upgradeUrl,undefined)

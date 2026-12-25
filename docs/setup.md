@@ -124,7 +124,7 @@ answer, the plugin says why instead of switching to another source.
   and the numbers are the purchase page's own (`GET /web/state`, read with the
   account at most once a minute); when they cannot be read the button stands
   without them. Until the service says buying is open there is no link, only
-  暂未开放, and during a free period no plan is shown. Payment happens only on that page (Alipay). To
+  暂未开放 with the price's first digit withheld (¥?.9), and during a free period no plan is shown. Payment happens only on that page (Alipay). To
   use a plan on this computer, the owner presses **登录**, types the purchase
   email, gets a six-digit code by mail and enters it. The
   service returns a key of the account bound to this computer, kept in the

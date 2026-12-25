@@ -58,6 +58,8 @@ function parseOffer(raw:unknown):CloudOffer|undefined{
 }
 /** 990 → 9.9 */
 export const yuan=(cents:number)=>String(Math.round(cents)/100)
+/** A price not announced yet, its first digit withheld: 990 → ?.9, 3990 → ?9.9 */
+export const teaser=(cents:number)=>yuan(cents).replace(/^\d/,'?')
 /** A plan's period as a buyer says it. */
 export const period=(days:number)=>days===30?'月':days+' 天'
 export function parseCloud(raw:unknown):CloudState{
