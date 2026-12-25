@@ -38,6 +38,7 @@
     "src/host/seat-stream.mjs",
     "src/host/research-date.mjs",
     "src/host/research-scope.mjs",
+    "src/host/usage-ping.mjs",
     "src/host/watchlist.mjs",
     "bundle/cordis.patch.yml",
     "bundle/lib/client.js",

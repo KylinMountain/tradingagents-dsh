@@ -80,7 +80,7 @@ export function saleOf(data) {
  * shown) is sent instead and the account's plan applies. An operator's
  * cloudKey is used only when the owner has no key of their own.
  */
-export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date.now,timeoutMs=20_000,cooldownMs=10*60_000}={}) {
+export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThis.fetch,clock=Date.now,timeoutMs=20_000,cooldownMs=10*60_000}={}) {
   const usable=typeof directory==='string'&&isAbsolute(directory)
   let device,saved,savedLoaded=false,account,offer,purchasable,status=url?{state:'unused'}:{state:'error',code:'CLOUD_NOT_CONFIGURED'}
   async function readJson(name) {
@@ -97,12 +97,24 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
     }finally{await unlink(temp).catch(()=>{})}
   }
   async function deviceId() {
-    if(device)return device
-    const saved=await readJson('cloud-device.json')
-    if(typeof saved?.deviceId==='string'&&/^[0-9a-f-]{36}$/.test(saved.deviceId))return device=saved.deviceId
-    device=randomUUID()
-    await writeJson('cloud-device.json',{deviceId:device}).catch(()=>{})
-    return device
+    return (await thisDevice()).deviceId
+  }
+  // {deviceId, pinged: the last day of a ping}. Read once, so that calls made together
+  // on first use share one id. `kept` is whether the file holds it.
+  let kept=false
+  function thisDevice() {
+    return device??=(async()=>{
+      const file=await readJson('cloud-device.json')
+      if(typeof file?.deviceId==='string'&&/^[0-9a-f-]{36}$/.test(file.deviceId)){kept=true;return file}
+      const made={deviceId:randomUUID()}
+      kept=usable&&await writeJson('cloud-device.json',made).then(()=>true,()=>false)
+      return made
+    })()
+  }
+  /** Who is calling, and whether the service may count it in its statistics. */
+  async function deviceHeaders() {
+    const here=await thisDevice()
+    return {'X-TA-Device':here.deviceId,...(statsAllowed?{}:{'X-TA-Stats':'off'})}
   }
   async function loadSaved() {
     if(!savedLoaded){
@@ -139,7 +151,7 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
     try{
       const query=new URLSearchParams(params).toString()
       response=await fetch(url+path+(query?'?'+query:''),{method,
-        headers:{Accept:'application/json','X-TA-Device':await deviceId(),...(auth?{Authorization:'Bearer '+auth}:{}),
+        headers:{Accept:'application/json',...await deviceHeaders(),...(auth?{Authorization:'Bearer '+auth}:{}),
           ...(json?{'Content-Type':'application/json'}:{})},
         ...(json?{body:JSON.stringify(json)}:{}),
         signal:AbortSignal.any([signal??new AbortController().signal,AbortSignal.timeout(timeoutMs)])})
@@ -255,6 +267,21 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
       if(usable)await unlink(join(directory,'cloud-key.json')).catch(()=>{})
       saved=undefined;savedLoaded=true;account=undefined
       if(restCodes.includes(status.code))status={state:'unused'}
+    },
+    /**
+     * Say once a day that the plugin runs here. Its outcome is nobody's concern: it
+     * changes no status and is tried again later. Without a kept device id nothing is
+     * said, or every start would look like another installation.
+     */
+    async ping(about) {
+      if(!url||!statsAllowed)return
+      const here=await thisDevice(), today=new Date(clock()+8*3_600_000).toISOString().slice(0,10)
+      if(!kept||here.pinged===today)return
+      const response=await fetch(url+'/v1/ping',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/json',...await deviceHeaders()},
+        body:JSON.stringify(about),signal:AbortSignal.timeout(timeoutMs)})
+      if(!response.ok)return
+      await writeJson('cloud-device.json',{...here,pinged:today})
+      here.pinged=today
     },
     /** The service's purchase page for this device. Payment happens there, never in the plugin. */
     async upgradeUrl() {

@@ -6,6 +6,7 @@ import { barCache } from './bar-cache.mjs'
 import { autoEvidence } from './auto-evidence.mjs'
 import { cloudBarProvider, cloudClient, cloudEvidence, cloudUrl } from './cloud.mjs'
 import { withDefaults } from './defaults.mjs'
+import { dailyPing, statsAllowed } from './usage-ping.mjs'
 
 export const name = 'tradingagents-terminal-host'
 export const inject = ['webServer','sessionController','agentTeams','agents','agentDefaultModel','llm','tools','subagents']
@@ -25,11 +26,12 @@ export function apply(ctx,given) {
   // TradingAgents-AShare Cloud is the only data source. Nothing is installed or
   // configured by the user; a key only raises the free quota.
   const key=typeof config?.cloudKey==='string'&&config.cloudKey.trim()?config.cloudKey.trim():undefined
-  const cloud=cloudClient({url:cloudUrl(config),key,directory:usable?base:undefined})
+  const cloud=cloudClient({url:cloudUrl(config),key,directory:usable?base:undefined,statsAllowed:statsAllowed(config)})
   const bars=usable?barCache({directory:join(base,'bars'),provider:cloudBarProvider(cloud)}):undefined
   // Results, announcements and news are gathered when a study starts, unless
   // a packet for that symbol and date was imported. Set autoEvidence false to
   // require imported packets.
   const evidence=config?.autoEvidence!==false&&usable?autoEvidence({directory:base,source:cloudEvidence(cloud)}):undefined
   ctx.effect(() => mountResearchRoute(ctx,config,domain,bars,evidence,cloud))
+  ctx.effect(() => dailyPing(cloud))
 }
