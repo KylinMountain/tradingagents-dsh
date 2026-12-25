@@ -3,8 +3,7 @@ import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { dayOf, validBaoSymbol, validDay } from './market-days.mjs'
 
-// TradingAgents cloud data service. Its contract (kept with the service) mirrors
-// Tushare's field names so the service can cache Tushare and answer as is.
+// TradingAgents cloud data service. Its contract is kept with the service.
 // Without signing in the service grants a small free quota per device. A
 // paid plan belongs to an email account. Signing in with an emailed code
 // gets this device a key of that account; signing in again on a new
@@ -34,7 +33,7 @@ const num=value=>typeof value==='number'&&Number.isFinite(value)?value:undefined
 const plain=value=>typeof value==='string'?value.replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim():''
 const shortHash=value=>createHash('sha256').update(String(value)).digest('hex').slice(0,24)
 
-/** Tushare-style {fields,items} rows as objects; anything else is refused. */
+/** {fields,items} rows as objects; anything else is refused. */
 export function tableRows(body) {
   if(typeof body?.code==='number'&&body.code!==0)throw Object.assign(Error('Cloud refused'),{code:'CLOUD_UNAVAILABLE'})
   const data=body?.data
@@ -42,7 +41,7 @@ export function tableRows(body) {
     throw Object.assign(Error('Unexpected cloud reply'),{code:'CLOUD_UNAVAILABLE'})
   return data.items.filter(Array.isArray).map(item=>Object.fromEntries(data.fields.map((f,i)=>[f,item[i]])))
 }
-/** A Tushare daily row as a bar: vol is in lots of 100 shares. */
+/** A daily row as a bar: vol is in lots of 100 shares. */
 export function dailyBar(row) {
   const date=dashed(row?.trade_date)
   const bar={date,open:num(row?.open),high:num(row?.high),low:num(row?.low),close:num(row?.close),
@@ -60,6 +59,17 @@ const signInCodes={BAD_EMAIL:'CLOUD_EMAIL_INVALID',CODE_INVALID:'CLOUD_CODE_INVA
   CODE_TOO_SOON:'CLOUD_CODE_TOO_SOON',CODE_LIMIT:'CLOUD_CODE_LIMIT',MAIL_FAILED:'CLOUD_MAIL_FAILED',RATE_LIMITED:'CLOUD_RATE_LIMITED',
   PLAN_REQUIRED:'CLOUD_NO_PLAN',DEVICE_LIMIT:'CLOUD_DEVICE_LIMIT',AUTH_FAILED:'CLOUD_AUTH_FAILED'}
 
+/** What the purchase page sells now, in numbers: the plan it puts forward beside what is free. Nothing when it sells none. */
+export function saleOf(data) {
+  const n=v=>Number.isSafeInteger(v)&&v>0?v:undefined
+  const plans=Array.isArray(data?.plans)?data.plans:[], plan=plans.find(p=>p?.highlight===true)??plans[0]
+  const name=plain(plan?.name).slice(0,20), cents=n(plan?.price_cents), listCents=n(plan?.list_price_cents)
+  const daily=n(plan?.daily_units), free=n(data?.free?.daily_units)
+  if(!name||!cents||!listCents||!daily||!free)return undefined
+  return {free:{daily:free,computers:n(data.free.max_devices)??1},
+    plan:{name,cents,listCents,days:n(plan.period_days)??30,daily,computers:n(plan.max_devices)??1}}
+}
+
 /**
  * One client per host. The device id is made on first use and kept in the
  * private data directory; the anonymous free quota is counted against it.
@@ -69,7 +79,7 @@ const signInCodes={BAD_EMAIL:'CLOUD_EMAIL_INVALID',CODE_INVALID:'CLOUD_CODE_INVA
  */
 export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date.now,timeoutMs=20_000,cooldownMs=10*60_000}={}) {
   const usable=typeof directory==='string'&&isAbsolute(directory)
-  let device,saved,savedLoaded=false,account,status=url?{state:'unused'}:{state:'error',code:'CLOUD_NOT_CONFIGURED'}
+  let device,saved,savedLoaded=false,account,offer,purchasable,status=url?{state:'unused'}:{state:'error',code:'CLOUD_NOT_CONFIGURED'}
   async function readJson(name) {
     if(!usable)return undefined
     try{return JSON.parse(await readFile(join(directory,name),'utf8'))}catch{return undefined}
@@ -153,7 +163,7 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
     if(response.status===401||response.status===403)throw fail('CLOUD_AUTH_FAILED')
     if(response.status===429&&body?.code==='QUOTA_EXHAUSTED')
       throw fail('CLOUD_QUOTA_EXHAUSTED',{...quota,...(typeof body?.reset_at==='string'?{resetAt:body.reset_at}:{})})
-    const ok=()=>{status={state:'ok',at:new Date(clock()).toISOString(),...quota}}
+    const ok=()=>{if(quiet&&path==='/v1/spot')return;status={state:'ok',at:new Date(clock()).toISOString(),...quota}}
     // No data for this symbol or window is an answer, not a failure.
     if(response.status===404&&body?.code==='NO_DATA'){ok();return {noData:true}}
     if(!response.ok||typeof body?.code==='number'&&body.code!==0)throw fail('CLOUD_UNAVAILABLE')
@@ -194,6 +204,20 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
       const result=await call('GET','/v1/account',{signal,rest:false})
       account={...plan(result.body?.data),at:new Date(clock()).toISOString()}
       return account
+    },
+    offer:()=>offer,
+    /** Whether buying is open, as the purchase page last said. Unlike the account it needs no key, so an expired one can still be renewed. */
+    purchasable:()=>purchasable,
+    /** The plan on sale and its price, as the purchase page has them. It says nothing about the data service, so its failure does not either. */
+    async refreshOffer(signal) {
+      if(!url)return undefined
+      const response=await fetch(url+'/web/state?'+new URLSearchParams({device:await deviceId()}),{headers:{Accept:'application/json'},signal})
+      const body=await response.json()
+      if(response.ok&&body?.code===0){
+        offer=saleOf(body.data)
+        purchasable=typeof body.data?.purchasable==='boolean'?body.data.purchasable:undefined
+      }
+      return offer
     },
     /** Ask the service to email a six-digit sign-in code. Nothing is kept here. */
     async sendCode(email,signal) {
@@ -299,7 +323,7 @@ const known=object=>Object.fromEntries(Object.entries(object).filter(([,value])=
  */
 function marketFigures(row){
   const m=key=>num(row[key])
-  return {count:m('mkt_count'),upPct:m('mkt_up_pct'),medianPct:m('mkt_median_pct_chg'),upBig:m('mkt_up_big'),downBig:m('mkt_down_big'),
+  return {count:m('mkt_count'),...(Number.isFinite(m('mkt_advances'))?{advances:m('mkt_advances'),declines:m('mkt_declines'),flat:m('mkt_flat')}:{}),upPct:m('mkt_up_pct'),medianPct:m('mkt_median_pct_chg'),upBig:m('mkt_up_big'),downBig:m('mkt_down_big'),
     upPct5:m('mkt_up_pct_5d'),ret5:m('mkt_ew_ret_5d'),ret20:m('mkt_ew_ret_20d'),vsMa20:m('mkt_ew_vs_ma20'),
     median5:m('mkt_median_ret_5d'),median20:m('mkt_median_ret_20d'),
     ...known({amount:m('mkt_amount'),amountAvg5:m('mkt_amount_avg_5d'),amountAvg20:m('mkt_amount_avg_20d'),
@@ -387,7 +411,7 @@ export function cloudEvidence(client) {
         return validDay(date)&&title&&date<=asOf?[{id:shortHash(r.datetime+title),date,title,source:plain(r.src)||undefined,text:plain(r.content)}]:[]
       }).sort((a,b)=>b.date.localeCompare(a.date)))
     },
-    /** Tushare daily_basic: valuation and turnover per trading day. */
+    /** daily_basic: valuation and turnover per trading day. */
     async valuation({symbol,asOf,days=90},signal) {
       const begin=dayOf(Date.parse(asOf)-days*86_400_000)
       const rows=await client.get('/v1/daily_basic',{ts_code:symbol,start_date:compact(begin),end_date:compact(asOf)},signal,{optional:true})
@@ -419,7 +443,7 @@ export function cloudEvidence(client) {
       return bars.flatMap((bar,i)=>i&&bar.date>=start&&bar.date<=end&&Math.abs(bar.preClose-bars[i-1].close)>0.005
         ?[{date:bar.date,preClose:bar.preClose}]:[])
     },
-    /** Tushare moneyflow: buys and sells by order size per trading day, amounts in 万元. */
+    /** moneyflow: buys and sells by order size per trading day, amounts in 万元. */
     async moneyflow({symbol,asOf,days=45},signal) {
       const begin=dayOf(Date.parse(asOf)-days*86_400_000)
       const rows=await client.get('/v1/moneyflow',{ts_code:symbol,start_date:compact(begin),end_date:compact(asOf)},signal,{optional:true})

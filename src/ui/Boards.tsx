@@ -45,8 +45,9 @@ export function Boards({ask}:{ask?:(text:string)=>void}){
   const quotes=useSpot('members',picked,!!picked)
   const boardPrices=new Map(sectors.filter(s=>s.board_kind===list?.kind).map(s=>[s.board,s]))
   const liveBoards=boardPrices.size>0
+  const previous=new Map(list?.boards.map(b=>[b.name,b]))
   const boards:Board[]=liveBoards?[...boardPrices.values()].map(s=>{
-    const base=list?.boards.find(b=>b.name===s.board)
+    const base=previous.get(s.board)
     return {...base,name:s.board,count:s.count,medianPct:s.median_pct,upPct:s.up_pct,upBig:undefined}
   }):[...(list?.boards??[])]
   const sorted=sortBoards(boards,by,filter)
@@ -58,18 +59,19 @@ export function Boards({ask}:{ask?:(text:string)=>void}){
   const filtered=stocks.filter(m=>(m.name+m.symbol).toLowerCase().includes(search.trim().toLowerCase()))
     .sort((a,b)=>(metric(b)??-Infinity)-(metric(a)??-Infinity))
   const chosen=filtered.find(m=>m.symbol===selected)
-  const stamp=(picked?quotes:sectors).map(q=>q.trade_time).sort().at(-1)
+  const stamp=(picked?quotes:[...boardPrices.values()]).map(q=>q.trade_time).sort().at(-1)
   const enter=(name:string)=>{setSearch('');select('');setChildPage(0);setPicked(name)}
+  const order:BoardSort[]=['day','ret5','ret20','flow']
   const toolbar=<div className="board-bar">
-    <div role="group" aria-label="指标">{[...boardSorts].sort((a,b)=>Number(b.id==='day')-Number(a.id==='day')).map(s=>
+    <div role="group" aria-label="指标">{[...boardSorts].sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id)).map(s=>
       <button key={s.id} type="button" aria-pressed={by===s.id} onClick={()=>{setBy(s.id);setPage(0);setChildPage(0)}}>{s.id==='flow'?'主力 5 日':s.label}</button>)}</div>
     <label><span className="sr-only">筛选名称或代码</span><input value={picked?search:filter} placeholder={picked?'搜索个股或代码':'搜索板块'} maxLength={40}
       onChange={e=>{if(picked){setSearch(e.target.value);setChildPage(0);select('')}else{setFilter(e.target.value);setPage(0)}}}/></label>
     <div role="group" aria-label="视图">{['热力图','列表'].map((v,i)=><button key={v} type="button" aria-pressed={map===(i===0)} onClick={()=>setMap(!i)}>{v}</button>)}</div>
   </div>
-  const caption=(day:string)=><p className="muted brief-note">{stamp&&by==='day'?spotLabel(stamp)+' · 腾讯行情':day+' 收盘'}
+  const caption=(day:string)=><p className="muted brief-note">{stamp&&by==='day'?spotLabel(stamp):day+' 收盘'}
     {' · '}{picked?filtered.length+' 只个股':sorted.length+' 个'+kindWord(list?.kind??'industry')}
-    {stamp&&(!map||by!=='day')?' · 当日行情 '+spotLabel(stamp)+'，其余指标截至 '+day+' 收盘':''}
+    {stamp&&(!map||by!=='day'||!!chosen)?' · 当日行情 '+spotLabel(stamp)+'，其余指标截至 '+day+' 收盘':''}
     {list?.asOf&&!picked?' · 成分截至 '+list.asOf:''}</p>
   async function addWatch(symbol:string){
     setWatched(w=>({...w,[symbol]:'正在加入…'}))
@@ -98,7 +100,7 @@ export function Boards({ask}:{ask?:(text:string)=>void}){
             }).sort((a,b)=>b.weight-a.weight)}/>
           {chosen&&<div className="stock-pick"><strong>{chosen.name}</strong><small>{chosen.symbol}</small>
             {prices.has(chosen.symbol)&&<b>{prices.get(chosen.symbol)!.price.toFixed(2)} 元</b>}
-            <span>当日 {signedPct(chosen.pct)}</span><span>5 日 {signedPct(chosen.ret5)}</span><span>20 日 {signedPct(chosen.ret20)}</span>
+            <span>当日 {signedPct(chosen.pct)}</span>{live&&<small>{members.date} 收盘统计</small>}<span>5 日 {signedPct(chosen.ret5)}</span><span>20 日 {signedPct(chosen.ret20)}</span>
             {actions(chosen)}</div>}
         </>:
         <div className="board-table" role="table" data-members aria-label={picked+' 成员'}>

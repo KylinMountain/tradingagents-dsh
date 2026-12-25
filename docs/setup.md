@@ -114,19 +114,22 @@ Deterministic model adapters are not distributed in this repository or its tarba
 
 Users do not manage data. Daily bars, reported results, announcements and
 news come from the **TradingAgents cloud data service** when a study or a chart
-needs them. Nothing is installed, and no Python is involved. The service
-follows Tushare's field names and units; its contract is kept with the
-service. It is the only automatic source. When it cannot
-answer, the plugin says why instead of switching to another source.
+needs them. Nothing is installed, and no Python is involved. It is the only
+automatic source. When it cannot answer, the plugin says why instead of
+switching to another source.
 
 - **Free without signing in:** each installation gets a small daily free
   quota, counted per stock per day against a random device id that the plugin
   makes on first run.
-- **Paid plans belong to an email account.** **设置 → 数据服务** shows the plan
-  and what is left today, and an **升级套餐** link to the service's purchase page
-  (hidden while a free period is on). Payment happens only on that page
-  (Alipay). To use a plan on this computer, the owner uses **登录 / 恢复购买**:
-  types the purchase email, gets a six-digit code by mail and enters it. The
+- **Paid plans belong to an email account.** **设置 → 数据服务** shows what is
+  left today beside the plan on sale: its price, its stocks a day drawn to scale
+  against the free ones, and a button to the service's purchase page. The price
+  and the numbers are the purchase page's own (`GET /web/state`, read with the
+  account at most once a minute); when they cannot be read the button stands
+  without them. Until the service says buying is open there is no link, only
+  暂未开放 with the price's first digit withheld (¥?.9), and during a free period no plan is shown. Payment happens only on that page (Alipay). To
+  use a plan on this computer, the owner presses **登录**, types the purchase
+  email, gets a six-digit code by mail and enters it. The
   service returns a key of the account bound to this computer, kept in the
   private data directory and never shown. The same works on a new computer or
   after reinstalling. A key from the purchase result page can also be pasted.
@@ -159,8 +162,9 @@ Daily bars are cached per stock:
   into its receipt. Later cache updates never change an earlier run. The chart
   is shown to the owner; the models get a factual summary of it (see below).
 
-**数据管理 → 查看日线** reads the chart for one symbol and date through the same
-cache, without creating a Session, using a model or launching a run.
+`GET /api/tradingagents/data?symbol=&asOf=` reads the chart for one symbol and
+date through the same cache, without creating a Session, using a model or
+launching a run. No page shows it.
 
 `dataDirectoryRoot`, `baoStockPython`, `barSource`, the previous
 market-directory schedule and the whole-market sync (`marketSync` in an older
@@ -192,7 +196,7 @@ study starts. A cached result for a past date is reused once every kind was
 fetched; otherwise it is fetched again after an hour.
 
 The market and board items come from `/v1/market_context`, which answers
-with one row per board. A board is a concept (同花顺概念) when the cloud
+with one row per board. A board is a concept when the cloud
 service holds concept members, and the stock's industry otherwise; the item
 says which. A stock sits in many concepts, a large one in a dozen or more:
 the service orders them by their 20-session strength, and every one gets an
@@ -201,7 +205,7 @@ bytes with the chart), up to twenty. A stock in more than fit gets the
 strongest in detail, after lines that list every concept with its rank, its
 members' median change and its size.
 Concepts with too few or too many members, and lists that are not themes
-(融资融券, 沪股通, 同花顺's own indices), are left out.
+(融资融券, 沪股通, a provider's own indices), are left out.
 
 The market item also states the session's turnover beside its daily mean
 over 5 and 20 sessions, how many stocks closed at the up-limit and at the
@@ -257,7 +261,7 @@ six-digit code always works. Set `autoEvidence` to `false` on the
 
 ### Research modes
 
-Under **数据管理 → 研究模式** the owner chooses how much of the team the next
+Under **设置 → 研究模式** the owner chooses how much of the team the next
 study uses. An operator may set a default with `mode` on the
 `tradingagents-terminal` row; the owner's saved choice wins over it. Studies
 already admitted keep theirs.
@@ -325,9 +329,13 @@ reference rather than an untraceable number: it is shown as a plain note,
 turns up in too many items by chance. Later seats receive the same list and
 are told to cite the named items when they use such a figure, and to rely on
 any other only if they find it in the evidence themselves. The check never
-refuses a product: a figure a seat worked out itself (a difference, a ratio)
-is not in the evidence and is marked too.
-It does not check the direction of a change stated in words, and it is worked
+refuses a product: a figure a seat worked out itself is not in the evidence and
+is marked too, unless the same text writes out the sum or difference it came
+from right beside it ("相差1.60个百分点（按91.18%减89.58%计）"), the cited evidence
+states both terms and the result is right, its sign included unless the wording
+gives only a size (相差, or a fall written without a minus). Those are counted
+apart ("1 个按文中写明的算式算出").
+Apart from that it does not check the direction of a change stated in words, and it is worked
 out on each read from the pinned evidence, so nothing about it is stored.
 
 ### Watchlist
@@ -374,46 +382,13 @@ and `POST` with `{"action":"watch","symbol"|"query"}`,
 
 ### The market strip
 
-Above every page but **设置** a strip states the market at its last closed
-session: each main index's change of the day (and its close when the panel is
-wide), then the share of stocks that rose, the median change, the turnover and
-the stocks that closed at their price limit. **展开** shows the indices as
-tiles and every fact the service states about the day; the panel remembers
-which way it was left. The strip is the same whatever stock is being read, so
-a report no longer carries the market of its own day as a block: that market
-is still among the study's evidence, under **本次用到的资料**.
+When Cloud offers `/v1/spot`, the panel polls for indices every 10 seconds, watchlist quotes every 15 seconds and market breadth and boards every minute while visible. Each reading carries Beijing exchange time. An unavailable feed leaves the dated closed series in place. The panel requests the closed tables at most once every five minutes.
 
-The host reads it from the data service's two whole-market endpoints
-(protocol §6.11 for the indices, §6.12 for the market's own figures), at most
-every five minutes. Neither names a stock, so the strip spends no unit. A
-service from before §6.12 gives the indices alone, and with no service
-configured there is no strip.
+A current-day study admitted during trading can freeze a stock quote, index readings and breadth alongside the closed evidence. The short-term analysis compares the move with the confirmed trend. The live candle is an overlay on unadjusted charts and never enters the moving averages. Later prices never replace research evidence. Historical requests and imported packets do not request spot evidence.
 
 ### Boards
 
-**板块** in the header opens the boards of the last closed session, as the data
-service summarises them (protocol §6.9 and §6.10): 同花顺 concept boards when
-the service holds their members, industries otherwise. The line under the
-title says which, the session, the window, and the date the membership is of.
-
-Each board shows the median move of its members that day, over 5 sessions and
-over the window, and the sum of their 主力 net over 5 sessions; under the name,
-how many members traded, the share that rose, how many rose 9.8% or more, and
-the member whose net is the largest in size. The list can be ordered by any of
-the four figures and filtered by name; the first 60 are shown until asked for
-all.
-
-A board opens to its members that traded, ordered by their return over the
-window, each with the day's move, the 5-session and window returns, its rank
-in the board, its 主力 net, PE and PB. **研究** sends "分析一下 …" to the
-conversation, as typing it would; **加自选** adds the stock to the watchlist.
-
-Everything on the panel is a count, a median, a rank or a sum of what already
-happened. It marks no board or stock as one to buy and says nothing about what
-comes next; current membership is applied to past sessions, as the evidence
-items say. The requests spend no unit of the data quota, and the Host asks the
-service at most every five minutes. Without a configured data service, or on
-a day it has no summary, the panel says so.
+**板块** opens a paged heatmap. Size represents member count. Colour represents the selected median return or five-session net flow. A board opens its stock heatmap, sized by intraday turnover when available or absolute five-session net flow otherwise. The day column uses fresh quotes when available. Longer windows and flows use completed sessions. Both levels support a list and filtering. Select a member for **研究** and **加自选**.
 
 The panel reads the owner-only data route: `GET /api/tradingagents/data?boards=1`
 and `?board=<name>`.
@@ -478,9 +453,11 @@ long-term one, and what does not bear on the question gets in the way.
   (`fin`), announcements (`notice`) and news (`news`). A line says what an
   item is (a heading, an announcement's title, a headline), not what it says.
 - **The analyst reads what the question turns on** with the `ta_evidence`
-  tool, by kind or by id. One call may name several kinds and returns every
-  item of each in full, so twenty sessions of prices or of money flow are one
-  call and one item, not twenty. The tool reads the study's own packet and nothing
+  tool, by kind or by id. It is asked to read one kind a call, so that the
+  owner sees each kind open as the analyst comes to it; a call that names
+  several is still answered. A call returns every item of its kind in full, so
+  twenty sessions of prices or of money flow are one call and one item, not
+  twenty. The tool reads the study's own packet and nothing
   else; it is shown to the analyst's preset alone and answers only the child
   that is at work on that study.
 - **Later seats are handed what was read**: the base, plus every item the
@@ -499,7 +476,7 @@ have every seat handed everything, as before.
 
 ### Research materials
 
-Under **数据管理 → 投研资料**, the authenticated DSH owner can import an explicitly selected JSON packet (maximum 48,000 bytes), or read the operator-configured `evidenceFile`. For coverage, optionally add a flat `coverage` map such as `{"news":"available","fundamentals":"missing"}`. Absent coverage is undeclared, not measured. Import and sync never start a run. No brokerage or data-vendor credentials are accepted.
+A study gathers its own evidence, so there is no page for this. Through `POST /api/tradingagents/data` the authenticated DSH owner can import a JSON packet (`{"action":"import","packet":…}`, maximum 48,000 bytes), or read the operator-configured `evidenceFile` (`{"action":"sync"}`). For coverage, optionally add a flat `coverage` map such as `{"news":"available","fundamentals":"missing"}`. Absent coverage is undeclared, not measured. Import and sync never start a run. No brokerage or data-vendor credentials are accepted.
 
 The private catalog is saved in the same data directory. The catalog is written atomically and bounded at 128 snapshots. Invalid packets preserve good entries. Duplicate content does not add a snapshot even if its label is changed. A historical duplicate does not change the active snapshot. An operator-configured legacy file can carry extra envelope and item metadata; only the documented fields are projected. Browser imports reject extra fields. New admission and saved packets cannot use a cutoff later than today in Shanghai. A packet that embeds a chart for the requested symbol and date is used as is; otherwise the chart is read through the bar cache. A chart alone never qualifies a run for research.
 

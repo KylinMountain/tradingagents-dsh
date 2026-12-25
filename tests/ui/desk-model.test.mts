@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {answerPieces,citedFamilies,dayMoves,deskStudy,families,familyOf,flowAmounts,flowDays,flowItem,gatheredFamilies,movingAverage,presentFamilies,priceTicks,readsOf,results,risers,studyAnswer,teamThreads,valuation,workingFamilies} from '../../src/ui/desk-model.ts'
+import {teamFlow} from '../../src/ui/research-activity.ts'
+import type {TerminalRun} from '../../src/ui/terminal-model.ts'
+// The items are built by the Host's own writers, so a change of wording there fails here.
+import {evidenceFor,marketContextItem,marketSummary,moneyflowDayItems,moneyflowItem,valuationItem} from '../../src/host/auto-evidence.mjs'
+
+const source='TradingAgents Cloud', at='2026-12-21T08:00:00.000Z'
+const bars=Array.from({length:70},(_,i)=>({date:new Date(Date.UTC(2026,8,1+i)).toISOString().slice(0,10),open:100+i,high:102+i,low:99+i,close:101+i,volume:1e6}))
+const market=marketSummary({symbol:'600519.SH',asOf:'2026-12-21',source,adjustment:'unadjusted',bars})!
+const flow=moneyflowItem(Array.from({length:20},(_,i)=>({date:'2026-12-'+String(21-i).padStart(2,'0'),extraLarge:3200,large:-9680,medium:3000,small:3480})),source)!
+const val=valuationItem([{date:'2026-12-21',peTtm:22.84,pb:6.92,totalMv:187956000,turnover:.22},...[18.97,20,21,23.46].map(peTtm=>({date:'2026-12-18',peTtm}))],source)!
+const day=marketContextItem({date:'2026-12-21',sessions:20,market:{count:5216,upPct:84.2,medianPct:1.62}},source)!
+const fin=[{id:'fin-2026-09-30',summary:'2026 年三季报（截至 2026-09-30，2026-10-28 披露）：营业总收入 1334.77 亿元，同比 +1.96%；归母净利润 644.66 亿元，同比 -0.25%；毛利率 89.58%。'},
+  {id:'fin-2026-06-30',summary:'2026 年半年报（截至 2026-06-30，2026-08-15 披露）：归母净利润 445.20 亿元，同比 -1.95%。'}]
+const news={id:'news-a1',summary:'新闻（2026-12-20，某报）：动销观察。'}, notice={id:'notice-AN1',summary:'公告（2026-12-20，重大事项）：关于回购的公告'}
+const evidence=[market,flow,val,day,...fin,news,notice,{id:'gap-2026-12-21',summary:'自动取证说明：无。'}]
+const label=(role:string)=>role
+const analysts=['market_analyst','fundamentals_analyst','news_analyst','smart_money_analyst']
+const run=(extra:Partial<TerminalRun>={}):TerminalRun=>({runId:'ta-x',status:'running',stage:'analyst',mode:'standard',symbol:'600519.SH',evidence,
+  analysts:analysts.map(role=>({role,status:'completed'})),products:[],timeline:[],...extra})
+const product=(role:string,evidenceIds:string[])=>({role,stage:'analyst' as const,title:'',text:'结论',evidenceIds})
+
+test('evidence falls into the desk\'s kinds, and what is missing is not one',()=>{
+  assert.deepEqual(evidence.map(item=>familyOf(item.id)),['market','flow','val','brd','fin','fin','news','news',undefined])
+  assert.deepEqual(presentFamilies({evidence}),families.map(f=>f.id))
+  assert.deepEqual(presentFamilies({}),[])
+})
+
+test('each analyst is shown reading the kinds the Host hands it',()=>{
+  for(const role of ['market_analyst','volume_price_analyst','smart_money_analyst','fundamentals_analyst','news_analyst','social_media_analyst','macro_analyst','bull_researcher'])
+    assert.deepEqual([...readsOf(role,evidence)],presentFamilies({evidence:evidenceFor(role,evidence)}),role)
+  // With none of its own kinds a seat is handed all there is.
+  assert.deepEqual([...readsOf('news_analyst',[flow,val])],['flow','val'])
+})
+
+test('an answer is cut at the figures the evidence states, and says which kinds they are from',()=>{
+  const text='截至 2026-12-21，主力净流出 12.96 亿元，市盈率 22.84，另有 77.77% 没有出处，近 5 日看不出方向。'
+  const pieces=answerPieces(text,evidence)
+  assert.equal(pieces.map(piece=>piece.text).join(''),text)
+  assert.deepEqual(pieces.filter(piece=>piece.evidenceIds).map(piece=>[piece.text,piece.family]),[['12.96 亿元','flow'],['22.84','val']])
+  assert.deepEqual(citedFamilies(pieces),['flow','val'])
+  assert.deepEqual(answerPieces('没有数字',evidence),[{text:'没有数字'}])
+  // Digits inside a longer number are left alone.
+  assert.deepEqual(answerPieces('比 122.84 低，为 22.84',evidence).filter(p=>p.evidenceIds).length,1)
+  assert.equal(answerPieces('比 122.84 低，为 22.84',evidence).at(-1)!.text,'22.84')
+  assert.deepEqual(answerPieces('收 22.845，前值 22.84。',evidence).map(p=>[p.text,!!p.evidenceIds]),[['收 22.845，前值 ',false],['22.84',true],['。',false]])
+})
+
+test('the desk shows the newest study that can be read',()=>{
+  const turn=(requestId:string,extra={})=>({requestId,text:'问',status:'answered' as const,...extra})
+  const rows=[turn('a',{runId:'r1'}),turn('b',{runId:'r2'}),turn('c',{runId:'r3',code:'RESEARCH_RECEIPT_UNREADABLE'}),turn('d'),{requestId:'e',text:'问',status:'sending' as const}]
+  assert.equal(deskStudy(rows)?.runId,'r2')
+  assert.equal(deskStudy([]),undefined)
+  assert.equal(studyAnswer(run()),undefined)
+  assert.equal(studyAnswer(run({report:{kind:'published',outcome:'approved',synthesis:product('research_manager',[])}})),'结论')
+})
+
+test('threads carry what a seat has before it, then only what it cited',()=>{
+  const waiting=run({analysts:analysts.map(role=>({role,status:'pending'}))})
+  assert.ok(teamThreads(waiting,teamFlow(waiting,label)).every(thread=>thread.state==='idle'))
+  const live=run({products:[product('market_analyst',[market.id]),product('fundamentals_analyst',[fin[0].id,val.id])],
+    timeline:[{id:'1',kind:'role_claimed',at,role:'bull_researcher',stage:'research'}]})
+  const threads=teamThreads(live,teamFlow(live,label))
+  const between=(from:string,to:string)=>threads.filter(t=>t.from===from&&t.to===to).map(t=>t.family+' '+t.state)
+  assert.deepEqual(threads.filter(t=>t.to==='market_analyst').map(t=>t.from+' '+t.state),['market done'])
+  assert.deepEqual(between('fundamentals_analyst','bull_researcher'),['fin flowing','val flowing'])
+  assert.deepEqual(between('fundamentals_analyst','bear_researcher'),['fin idle','val idle'])
+  // A quick study has the director alone, who reads everything.
+  const quick=run({mode:'quick',analysts:[]})
+  assert.equal(teamThreads(quick,teamFlow(quick,label)).length,families.length)
+})
+
+test('while a study runs the desk points at what came in, then at what the seats at work read',()=>{
+  const gathering=run({evidence:[],analysts:[],timeline:[{id:'1',kind:'evidence_collected',at,category:'valuation',outcome:'ok',count:1},
+    {id:'2',kind:'evidence_collected',at,category:'moneyflow',outcome:'ok',count:1},{id:'3',kind:'evidence_collected',at,category:'news',outcome:'none',count:0}]})
+  assert.deepEqual(gatheredFamilies(gathering),['val','flow'])
+  assert.deepEqual(workingFamilies(gathering,teamFlow(gathering,label)),['flow'])
+  const working=run({analysts:[{role:'news_analyst',status:'running'}]})
+  assert.deepEqual(workingFamilies(working,teamFlow(working,label)),['news'])
+})
+
+test('panels read their figures from the Host\'s wording',()=>{
+  assert.deepEqual(flowAmounts(flow).map(row=>[row.name,row.text,row.value]),[['主力','-12.96 亿元',-12.96],['特大单','+6.40 亿元',6.4],['大单','-19.36 亿元',-19.36],
+    ['中小单','+12.96 亿元',12.96],['主力近 5 日','-3.24 亿元',-3.24]])
+  assert.deepEqual(flowAmounts({id:'flow-x',summary:'换了写法。'}),[])
+  const read=valuation(val)!
+  assert.deepEqual([read.pe,read.low,read.high,read.days],[22.84,18.97,23.46,'5'])
+  assert.deepEqual(read.facts,[{name:'市盈率 TTM',value:'22.84'},{name:'市净率',value:'6.92'},{name:'总市值',value:'18795.60 亿元'},{name:'换手率',value:'0.22%'}])
+  assert.equal(valuation(undefined),null)
+  assert.deepEqual(results({evidence}),[{id:'fin-2026-06-30',name:'26 半年报',revenue:undefined,profit:-1.95},{id:'fin-2026-09-30',name:'26 三季报',revenue:1.96,profit:-.25}])
+  assert.equal(risers({evidence}),84.2)
+  assert.deepEqual(dayMoves({evidence}).map(move=>move.name),['近 5 日','近 20 日','近 60 日'])
+  assert.equal(dayMoves({evidence})[0].pct,'+'+((170/165-1)*100).toFixed(2)+'%')
+})
+
+test('the money flow is read from the item that adds it up, a day of the table never passing for the sum',()=>{
+  const rows=Array.from({length:3},(_,i)=>({date:'2026-12-'+(21-i),extraLarge:-5000,large:20000+i,medium:-9000,small:-6000}))
+  const [sum,table]=[moneyflowItem(rows,source)!,moneyflowDayItems(rows,source)[0]]
+  // In the order the analyst read them, the table may come first or alone.
+  assert.equal(flowItem({evidence:[table,sum]})!.id,sum.id)
+  assert.equal(flowItem({evidence:[table]})!.id,table.id)
+  assert.equal(flowItem({evidence:[]}),undefined)
+  assert.deepEqual(flowAmounts(table),[])
+  assert.deepEqual(flowDays(table).map(day=>[day.name,day.text]),[['12-21','+1.50 亿元'],['12-20','+1.50 亿元'],['12-19','+1.50 亿元']])
+  assert.deepEqual([flowDays(sum),flowDays(undefined)],[[],[]])
+})
+
+test('averages begin once there are enough bars, and price marks are round',()=>{
+  assert.deepEqual(movingAverage(bars.slice(0,4),3),[undefined,undefined,102,103])
+  assert.deepEqual(priceTicks(1384,1562),[1400,1450,1500,1550])
+  assert.deepEqual(priceTicks(5,5),[5])
+})

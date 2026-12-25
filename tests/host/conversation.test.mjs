@@ -303,7 +303,7 @@ test('the default and an explicit today are not replaced by a local packet or a 
 
 test('when the cloud cannot supply a study, the host says why and how to go on',async t=>{
   const f=await fixture(t)
-  const cases=[['CLOUD_QUOTA_EXHAUSTED',/额度用完了.*设置 → 数据服务.*升级套餐/],['CLOUD_AUTH_FAILED',/登录已失效.*设置 → 数据服务/],
+  const cases=[['CLOUD_QUOTA_EXHAUSTED',/额度用完了.*0 点恢复.*设置 → 数据服务.*套餐/],['CLOUD_AUTH_FAILED',/登录已失效.*设置 → 数据服务/],
     ['CLOUD_UNAVAILABLE',/暂时连不上.*请稍后再试/],['CLOUD_NOT_CONFIGURED',/还没开通/]]
   for(const [index,[code,reply]] of cases.entries()){
     f.service.pin=async()=>({ok:false,code})
@@ -762,4 +762,19 @@ test('resume belongs to the owner and atomically claims the failed study without
   await until(async()=>(await f.turns()).at(-1).status==='completed')
   assert.equal(f.prompts.length,1)
   assert.equal(f.starts.length,1)
+})
+
+test('an everyday word that is also a padded stock name does not block the stock meant; one named outright does',async t=>{
+  const f=await fixture(t)
+  f.rows.delete(B)
+  const word={symbol:'000061.SZ',name:'农 产 品'}
+  f.service.resolve=async()=>[word]
+  await f.send({requestId:'everyday-word-0001',text:'再研究一下它，重点看农产品价格的影响'})
+  await until(()=>f.prompts.length===1)
+  assert.deepEqual(await f.exec('ta_enqueue_research',{symbol:target.symbol}),{queued:false,code:'UNRESOLVED_SECURITY'})
+  f.service.resolve=async()=>[{...word,loose:true}]
+  assert.equal((await f.exec('ta_enqueue_research',{symbol:target.symbol})).queued,true)
+  f.finish()
+  await until(()=>f.starts.length===1)
+  assert.equal(f.starts[0].input.symbol,target.symbol)
 })

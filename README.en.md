@@ -1,0 +1,73 @@
+<p align="center">
+  <img src="docs/images/icon.svg" alt="The TradingAgents icon: a bull's head facing right" width="96">
+</p>
+
+<h1 align="center">TradingAgents for DeepSeek Harness</h1>
+
+<p align="center"><a href="README.md">简体中文</a> | <b>English</b></p>
+
+**An A-share research desk inside DeepSeek Harness.** Name a stock and a team of agents reads the evidence, argues both sides, has the result reviewed, and hands you a report with a source for every point. It calls no direction: that is yours.
+
+[![CI](https://github.com/KylinMountain/tradingagents-dsh/actions/workflows/ci.yml/badge.svg)](https://github.com/KylinMountain/tradingagents-dsh/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/tradingagents-dsh)](https://www.npmjs.com/package/tradingagents-dsh)
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/study-report.png">
+  <img src="docs/images/demo.gif" alt="A question about 贵州茅台 is typed, the evidence arrives chart by chart, the team works in turn, and the report sets out the short and the long term." width="860">
+</picture>
+
+*A real study, about 13 minutes cut to 26 seconds. A demonstration, not a view on the stock.*
+
+## Install
+
+You need DeepSeek Harness 0.3 with a model already working in it.
+
+Desktop app: **插件** in the sidebar → **添加插件** → enter `tradingagents-dsh` → **安装** → **立即启用**.
+
+Or quit the app and use a terminal (`--profile web` for DSH Web):
+
+```sh
+dsh plugin --profile desktop add tradingagents-dsh
+```
+
+Then open **TradingAgents** in the sidebar and type “分析一下宁德时代”. There is nothing to configure. To update, remove the plugin and add it again; your studies stay.
+
+## What it does
+
+- **研究 (studies):** ask in plain Chinese, and follow up. Short term and long term are kept apart, each with the points for and against.
+- **Sources you can open:** every point links to its evidence, and figures that do not match it are marked.
+- **自选股 (watchlist):** the results, announcements and news since each stock's last study.
+- **板块 (boards):** the day's boards ranked by price moves and money flow, with their members.
+- **今日资讯 (briefing):** market news four times a day, facts only.
+
+<table align="center">
+  <tr>
+    <td><a href="docs/images/study-stream.png"><img src="docs/images/study-stream.png" alt="The daily bars and the valuation, with the analyst's reading beside them." width="380"></a></td>
+    <td><a href="docs/images/study-report.png"><img src="docs/images/study-report.png" alt="A report: facts with their sources, then the points for and against side by side." width="380"></a></td>
+  </tr>
+  <tr>
+    <td><a href="docs/images/boards.png"><img src="docs/images/boards.png" alt="The boards page, ranked by how members moved." width="380"></a></td>
+    <td><a href="docs/images/briefing.png"><img src="docs/images/briefing.png" alt="The evening briefing." width="380"></a></td>
+  </tr>
+</table>
+
+## How a study runs
+
+An analyst reads the evidence, a bull and a bear researcher write at the same time, a research director sums up, and a reviewer checks it. It runs on the model you set in DSH, five calls a study by default.
+
+<p align="center">
+  <img src="docs/images/how-it-works.png" alt="The panel sends a question to the plugin, which fetches evidence from TradingAgents Cloud, runs the study team on your model, and writes the checked result to the research receipt." width="860">
+</p>
+
+## Data and privacy
+
+- **TradingAgents Cloud** supplies the market data, with a free daily quota and no sign-in. Paid plans are not on sale yet.
+- Studies and reports stay on your computer. Your questions go only to the model you set. The data service receives the stock code, the dates and a random device id, plus your email and plan key if you sign in.
+
+## More
+
+[Setup](docs/setup.md) · [Research roles](docs/research-roles.md) · [Architecture](docs/architecture) · [Releasing](docs/releasing.md)
+
+For research only. Not investment advice, and it places no orders.
+
+Based on [TradingAgents-AShare](https://github.com/KylinMountain/TradingAgents-AShare/tree/b212fc12d66a72fbbc3a51ee0ae6b6a42ead8345). Free for noncommercial use ([PolyForm Noncommercial 1.0.0](LICENSE)); for commercial use, [open an issue](https://github.com/KylinMountain/tradingagents-dsh/issues). Third-party notices are in [PROVENANCE.md](PROVENANCE.md).

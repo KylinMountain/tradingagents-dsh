@@ -11,7 +11,8 @@ const chart={symbol:'600000.SH',asOf:'2026-03-09',source:'TradingAgents Cloud',a
 
 async function fixture(t,{now='2026-03-10T02:00:00Z',exRights,context,indices}={}) {
   const dir=await mkdtemp(join(tmpdir(),'ta-evidence-'))
-  t.after(()=>rm(dir,{recursive:true,force:true}))
+  // Stock names are saved in the background, so a file can land while the directory is being removed.
+  t.after(()=>rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:20}))
   const calls=[]
   const state={results:[
       {period:'2025-09-30',published:'2025-10-30',revenue:5e9,revenueYoY:12.5,profit:8e8,profitYoY:-3.2,eps:0.42,roe:6.1,grossMargin:31.2},
@@ -181,7 +182,7 @@ test('nothing gathered means no study; stock names refresh in the background',as
   assert.match(partial.items.at(-1).summary,/估值（这段时间没有）、资金流向（这段时间没有）、财务业绩（这段时间没有）、公司公告（这段时间没有）、新闻（这段时间没有）/)
   assert.equal(await f.cache.collect({symbol:'830799.BJ',asOf:'2026-03-09',chart}),undefined)
   assert.deepEqual(await f.cache.stockRows(),[])
-  await new Promise(r=>setTimeout(r,20))
+  for(let i=0;i<200&&!(await f.cache.stockRows()).length;i++)await new Promise(r=>setTimeout(r,10))
   assert.deepEqual(await f.cache.stockRows(),[{symbol:'600519.SH',name:'贵州茅台'}])
   assert.equal(f.calls.filter(c=>c==='stocks').length,1)
 })
@@ -341,6 +342,15 @@ test('each analyst gets the kinds it works with; imported packets go to everyone
   assert.equal(evidenceFor('market_analyst',imported),imported)
 })
 
+test('each kind is told of as it comes in, before the next is asked for',async t=>{
+  const f=await fixture(t)
+  const seen=[]
+  const got=await f.cache.collect({symbol:'600000.SH',asOf:'2026-03-09',chart},undefined,(kind,items)=>seen.push([kind,items.map(i=>i.id),f.calls.length]))
+  // While fetching, in the order of the calls; then once more as the study is given them.
+  assert.deepEqual(seen.slice(0,5),[['valuation',['val-2026-03-06'],1],['moneyflow',['flow-2026-03-06'],2],
+    ['fundamentals',['fin-2025-09-30'],3],['announcements',['notice-AN1'],4],['news',[],5]])
+  assert.deepEqual(seen.slice(5).flatMap(([,ids])=>ids),got.items.map(i=>i.id).filter(id=>!/^(market|bars|gap)-/.test(id)))
+})
 test('evidence is split into what a seat is handed and what it may ask for, a line an item',()=>{
   const items=[
     {id:'market-2026-03-09',summary:'收盘 16.90 元。'},
@@ -350,7 +360,7 @@ test('evidence is split into what a seat is handed and what it may ask for, a li
     {id:'flow-days-2026-03-09',summary:'资金流向逐日（2026-02-06 至 2026-03-09，20 个交易日；由近到远，主力为大单与特大单净流入之和）：2026-03-09 主力 +800 万元（特大单 +500 万元、大单 +300 万元）。'},
     {id:'mkt-2026-03-09',summary:'市场环境（2026-03-09，沪深 5000 只成交）：上涨 60.00%。'},
     {id:'mkt-idx-2026-03-09',summary:'指数（2026-03-09）：上证指数收 3000.00 点。'},
-    {id:'brd-885001',summary:'概念（固态电池，同花顺概念，按当前成分，120 只成交，2026-03-09）：当日上涨 70.00%。'},
+    {id:'brd-885001',summary:'概念（固态电池，按当前成分，120 只成交，2026-03-09）：当日上涨 70.00%。'},
     {id:'fin-2025-12-31',summary:'2025 年年报（截至 2025-12-31，2026-03-01 披露）：营业总收入 9.00 亿元。'},
     {id:'fin-2025-09-30',summary:'2025 年三季报（截至 2025-09-30，2025-10-28 披露）：营业总收入 6.00 亿元。'},
     {id:'notice-a1',summary:'公告（2026-03-02，回购）：关于回购股份的公告'},

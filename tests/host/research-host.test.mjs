@@ -557,6 +557,31 @@ test('preview and claim keep local charts and research evidence on separate date
   assert.deepEqual((await service.read(view.runId)).chart,pinned)
 })
 
+test('the owner can watch a study being gathered, kind by kind; a refused one leaves nothing',async t=>{
+  const {ctx,config}=await fixture(t)
+  let tell, finish, refuse=false
+  const data={async packet(){},async recentChart(){return chart},cloudStatus:()=>refuse?{state:'error',code:'CLOUD_NOT_CONFIGURED'}:undefined,
+    autoEvidence:(input,signal,onItems)=>new Promise(resolve=>{tell=onItems;finish=resolve})}
+  const service=createResearchService(ctx,{...config,evidenceFile:undefined},{data,clock:()=>Date.parse('2026-01-06T09:00:00Z')})
+  const opened=async()=>{for(let i=0;i<50&&!tell;i++)await new Promise(resolve=>setTimeout(resolve,2))}
+  const pinning=service.pin(request,{watchedAs:'message-000001'})
+  await opened()
+  assert.deepEqual(service.gathered('message-000001'),{symbol:request.symbol,asOf:request.asOf,chart,kinds:[{kind:'market',items:[]}]})
+  const val={id:'val-1',summary:'估值',publishedOn:'2026-01-05'}
+  tell('valuation',[val])
+  assert.deepEqual(service.gathered('message-000001').kinds.at(-1),{kind:'valuation',items:[{id:'val-1',summary:'估值'}]})
+  assert.equal(service.gathered('someone-else'),undefined)
+  finish({version:'auto-1',items:[val],coverage:{},collection:[]})
+  assert.equal((await pinning).ok,true)
+  assert.equal(service.gathered('message-000001').kinds.length,2)
+  tell=undefined;refuse=true
+  const refused=service.pin({...request,requestId:'test-research-0009'},{watchedAs:'message-000002'})
+  await opened()
+  finish(undefined)
+  assert.equal((await refused).code,'CLOUD_NOT_CONFIGURED')
+  assert.equal(service.gathered('message-000002'),undefined)
+})
+
 test('embedded charts do not promote same-day bars by waiting for the wall clock',async t=>{
   const {ctx,config}=await fixture(t)
   const today={...request,asOf:'2026-01-06'}
@@ -772,6 +797,10 @@ test('the owner restores a paid plan with an emailed code or a pasted key; the k
   assert.equal((await data.change({action:'login',email:'me@example.com',code:'123456',extra:1})).code,'INVALID_INPUT')
   assert.equal((await data.change({action:'cloud_key',key:null,extra:1})).code,'INVALID_INPUT')
   assert.equal((await createDataStore(config).change({action:'logout'})).code,'CLOUD_NOT_CONFIGURED')
+  // With an expired key the account cannot be read, and the page still learns that buying is open.
+  const expired={...cloud,ownKey:true,account:()=>undefined,async refreshAccount(){throw Error('CLOUD_AUTH_FAILED')},async refreshOffer(){},purchasable:()=>true}
+  const lapsed=(await createDataStore(config,undefined,{cloud:expired}).view()).cloud
+  assert.deepEqual([lapsed.account,lapsed.purchasable],[null,true])
 })
 
 test('a seat reply in a code fence or with text around it still parses',()=>{
@@ -844,6 +873,9 @@ test('a seat with no usable reply is asked once more in a fresh child, then the 
   await assert.rejects(service.step(receipt.runId,root,signal),/Missing native role receipt \(output limit reached\)/)
   assert.equal(new Set(children).size,5)
   assert.match(prompts[0],/no code fence/)
+  // A seat that reaches for a shell to count its characters hands in nothing.
+  for(const prompt of prompts)assert.match(prompt,/Do not run code, not even to count characters/)
+  assert.match(prompts[1],/You have no tools for this reply/)
   assert.doesNotMatch(prompts[1],/previous attempt/)
   assert.match(prompts[2],/previous attempt for this seat returned no usable reply/)
   const view=await service.read(receipt.runId)
@@ -937,6 +969,8 @@ test('a host-driven study needs no coordinator prompt and runs every seat to a r
   assert.ok(view.analysts.every(a=>a.status==='completed'))
   assert.deepEqual(view.timeline.filter(e=>e.kind==='stage_completed').length,4)
   assert.equal(view.timeline.at(-1).kind,'completed')
+  // The report is on the receipt a moment before the driver itself has ended.
+  for(let i=0;i<200&&await f.service.rootActive(receipt.runId);i++)await new Promise(r=>setTimeout(r,10))
   assert.equal(await f.service.rootActive(receipt.runId),false)
 })
 
@@ -1074,7 +1108,7 @@ test('one reading returns every session of the day-by-day tables: twenty days ar
   assert.deepEqual(first.evidence.map(item=>item.id),['market-2026-12-21','val-2026-12-21','fin-2026-09-30'])
   assert.deepEqual(first.shelf.slice(0,2).map(group=>[group.kind,group.name,group.items.map(item=>item.id)]),[
     ['bars','逐日行情',['bars-2026-12-21']],['flow','资金流向',['flow-2026-12-21','flow-days-2026-12-21']]])
-  assert.match(f.prompts[0],/An item covers a stretch of sessions, not one day[^\n]*give every session of the last twenty in one item[^\n]*one call can name several and returns each in full/)
+  assert.match(f.prompts[0],/An item covers a stretch of sessions, not one day[^\n]*give every session of the last twenty in one item[^\n]*one kind a call[^\n]*returns every item of its kind in full/)
   // One call, both kinds, each table whole.
   assert.deepEqual(reading.items,[tables[1],tables[3],tables[4]])
   assert.deepEqual(view.timeline.filter(e=>e.kind==='evidence_read').map(e=>[e.category,e.count]),[['bars',1],['flow',2]])
@@ -1101,7 +1135,7 @@ test('the analyst is handed a base and reads the rest on demand; later seats are
   assert.deepEqual(first.shelf.map(group=>[group.kind,group.name,group.items.map(item=>item.id)]),[
     ['flow','资金流向',['flow-2026-12-21']],['fin','财务业绩',['fin-2026-06-30']],['notice','公司公告',['notice-1']],['news','新闻',['news-1','news-2']]])
   assert.deepEqual(first.shelf.at(-1).items[1],{id:'news-2',title:'新闻（2026-12-20，财联社）：公司中标大单'})
-  assert.match(f.prompts[0],/the only tool you use is ta_evidence[^\n]*\n[^\n]*listed in shelf, by kind[^\n]*call ta_evidence with the kinds[^\n]*Read what the horizons of this study turn on and leave the rest/)
+  assert.match(f.prompts[0],/the only tool you use is ta_evidence[^\n]*\n[^\n]*listed in shelf, by kind[^\n]*call ta_evidence for what you need, one kind a call[^\n]*Read what the horizons of this study turn on and leave the rest/)
   assert.doesNotMatch(f.prompts[0],/or fetch data/)
   // A reading returns the items whole, and says what it could not find.
   assert.deepEqual(readings[0].items,[kinded[2],kinded[7]])
@@ -1118,6 +1152,8 @@ test('the analyst is handed a base and reads the rest on demand; later seats are
   // The owner sees what was read, by kind, once each.
   assert.deepEqual(view.timeline.filter(e=>e.kind==='evidence_read').map(e=>[e.role,e.category,e.count]),[['desk_analyst','flow',1],['desk_analyst','news',1]])
   assert.ok(!view.timeline.some(e=>e.kind==='evidence_unread'))
+  // And item by item: what the analyst was handed, then what it read and what it cited from the shelf.
+  assert.deepEqual(view.reading,{handed:['market-2026-12-21','val-2026-12-21','fin-2026-09-30'],read:['flow-2026-12-21','news-2','notice-1']})
   // The study's evidence is still the whole packet, and a seat that has handed in reads no more.
   assert.equal(view.evidence.length,kinded.length)
   assert.throws(()=>f.service.readEvidence({id:f.started[0].runId},{kinds:['flow']}),/No study is reading evidence/)
@@ -1129,6 +1165,7 @@ test('an analyst that reads nothing more leaves the later seats the whole packet
   const view=await settle(f.service,receipt.runId,v=>v.status==='completed')
   assert.deepEqual(payloadOf(f.prompts[0]).evidence.length,3)
   assert.deepEqual(view.timeline.filter(e=>e.kind==='evidence_unread').map(e=>e.role),['desk_analyst'])
+  assert.equal(view.reading,undefined)
   for(const prompt of f.prompts.slice(1)){
     assert.equal(payloadOf(prompt).evidence.length,kinded.length)
     assert.doesNotMatch(prompt,/what the analyst read/)
@@ -1141,6 +1178,7 @@ test('an analyst that reads nothing more leaves the later seats the whole packet
   assert.ok(!('shelf' in payloadOf(all.prompts[0])))
   assert.match(all.prompts[0],/Do not place orders or fetch data\./)
   assert.ok(!whole.timeline.some(e=>e.kind.startsWith('evidence_read')||e.kind==='evidence_unread'))
+  assert.equal(whole.reading,undefined)
   // A quick study has no analyst: its director is handed everything.
   const quick=await hostDriven(t,undefined,{mode:'quick',items:kinded})
   const third=await quick.service.start(request)
@@ -1161,7 +1199,7 @@ test('a standard study: one analyst, bull and bear together, the director states
   assert.deepEqual(view.analysts.map(a=>a.role),['desk_analyst'])
   assert.deepEqual(view.horizons,['short','long'])
   // Every seat is told the horizons and to keep them apart; the analyst reads all the evidence and takes no side.
-  for(const prompt of f.prompts)assert.match(prompt,/This study is organised by horizon[^\n]*"short" is the short term[^\n]*"long" is the medium and long term[^\n]*Keep them apart/)
+  for(const prompt of f.prompts)assert.match(prompt,/This study is organised by horizon[^\n]*"short" is the short term[^\n]*"long" is the medium and long term[^\n]*Keep them apart[^\n]*In Chinese text write 短期 and 中长期, and 期限 for a horizon[^\n]*not words for the reader/)
   assert.match(f.prompts[0],/Your seat is the analyst: read all the evidence and set out what it establishes, horizon by horizon[^\n]*Take no side/)
   assert.match(f.prompts[0],/"claims":\[\{"text":"\.\.\.","evidenceIds":\["\.\.\."\],"horizon":"short"\|"long"\}\]/)
   assert.match(f.prompts[0],/two to five for each horizon, each naming in horizon the one it bears on/)
@@ -1519,4 +1557,32 @@ test('a recovered director submission must validate against its original assignm
   assert.deepEqual(f.started.slice(n).map(a=>a.role),['reviewer'])
   assert.ok(after.timeline.some(e=>e.kind==='role_restored'))
   assert.doesNotMatch(JSON.stringify(after),/PRIVATE/)
+})
+
+test('fresh quote, breadth and index are frozen once at admission, never on historical studies',async()=>{
+  const clock=()=>Date.parse('2026-01-05T10:03:00+08:00')
+  const quote={ts_code:request.symbol,name:'样例',trade_time:'2026-01-05T10:02:59+08:00',price:11,pct_chg:10,amount_yi:2,open:10,high:11,low:9,volume:10000}
+  const calls=[]
+  const cloud={configured:()=>true,async get(path,{scope}){
+    assert.equal(path,'/v1/spot')
+    calls.push(scope)
+    if(scope==='indices')return [{...quote,name:'上证指数',ts_code:'000001.SH'}]
+    if(scope==='market')return [{trade_time:quote.trade_time,count:15,advances:7,declines:6,flat:2,up_pct:46.67,median_pct:0}]
+    return [quote]
+  }}
+  const data=createDataStore({},null,{clock,cloud})
+  const service=createResearchService({}, {},{clock,data:{spot:data.spot,packet:async()=>null,autoEvidence:async()=>({
+    version:'test',items:[{id:'market-day',summary:'closed'}],collection:[]})}})
+  const frozen=await service.pin(request)
+  assert.equal(frozen.ok,true)
+  assert.match(frozen.pinnedEvidence.items[1].summary,/10:02:59.*11 元/)
+  assert.match(frozen.pinnedEvidence.items[2].summary,/上证指数.*上涨 7 只、下跌 6 只、平盘 2 只/)
+  const n=calls.length
+  const old=await service.pin({...request,asOf:'2026-01-02'})
+  assert.equal(old.pinnedEvidence.items.length,1)
+  assert.equal(calls.length,n)
+  quote.price=12
+  quote.trade_time='2026-01-05T09:35:00+08:00'
+  assert.equal((await service.pin(request)).pinnedEvidence.items.length,1)
+  assert.match(frozen.pinnedEvidence.items[1].summary,/11 元/)
 })

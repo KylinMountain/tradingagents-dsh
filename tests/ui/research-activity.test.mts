@@ -93,6 +93,7 @@ test('unverified figures are named where they were written, in the panel and in 
   assert.equal(unverifiedNote(['49.4%','3 倍']),'未在引用证据中找到：49.4%、3 倍')
   assert.equal(auditLine(synthesis),'数字核对：3 个数字，2 个未在引用证据中找到')
   assert.equal(auditLine(risk),'数字核对：1 个数字，都能在引用证据中找到')
+  assert.equal(auditLine({...risk,audit:{figures:9,worked:1,unverified:[]}}),'数字核对：9 个数字，1 个按文中写明的算式算出，其余都能在引用证据中找到')
   // No figures, or a product from before the check: nothing to say.
   assert.equal(auditLine({...risk,audit:{figures:0,unverified:[]}}),null)
   assert.equal(auditLine({...risk,audit:undefined}),null)
@@ -219,6 +220,11 @@ test('the team is a graph: analysts, the two sides, then each seat alone, with a
   assert.deepEqual(edge('bull_researcher','bear_researcher'),{from:'bull_researcher',to:'bear_researcher',kind:'debate',state:'flowing'})
   assert.equal(edge('bull_researcher','research_manager')!.state,'idle')
   assert.equal(working.edges.length,2*2+1+2+1)
+  // One that broke off has nobody at work: the seat it broke off on is said to have stopped.
+  const broken=teamFlow(run({mode:'standard',status:'failed',analysts,live:{role:'bull_researcher',since:at,tools:[]},
+    timeline:[{id:'1',kind:'role_claimed',at,role:'bull_researcher',stage:'research'},{id:'2',kind:'role_published',at,role:'bear_researcher',stage:'research'}]}),label)
+  assert.deepEqual(broken.columns.flatMap(c=>c.nodes.map(n=>n.state)),['done','done','stopped','done','wait','wait'])
+  assert.ok(broken.edges.every(e=>e.state!=='flowing'))
   // A finished study has every edge done; a quick one is a single seat with nothing to connect.
   const finished=teamFlow(run({mode:'full',status:'completed',analysts}),label)
   assert.ok(finished.edges.every(e=>e.state==='done'))

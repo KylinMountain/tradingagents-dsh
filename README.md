@@ -1,153 +1,74 @@
-# TradingAgents for DeepSeek Harness
+<p align="center">
+  <img src="docs/images/icon.svg" alt="TradingAgents 图标：一只朝右的牛头" width="96">
+</p>
 
-**An A-share research desk inside DeepSeek Harness.**
-Name a stock in plain Chinese. A team of agents reads the evidence, argues both sides, and hands back what the evidence establishes, the case for and the case against. Every point is traced to its source and checked by an independent reviewer. The study calls no direction: what to make of it is yours.
+<h1 align="center">TradingAgents for DeepSeek Harness</h1>
+
+<p align="center"><b>简体中文</b> | <a href="README.en.md">English</a></p>
+
+**装在 DeepSeek Harness 里的 A 股研究台。** 说出一只股票，一组智能体读资料、多空辩论、独立复核，交出一份每条都有出处的报告。它不判断看多看空，结论由你下。
 
 [![CI](https://github.com/KylinMountain/tradingagents-dsh/actions/workflows/ci.yml/badge.svg)](https://github.com/KylinMountain/tradingagents-dsh/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/tradingagents-dsh)](https://www.npmjs.com/package/tradingagents-dsh)
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/study-report.png">
-  <img src="docs/images/demo.gif" alt="The TradingAgents panel in DeepSeek Harness: a finished study with its price chart and report, one analyst's claims with their evidence, the team graph, the concept boards of the day and one board's members, the watchlist with what is new since each stock's last study, and the daily briefing." width="860">
+  <img src="docs/images/demo.gif" alt="输入“分析一下贵州茅台，短线和长期分开看”，资料图表逐个出现，团队依次工作，最后给出短期和中长期分开的报告。" width="860">
 </picture>
 
-*Real studies on market data to 2026-12-21. They show what a study looks like, not a view on any stock.*
+*真实研究录屏，约 13 分钟剪到 26 秒。仅作演示，不代表对这只股票的看法。*
 
-[What you get](#what-you-get) · [How a study runs](#how-a-study-runs) · [Install](#install) · [Data and plans](#data-and-plans) · [Documentation](#documentation)
+## 安装
 
----
+需要 DeepSeek Harness 0.3，并且已有能用的模型。
 
-## What you get
+桌面版：侧边栏「插件」→「添加插件」→ 输入 `tradingagents-dsh` →「安装」→「立即启用」。
 
-The plugin adds a **TradingAgents** entry to the DSH sidebar, with five pages: **研究**, **自选股**, **板块**, **今日资讯** and **历史研究**. A strip above all of them shows the market at its last close: each main index's change, the share of stocks that rose, the turnover, and the stocks at their price limit. **展开** opens it into the indices' closes and the full account of the day.
-
-<table>
-  <tr>
-    <td width="50%"><a href="docs/images/study-report.png"><img src="docs/images/study-report.png" alt="A research report: the summary, then the points in favour and the points against side by side."></a></td>
-    <td width="50%"><a href="docs/images/team-evidence.png"><img src="docs/images/team-evidence.png" alt="The reviewer's verdict with the evidence behind each claim, and one analyst's own report open beside it."></a></td>
-  </tr>
-  <tr>
-    <td align="center"><b>The report</b>: summary, then both sides</td>
-    <td align="center"><b>The evidence</b>: every claim and where it comes from</td>
-  </tr>
-  <tr>
-    <td><a href="docs/images/boards.png"><img src="docs/images/boards.png" alt="The concept boards of the day, ranked by how their members moved."></a></td>
-    <td><a href="docs/images/watchlist.png"><img src="docs/images/watchlist.png" alt="The watchlist, listing the news and announcements published since each stock's last study."></a></td>
-  </tr>
-  <tr>
-    <td align="center"><b>板块</b>: where the market moved</td>
-    <td align="center"><b>自选股</b>: what is new since the last study</td>
-  </tr>
-</table>
-
-### Ask, and a team studies the stock
-
-- **Plain language.** “分析一下贵州茅台，重点看现金流”. A name or a code both work, and so does a date: “截至 2026-12-18”.
-- **A small team you can watch.** One analyst who reads the evidence the question needs, a researcher for each side, a research director and an independent reviewer. Each is its own DSH agent. The team graph shows who is working, a line of what the current seat is writing, and who has handed off to whom.
-- **Short term and long term, kept apart.** A stock can look one way over the coming weeks and another over the coming years, and the two rest on different evidence: price, volume, money flow and news for one; results, valuation and the industry for the other. A study sets out both. Ask “短线怎么看” or “长期拿着行不行” for one of them, or choose in **设置**.
-- **As deep as you need.** **标准** (the default) runs the whole team. **快速** is the research director alone: one model call, no review, and the report says so.
-- **Follow-up questions.** Ask about a finished study in the same conversation. Ask whether to buy, and it lays out both sides again and leaves the call to you.
-
-### A report that shows its work
-
-- **Both sides, at each horizon.** A summary of what the evidence establishes, then for 短期 and for 中长期 in turn what the evidence shows, with 有利的论据 next to 不利的论据和风险, then the reviewer's verdict.
-- **Every claim cites its evidence.** Open any seat to read its report and the evidence under each claim. **本次用到的资料** lists everything the study read.
-- **Figures are checked.** The plugin compares each number in a report with the evidence cited for it and marks the ones it cannot find, in place.
-- **Missing data is named, not guessed.** If a kind of evidence could not be fetched (company announcements, say), the study says so and every seat is told.
-- **Pinned.** A study fixes its evidence when it starts. Later data never rewrites a finished report; **历史研究** reopens any of them. Copy a report or download it as Markdown.
-
-### Around the study
-
-- **板块.** Every concept board of the day (同花顺概念 where the service holds them, industries otherwise), ranked by how its members moved over 20 sessions, 5 sessions or the day, with the net 主力 flow. Open a board for its members; start a study or add one to 自选股 from there.
-- **自选股.** Keep up to 30 stocks. **检查变化** lists the results, announcements and news published since each stock's last study and how far the price has moved, so you can tell which are worth studying again. It never starts a study by itself.
-- **今日资讯.** A factual briefing of the day's market news, prepared four times a day.
-
-### Research only
-
-A study sums up evidence. It calls no stock bullish or bearish, forecasts no price, and places no order: no price targets, no position sizes, no brokerage connection. The boards and the briefing are statistics and news of what already happened, not a list of what to buy. Nothing here is investment advice.
-
-## How a study runs
-
-<p align="center">
-  <img src="docs/images/how-it-works.png" alt="The TradingAgents panel sends a question to the plugin host in DSH. The conversation agent decides whether it is a new study. The host fetches evidence once from TradingAgents Cloud and drives the study team, whose seats claim tasks on the DSH Team board and call your DSH model. Checked results are written to the research receipt." width="860">
-</p>
-
-1. **You ask** in the TradingAgents panel. A conversation agent decides whether you want a new study or an answer about an earlier one, and queues new studies.
-2. **Evidence is fetched once** from TradingAgents Cloud when the study starts: daily bars, valuation, money flow, reported results, announcements and news, what the whole market did that day, and how the stock stands inside each concept board it belongs to.
-3. **The plugin runs the team.** In a standard study one analyst starts with the price, the valuation and the newest results, reads the rest of the evidence as the question needs it (a short-term question has no use for three years of results), and sets out the facts horizon by horizon. Later seats work from what the analyst read. The researchers for and against then write at the same time, neither seeing the other (one round by default, two in **设置**), then the research director, then the reviewer. Each seat is a fresh DSH child agent that sees only the evidence and the earlier results it may use, and works on DSH's own Team board, so every step is a task you can inspect.
-4. **Nothing counts until it is checked.** A seat must return its report together with the claims it rests on, each citing real evidence. A seat that returns nothing usable is asked once more in a fresh agent; after that the study stops instead of inventing a result. The reviewer can pass the summary, send it back once, or reject it.
-5. **The report** appears when the summary and its review have both been accepted, and is stored as a receipt on your computer.
-
-Your DSH model does the thinking. The plugin uses the model DSH is already set to and adds no model settings or keys of its own. A standard study with one debate round takes five model calls.
-
-## Install
-
-You need DeepSeek Harness 0.3 (tested with 0.3.0-rc.2), the desktop app or DSH Web, with a model already working in it.
-
-### 1. Add the plugin
-
-**In the desktop app:** open **插件** in the sidebar, choose **添加插件**, enter `tradingagents-dsh`, choose **安装**, then **立即启用**.
-
-**From a terminal** (quit the desktop app first):
+或者退出桌面版后用终端（DSH Web 用 `--profile web`）：
 
 ```sh
 dsh plugin --profile desktop add tradingagents-dsh
 ```
 
-For DSH Web, use `--profile web`.
+然后在侧边栏打开 **TradingAgents**，输入“分析一下宁德时代”。不用配置。更新时移除再添加，已有研究不会丢。
 
-### 2. Ask
+## 能做什么
 
-Open **TradingAgents** in the sidebar and type a stock: “分析一下宁德时代”. There is nothing to configure: a study runs on the model DSH is set to. If DSH has no working model yet, the panel says so; sign in or add a key in DSH first.
+- **研究**：直接说话提问，也可以接着追问。短期和中长期分开写，有利和不利的论据都列出来。
+- **查得到出处**：每条论据都能点开看原始资料；报告里的数字会自动核对，对不上的会标出来。
+- **自选股**：列出上次研究之后的新财报、公告和新闻。
+- **板块**：在热力图和列表之间切换，点开板块看个股热力图，选中股票即可研究或加入自选。
+- **盘中行情**：数据服务开启后，指数、自选股和板块显示带时间的快照。短期研究保留当时的行情，日线均线只使用已收盘数据。
+- **今日资讯**：每天四次的市场要闻，只写事实。
 
-Studies, the conversation and cached data are kept on your computer in `~/.dsh/data/tradingagents`. To keep them somewhere else, or to hold studies to one model whatever DSH is switched to, see [docs/setup.md](docs/setup.md#where-studies-are-kept-and-which-model-runs-them).
+<table align="center">
+  <tr>
+    <td><a href="docs/images/study-stream.png"><img src="docs/images/study-stream.png" alt="日 K 线和估值图，旁边是分析师的解读。" width="380"></a></td>
+    <td><a href="docs/images/study-report.png"><img src="docs/images/study-report.png" alt="报告：事实和出处，下面并排列出有利和不利的论据。" width="380"></a></td>
+  </tr>
+  <tr>
+    <td><a href="docs/images/boards.png"><img src="docs/images/boards.png" alt="板块页：按成员股涨跌排序。" width="380"></a></td>
+    <td><a href="docs/images/briefing.png"><img src="docs/images/briefing.png" alt="今日资讯页：夜间要闻。" width="380"></a></td>
+  </tr>
+</table>
 
-### Updating
+## 研究怎么跑
 
-- **Update:** remove the plugin and add it again. Your studies stay where they are.
-- **A mirror that lags:** a registry mirror can take a while to carry a new version. The package attached to each [GitHub release](https://github.com/KylinMountain/tradingagents-dsh/releases) is the same one, with its SHA-256:
+分析师读资料，多头、空头两位研究员同时动笔，研究总监汇总，复核员核对后出报告。用的是你在 DSH 里设置的模型，默认一次研究调用五次。
 
-  ```sh
-  dsh plugin --profile desktop add https://github.com/KylinMountain/tradingagents-dsh/releases/latest/download/tradingagents-dsh.tgz
-  ```
+<p align="center">
+  <img src="docs/images/how-it-works.png" alt="流程图：面板把问题发给插件，插件从 TradingAgents Cloud 取资料，带着研究团队调用你的模型，核对后写入研究记录。" width="860">
+</p>
 
-<details>
-<summary>Build from source</summary>
+## 数据与隐私
 
-Use **Node 24**:
+- 行情和资料由 **TradingAgents Cloud** 提供，每天有免费额度，不用登录。付费套餐暂未开放。
+- 研究和报告存在你自己的电脑上。你的问题只发给你设置的模型；数据服务只收到股票代码、日期和一个随机设备编号，登录后还有邮箱和套餐密钥。
 
-```sh
-npm ci --ignore-scripts
-npm run build
-npm test
-npm pack --offline --ignore-scripts
-dsh plugin --profile desktop add file:./tradingagents-dsh-0.1.0.tgz
-```
+## 更多
 
-[docs/setup.md](docs/setup.md#build-and-try-locally) shows how to try a build in a disposable profile without touching your own.
+[设置说明](docs/setup.md) · [研究角色](docs/research-roles.md) · [架构图](docs/architecture) · [发布流程](docs/releasing.md)（均为英文）
 
-</details>
+仅供研究参考，不构成投资建议，也不会替你下单。
 
-## Data and plans
-
-Market data comes from **TradingAgents Cloud**, a data service that follows Tushare's fields and units. There is nothing to install and no data account to open.
-
-- **Free without signing in.** Each computer gets a small daily quota, counted per stock per day. **设置 → 数据服务** shows what is left today.
-- **Paid plans** are bought on the service's page (Alipay) and belong to an email account. Use **登录 / 恢复购买** with an emailed code to bring a plan to this computer, a new one, or a reinstalled plugin. The plugin never handles payment details.
-- **Cached locally.** Daily bars are kept per stock on your computer; only missing closed days are fetched again.
-- **Honest limits.** A spent quota or an expired sign-in stops a study and says why. If only part of the evidence is missing, the study runs and names what it went without.
-
-**What leaves your computer.** Requests to the data service carry the stock code, the dates and a random id for this computer, plus your plan's key if you signed in; signing in sends your email address. Your questions and the reports are not sent to it; they go only to the model DSH is set to, and the finished studies stay on your computer.
-
-## Documentation
-
-| | |
-| --- | --- |
-| [docs/setup.md](docs/setup.md) | Every setting, how conversations and studies work, and trying a build locally |
-| [docs/research-roles.md](docs/research-roles.md) | How the research seats are run as DSH agents |
-| [docs/architecture](docs/architecture) | Interactive diagrams of the plugin and the data service (HTML, open in a browser) and their sources |
-| [docs/releasing.md](docs/releasing.md) | Tagging, CI and npm releases |
-
-## Credits and license
-
-Based on [TradingAgents-AShare](https://github.com/KylinMountain/TradingAgents-AShare/tree/b212fc12d66a72fbbc3a51ee0ae6b6a42ead8345). [License](LICENSE) · [Icon notices](docs/licenses/LUCIDE-LICENSE.txt)
+基于 [TradingAgents-AShare](https://github.com/KylinMountain/TradingAgents-AShare/tree/b212fc12d66a72fbbc3a51ee0ae6b6a42ead8345)。非商业用途免费（[PolyForm Noncommercial 1.0.0](LICENSE)），商用请[提 issue](https://github.com/KylinMountain/tradingagents-dsh/issues) 联系。第三方声明见 [PROVENANCE.md](PROVENANCE.md)。

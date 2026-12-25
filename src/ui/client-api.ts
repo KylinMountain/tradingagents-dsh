@@ -1,6 +1,7 @@
 import {parseTranscript, parseTurn} from './conversation.ts'
 import {readReplyStream} from './reply-stream.ts'
 import {readSeatStream} from './seat-stream.ts'
+import type {Gathered} from './study-stream.ts'
 import type { TerminalHost, TerminalSubject, TerminalReceipt, TerminalRun, TerminalProduct, TerminalChart, ChartBar, TerminalClaim, TerminalAudit, TerminalFinding, TerminalView, Horizon } from './terminal-model'
 import { horizonIds } from './terminal-model.ts'
 
@@ -69,6 +70,18 @@ function readRunChart(raw:unknown,symbol:unknown,asOf:unknown):TerminalChart|nul
   const snapshotDate=object(raw)?.asOf
   return isoDay(asOf)&&isoDay(snapshotDate)&&snapshotDate<=asOf?parseChart(raw,symbol,snapshotDate):null
 }
+/** null for anything but a study being gathered; an item of the wrong shape is left out. */
+export function parseGathered(raw:unknown):Gathered|null{
+  const v=object(raw)
+  if(!v||typeof v.symbol!=='string'||!/^\d{6}\.(SH|SZ|BJ)$/.test(v.symbol)||!isoDay(v.asOf)||!Array.isArray(v.kinds))return null
+  return {symbol:v.symbol,asOf:v.asOf,chart:readRunChart(v.chart,v.symbol,v.asOf),kinds:v.kinds.flatMap(item=>{
+    const row=object(item)
+    return row&&nonempty(row.kind)&&Array.isArray(row.items)?[{kind:row.kind,items:row.items.flatMap(entry=>{
+      const e=object(entry)
+      return e&&nonempty(e.id)&&typeof e.summary==='string'?[{id:e.id,summary:e.summary}]:[]
+    })}]:[]
+  })}
+}
 const horizon=(value:unknown):value is Horizon=>horizonIds.includes(value as Horizon)
 function parseRun(raw: unknown, runId:string):TerminalRun{
   const v=object(raw)
@@ -78,6 +91,8 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
     return e&&nonempty(e.id)&&typeof e.summary==='string'?[{id:e.id,summary:e.summary}]:[]
   }):[]
   const exactEvidenceIds=new Set(evidence.map(item=>item.id))
+  const rawReading=object(v.reading), known=(value:unknown)=>strings(value).filter(id=>exactEvidenceIds.has(id))
+  const reading=rawReading&&{handed:known(rawReading.handed),read:known(rawReading.read)}
   const published=(item:unknown):TerminalProduct[]=>{
     const row=object(item)
     if(!row||row.kind!=='published'||typeof row.title!=='string'||!row.title.trim()||
@@ -120,7 +135,7 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
         ?{part:f.part as TerminalFinding['part'],...(f.index===undefined?{}:{index:f.index as number}),figure:f.figure,...(elsewhere?{elsewhere}:{})}:null
     }):undefined
     const audit:TerminalAudit|undefined=check&&Number.isSafeInteger(check.figures)&&(check.figures as number)>=0&&
-      findings?.every((f):f is TerminalFinding=>!!f)?{figures:check.figures as number,unverified:findings}:undefined
+      findings?.every((f):f is TerminalFinding=>!!f)?{figures:check.figures as number,...(Number.isSafeInteger(check.worked)&&(check.worked as number)>0?{worked:check.worked as number}:{}),unverified:findings}:undefined
     return [{stage:row.stage as TerminalProduct['stage'],title:row.title,text:row.text,id:stringValue(row.id),taskId:stringValue(row.taskId),
       evidenceIds:[...new Set(references)],limitations,role:stringValue(row.role),revision:revisionValue(row.revision),
       ...(basis&&risks?{...(stance?{stance}:{}),basis,risks,...(views?{views}:{})}:{}),...(claims?{claims}:{}),...(audit?{audit}:{})}]
@@ -180,7 +195,7 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
   const nativePhase=phaseTask&&typeof rawPhase?.stage==='string'&&rawPhase.stage===v.stage?
     {stage:rawPhase.stage,taskId:phaseTask.id,status:phaseTask.status,revision:phaseTask.revision}:undefined
   return {runId,rootSessionId:stringValue(v.rootSessionId),symbol:stringValue(v.symbol),...stockName(v),asOf:isoDay(v.asOf)?v.asOf:undefined,status:v.status,code:stringValue(v.code),outcome:stringValue(v.outcome),stage:stringValue(v.stage)??'unknown',
-    evidenceVersion:stringValue(v.evidenceVersion),pendingRoles:strings(v.pendingRoles),evidence,products,tasks,nativePhase,mode,
+    evidenceVersion:stringValue(v.evidenceVersion),pendingRoles:strings(v.pendingRoles),evidence,products,tasks,nativePhase,mode,...(reading?{reading}:{}),
     ...(Array.isArray(v.horizons)&&v.horizons.length>0&&v.horizons.every(horizon)?{horizons:horizonIds.filter(id=>(v.horizons as unknown[]).includes(id))}:{}),
     report, analysts, timeline, live, coverage, researchQuestion:stringValue(v.researchQuestion),chart:readRunChart(v.chart,v.symbol,v.asOf),
   }
@@ -228,6 +243,10 @@ export function createTerminalHost(
       const turn=parseTurn(raw.turn)
       if(turn.requestId!==requestId)throw new TerminalRequestError('INVALID_RECEIPT',false)
       return turn
+    },
+    async gathered(requestId){
+      const raw=await call(endpoint+'?gathering='+encodeURIComponent(requestId))
+      return raw.ok===true?parseGathered(raw.gathered):null
     },
     async resolve(question,signal):Promise<readonly TerminalSubject[]>{
       const v=await call(endpoint+'/resolve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:question}),signal})
