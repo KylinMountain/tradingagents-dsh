@@ -4,7 +4,7 @@ import {evidenceLabel,evidenceParts,evidenceShelf,sentences} from '../../src/ui/
 // The items are built by the Host's own writers, so a change of wording there fails here.
 import {boardItems,indexItem,marketContextItem} from '../../src/host/auto-evidence.mjs'
 
-const source='TradingAgents Cloud'
+const source='TradingAgents-AShare Cloud'
 const market={count:5216,upPct:5.69,medianPct:-5.11,upBig:33,downBig:179,amount:14220,amountAvg5:14077,amountAvg20:16258,
   limitUp:30,limitDown:68,limitBroken:14,limitUpPrev:28,limitDownPrev:83,streak2:4,streak3:2,streakMax:4,streakTop:'甲股份、乙科技',
   prevUpCount:28,prevUpAvg:-2.44,prevUpUpPct:35.71,upPct5:17.39,ret5:-11.65,ret20:-14.56,vsMa20:-10.64,median5:-12.04,median20:-15.98}
@@ -14,12 +14,12 @@ const row={date:'2026-11-20',sessions:20,market,kind:'concept',asOf:'2026-09-21'
   indices:[index('上证指数'),index('创业板指',{close:2212.13,pct:0.5}),index('科创50',{date:'2026-11-19',close:980.1,pct:0}),index('中证1000',{close:6100,pct:undefined})]}
 const marketItem=marketContextItem(row,source)!, indices=indexItem(row,source)!, board=boardItems(row,source)[0]
 const fin={id:'fin-2026-09-30',summary:'2026 年三季报（截至 2026-09-30，2026-10-21 披露，行业：电池）：营业总收入 4421.37 亿元，同比 +56.19%；归母净利润 645.30 亿元，同比 +31.60%。'}
-const daily={id:'market-2026-11-20',summary:'日线（TradingAgents Cloud，不复权，2026-03-26 至 2026-11-20，共 161 根）；最新收盘 227.78（2026-11-20）；近 5 日 -4.17%，近 20 日 -4.13%。'}
+const daily={id:'market-2026-11-20',summary:'日线（TradingAgents-AShare Cloud，不复权，2026-03-26 至 2026-11-20，共 161 根）；最新收盘 227.78（2026-11-20）；近 5 日 -4.17%，近 20 日 -4.13%。'}
 const news={id:'news-56c5',summary:'新闻（2026-12-21，某报）：中油昆仑私募与五粮液基管拟新设合营企业。行业动态：进入公示期。'}
 const gap={id:'gap-2026-11-20',summary:'自动取证说明：本次没有公司公告（云端暂未提供）、新闻（这段时间没有）。分析时不要假定这些资料存在，并在结论里说明缺了什么。'}
 
 test('an item reads as its name, where it is from and its facts, split only outside brackets',()=>{
-  assert.deepEqual(evidenceParts(daily.summary),{title:'日线',meta:'TradingAgents Cloud，不复权，2026-03-26 至 2026-11-20，共 161 根',
+  assert.deepEqual(evidenceParts(daily.summary),{title:'日线',meta:'TradingAgents-AShare Cloud，不复权，2026-03-26 至 2026-11-20，共 161 根',
     facts:['最新收盘 227.78（2026-11-20）','近 5 日 -4.17%，近 20 日 -4.13%']})
   assert.deepEqual(evidenceParts(fin.summary).facts,['营业总收入 4421.37 亿元，同比 +56.19%','归母净利润 645.30 亿元，同比 +31.60%'])
   const parts=evidenceParts(marketItem.summary)
@@ -39,8 +39,8 @@ test('an item is called by what it is, not by its id',()=>{
   assert.equal(evidenceLabel({id:'flow-2026-11-20',summary:'资金流向（近 20 个交易日）：主力净流入 +13.34 亿元。'}),'资金流向')
   // The day-by-day tables are named apart from the summaries they sit beside; a table's second item says it goes on.
   assert.equal(evidenceLabel({id:'flow-days-2026-11-20',summary:'资金流向逐日（2026-10-23 至 2026-11-20，20 个交易日；由近到远，主力为大单与特大单净流入之和）：2026-11-20 主力 +800 万元。'}),'资金流向逐日')
-  assert.equal(evidenceLabel({id:'bars-2026-11-20',summary:'逐日行情（2026-11-09 至 2026-11-20，10 个交易日，TradingAgents Cloud，不复权；由近到远，每日为开盘、最高、最低、收盘、涨跌幅、成交量）：2026-11-20 16.8 17 16.7 16.9 +0.60% 100 万股。'}),'逐日行情')
-  assert.equal(evidenceLabel({id:'bars-2026-11-20-2',summary:'逐日行情（续 2，2026-10-23 至 2026-11-06，10 个交易日，TradingAgents Cloud，不复权；由近到远，每日为开盘、最高、最低、收盘、涨跌幅、成交量）：2026-11-06 16.8 17 16.7 16.9 +0.60% 100 万股。'}),'逐日行情（续）')
+  assert.equal(evidenceLabel({id:'bars-2026-11-20',summary:'逐日行情（2026-11-09 至 2026-11-20，10 个交易日，TradingAgents-AShare Cloud，不复权；由近到远，每日为开盘、最高、最低、收盘、涨跌幅、成交量）：2026-11-20 16.8 17 16.7 16.9 +0.60% 100 万股。'}),'逐日行情')
+  assert.equal(evidenceLabel({id:'bars-2026-11-20-2',summary:'逐日行情（续 2，2026-10-23 至 2026-11-06，10 个交易日，TradingAgents-AShare Cloud，不复权；由近到远，每日为开盘、最高、最低、收盘、涨跌幅、成交量）：2026-11-06 16.8 17 16.7 16.9 +0.60% 100 万股。'}),'逐日行情（续）')
   assert.equal(evidenceLabel(marketItem),'大盘')
   assert.equal(evidenceLabel(indices),'主要指数')
   assert.equal(evidenceLabel(board),'概念 · 动力电池回收')

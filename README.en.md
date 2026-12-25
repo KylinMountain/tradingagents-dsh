@@ -57,12 +57,12 @@ Then open **TradingAgents-AShare** in the sidebar and type “分析一下宁德
 An analyst reads the evidence, a bull and a bear researcher write at the same time, a research director sums up, and a reviewer checks it. It runs on the model you set in DSH, five calls a study by default.
 
 <p align="center">
-  <img src="docs/images/how-it-works.png" alt="The panel sends a question to the plugin, which fetches evidence from TradingAgents Cloud, runs the study team on your model, and writes the checked result to the research receipt." width="860">
+  <img src="docs/images/how-it-works.png" alt="The panel sends a question to the plugin, which fetches evidence from TradingAgents-AShare Cloud, runs the study team on your model, and writes the checked result to the research receipt." width="860">
 </p>
 
 ## Data and privacy
 
-- **TradingAgents Cloud** supplies the market data, with a free daily quota and no sign-in. Paid plans are not on sale yet.
+- **TradingAgents-AShare Cloud** supplies the market data, with a free daily quota and no sign-in. Paid plans are not on sale yet.
 - Studies and reports stay on your computer. Your questions go only to the model you set. The data service receives the stock code, the dates and a random device id, plus your email and plan key if you sign in.
 
 ## More

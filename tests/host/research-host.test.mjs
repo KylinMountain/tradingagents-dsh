@@ -650,8 +650,8 @@ test('with nothing imported, a study gathers its own evidence and records what w
         items:[{id:'fin-2025-09-30',publishedOn:'2025-10-30',summary:'2025 年三季报：营业总收入 50 亿元。'},
           {id:'gap-'+input.asOf,summary:'自动取证说明：本次没有新闻（来源暂时取不到）。'}],
         coverage:{market:'missing',fundamentals:'available',announcements:'missing',news:'missing'},
-        collection:[{kind:'market',status:'missing',count:0},{kind:'fundamentals',status:'ok',count:1,source:'TradingAgents Cloud'},
-          {kind:'announcements',status:'none',count:0,source:'TradingAgents Cloud'},{kind:'news',status:'unavailable',count:0,source:'TradingAgents Cloud'}]}
+        collection:[{kind:'market',status:'missing',count:0},{kind:'fundamentals',status:'ok',count:1,source:'TradingAgents-AShare Cloud'},
+          {kind:'announcements',status:'none',count:0,source:'TradingAgents-AShare Cloud'},{kind:'news',status:'unavailable',count:0,source:'TradingAgents-AShare Cloud'}]}
     }}
   const data=createDataStore(plain,undefined,{evidence})
   const service=createResearchService(ctx,plain,{data})
@@ -741,8 +741,8 @@ test('the cloud is the only source: a spent quota or refused key stops the study
     if(fail)status={state:'error',code:fail,at:new Date().toISOString()}
     if(fail==='CLOUD_UNAVAILABLE_ALL')return undefined
     return {symbol:input.symbol,asOf:input.asOf,version:'auto-'+'1'.repeat(32),items:[{id:'fin-2025-09-30',summary:'x'}],
-      coverage:{fundamentals:'available',news:'missing'},collection:[{kind:'fundamentals',status:'ok',count:1,source:'TradingAgents Cloud'},
-        {kind:'news',status:'unavailable',count:0,source:'TradingAgents Cloud'}]}
+      coverage:{fundamentals:'available',news:'missing'},collection:[{kind:'fundamentals',status:'ok',count:1,source:'TradingAgents-AShare Cloud'},
+        {kind:'news',status:'unavailable',count:0,source:'TradingAgents-AShare Cloud'}]}
   }}
   const data=createDataStore(plain,undefined,{evidence,cloud})
   assert.deepEqual((await data.view()).cloud,{enabled:true,keyed:false,state:'unused',account:null})
@@ -1101,7 +1101,7 @@ const said=(claims)=>({stopReason:'completed',output:[{type:'text',text:JSON.str
 test('one reading returns every session of the day-by-day tables: twenty days are not twenty calls',async t=>{
   const tables=[
     kinded[0],
-    {id:'bars-2026-12-21',summary:'逐日行情（2026-12-18 至 2026-12-21，2 个交易日，TradingAgents Cloud，不复权；由近到远，每日为开盘、最高、最低、收盘、涨跌幅、成交量）：2026-12-21 9.9 10.1 9.8 10 +1.01% 120 万股；2026-12-18 9.8 10 9.7 9.9 — 100 万股。'},
+    {id:'bars-2026-12-21',summary:'逐日行情（2026-12-18 至 2026-12-21，2 个交易日，TradingAgents-AShare Cloud，不复权；由近到远，每日为开盘、最高、最低、收盘、涨跌幅、成交量）：2026-12-21 9.9 10.1 9.8 10 +1.01% 120 万股；2026-12-18 9.8 10 9.7 9.9 — 100 万股。'},
     kinded[1],kinded[2],
     {id:'flow-days-2026-12-21',summary:'资金流向逐日（2026-12-18 至 2026-12-21，2 个交易日；由近到远，主力为大单与特大单净流入之和）：2026-12-21 主力 +800 万元（特大单 +500 万元、大单 +300 万元）；2026-12-18 主力 -200 万元（特大单 -300 万元、大单 +100 万元）。'},
     ...kinded.slice(3),

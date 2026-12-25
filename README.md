@@ -57,12 +57,12 @@ dsh plugin --profile desktop add tradingagents-dsh
 分析师读资料，多头、空头两位研究员同时动笔，研究总监汇总，复核员核对后出报告。用的是你在 DSH 里设置的模型，默认一次研究调用五次。
 
 <p align="center">
-  <img src="docs/images/how-it-works.png" alt="流程图：面板把问题发给插件，插件从 TradingAgents Cloud 取资料，带着研究团队调用你的模型，核对后写入研究记录。" width="860">
+  <img src="docs/images/how-it-works.png" alt="流程图：面板把问题发给插件，插件从 TradingAgents-AShare Cloud 取资料，带着研究团队调用你的模型，核对后写入研究记录。" width="860">
 </p>
 
 ## 数据与隐私
 
-- 行情和资料由 **TradingAgents Cloud** 提供，每天有免费额度，不用登录。付费套餐暂未开放。
+- 行情和资料由 **TradingAgents-AShare Cloud** 提供，每天有免费额度，不用登录。付费套餐暂未开放。
 - 研究和报告存在你自己的电脑上。你的问题只发给你设置的模型；数据服务只收到股票代码、日期和一个随机设备编号，登录后还有邮箱和套餐密钥。
 
 ## 更多

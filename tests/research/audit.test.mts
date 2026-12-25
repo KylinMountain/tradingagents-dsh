@@ -3,8 +3,8 @@ import test from 'node:test'
 import { auditProduct, checkFigures, figuresIn } from '../../src/research/audit.mts'
 
 const fin = '2025 年三季报（截至 2025-09-30，2025-10-28 披露）：营业总收入 1309.04 亿元，同比 +6.32%；归母净利润 646.27 亿元，同比 +6.25%；加权 ROE 24.64%；毛利率 91.29%。'
-const val = '估值（2026-12-18，TradingAgents Cloud）：市盈率 TTM 21.35，市净率 7.42，总市值 18234.56 亿元，换手率 0.31%，量比 0.92；近 60 个交易日市盈率 TTM 在 20.10 到 23.80 之间。'
-const market = '日线（TradingAgents Cloud，不复权，2026-06-01 至 2026-12-18，共 140 根）；最新收盘 1452.3（2026-12-18）；近 5 日 +1.20%，近 20 日 -3.45%；20 日均线 1432.50，60 日均线 1468.12；近 20 日日均成交 312 万股，日均振幅 1.85%。'
+const val = '估值（2026-12-18，TradingAgents-AShare Cloud）：市盈率 TTM 21.35，市净率 7.42，总市值 18234.56 亿元，换手率 0.31%，量比 0.92；近 60 个交易日市盈率 TTM 在 20.10 到 23.80 之间。'
+const market = '日线（TradingAgents-AShare Cloud，不复权，2026-06-01 至 2026-12-18，共 140 根）；最新收盘 1452.3（2026-12-18）；近 5 日 +1.20%，近 20 日 -3.45%；20 日均线 1432.50，60 日均线 1468.12；近 20 日日均成交 312 万股，日均振幅 1.85%。'
 const flow = '资金流向（近 20 个交易日）：主力（大单 + 特大单）净流入 -12345.00 万元，其中 8 天主力净流入。'
 
 test('only decimals, percentages and money or multiple amounts count as figures', () => {

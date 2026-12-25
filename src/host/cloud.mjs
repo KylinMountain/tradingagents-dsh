@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { dayOf, validBaoSymbol, validDay } from './market-days.mjs'
 
-// TradingAgents cloud data service. Its contract is kept with the service.
+// TradingAgents-AShare Cloud data service. Its contract is kept with the service.
 // Without signing in the service grants a small free quota per device. A
 // paid plan belongs to an email account. Signing in with an emailed code
 // gets this device a key of that account; signing in again on a new
@@ -13,7 +13,8 @@ import { dayOf, validBaoSymbol, validDay } from './market-days.mjs'
 
 /** The live service. An operator's `cloudUrl` replaces it, for a test service or another deployment. */
 export const defaultCloudUrl='https://ta.xiruistar.cn'
-export const cloudSource='TradingAgents Cloud'
+export const cloudSource='TradingAgents-AShare Cloud'
+const formerSource='TradingAgents Cloud'
 
 const loopback=/^(?:localhost|127\.0\.0\.1|\[::1\])$/
 export function cloudUrl(config) {
@@ -264,7 +265,7 @@ export function cloudClient({url,key,directory,fetch=globalThis.fetch,clock=Date
 
 export function cloudBarProvider(client) {
   return {
-    source:cloudSource,adjustment:'unadjusted',maxDays:3660,sameDay:true,
+    source:cloudSource,formerSource,adjustment:'unadjusted',maxDays:3660,sameDay:true,
     configured:()=>client.configured(),
     supports:validBaoSymbol,
     async fetch({symbol,start,end},signal) {

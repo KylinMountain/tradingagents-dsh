@@ -8,7 +8,7 @@ import type {TerminalProduct,TerminalRun} from '../../src/ui/terminal-model.ts'
 // The items are built by the Host's own writers, so a change of wording there fails here.
 import {boardItems,indexItem,marketContextItem} from '../../src/host/auto-evidence.mjs'
 
-const source='TradingAgents Cloud', at='2026-12-21T08:00:00.000Z', label=(role:string)=>role
+const source='TradingAgents-AShare Cloud', at='2026-12-21T08:00:00.000Z', label=(role:string)=>role
 const boards=[{name:'白酒概念',count:47,median20:-1.2,rank5:9,rank20:300,total:379},{name:'量子科技',count:210,median20:8.4,rank5:3,rank20:5,total:379}]
 const row={date:'2026-12-21',sessions:20,kind:'concept',market:{count:5216,upPct:84.2,medianPct:1.62,upBig:92,downBig:3},stock:{},boards,
   indices:[{name:'上证指数',date:'2026-12-21',close:3533.79,pct:.83,ret5:1.12,ret20:-2.31,ret60:6.2},{name:'科创50',date:'2026-12-18',close:980.1,pct:-.4}]}

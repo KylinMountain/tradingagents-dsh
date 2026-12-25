@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {createDataClient,DataRefusal,parseBriefs,parseDataView} from '../../src/ui/data-api.ts'
-const state={ok:true,configured:true,sourceConfigured:true,bars:{configured:true,source:'TradingAgents Cloud'},
+const state={ok:true,configured:true,sourceConfigured:true,bars:{configured:true,source:'TradingAgents-AShare Cloud'},
   latest:{symbol:'600000.SH',path:'/discarded',secret:'discarded'},snapshots:[],lastAttempt:null}
 const json=(value:unknown)=>new Response(JSON.stringify(value))
 test('reads a real-shaped data summary without exposing local paths or credentials',()=>{

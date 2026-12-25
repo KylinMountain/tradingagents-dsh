@@ -6,7 +6,8 @@ import { dayOf, daysBetween, shiftDay, validBaoSymbol, validDay } from './market
 // Read-through cache of daily bars, one file per symbol and source.
 //
 // A provider is any object with
-//   source       short label stored with every bar, e.g. 'TradingAgents Cloud'
+//   source       short label stored with every bar, e.g. 'TradingAgents-AShare Cloud'
+//   formerSource optional: the label it had before; bars kept under it stay in use
 //   adjustment   'unadjusted' | 'qfq' | 'hfq'
 //   maxDays      calendar days one request may span
 //   configured() whether it can be called now
@@ -84,7 +85,8 @@ function chunks([start,end],maxDays) {
 
 export function barCache({directory,provider,clock=Date.now}={}) {
   const usable=typeof directory==='string'&&isAbsolute(directory)
-  const slug=typeof provider?.source==='string'?provider.source.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''):''
+  const label=provider?.formerSource??provider?.source
+  const slug=typeof label==='string'?label.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''):''
   const folder=usable&&slug?join(directory,slug):undefined
   let tail=Promise.resolve()
   const fileFor=symbol=>join(folder,symbol+'.json')
@@ -92,11 +94,11 @@ export function barCache({directory,provider,clock=Date.now}={}) {
     try{
       const value=JSON.parse(await readFile(fileFor(symbol),'utf8'))
       // A file from another source or with damaged rows is ignored, not trusted.
-      if(value?.version!==1||value.symbol!==symbol||value.source!==provider.source||
+      if(value?.version!==1||value.symbol!==symbol||![provider.source,provider.formerSource].includes(value.source)||
         value.adjustment!==provider.adjustment||!Array.isArray(value.covered)||
         !value.covered.every(range=>Array.isArray(range)&&range.length===2&&range.every(validDay)&&range[0]<=range[1])||
         !validBars(value.bars,{start:'0000-01-01',end:'9999-12-31'}))return blank(symbol)
-      return value
+      return {...value,source:provider.source}
     }catch{return blank(symbol)}
   }
   const blank=symbol=>({version:1,symbol,source:provider.source,adjustment:provider.adjustment,covered:[],bars:[]})

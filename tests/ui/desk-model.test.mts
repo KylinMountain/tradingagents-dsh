@@ -6,7 +6,7 @@ import type {TerminalRun} from '../../src/ui/terminal-model.ts'
 // The items are built by the Host's own writers, so a change of wording there fails here.
 import {evidenceFor,marketContextItem,marketSummary,moneyflowDayItems,moneyflowItem,valuationItem} from '../../src/host/auto-evidence.mjs'
 
-const source='TradingAgents Cloud', at='2026-12-21T08:00:00.000Z'
+const source='TradingAgents-AShare Cloud', at='2026-12-21T08:00:00.000Z'
 const bars=Array.from({length:70},(_,i)=>({date:new Date(Date.UTC(2026,8,1+i)).toISOString().slice(0,10),open:100+i,high:102+i,low:99+i,close:101+i,volume:1e6}))
 const market=marketSummary({symbol:'600519.SH',asOf:'2026-12-21',source,adjustment:'unadjusted',bars})!
 const flow=moneyflowItem(Array.from({length:20},(_,i)=>({date:'2026-12-'+String(21-i).padStart(2,'0'),extraLarge:3200,large:-9680,medium:3000,small:3480})),source)!
