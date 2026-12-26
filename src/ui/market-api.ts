@@ -22,7 +22,7 @@ export type MarketState={date:string;name:string;sessions:number;since:string;ru
 /**
  * sessions: how many the longer window is (20). streakTop: the stock with the longest run of limit-up closes.
  * series and indexSeries are the sessions before the date, for the charts; a service from before them sends neither.
- * stateHistory: what followed the state in past sessions, in the Host's words; sent only where the plugin may state a stance.
+ * stateHistory: what followed the state in past sessions, in the Host's words, as a count of history with its sample.
  */
 export type MarketView={date:string;indices:readonly IndexQuote[];figures?:MarketFigures;sessions?:number;streakTop?:string;facts:readonly string[];
   series?:readonly MarketSession[];indexSeries?:readonly IndexCloses[];

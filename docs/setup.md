@@ -432,9 +432,12 @@ Its 20-session mean rose, fell or stood still over five sessions (a change
 under 0.5% is flat), and the close is above or under it: 上升 (up, above),
 回落 (up, under), 震荡 (flat), 反弹 (down, above) or 下跌 (down, under). The
 page gives the figures that met the rule and how many sessions the state has
-held. It describes closed sessions and says nothing of the next one, and the
-page does not show what followed the same state in the past: that is close
-to a forecast.
+held. It describes closed sessions and says nothing of the next one. Under it
+the page counts what followed the same state in past sessions: how often the
+index was higher 1, 5 and 20 sessions later, with the number of stretches the
+count rests on, its margin, and the same share over all sessions to hold it
+against. Where a state has come up too few times the page says so and gives
+no figure. It is a count of the past, not a forecast.
 
 Below it the market is laid out in three sections, each with the sessions before
 the last close as well as the close itself. 指数走势: a tile for each index

@@ -645,20 +645,20 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
      * market's own row gives the indices alone); null when the service has
      * neither. With them, when the service sends them, the sessions before
      * it: the market's counts and each index's closes, for the page's charts;
-     * and the state the market is in, by the service's fixed rule. What
-     * followed that state in the past is close to a forecast, so it is asked
-     * for and handed on only where the plugin may state a stance.
+     * and the state the market is in, by the service's fixed rule, with a
+     * count of what followed that state in past sessions. That count is of
+     * the whole market and names no stock, so it is shown to everyone; it is
+     * worded as history, with its sample, and where the sample is too small
+     * it gives no figure.
      */
     async market(signal){
       if(!cloud?.configured?.())return null
-      const stance=statesStance(config)
-      if(marketCache&&clock()<marketCache.until&&marketCache.stance===stance)return marketCache.view
+      if(marketCache&&clock()<marketCache.until)return marketCache.view
       const today=shanghaiToday(), params={end_date:today.replaceAll('-','')}
       // The two series are for the market page's charts; a service from before them sends none, and the page stands without.
       // They are extras, so they do not hold the figures up: each has a shorter time to answer.
       const soon=AbortSignal.any([signal??new AbortController().signal,AbortSignal.timeout(8_000)])
-      const [listed,own,sessions,closes,stated,followed]=await Promise.allSettled(['/v1/indices','/v1/market','/v1/market_series','/v1/index_series','/v1/market_state',
-        ...(stance?['/v1/market_state_history']:[])]
+      const [listed,own,sessions,closes,stated,followed]=await Promise.allSettled(['/v1/indices','/v1/market','/v1/market_series','/v1/index_series','/v1/market_state','/v1/market_state_history']
         .map((path,i)=>cloud.get(path,params,i<2?signal:soon,{optional:true,quiet:true})))
       // Nothing answered: the service is the problem, and the next read asks again.
       if(listed.status==='rejected'&&own.status==='rejected'&&listed.reason?.code!=='CLOUD_NOT_OFFERED')throw listed.reason
@@ -668,15 +668,15 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
       const day=own.status==='fulfilled'?marketDayRow(own.value,today):null
       const date=day?.date??indices.reduce((latest,x)=>x.date>latest?x.date:latest,'')
       const stateRow=stated.status==='fulfilled'?marketStateRow(stated.value,today):null, state=marketStateWords(stateRow)
-      const history=state&&followed?.status==='fulfilled'?marketStateHistoryWords(marketStateHistoryRows(followed.value,stateRow.key,today),state.name):[]
+      const history=state&&followed.status==='fulfilled'?marketStateHistoryWords(marketStateHistoryRows(followed.value,stateRow.key,today),state.name):[]
       const view=date?{date,indices,
         ...(day?{figures:pick(day.market),...(Number.isFinite(day.sessions)?{sessions:day.sessions}:{}),
           ...(typeof day.market.streakTop==='string'?{streakTop:day.market.streakTop}:{}),facts:marketFacts(day)}:{}),
         ...series('series',sessions,marketSeriesRows),...series('indexSeries',closes,indexSeriesRows),
         ...(state?{state}:{}),...(history.length?{stateHistory:history}:{})}:null
       // An extra the service has but did not send this time is asked for again soon, not after the five minutes.
-      const missed=[sessions,closes,stated,...(followed?[followed]:[])].some(got=>got.status==='rejected'&&got.reason?.code!=='CLOUD_NOT_OFFERED')
-      marketCache={until:clock()+(missed?30_000:300_000),stance,view}
+      const missed=[sessions,closes,stated,followed].some(got=>got.status==='rejected'&&got.reason?.code!=='CLOUD_NOT_OFFERED')
+      marketCache={until:clock()+(missed?30_000:300_000),view}
       return view
     },
     async boardMembers(name,signal){
