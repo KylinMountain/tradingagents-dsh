@@ -312,7 +312,7 @@ export function DetailRail({host,detail,close,narrow,ask,page=false}:{host:Termi
       {!(panel.kind==='run'&&panel.evidenceId)&&panel.kind!=='briefs'&&panel.kind!=='market'&&<h2>{panel.kind==='run'&&panel.role&&<RoleIcon role={panel.role}/>}{title}</h2>}
       {panel.kind==='history'?<History host={host} select={runId=>select({kind:'run',runId,fromHistory:true})}/>:
         panel.kind==='briefs'?<Briefs/>:
-        panel.kind==='market'?<Market/>:
+        panel.kind==='market'?<Market ask={ask}/>:
         panel.kind==='watchlist'?<Watchlist ask={ask} open={runId=>select({kind:'run',runId,fromHistory:true})}/>:
         panel.kind==='boards'?<Boards ask={ask}/>:
         <ResearchDetail host={host} panel={panel} select={select}/>}

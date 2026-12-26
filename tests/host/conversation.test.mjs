@@ -109,11 +109,11 @@ async function fixture(t,extra={}) {
   }
   function mount(){
     dispose?.()
-    const {market:_,license,...config}=extra
+    const {market:_,desk:__,license,...config}=extra
     const row={receiptDirectory:dir,...config}
     if(license)holdLicense(row,license)
     dispose=mountConversationRoute(ctx,row,service,{
-      interval:8,authorizeModel:async()=>true,body:async req=>req.value,respond:(_,status,data)=>({status,...data}),market:extra.market,
+      interval:8,authorizeModel:async()=>true,body:async req=>req.value,respond:(_,status,data)=>({status,...data}),market:extra.market,desk:extra.desk,
     })
     assert.equal(routes.get(conversationPath).auth,'required')
     assert.equal(routes.get(replyStreamPath).auth,'required')
@@ -592,7 +592,7 @@ test('recover an unbound native id after an early create error, but never replac
   assert.equal(f.prompts.length,1)
 })
 
-test('only owner public text streams; reconnect, replacement, and durable takeover keep one reply',async t=>{
+test('only public text streams as the reply, and what comes before it only as thinking; reconnect, replacement, and durable takeover keep one reply',async t=>{
   const f=await fixture(t)
   const first=f.subscribe()
   assert.equal(first.res.status,200)
@@ -605,11 +605,13 @@ test('only owner public text streams; reconnect, replacement, and durable takeov
   f.frame({type:'start',...f.position,attemptId:'private',revision:1})
   chunk('private',2,0,'text-delta','PRE_PUBLIC_SENTINEL')
   chunk('private',3,1,'tool-call-delta','TOOL_ARGUMENT_SENTINEL')
-  assert.deepEqual(first.values,[{}])
+  // A draft before the public step is shown as thinking and never as the reply; a tool's arguments are not shown at all.
+  assert.deepEqual(first.values,[{},{requestId:follow.requestId,thinking:'PRE_PUBLIC_SENTINEL'}])
   await assert.rejects(f.exec('ta_respond',{text:'not allowed'}))
   await f.arm([{type:'text',text:'PRE_PUBLIC_SENTINEL'}])
   f.frame({type:'start',...f.position,attemptId:'approved',revision:4})
   chunk('approved',5,0,'reasoning-delta','REASONING_SENTINEL')
+  assert.deepEqual(first.values.at(-1),{requestId:follow.requestId,thinking:'REASONING_SENTINEL'})
   chunk('approved',6,1,'text-delta','第一段')
   assert.deepEqual(first.values.at(-1),{requestId:follow.requestId,text:'第一段'})
   chunk('approved',7,2,'text-delta','和第二段')
@@ -635,7 +637,9 @@ test('only owner public text streams; reconnect, replacement, and durable takeov
   assert.equal(f.masked,false)
   assert.deepEqual(second.values.at(-1),{requestId:follow.requestId,settled:true})
   assert.deepEqual(first.values.at(-1),{requestId:follow.requestId,text:'替换'})
-  assert.doesNotMatch(JSON.stringify([first.values,second.values]),/SENTINEL|replacement|approved/)
+  const seen=[...first.values,...second.values]
+  assert.doesNotMatch(JSON.stringify(seen.map(value=>value.text)),/SENTINEL/)
+  assert.doesNotMatch(JSON.stringify(seen),/TOOL_ARGUMENT|FINAL_REASONING|FOREIGN|STALE|replacement|approved|private/)
   const replies=(await f.turns()).filter(row=>row.requestId===follow.requestId)
   assert.equal(replies.length,1)
   assert.equal(replies[0].reply,'替换正文')
@@ -833,7 +837,7 @@ test('a question about the whole market is answered from the day\'s figures, rea
   assert.equal((await f.send(question)).turn.status,'thinking')
   await until(()=>f.prompts.length===1)
   const text=f.prompts[0].content[0].text
-  assert.match(text,/Your only available tools are ta_read_research, ta_read_market, ta_respond and ta_enqueue_research/)
+  assert.match(text,/Your only available tools are ta_read_research, ta_read_market, ta_read_boards, ta_read_news, ta_read_intraday, ta_read_stock, ta_read_watchlist, ta_respond and ta_enqueue_research/)
   assert.match(text,/call ta_read_market, then ta_respond\(\{\}\) in its own tool step/)
   assert.match(text,/forecast nothing: no view of where the market goes next/)
   // The owner is told what is being read while there is nothing to show yet.
@@ -874,4 +878,82 @@ test('without a market to read the tool says so; outside an open owner message i
   await f.send({requestId:'market-question-0002',text:'大盘趋势怎么样'})
   await until(()=>f.prompts.length===1)
   assert.equal((await f.exec('ta_read_market',{})).available,false)
+})
+
+test('the conversation reads what the pages show: each tool says what is being read, takes its own arguments only, and belongs to an open owner message',async t=>{
+  const boards={date:'2026-01-02',sessions:20,kind:'concept',boards:[{name:'白酒',count:20,medianPct:1,median5:2,median20:3}]}
+  const read=[]
+  const f=await fixture(t,{desk:{source:'TradingAgents-AShare Cloud',boards:async signal=>{read.push(signal instanceof AbortSignal);return boards},
+    briefs:async()=>[{slot:'2026-01-02 08:30',kind:'早报',title:'题',content:'文'}],spot:async()=>[],
+    stock:async symbol=>({asOf:'2026-01-02',items:[{id:'chip-2026-01-02',summary:'筹码分布（'+symbol+'）'}]}),
+    watchlist:async()=>({ok:true,watchlist:{items:[],max:30}})}})
+  await assert.rejects(f.exec('ta_read_boards',{}))
+  const question={requestId:'boards-question-0001',text:'最近什么概念表现的最好？'}
+  await f.send(question)
+  await until(()=>f.prompts.length===1)
+  const text=f.prompts[0].content[0].text
+  assert.match(text,/ta_read_boards: any question about boards, sectors, concepts or industries/)
+  assert.match(text,/name no board or stock as one to buy, sell or watch, and forecast nothing/)
+  const live=f.subscribe()
+  const ranking=await f.exec('ta_read_boards',{})
+  assert.equal(ranking.available,true)
+  assert.equal(ranking.kind,'概念')
+  assert.equal(ranking.source,'TradingAgents-AShare Cloud')
+  assert.deepEqual(read,[true])
+  assert.deepEqual(live.values.at(-1),{requestId:question.requestId,phase:'boards'})
+  for(const [name,args,phase] of [['ta_read_news',{},'news'],['ta_read_intraday',{scope:'market'},'intraday'],
+    ['ta_read_stock',{symbol:target.symbol},'stock'],['ta_read_watchlist',{},'watchlist']]){
+    const got=await f.exec(name,args)
+    assert.equal(typeof got.available,'boolean',name)
+    assert.deepEqual(live.values.at(-1),{requestId:question.requestId,phase},name)
+  }
+  // The stock tool resolves the message's own text, as a new study does.
+  assert.equal((await f.exec('ta_read_stock',{symbol:target.symbol})).evidence[0].id,'chip-2026-01-02')
+  assert.equal(f.starts.length,0)
+  for(const [name,args] of [['ta_read_boards',{name:'白酒'}],['ta_read_news',{limit:9}],['ta_read_intraday',{}],['ta_read_stock',{}],['ta_read_watchlist',{symbol:'x'}]])
+    await assert.rejects(f.exec(name,args),/Invalid conversation arguments/,name)
+  live.res.end()
+})
+
+test('thinking before the reply is shown as its end only, the conversation\'s own and no seat\'s, and is gone with the turn',async t=>{
+  const f=await fixture(t)
+  const live=f.subscribe()
+  const question={requestId:'thinking-question-01',text:'今天大盘怎么样'}
+  await f.send(question)
+  await until(()=>f.prompts.length===1)
+  const chunk=(attemptId,index,kind,text,agent)=>f.frame({type:'chunk',attemptId,revision:index+2,index,chunk:{type:kind,text}},agent)
+  // A study's seat streams through the same event while the owner talks.
+  const seat={id:'seat-agent',session:{id:'seat-agent',snapshotEvents:()=>{throw Error('a seat\'s journal is never read')}}}
+  f.frame({type:'start',...f.position,attemptId:'own',revision:1})
+  f.frame({type:'start',turn:0,step:0,attemptId:'seat',revision:1},seat)
+  chunk('seat',0,'reasoning-delta','SEAT_SENTINEL',seat)
+  assert.deepEqual(live.values,[{}])
+  chunk('own',0,'reasoning-delta','先看是不是在问大盘。')
+  assert.deepEqual(live.values.at(-1),{requestId:question.requestId,thinking:'先看是不是在问大盘。'})
+  chunk('seat',1,'text-delta','SEAT_SENTINEL',seat)
+  chunk('own',1,'reasoning-delta','长'.repeat(700))
+  await until(()=>live.values.at(-1).thinking?.length===600)
+  assert.equal(live.values.at(-1).thinking,'长'.repeat(600))
+  // A chunk out of its place ends that step's thinking; what was shown is not added to.
+  const before=live.values.length
+  chunk('own',5,'reasoning-delta','GAP_SENTINEL')
+  chunk('own',2,'reasoning-delta','AFTER_GAP_SENTINEL')
+  await wait(90)
+  assert.equal(live.values.length,before)
+  // Reading replaces the thinking with what is being read, and the next step thinks afresh.
+  await f.exec('ta_read_market',{})
+  assert.deepEqual(live.values.at(-1),{requestId:question.requestId,phase:'market'})
+  f.frame({type:'start',...f.position,attemptId:'second',revision:9})
+  chunk('second',0,'reasoning-delta','数据读不到，如实说。')
+  assert.deepEqual(live.values.at(-1),{requestId:question.requestId,thinking:'数据读不到，如实说。'})
+  // The turn ends with no public reply: nothing of the thinking is left for the next subscriber.
+  f.finish('completed',[{type:'text',text:'没有经过公开步骤'}])
+  assert.deepEqual(live.values.at(-1),{})
+  assert.deepEqual(f.subscribe().values,[{}])
+  assert.doesNotMatch(JSON.stringify(live.values),/SENTINEL/)
+  // With no open owner message, the conversation's own agent shows nothing either.
+  f.frame({type:'start',...f.position,attemptId:'idle',revision:20})
+  chunk('idle',0,'reasoning-delta','IDLE_SENTINEL')
+  assert.deepEqual(live.values.at(-1),{})
+  live.res.end()
 })
