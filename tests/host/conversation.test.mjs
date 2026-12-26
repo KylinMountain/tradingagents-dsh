@@ -843,6 +843,18 @@ test('a question about the whole market is answered from the day\'s figures, rea
     note:'Closed sessions only: these are the figures of 2026-01-02, not of a session still under way.'})
   assert.deepEqual(asked,[true])
   assert.deepEqual(live.values.at(-1),{requestId:question.requestId,phase:'market'})
+  // With the market's state: its rule, and the word that it says nothing of what comes next. What followed it, only when handed over, and as history.
+  const bare=view
+  view={...bare,state:'市场状态（2026-01-02 收盘）：上升，已持续 2 个交易日（自 2025-12-31）。'}
+  const stated=await f.exec('ta_read_market',{})
+  assert.equal(stated.state,view.state)
+  assert.match(stated.note,/give the rule and its figures with the name, and say nothing of what the market does next/)
+  assert.equal('stateHistory' in stated||/stateHistory/.test(stated.note),false)
+  view={...view,stateHistory:['历史上处于「上升」的 62 段、612 天里……']}
+  const told=await f.exec('ta_read_market',{})
+  assert.deepEqual(told.stateHistory,view.stateHistory)
+  assert.match(told.note,/only as history and with its sample .*never as what will happen or how likely it is/)
+  view=bare
   assert.equal(f.starts.length,0)
   // It takes no arguments, and names no stock.
   await assert.rejects(f.exec('ta_read_market',{symbol:'600519.SH'}),/Invalid conversation arguments/)

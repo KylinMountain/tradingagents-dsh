@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {breadthBar,breadthStats,createMarketClient,indexTable,liveLabel,liveMarket,livePhase,marketLine,moodStats,parseMarket,quoteChange,quoteTone,shortIndexName,trendStats} from '../../src/ui/market-api.ts'
+import {breadthBar,breadthStats,createMarketClient,indexTable,liveLabel,liveMarket,livePhase,marketLine,moodStats,parseMarket,quoteChange,quoteTone,shortIndexName,stateRules,trendStats} from '../../src/ui/market-api.ts'
 import {closedMean,columnTop,columns,linePath,rebased,roundTop,sharedRange,signedColumn} from '../../src/ui/market-charts.ts'
 import {DataRefusal} from '../../src/ui/data-api.ts'
 
@@ -167,4 +167,14 @@ test('an index is drawn as its change from the first close of the window, on a s
   assert.deepEqual([sharedRange([[{pct:2},{pct:3}]]),sharedRange([])],[[0,3],[-1,1]])
   assert.equal(linePath(line,[-2,2],100,40),'M0.00 20.00L50.00 10.00L100.00 30.00')
   assert.equal(linePath(line.slice(0,1),[-1,1],100,40),'')
+})
+
+test('the state of the last close is read with its rule, and its history only beside it',()=>{
+  const state={date:'2026-12-18',name:'上升',sessions:2,since:'2026-12-17',rule:'均线向上、收盘在均线上方，归为「上升」',band:0.5}
+  assert.deepEqual(parseMarket({market:{...market,state}}),{...market,state})
+  assert.deepEqual(parseMarket({market:{...market,state,stateHistory:['历史上……','',7]}}),{...market,state,stateHistory:['历史上……']})
+  // A name without the rule that gave it is not shown, nor history without a state; a service from before it sends neither.
+  for(const odd of [{...state,rule:''},{...state,name:7},{...state,sessions:0},{...state,since:'12-17'},null])
+    assert.deepEqual(parseMarket({market:{...market,state:odd,stateHistory:['历史上……']}}),market)
+  assert.deepEqual(stateRules.map(([,,name])=>name),['上升','回落','震荡','反弹','下跌'])
 })

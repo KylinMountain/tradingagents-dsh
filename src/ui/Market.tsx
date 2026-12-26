@@ -2,7 +2,7 @@ import React,{useEffect,useState} from 'react'
 import {DataRefusal} from './data-api'
 import {coverDay} from './digest'
 import {Loading} from './Loading'
-import {breadthBar,breadthStats,createMarketClient,indexTable,liveLabel,liveMarket,moodStats,signed,toneOf,trendStats,yi,type MarketSession,type MarketView,type Stat} from './market-api'
+import {breadthBar,breadthStats,createMarketClient,indexTable,liveLabel,liveMarket,moodStats,signed,stateRules,toneOf,trendStats,yi,type MarketSession,type MarketState,type MarketView,type Stat} from './market-api'
 import {closedMean,columnTop,columns,signedColumn} from './market-charts'
 import {ColumnChart,IndexTiles,SessionTable} from './MarketCharts'
 import {SheetSection} from './Sheet'
@@ -11,6 +11,24 @@ import {shanghaiDay,spotLabel,useSpot} from './useSpot'
 function Stats({stats}:{stats:readonly Stat[]}){
   return <dl className="stats">{stats.map(stat=><div className="slab" key={stat.label}>
     <dt>{stat.label}</dt><dd data-tone={stat.tone}>{stat.value}</dd>{stat.note&&<dd className="stat-note">{stat.note}</dd>}</div>)}</dl>
+}
+
+/** The state of the last close: its name, the rule that gave it, and how all of them are told apart. */
+function State({state,history}:{state:MarketState;history?:readonly string[]}){
+  return <SheetSection title="市场状态" caption="STATE" note="按固定规则给全市场等权指数最近的收盘归类，只描述已经发生的走势，不说明之后会怎样。">
+    <div className="slab market-state">
+      <p><strong>{state.name}</strong><span>截至 {state.date.slice(5)} 收盘，已持续 {state.sessions} 个交易日{state.sessions>1&&'（自 '+state.since.slice(5)+'）'}</span></p>
+      <p>{state.rule}。</p>
+    </div>
+    {history&&<div className="slab state-history"><h4>历史上处于这个状态之后</h4>
+      <ul className="dots">{history.map(line=><li key={line}>{line}。</li>)}</ul>
+      <p className="muted">这是对过去的统计，不是对之后的预测。</p></div>}
+    <details className="chart-table"><summary>五种状态怎么划分</summary>
+      <div className="slab trend-table"><table className="indices">
+        <thead><tr><th scope="col">状态</th><th scope="col">20 日均线（较 5 个交易日前）</th><th scope="col">收盘</th></tr></thead>
+        <tbody>{stateRules.map(([mean,close,name])=><tr key={name}><th scope="row">{name}</th><td>{mean}</td><td>{close}</td></tr>)}</tbody></table>
+        {state.band!==undefined&&<p className="stat-note">均线变动不到 {state.band}% 算走平。等权指数由每个交易日全部成交股票涨跌幅的平均值连乘得到，不计涨跌达到 35% 的股票。</p>}</div></details>
+  </SheetSection>
 }
 
 const refreshEvery=5*60_000
@@ -22,8 +40,8 @@ const of=(session:MarketSession|undefined)=>session?{advances:session.advances,d
  * stocks rose and fell, and what is usually read as its mood, each over the
  * sessions before the last close as well as at it. During a session the
  * snapshots are laid over the closed figures and say when they were taken.
- * The service's figures as it sends them; the page calls nothing strong or
- * weak and forecasts nothing.
+ * The service's figures as it sends them, and the state its fixed rule gives
+ * the closes; the page calls nothing strong or weak and forecasts nothing.
  */
 export function Market(){
   const [client]=useState(createMarketClient)
@@ -61,12 +79,13 @@ export function Market(){
       <h2>大盘{view&&<time dateTime={live?.stamp??view.date}>{live?spotLabel(live.stamp):view.date.slice(5)+' 收盘'}</time>}</h2>
       {(now||f?.count!==undefined)&&<p className="cover-sub"><span>{closedCover}沪深 {now?now.advances+now.declines+now.flat:f?.count} 只成交</span><span>指数走势 · 涨跌家数 · 情绪</span></p>}
       {cover.length>0&&<dl className="cover-facts">{cover.map(fact=><div key={fact.name}><dt>{fact.name}</dt><dd data-tone={fact.tone}>{fact.text}</dd></div>)}</dl>}
-      <p className="cover-note">只列数字，不判断强弱，不构成投资建议</p>
+      <p className="cover-note">{view?.state?'只列数字和按固定规则归类的状态，不预测走势，不构成投资建议':'只列数字，不判断强弱，不构成投资建议'}</p>
     </header>
     <div className="sheet-body">
       {failed&&view&&<p role="status" className="muted">{failed}下面是 {view.date.slice(5)} 收盘时读到的数据。</p>}
       {failed&&!view?<p role="status">{failed}</p>:view===undefined?<Loading label="正在读取市场数据…" rows={8}/>:
         !view?<p className="muted">还没有市场数据。交易日通常从北京时间 16:00 起同步当天的收盘数据。</p>:<div className="digest" key={view.date}>
+        {view.state&&<State state={view.state} history={view.stateHistory}/>}
         {(view.indices.length>0||trend.length>0)&&<SheetSection title="指数走势" caption="TREND"
           note={view.indexSeries?'每个指数一条线：近期各交易日的收盘相对区间第一个收盘的涨跌，各图同一纵轴，可以横向比较。5、20、60 日的涨跌截至最近收盘。'
             :'各指数和全市场的收盘相对自身近期的位置：区间涨跌、与均线的距离、离近 60 个交易日最高收盘的距离。'}>

@@ -1524,6 +1524,51 @@ test('the data route serves the boards of the day and a board\'s members from th
   assert.equal((await get('?boards=1',{kind:'guest'})).status,403)
 })
 
+test('the market\'s state is shown to everyone, and what followed it only where a stance may be stated',async t=>{
+  const {ctx,config}=await fixture(t)
+  let now=Date.parse('2026-12-25T12:00:00Z'), state=true, down=false
+  const asked=[]
+  const cloud={configured:()=>true,status:()=>undefined,async get(path){
+    asked.push(path)
+    if(path==='/v1/indices')return [{ts_code:'000001.SH',name:'上证指数',trade_date:'20261225',close:3533.79}]
+    if(path==='/v1/market')return []
+    if(down&&path==='/v1/market_state')throw Object.assign(Error('x'),{code:'CLOUD_UNAVAILABLE'})
+    if(state&&path==='/v1/market_state')return [{trade_date:'20261225',state:'pullback',sessions_in_state:3,since:'20261223',ew_vs_ma20:-4.21,ma20_chg_5d:1.31,flat_band:0.5}]
+    if(state&&path==='/v1/market_state_history')return [
+      {state:'all',horizon:1,from:'20200213',to:'20261225',days:1664,episodes:null,windows:1664,up_pct:54},
+      {state:'pullback',horizon:1,from:'20200213',to:'20261225',days:68,episodes:37,windows:68,up_pct:63,up_margin:17,median:0.48,p25:-0.65,p75:1.31},
+      {state:'falling',horizon:1,from:'20200213',to:'20261225',days:411,episodes:37,windows:411,up_pct:53,up_margin:17,median:0.13,p25:-1.13,p75:1.27}]
+    throw Object.assign(Error('Not offered'),{code:'CLOUD_NOT_OFFERED'})
+  }}
+  const store=over=>createDataStore({...config,...over},undefined,{clock:()=>now,cloud})
+  // By default: the state and its rule. What followed it is not even asked for.
+  const plain=store({stance:undefined}), shown=await plain.market()
+  assert.deepEqual(shown.state,{date:'2026-12-25',name:'回落',sessions:3,since:'2026-12-23',band:0.5,
+    rule:'全市场等权指数的 20 日均线比 5 个交易日前高 1.31%，算向上（变动不到 0.5% 算走平）；收盘在均线下方，相差 4.21%。均线向上、收盘在均线下方，归为「回落」'})
+  assert.equal('stateHistory' in shown,false)
+  assert.equal(asked.includes('/v1/market_state_history'),false)
+  // With a stance: the same, and history with its sample.
+  const licensed=store({stance:true}), told=await licensed.market()
+  assert.deepEqual(told.state,shown.state)
+  assert.deepEqual(told.stateHistory,['按 2020-02-13 至 2026-12-25 的交易日统计，相邻的天数互相重叠，误差按段数估算',
+    '历史上处于「回落」的 37 段、68 天里，之后 1 个交易日全市场等权指数上涨的占 63%（误差约 ±17 个百分点），不分状态时占 54%，差别在误差之内；涨跌中位数 +0.48%，中间一半在 -0.65% 到 +1.31% 之间'])
+  // A stance that comes or goes takes effect at the next read, not when the five minutes are up.
+  const row={...config,stance:undefined}, turned=createDataStore(row,undefined,{clock:()=>now,cloud})
+  assert.equal('stateHistory' in await turned.market(),false)
+  row.stance=true
+  assert.equal((await turned.market()).stateHistory.length,2)
+  row.stance=false
+  assert.equal('stateHistory' in await turned.market(),false)
+  // A failure to read it leaves the rest and is asked again soon; a service from before it changes nothing.
+  now+=300_001;down=true
+  assert.equal('state' in await plain.market(),false)
+  now+=30_001;down=false
+  assert.equal((await plain.market()).state.name,'回落')
+  now+=300_001;state=false
+  assert.deepEqual(await plain.market(),{date:'2026-12-25',indices:[{name:'上证指数',date:'2026-12-25',close:3533.79}]})
+  assert.deepEqual(await licensed.market(),await plain.market())
+})
+
 test('the market of the last session is read without naming a stock, and served to the owner',async t=>{
   const {ctx,config}=await fixture(t)
   let route, now=Date.parse('2026-12-21T12:00:00Z'), market, fails, series=false, seriesDown=false
@@ -1550,10 +1595,10 @@ test('the market of the last session is read without naming a stock, and served 
     {name:'上证指数',date:'2026-12-18',close:3533.79,pct:-1.23,ret5:-2},{name:'创业板指',date:'2026-12-17',close:2212.13}]})
   // Both are about no one stock: asked for by date alone, as extras.
   assert.deepEqual(calls.map(([path,params,options])=>[path,Object.keys(params),options]),
-    ['/v1/indices','/v1/market','/v1/market_series','/v1/index_series'].map(path=>[path,['end_date'],{optional:true,quiet:true}]))
+    ['/v1/indices','/v1/market','/v1/market_series','/v1/index_series','/v1/market_state','/v1/market_state_history'].map(path=>[path,['end_date'],{optional:true,quiet:true}]))
   // Within five minutes nothing is asked again; after it, the market's own figures and facts come too.
   await data.market()
-  assert.equal(calls.length,4)
+  assert.equal(calls.length,6)
   now+=300_001
   market=()=>[{trade_date:'20261218',sessions:20,mkt_count:5100,mkt_up_pct:5.69,mkt_median_pct_chg:-5.11,mkt_up_big:33,mkt_down_big:179,
     mkt_amount:14220,mkt_amount_avg_5d:14077,mkt_amount_avg_20d:16258,mkt_limit_up:30,mkt_limit_down:68}]
@@ -1574,7 +1619,7 @@ test('the market of the last session is read without naming a stock, and served 
     {date:'2026-12-18',advances:290,declines:4780,flat:30,medianPct:-5.11}])
   assert.deepEqual(drawn.indexSeries,[{name:'上证指数',closes:[{date:'2026-12-17',close:3577.8},{date:'2026-12-18',close:3533.79}]}])
   // The series are extras with less time to answer than the figures: their signal is their own.
-  assert.ok(signals.at(-1) instanceof AbortSignal&&signals.at(-2)===signals.at(-1)&&signals.at(-3)===undefined)
+  assert.ok(signals.at(-1) instanceof AbortSignal&&signals.slice(-4).every(signal=>signal===signals.at(-1))&&signals.at(-5)===undefined)
   // A series the service has but did not send this time: the figures stand without it, and it is asked for again in half a minute.
   now+=300_001;seriesDown=true
   const without=await data.market()

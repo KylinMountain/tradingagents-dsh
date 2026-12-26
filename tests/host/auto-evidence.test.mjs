@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { autoEvidence, barDayItems, boardItems, chipItem, evidenceFor, indexItem, marketContextItem, marketSummary, moneyflowDayItems, moneyflowItem, movePct, shelfKindOf, shelve } from '../../src/host/auto-evidence.mjs'
+import { autoEvidence, barDayItems, boardItems, chipItem, evidenceFor, indexItem, marketContextItem, marketStateHistoryWords, marketStateLine, marketStateWords, marketSummary, moneyflowDayItems, moneyflowItem, movePct, shelfKindOf, shelve } from '../../src/host/auto-evidence.mjs'
 
 const day=i=>new Date(Date.parse('2026-01-01')+i*86_400_000).toISOString().slice(0,10)
 const chart={symbol:'600000.SH',asOf:'2026-03-09',source:'TradingAgents-AShare Cloud',adjustment:'unadjusted',
@@ -474,4 +474,32 @@ test('a source that works out chips adds them to a study; one that does not is n
     assert.equal(gap.coverage.chips,'missing')
     assert.ok(gap.items.at(-1).summary.includes(why),gap.items.at(-1).summary)
   }
+})
+
+test('the market\'s state is told with the rule and the figures that met it',()=>{
+  const row={date:'2026-12-21',key:'rising',sessions:2,since:'2026-12-18',vsMa20:3.24,maChange:1.04,band:0.5}
+  assert.deepEqual(marketStateWords(row),{date:'2026-12-21',name:'上升',sessions:2,since:'2026-12-18',band:0.5,
+    rule:'全市场等权指数的 20 日均线比 5 个交易日前高 1.04%，算向上（变动不到 0.5% 算走平）；收盘在均线上方，相差 3.24%。均线向上、收盘在均线上方，归为「上升」'})
+  assert.equal(marketStateLine(marketStateWords(row)),'市场状态（2026-12-21 收盘）：上升，已持续 2 个交易日（自 2026-12-18）。'+marketStateWords(row).rule+'。')
+  for(const [key,vsMa20,maChange,end] of [['range',2.47,-0.02,'低 0.02%，算走平（变动不到 0.5% 算走平）；收盘在均线上方，相差 2.47%。均线走平，归为「震荡」'],
+    ['rebound',2.26,-0.53,'低 0.53%，算向下（变动不到 0.5% 算走平）；收盘在均线上方，相差 2.26%。均线向下、收盘在均线上方，归为「反弹」'],
+    ['falling',-1.76,-0.96,'低 0.96%，算向下（变动不到 0.5% 算走平）；收盘在均线下方，相差 1.76%。均线向下、收盘在均线下方，归为「下跌」']])
+    assert.ok(marketStateWords({...row,key,vsMa20,maChange}).rule.endsWith(end),key)
+  // A state this version has no word for is not shown.
+  assert.equal(marketStateWords({...row,key:'euphoric'}),null)
+  assert.equal(marketStateWords(null),null)
+})
+
+test('what followed a state is told as history with its sample, and not at all from a few episodes',()=>{
+  const base={from:'2020-02-13',to:'2026-12-21'}
+  const full={...base,horizon:5,days:612,episodes:62,windows:146,up:56,margin:13,median:0.35,p25:-1.28,p75:2,every:53}
+  const lines=marketStateHistoryWords([full,{...full,up:70,margin:10},{...base,horizon:20,days:114,episodes:28,windows:24}],'反弹')
+  assert.deepEqual(lines,['按 2020-02-13 至 2026-12-21 的交易日统计，相邻的天数互相重叠，误差按段数估算',
+    '历史上处于「反弹」的 62 段、612 天里，之后 5 个交易日全市场等权指数上涨的占 56%（误差约 ±13 个百分点），不分状态时占 53%，差别在误差之内；涨跌中位数 +0.35%，中间一半在 -1.28% 到 +2.00% 之间',
+    '历史上处于「反弹」的 62 段、612 天里，之后 5 个交易日全市场等权指数上涨的占 70%（误差约 ±10 个百分点），不分状态时占 53%，相差 17 个百分点；涨跌中位数 +0.35%，中间一半在 -1.28% 到 +2.00% 之间',
+    '历史上处于「反弹」的 28 段、114 天里，之后 20 个交易日的涨跌样本太少（互不重叠的只有 24 个区间），不列统计'])
+  // One year of sessions: the counts, and no share, median or quartile.
+  const year=marketStateHistoryWords([1,5,20].map(horizon=>({from:'2026-01-14',to:'2026-12-25',horizon,days:horizon===1?11:9,episodes:horizon===1?6:5,windows:4})),'回落')
+  assert.deepEqual(year,['按 2026-01-14 至 2026-12-25 的交易日统计，「回落」只出现过 6 段、共 11 天，样本太少，不列之后的涨跌'])
+  assert.deepEqual(marketStateHistoryWords([],'回落'),[])
 })

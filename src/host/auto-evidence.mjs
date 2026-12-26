@@ -236,6 +236,48 @@ export function marketFacts(row) {
   return facts
 }
 
+const stateNames={rising:'上升',pullback:'回落',range:'震荡',rebound:'反弹',falling:'下跌'}
+/**
+ * The market's state in words: its name, how long it has held, and the rule
+ * that put it there with the figures that met it, so a reader can check it.
+ * A description of closed sessions; it says nothing of the next one.
+ */
+export function marketStateWords(row) {
+  const name=stateNames[row?.key]
+  if(!name)return null
+  const {date,sessions,since,vsMa20,maChange,band}=row
+  const way=row.key==='range'?'走平':maChange>0?'向上':'向下', side=vsMa20>0?'上方':'下方'
+  return {date,name,sessions,since,band,
+    rule:'全市场等权指数的 20 日均线比 5 个交易日前'+(maChange>=0?'高 ':'低 ')+fixed(Math.abs(maChange))+'%，算'+way+'（变动不到 '+band+'% 算走平）；'
+      +'收盘在均线'+side+'，相差 '+fixed(Math.abs(vsMa20))+'%。均线'+way+(row.key==='range'?'':'、收盘在均线'+side)+'，归为「'+name+'」'}
+}
+/** The same in one line, for a reader that is handed text. */
+export const marketStateLine=state=>'市场状态（'+state.date+' 收盘）：'+state.name+'，已持续 '+state.sessions+' 个交易日（自 '+state.since+'）。'+state.rule+'。'
+/**
+ * What followed the state in past sessions, a line for each stretch after it.
+ * Counts of what happened, with the sample beside every share and the share
+ * over all sessions to hold it against. Where the sample is too small the
+ * line says that and gives no figure.
+ */
+export function marketStateHistoryWords(rows,name) {
+  const list=(Array.isArray(rows)?rows:[]).filter(r=>has(r?.horizon,r.days,r.episodes))
+  if(!list.length)return []
+  const {from,to}=list[0], span='按 '+from+' 至 '+to+' 的交易日统计'
+  const told=list.filter(r=>has(r.up,r.margin,r.median,r.p25,r.p75))
+  if(!told.length){
+    const most=list.reduce((a,b)=>b.days>a.days?b:a)
+    return [span+'，「'+name+'」只出现过 '+most.episodes+' 段、共 '+most.days+' 天，样本太少，不列之后的涨跌']
+  }
+  return [span+'，相邻的天数互相重叠，误差按段数估算',...list.map(r=>{
+    const head='历史上处于「'+name+'」的 '+r.episodes+' 段、'+r.days+' 天里，之后 '+r.horizon+' 个交易日'
+    if(!told.includes(r))return head+'的涨跌样本太少（互不重叠的只有 '+r.windows+' 个区间），不列统计'
+    const gap=has(r.every)?r.up-r.every:undefined
+    return head+'全市场等权指数上涨的占 '+fixed(r.up,0)+'%（误差约 ±'+fixed(r.margin,0)+' 个百分点）'
+      +(gap===undefined?'':'，不分状态时占 '+fixed(r.every,0)+'%，'+(Math.abs(gap)<=r.margin?'差别在误差之内':'相差 '+fixed(Math.abs(gap),0)+' 个百分点'))
+      +'；涨跌中位数 '+pct(r.median)+'，中间一半在 '+pct(r.p25)+' 到 '+pct(r.p75)+' 之间'
+  })]
+}
+
 /**
  * What the whole market did up to the research session: how many rose, the
  * turnover, the stocks at their price limit and how the previous session's

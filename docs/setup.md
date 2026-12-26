@@ -426,7 +426,18 @@ A current-day study admitted during trading can freeze a stock quote, index read
 
 ### The market page
 
-**大盘** lays out the market in three sections, each with the sessions before
+**大盘** opens with 市场状态 when the service sends one: a name for where the
+equal-weight index of all stocks closed, given by a fixed rule from two facts.
+Its 20-session mean rose, fell or stood still over five sessions (a change
+under 0.5% is flat), and the close is above or under it: 上升 (up, above),
+回落 (up, under), 震荡 (flat), 反弹 (down, above) or 下跌 (down, under). The
+page gives the figures that met the rule and how many sessions the state has
+held. It describes closed sessions and says nothing of the next one. What
+followed the same state in past sessions is close to a forecast, so it is
+asked for and shown only where the plugin may state a stance, worded as
+history with its sample, and without figures when the sample is too small.
+
+Below it the market is laid out in three sections, each with the sessions before
 the last close as well as the close itself. 指数走势: a tile for each index
 with its close, the day's change, a line of its closes over the last 60
 sessions drawn from the first of them (every tile on one scale), and its
@@ -454,7 +465,8 @@ the two series yet leaves the page with the close's figures and the table.
 
 Asked about the whole market, the conversation reads the same figures with
 its `ta_read_market` tool and answers from them alone, naming the session
-they are of. It forecasts nothing.
+they are of. The state comes with its rule, under the same terms as on the
+page. It forecasts nothing.
 
 ### Boards
 
