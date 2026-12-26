@@ -4,6 +4,7 @@ import {dataCss} from './data-css'
 import {DataService} from './DataService'
 import {RoleIcon} from './role-icons'
 import {ownerHorizonIds} from './terminal-model'
+import {updateSteps} from './update-api'
 const errorText=(e:unknown)=>e instanceof Error?e.message:'暂未收到确认。'
 const researchModes:readonly {id:ResearchMode;name:string;seats:readonly string[];note:string}[]=[
   {id:'quick',name:'快速',seats:['research_manager'],note:'总监直接写小结'},
@@ -102,6 +103,15 @@ export function DataManager(){
               onChange={()=>void run({action:'debate',rounds:n},v=>'已保存：下次研究辩论 '+v.analysts.rounds+' 轮')}/>
             <strong>{n===1?'一轮':'两轮'}</strong><small>{n===1?'更快':'更充分，多用两三分钟'}</small>
           </label>)}
+        </div>
+      </Setting>
+    </section>}
+    {view?.update&&<section className="data-card" data-version={view.update.current}>
+      <h2>版本</h2>
+      <Setting name="当前版本" note={view.update.off?'已关闭新版本检查':'每小时向 npm 镜像查一次有没有新版本，不带任何关于你的信息'}>
+        <div>
+          <p>{view.update.current}{view.update.latest?'，有新版本 '+view.update.latest:''}</p>
+          {view.update.latest&&<p className="data-meta" data-update={view.update.latest}>{updateSteps}</p>}
         </div>
       </Setting>
     </section>}

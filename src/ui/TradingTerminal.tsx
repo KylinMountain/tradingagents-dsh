@@ -1,6 +1,7 @@
 import React, {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {DataManager} from './DataManager'
 import {MarketBar} from './MarketBar'
+import {UpdateNotice} from './UpdateNotice'
 import {terminalCss} from './terminal-css'
 import {themeCss} from './theme-css'
 import {deskCss} from './desk-css'
@@ -232,6 +233,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
         {views.map(item=><button type="button" key={item.id} data-view={item.id} aria-current={shown===item.id?'page':undefined}
           disabled={item.id!=='chat'&&(!host||forbidden)} onClick={()=>setView(item.id)}>{item.name}</button>)}
       </nav>
+      {host&&!forbidden&&<UpdateNotice open={()=>setView('settings')}/>}
       <button type="button" className="settings" data-view="settings" aria-current={shown==='settings'?'page':undefined}
         onClick={()=>setView('settings')}>设置</button>
       <a className="github-star" href="https://github.com/KylinMountain/tradingagents-dsh" target="_blank" rel="noopener noreferrer"

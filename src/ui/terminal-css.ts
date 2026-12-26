@@ -62,6 +62,8 @@ export const terminalCss = `
   .study-foot .receipts{margin-top:10px}
   .receipts{color:var(--muted);font-size:12px}.receipts summary{cursor:pointer}
   .stance-pill{display:inline-block;border-radius:999px;padding:3px 14px;font-size:15px;font-weight:600;color:var(--on);background:var(--stance,var(--accent))}
+  .update-mark{flex:none;border:1px solid currentColor;border-radius:999px;background:var(--picked);color:var(--accent);padding:3px 10px;font-size:12px;font-weight:550;white-space:nowrap}
+  .update-mark:hover{background:var(--surface)}.command-bar .update-mark{margin-left:auto}.command-bar .update-mark+.settings{margin-left:0}
   .market-bar{padding:7px clamp(14px,2.4vw,30px) 8px;background:var(--surface);border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;container-type:inline-size}
   .market-bar-row{display:flex;align-items:center;gap:14px;min-width:0;min-height:24px}
   .market-bar-when{display:flex;align-items:baseline;gap:6px;margin:0;flex:none}.market-bar-when time{font-size:12px;color:var(--muted)}
@@ -239,7 +241,7 @@ export const terminalCss = `
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;border:0}
 }
 .ta-terminal[data-narrow=true]{
-  .command-bar{gap:7px}.command-bar>strong{display:none}.command-bar button{font-size:13px;padding-inline:9px}.views{margin-left:2px}
+  .command-bar{gap:7px}.command-bar>strong{display:none}.command-bar .update-mark{padding:3px 8px;font-size:12px}.update-mark span{display:none}.command-bar button{font-size:13px;padding-inline:9px}.views{margin-left:2px}
   .workspace[data-rail=true]{grid-template-columns:minmax(0,1fr)}
   .sheet-shade{display:block;position:absolute;inset:0;background:#142b3570;z-index:1}
   .detail-rail{position:absolute;inset:auto 0 0;z-index:2;max-height:83%;width:100%;border-left:0;border-top:1px solid var(--line);border-radius:18px 18px 0 0;animation:ta-sheet .21s ease-out both}

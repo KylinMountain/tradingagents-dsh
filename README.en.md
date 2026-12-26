@@ -66,6 +66,7 @@ An analyst reads the evidence, a bull and a bear researcher write at the same ti
 
 - **TradingAgents-AShare Cloud** supplies the market data, with a free daily quota and no sign-in. Paid plans are not on sale yet.
 - Studies and reports stay on your computer. Your questions go only to the model you set. The data service receives the stock code, the dates, a random device id, the plugin version and the system type, plus your email and plan key if you sign in. It counts users by device id and rough region.
+- Once an hour the plugin asks an npm registry whether a newer version is out. The request carries the package name and nothing about you.
 
 ## More
 

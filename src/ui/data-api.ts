@@ -13,7 +13,9 @@ export type CloudState={enabled:boolean;keyed:boolean;ownKey?:boolean;email?:str
   account?:CloudAccount;offer?:CloudOffer;purchasable?:boolean;upgradeUrl?:string}
 /** Where a licence found in the environment stands with the service; absent when the installation has none. */
 export type LicenseState={state:'granted'|'refused'|'unverified'|'unchecked';code?:string;expiresAt?:string}
-export type DataView={configured:boolean;analysts:AnalystChoice;cloud:CloudState;license?:LicenseState}
+/** The version of the plugin that runs, and a newer one that can be installed when the Host has learned of one. off: the Host was told not to look. */
+export type UpdateState={current:string;latest?:string;off?:true}
+export type DataView={configured:boolean;analysts:AnalystChoice;cloud:CloudState;license?:LicenseState;update?:UpdateState}
 export type DataAction={action:'horizons';selected:readonly OwnerHorizon[]}|{action:'debate';rounds:1|2}|{action:'mode';mode:ResearchMode}|{action:'login_code';email:string}|{action:'login';email:string;code:string}|{action:'logout'}|{action:'cloud_key';key:string}
 const messages:Record<string,string>={EVIDENCE_UNAVAILABLE:'这只股票这一天的资料没取到。',DATA_NOT_CONFIGURED:'DSH 还没有设置数据保存位置，请联系部署的人。',INVALID_INPUT:'提交内容无效。',FORBIDDEN:'当前会话无权打开设置。',DATA_UNAVAILABLE:'暂时无法读取 DSH 的数据目录。',OWNER_REQUIRED:'当前会话无权打开设置。',UNAUTHORIZED:'当前会话无权打开设置。',INVALID_MODE:'请选择快速、标准或完整。',CLOUD_PLAN_REQUIRED:'这项功能需要升级套餐。',CLOUD_QUOTA_EXHAUSTED:'今天的数据额度用完了。',CLOUD_AUTH_FAILED:'登录已失效，请重新登录。',CLOUD_UNAVAILABLE:'云端数据服务暂时连不上，请稍后再试。',CLOUD_NOT_CONFIGURED:'云端数据服务还没开通。',CLOUD_EMAIL_INVALID:'邮箱格式不对，请检查一下。',CLOUD_CODE_INVALID:'验证码不对或已过期，请检查邮件里的 6 位数字，或重新获取。',CLOUD_CODE_LOCKED:'验证码输错太多次了，请重新获取。',CLOUD_CODE_TOO_SOON:'刚发过验证码，请 1 分钟后再试。',CLOUD_CODE_LIMIT:'今天获取验证码的次数用完了，明天再试。',CLOUD_MAIL_FAILED:'验证码邮件没发出去，请稍后再试。',CLOUD_RATE_LIMITED:'操作太频繁了，请过一会儿再试。',CLOUD_NO_PLAN:'这个邮箱现在没有可用的套餐：还没有买过，或者已经到期。',CLOUD_DEVICE_LIMIT:'这个账户登录的电脑已经满了。可以在购买页的账户里移除一台，或用邮箱登录（会自动腾出最久没用的那台）。',CLOUD_KEY_INVALID:'key 格式不对，请检查是否完整复制。'}
 export class DataRefusal extends Error {readonly code:string
@@ -131,8 +133,16 @@ const count=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0?v:un
 export function parseDataView(raw:unknown):DataView {
   const v=obj(raw)
   if(!v||v.ok!==true||typeof v.configured!=='boolean')throw new Error('DSH 返回了无法核实的数据状态。')
-  const license=parseLicense(v.license)
-  return {configured:v.configured,analysts:parseAnalysts(v.analysts),cloud:parseCloud(v.cloud),...(license?{license}:{})}
+  const license=parseLicense(v.license), update=parseUpdate(v.update)
+  return {configured:v.configured,analysts:parseAnalysts(v.analysts),cloud:parseCloud(v.cloud),...(license?{license}:{}),...(update?{update}:{})}
+}
+// A version as it is published: 1.2.3, or 1.2.3-rc.1. The newer one was read from a registry, and both are shown as they are.
+const version=(v:unknown)=>str(v)&&v.length<=64&&/^\d{1,9}\.\d{1,9}\.\d{1,9}(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(v)?v:undefined
+/** Which is newer is the Host's to say; a Host that names no version it runs says nothing of versions. */
+export function parseUpdate(raw:unknown):UpdateState|undefined{
+  const u=obj(raw), current=version(u?.current), latest=version(u?.latest)
+  if(!current)return undefined
+  return {current,...(u?.off===true?{off:true as const}:{}),...(latest&&latest!==current?{latest}:{})}
 }
 function parseLicense(raw:unknown):LicenseState|undefined{
   const l=obj(raw), state=l?.state
