@@ -7,7 +7,7 @@ import test from 'node:test'
 import { barCache } from '../../src/host/bar-cache.mjs'
 import { autoEvidence, boardItems } from '../../src/host/auto-evidence.mjs'
 import { boardMemberRows, boardRows, cloudBarProvider, cloudClient, saleOf, cloudEvidence, cloudSource, cloudUrl, dailyBar, defaultCloudUrl,
-  tableRows, briefRows } from '../../src/host/cloud.mjs'
+  marketStateHistoryRows, marketStateRow, tableRows, briefRows } from '../../src/host/cloud.mjs'
 
 const table=(fields,items)=>({code:0,msg:'',data:{fields,items}})
 async function fakeCloud(t,handler,headers={}) {
@@ -593,4 +593,25 @@ test('the plan on sale is read from the purchase page and says nothing about the
   assert.equal(client.purchasable(),false)
   assert.deepEqual([null,{plans:[plan]},{free,plans:[{...plan,price_cents:9.9}]}].map(saleOf),[undefined,undefined,undefined])
   assert.equal(await cloudClient({url:undefined}).refreshOffer(),undefined)
+})
+
+test('the market\'s state is read only whole, and its history only for that state',()=>{
+  const row={trade_date:'20261225',state:'pullback',sessions_in_state:3,since:'20261223',ew_vs_ma20:-4.21,ma20_chg_5d:1.31,flat_band:0.5,held_from:'20251209',held_sessions:255}
+  assert.deepEqual(marketStateRow([row],'2026-12-26'),{date:'2026-12-25',key:'pullback',sessions:3,since:'2026-12-23',vsMa20:-4.21,maChange:1.31,band:0.5})
+  for(const odd of [{state:'euphoric'},{trade_date:'20261227'},{since:'20261226'},{since:null},{sessions_in_state:0},{ew_vs_ma20:null},{ma20_chg_5d:null},{flat_band:undefined}])
+    assert.equal(marketStateRow([{...row,...odd}],'2026-12-26'),null,JSON.stringify(odd))
+  for(const none of [[],null,undefined,[null]])assert.equal(marketStateRow(none,'2026-12-26'),null)
+  // A run that reaches the oldest session a state can be read on is marked a floor; anything but true is not.
+  assert.equal(marketStateRow([{...row,sessions_at_least:true}],'2026-12-26').atLeast,true)
+  for(const not of [false,1,'true',null])assert.equal('atLeast' in marketStateRow([{...row,sessions_at_least:not}],'2026-12-26'),false)
+
+  const past={horizon:5,from:'20200213',to:'20261221',days:68,episodes:37,windows:33,up_pct:53,up_margin:18,median:0.42,p25:-2.8,p75:3.59}
+  const rows=[{...past,state:'all',episodes:null,up_pct:54},{...past,state:'pullback'},{...past,state:'pullback',horizon:20,windows:26,up_pct:null,up_margin:null,median:null,p25:null,p75:null},{...past,state:'falling'}]
+  assert.deepEqual(marketStateHistoryRows(rows,'pullback','2026-12-26'),[
+    {horizon:5,from:'2020-02-13',to:'2026-12-21',days:68,episodes:37,windows:33,up:53,margin:18,median:0.42,p25:-2.8,p75:3.59,every:54},
+    {horizon:20,from:'2020-02-13',to:'2026-12-21',days:68,episodes:37,windows:26}])
+  // A row with some of its figures is a row with none; one without its counts, or of later sessions, is no row.
+  assert.equal('up' in marketStateHistoryRows([{...past,state:'pullback',p75:null}],'pullback','2026-12-26')[0],false)
+  assert.deepEqual(marketStateHistoryRows([{...past,state:'pullback',episodes:null},{...past,state:'pullback',to:'20270101'},{...past,state:'pullback',from:null}],'pullback','2026-12-26'),[])
+  assert.deepEqual(marketStateHistoryRows(null,'pullback','2026-12-26'),[])
 })

@@ -17,12 +17,16 @@ export type MarketFigures={[key in typeof figureKeys[number]]?:number}
 export type MarketSession={date:string;advances:number;declines:number;flat:number;medianPct?:number;amount?:number;limitUp?:number;limitDown?:number;limitBroken?:number;live?:string}
 /** An index's closes, the oldest first. */
 export type IndexCloses={name:string;closes:readonly Readonly<{date:string;close:number}>[]}
+/** The state the service's fixed rule gives the closes up to date, how many sessions it has held, and the rule in words. band: the change of the mean, in percent, under which it counts as flat. atLeast: the run reaches the oldest session a state can be read on, so sessions is a floor. */
+export type MarketState={date:string;name:string;sessions:number;since:string;rule:string;band?:number;atLeast?:true}
 /**
  * sessions: how many the longer window is (20). streakTop: the stock with the longest run of limit-up closes.
  * series and indexSeries are the sessions before the date, for the charts; a service from before them sends neither.
+ * stateHistory: what followed the state in past sessions, in the Host's words, as a count of history with its sample.
  */
 export type MarketView={date:string;indices:readonly IndexQuote[];figures?:MarketFigures;sessions?:number;streakTop?:string;facts:readonly string[];
-  series?:readonly MarketSession[];indexSeries?:readonly IndexCloses[]}
+  series?:readonly MarketSession[];indexSeries?:readonly IndexCloses[];
+  state?:MarketState;stateHistory?:readonly string[]}
 
 const obj=(v:unknown):Record<string,unknown>|null=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null
 const day=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)
@@ -43,8 +47,15 @@ export function parseMarket(raw:unknown):MarketView|null {
   if(!indices.length&&!facts.length)return null
   const sessions=num(v.sessions), top=typeof v.streakTop==='string'?v.streakTop.trim().slice(0,40):''
   const series=sessionRows(v.series), indexSeries=closeRows(v.indexSeries)
+  const state=stateOf(v.state), history=state&&Array.isArray(v.stateHistory)?v.stateHistory.filter((line):line is string=>typeof line==='string'&&!!line.trim()).slice(0,6).map(line=>line.slice(0,300)):[]
   return {date:v.date,indices,...(figures&&Object.keys(figures).length?{figures,...(sessions?{sessions}:{}),...(top?{streakTop:top}:{})}:{}),facts,
-    ...(series.length>1?{series}:{}),...(indexSeries.length?{indexSeries}:{})}
+    ...(series.length>1?{series}:{}),...(indexSeries.length?{indexSeries}:{}),
+    ...(state?{state}:{}),...(history.length?{stateHistory:history}:{})}
+}
+function stateOf(raw:unknown):MarketState|undefined{
+  const x=obj(raw), sessions=count(x?.sessions), band=num(x?.band)
+  if(!x||!day(x.date)||!day(x.since)||!sessions||typeof x.name!=='string'||!x.name||typeof x.rule!=='string'||!x.rule)return undefined
+  return {date:x.date,name:x.name.slice(0,10),sessions,since:x.since,rule:x.rule.slice(0,300),...(band===undefined?{}:{band}),...(x.atLeast===true?{atLeast:true as const}:{})}
 }
 const count=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0?v:undefined
 /** Sessions in order, each with its three counts; one out of order or without them is left out, and so is a figure not sent. */
@@ -163,6 +174,9 @@ export function trendStats(view:Pick<MarketView,'figures'|'sessions'>):readonly 
     move('个股中位数 近 5 日',f.median5),move('个股中位数 近 '+n+' 日',f.median20),
   ])
 }
+/** How the states are told apart, one to a line: what the mean did, where the close is, the name. */
+export const stateRules:readonly (readonly [mean:string,close:string,name:string])[]=[['向上','均线上方','上升'],['向上','均线下方','回落'],
+  ['走平','不论上下','震荡'],['向下','均线上方','反弹'],['向下','均线下方','下跌']]
 /** The spans the index table states, and each index's move over them; a span no index states is left out. */
 const spans:readonly (readonly [string,typeof moveKeys[number]])[]=[['当日','pct'],['近 5 日','ret5'],['近 20 日','ret20'],['近 60 日','ret60'],
   ['较 20 日均线','vsMa20'],['较 60 日均线','vsMa60'],['较 60 日最高收盘','offHigh60']]

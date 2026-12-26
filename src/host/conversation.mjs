@@ -216,6 +216,10 @@ function evidenceView(view) {
       ...(report.proposal&&{proposal:publishedProduct(report.proposal)}),disclaimer:report.disclaimer}:null}
 }
 
+// What the model may make of the market's state, and of what followed it in the past: a name for closed sessions, and a count of history.
+const stateNote=' state is a name a fixed rule gives the closes up to its session: give the rule and its figures with the name, and say nothing of what the market does next.'
+const historyNote=' stateHistory counts what followed that state in past sessions. Report it only as history and with its sample (历史上处于这个状态的 N 段里…), never as what will happen or how likely it is; where it says the sample is too small or the difference is within the error, say so.'
+
 async function foregroundPrompt(service,store,row,statesStance) {
   const {text,createdAt}=row
   const researchDate=studyDatePolicy(text,createdAt)
@@ -408,8 +412,8 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
         const view=await Promise.resolve().then(()=>market?.(AbortSignal.timeout(20_000))).catch(()=>undefined)
         check()
         if(!view?.date||!view.facts?.length&&!view.indices)return {available:false,note:'The market figures could not be read just now. Say so, and do not answer about the market from memory.'}
-        return JSON.parse(JSON.stringify({available:true,session:view.date,source:view.source,market:view.facts??[],indices:view.indices,
-          note:'Closed sessions only: these are the figures of '+view.date+', not of a session still under way.'}))
+        return JSON.parse(JSON.stringify({available:true,session:view.date,source:view.source,market:view.facts??[],indices:view.indices,state:view.state,stateHistory:view.stateHistory,
+          note:'Closed sessions only: these are the figures of '+view.date+', not of a session still under way.'+(view.state?stateNote:'')+(view.stateHistory?historyNote:'')}))
       }),
     tool('ta_respond','Call with no arguments, alone, to open a public reply step. Then write the final answer directly, without tools.',
       {},(_,{row,rpcId,turn},check,exec)=>{

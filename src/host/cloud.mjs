@@ -442,6 +442,41 @@ export function indexSeriesRows(rows,asOf){
   return [...byName].map(([name,closes])=>({name,closes:closes.slice(-maxSessions)})).filter(index=>index.closes.length>1)
 }
 
+/** The states a service may name; one this version does not know is not shown. */
+const marketStates=new Set(['rising','pullback','range','rebound','falling'])
+const counted=value=>Number.isSafeInteger(value)&&value>=0
+/**
+ * The state the market is in at its last closed session (protocol 6.15): which
+ * side of its 20-session mean the equal-weight index closed on, and what that
+ * mean did over five sessions, in percent. null when the service sent none, or
+ * one without both figures: a state is not shown without what put it there.
+ */
+export function marketStateRow(rows,asOf){
+  const r=Array.isArray(rows)?rows[0]:undefined, n=key=>num(r[key]), date=dashed(r?.trade_date), since=dashed(r?.since)
+  if(!date||date>asOf||!since||since>date||!marketStates.has(r.state)||!(n('sessions_in_state')>=1)||
+    ![n('sessions_in_state'),n('ew_vs_ma20'),n('ma20_chg_5d'),n('flat_band')].every(Number.isFinite))return null
+  return {date,key:r.state,sessions:n('sessions_in_state'),since,vsMa20:n('ew_vs_ma20'),maChange:n('ma20_chg_5d'),band:n('flat_band'),
+    ...(r.sessions_at_least===true?{atLeast:true}:{})}
+}
+
+/**
+ * What followed one state in the sessions the service holds (protocol 6.16),
+ * a row for each stretch of sessions after it, with the same share over every
+ * session to hold it against. The figures are missing where the service finds
+ * the sample too small, and only the counts are left.
+ */
+export function marketStateHistoryRows(rows,state,asOf){
+  const list=(Array.isArray(rows)?rows:[]).filter(r=>counted(num(r?.horizon))&&num(r.horizon)>0)
+  return list.filter(r=>r.state===state).flatMap(r=>{
+    const n=key=>num(r[key]), from=dashed(r.from), to=dashed(r.to)
+    if(!from||!to||to>asOf||![n('days'),n('episodes'),n('windows')].every(counted))return []
+    const figures={up:n('up_pct'),margin:n('up_margin'),median:n('median'),p25:n('p25'),p75:n('p75')}
+    const every=num(list.find(x=>x.state==='all'&&num(x.horizon)===n('horizon'))?.up_pct)
+    return [{horizon:n('horizon'),from,to,days:n('days'),episodes:n('episodes'),windows:n('windows'),
+      ...(Object.values(figures).every(Number.isFinite)?{...figures,...(Number.isFinite(every)?{every}:{})}:{})}]
+  }).slice(0,6)
+}
+
 const maxSessions=120
 const maxIndices=10
 /**

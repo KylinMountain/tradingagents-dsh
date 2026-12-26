@@ -83,6 +83,9 @@ export const sheetCss=`
     ul{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 18px;margin-top:10px;font-size:14px}
     li b{font-size:22px;font-weight:700}li small{color:var(--muted);font-size:12.5px}li:not([data-tone]){color:var(--muted)}}
   .trend-table{background:var(--surface);overflow-x:auto;padding:12px 14px}
+  .market-state{display:grid;gap:6px;p{margin:0;line-height:1.7}p:first-child{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px}
+    strong{font-size:24px;font-weight:700}span{font-size:13.5px;color:var(--muted)}}
+  .state-history p{margin:8px 0 0;font-size:13px}.trend-table .stat-note{margin:8px 0 0;font-size:12.5px;color:var(--muted)}
   .indices{width:100%;border-collapse:separate;border-spacing:3px;font-size:13.5px;
     th{font-weight:500;text-align:left;white-space:nowrap}thead th{color:var(--muted);font-size:12px}th small{color:var(--muted)}
     :is(td,thead th:not(:first-child)){text-align:right;padding:5px 8px}td{font-family:var(--mono);white-space:nowrap;border-radius:4px}

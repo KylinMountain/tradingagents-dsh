@@ -7,9 +7,9 @@ import { mountConversationRoute } from './conversation.mjs'
 import { seatStream, seatStreamPath } from './seat-stream.mjs'
 import { dayOf, shiftDay, standardClose, validBaoSymbol } from './market-days.mjs'
 import { articlesPerCall, articlesPerSeat, linkOf, openArticle } from './article.mjs'
-import { evidenceFor as routeEvidence, indexItem, marketFacts, shelfKindIds, shelfKindOf, shelve } from './auto-evidence.mjs'
+import { evidenceFor as routeEvidence, indexItem, marketFacts, marketStateHistoryWords, marketStateLine, marketStateWords, shelfKindIds, shelfKindOf, shelve } from './auto-evidence.mjs'
 import { licenseOf, statesStance } from './license.mjs'
-import { boardMemberRows, boardRows, briefRows, cloudSource, indexRows, indexSeriesRows, marketDayRow, marketSeriesRows } from './cloud.mjs'
+import { boardMemberRows, boardRows, briefRows, cloudSource, indexRows, indexSeriesRows, marketDayRow, marketSeriesRows, marketStateHistoryRows, marketStateRow } from './cloud.mjs'
 
 export const researchPath = '/api/tradingagents/research'
 export const stockResolverPath = researchPath+'/resolve'
@@ -644,7 +644,12 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
      * Either half stands without the other (a service from before the
      * market's own row gives the indices alone); null when the service has
      * neither. With them, when the service sends them, the sessions before
-     * it: the market's counts and each index's closes, for the page's charts.
+     * it: the market's counts and each index's closes, for the page's charts;
+     * and the state the market is in, by the service's fixed rule, with a
+     * count of what followed that state in past sessions. That count is of
+     * the whole market and names no stock, so it is shown to everyone; it is
+     * worded as history, with its sample, and where the sample is too small
+     * it gives no figure.
      */
     async market(signal){
       if(!cloud?.configured?.())return null
@@ -653,7 +658,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
       // The two series are for the market page's charts; a service from before them sends none, and the page stands without.
       // They are extras, so they do not hold the figures up: each has a shorter time to answer.
       const soon=AbortSignal.any([signal??new AbortController().signal,AbortSignal.timeout(8_000)])
-      const [listed,own,sessions,closes]=await Promise.allSettled(['/v1/indices','/v1/market','/v1/market_series','/v1/index_series']
+      const [listed,own,sessions,closes,stated,followed]=await Promise.allSettled(['/v1/indices','/v1/market','/v1/market_series','/v1/index_series','/v1/market_state','/v1/market_state_history']
         .map((path,i)=>cloud.get(path,params,i<2?signal:soon,{optional:true,quiet:true})))
       // Nothing answered: the service is the problem, and the next read asks again.
       if(listed.status==='rejected'&&own.status==='rejected'&&listed.reason?.code!=='CLOUD_NOT_OFFERED')throw listed.reason
@@ -662,12 +667,15 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
       const indices=listed.status==='fulfilled'?indexRows(listed.value,today).map(({name,date,...rest})=>({name,date,...pick(rest)})):[]
       const day=own.status==='fulfilled'?marketDayRow(own.value,today):null
       const date=day?.date??indices.reduce((latest,x)=>x.date>latest?x.date:latest,'')
+      const stateRow=stated.status==='fulfilled'?marketStateRow(stated.value,today):null, state=marketStateWords(stateRow)
+      const history=state&&followed.status==='fulfilled'?marketStateHistoryWords(marketStateHistoryRows(followed.value,stateRow.key,today),state.name):[]
       const view=date?{date,indices,
         ...(day?{figures:pick(day.market),...(Number.isFinite(day.sessions)?{sessions:day.sessions}:{}),
           ...(typeof day.market.streakTop==='string'?{streakTop:day.market.streakTop}:{}),facts:marketFacts(day)}:{}),
-        ...series('series',sessions,marketSeriesRows),...series('indexSeries',closes,indexSeriesRows)}:null
-      // A series the service has but did not send this time is asked for again soon, not after the five minutes.
-      const missed=[sessions,closes].some(got=>got.status==='rejected'&&got.reason?.code!=='CLOUD_NOT_OFFERED')
+        ...series('series',sessions,marketSeriesRows),...series('indexSeries',closes,indexSeriesRows),
+        ...(state?{state}:{}),...(history.length?{stateHistory:history}:{})}:null
+      // An extra the service has but did not send this time is asked for again soon, not after the five minutes.
+      const missed=[sessions,closes,stated,followed].some(got=>got.status==='rejected'&&got.reason?.code!=='CLOUD_NOT_OFFERED')
       marketCache={until:clock()+(missed?30_000:300_000),view}
       return view
     },
@@ -1830,7 +1838,11 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
   // What the conversation may say of the whole market: the Host's own wording of the day's figures and of the indices.
   const marketForConversation=async signal=>{
     const view=await data.market(signal)
-    return view?{date:view.date,source:cloudSource,facts:view.facts??[],indices:indexItem({indices:view.indices},cloudSource)?.summary}:null
+    if(!view)return null
+    const {state,stateHistory:history}=view
+    return {date:view.date,source:cloudSource,facts:view.facts??[],indices:indexItem({indices:view.indices},cloudSource)?.summary,
+      ...(state?{state:marketStateLine(state)}:{}),
+      ...(history?{stateHistory:history}:{})}
   }
   const disposeConversation=mountConversationRoute(ctx,config,service,{authorizeModel:permittedNativeModel,body,respond,market:marketForConversation})
   // The watched stocks live beside the data catalog and read studies through the service.
