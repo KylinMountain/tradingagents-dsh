@@ -115,10 +115,16 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
         if(!['market','boards','board','stocks','movers'].includes(scope))throw Error('Invalid conversation arguments')
         if(scope==='movers'){
           if(symbols!==undefined&&(!Array.isArray(symbols)||symbols.length>10||!symbols.every(validBaoSymbol)))throw Error('Invalid conversation arguments')
-          const all=await Promise.resolve().then(()=>desk.movers?.(within(15_000))).then(rows=>Array.isArray(rows)?rows:[],()=>[])
+          // Given stocks are asked for by name: the whole market's list is only its newest, and a stock missing from it may have moved earlier.
+          let all
+          try{all=await desk.movers?.(within(15_000),symbols?.length?symbols:undefined)}
+          catch{return missing('The intraday events could not be read just now. That is not a finding: it says nothing about whether anything moved, so do not say that nothing did.')}
+          all=Array.isArray(all)?all:[]
           const rows=symbols?.length?all.filter(r=>symbols.includes(r.ts_code)):all
-          if(!all.length)return missing('No intraday events today: there has been no session yet, nothing moved sharply, or the service does not offer them.')
-          return {available:true,source,total:rows.length,events:rows.slice(0,40).map(moverLine),...(symbols?.length&&{of:symbols}),note:moversNote}
+          if(!rows.length&&!symbols?.length)return missing('No intraday events today: there has been no session yet, nothing moved sharply, or the service does not offer them.')
+          // For given stocks none is an answer, with what it does and does not mean.
+          return {available:true,source,total:rows.length,events:rows.slice(0,40).map(moverLine),...(symbols?.length&&{of:symbols}),
+            note:moversNote+(rows.length||!symbols?.length?'':' None of these kinds was noticed for these stocks so far today. Before the session opens that is also the answer, and a stock may have moved in ways these kinds do not cover: say only that none of these events was noticed.')}
         }
         const spot=(kind,arg)=>Promise.resolve().then(()=>desk.spot?.(kind,arg,within(15_000))).then(rows=>Array.isArray(rows)?rows:[],()=>[])
         if(scope==='market'){

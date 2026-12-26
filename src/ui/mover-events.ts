@@ -38,6 +38,11 @@ export const moverText=(m:Mover)=>m.kind==='surge'||m.kind==='plunge'?minutes(m.
 /** Which way the price went in the event, for its colour; a burst of turnover and a limit lost have none. */
 export const moverTone=(m:Mover):'up'|'down'|undefined=>m.kind==='surge'||m.kind==='limit_up'?'up':m.kind==='plunge'||m.kind==='limit_down'?'down':undefined
 export const moverClock=(m:Mover)=>m.at.slice(11,16)
+/** Whether a session is under way, or ended within minutes: nothing is noticed over lunch, in the evening or at a weekend, so nothing is asked then. */
+export function sessionMinute(now:number):boolean {
+  const local=new Date(now+28800000), m=local.getUTCHours()*60+local.getUTCMinutes()
+  return ![0,6].includes(local.getUTCDay())&&(m>=570&&m<695||m>=780&&m<905)
+}
 
 export type MoverFilter={watched:boolean;kind:MoverKind|'all'}
 export function filterMovers(rows:readonly Mover[],filter:MoverFilter,watched:ReadonlySet<string>):Mover[] {

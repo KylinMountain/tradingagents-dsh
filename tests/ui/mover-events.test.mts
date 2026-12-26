@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {filterMovers,latestMovers,moverClock,moverCounts,moverMark,moverText,moverTone,parseMovers} from '../../src/ui/mover-events.ts'
+import {filterMovers,latestMovers,moverClock,moverCounts,moverMark,moverText,moverTone,parseMovers,sessionMinute} from '../../src/ui/mover-events.ts'
 
 const day='2026-12-28'
 const at=(clock:string)=>day+'T'+clock+':00+08:00'
@@ -64,4 +64,12 @@ test('the mark above the pages counts the day, and calls new only what a watched
   assert.deepEqual([later.mine,later.fresh,later.newest?.kind],[3,1,'limit_open'])
   assert.deepEqual(moverMark(all,watched,at('10:09')),{total:6,mine:3,fresh:0})
   assert.deepEqual(moverMark([],watched,''),{total:0,mine:0,fresh:0})
+})
+
+test('the list is asked for while a session is under way and for minutes after each half, not over lunch or at a weekend',()=>{
+  const at=(clock:string,date='2026-12-28')=>Date.parse(date+'T'+clock+':00+08:00')   // a Monday
+  for(const [clock,want] of [['09:29',false],['09:30',true],['11:30',true],['11:34',true],['11:35',false],['12:59',false],['13:00',true],['15:00',true],['15:04',true],['15:05',false],['20:00',false]] as const)
+    assert.equal(sessionMinute(at(clock)),want,clock)
+  assert.equal(sessionMinute(at('10:00','2026-12-26')),false)   // a Saturday
+  assert.equal(sessionMinute(at('10:00','2026-12-27')),false)
 })

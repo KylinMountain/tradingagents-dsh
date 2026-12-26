@@ -1,8 +1,8 @@
 import {useSpot,spotLabel} from './useSpot'
 import React,{useEffect,useState} from 'react'
 import {createMarketClient,marketLine,quoteChange,quoteTone,shortIndexName,type MarketView} from './market-api'
-import {moverClock,moverMark,moverNames,moverText} from './mover-events'
-import {useMovers,useSeenMovers,useWatched} from './useMovers'
+import {moverClock,moverMark,moverText,moverTone} from './mover-events'
+import {moversCut,useMovers,useSeenMovers,useWatched} from './useMovers'
 
 const refreshEvery=5*60_000
 const openKey='tradingagents.market.open'
@@ -12,7 +12,7 @@ const keepOpen=(open:boolean)=>{try{open?localStorage.setItem(openKey,'1'):local
 
 export function MarketBar({openMovers}:{openMovers?:()=>void}={}){
   const movers=useMovers(), watched=useWatched(), [seen,markSeen]=useSeenMovers()
-  const mark=moverMark(movers,watched,seen)
+  const mark=moverMark(movers,watched,seen), cut=moversCut()
   const [client]=useState(createMarketClient)
   const indices=useSpot('indices'), broad=useSpot('market')[0]
   const [closed,setView]=useState<MarketView|null>()
@@ -42,14 +42,14 @@ export function MarketBar({openMovers}:{openMovers?:()=>void}={}){
         <li key={quote.name} data-tone={quoteTone(quote)} title={quote.name+older(quote.date)+' '+quote.close.toFixed(2)}>
           <span>{shortIndexName(quote.name)}</span><b>{quote.close.toFixed(2)}</b>{quoteChange(quote)&&<i>{quoteChange(quote)}</i>}</li>)}</ul>}
       {mark.total>0&&<button type="button" className="movers-mark" data-fresh={mark.fresh>0||undefined} onClick={openMovers}
-        title={'今日盘中异动 '+mark.total+' 条'+(mark.mine?'，其中自选股 '+mark.mine+' 条':'')}>异动 {mark.total}{mark.mine>0&&<b>自选 {mark.mine}</b>}</button>}
+        title={(cut?'今日盘中异动，全市场最新的 '+mark.total+' 条':'今日盘中异动 '+mark.total+' 条')+(mark.mine?'，其中自选股 '+mark.mine+' 条':'')}>异动 {mark.total}{cut&&'+'}{mark.mine>0&&<b>自选 {mark.mine}</b>}</button>}
       <button type="button" className="link-button" aria-expanded={open} onClick={()=>{keepOpen(!open);setOpen(!open)}}>{open?'收起':'展开'}</button>
     </div>
     {/* A watched stock moved since the owner last looked: said once, on every page, until it is opened or put away. */}
-    {mark.newest&&<p className="movers-alert" role="status" data-tone={mark.newest.pct>0?'up':mark.newest.pct<0?'down':undefined}>
+    {mark.newest&&<p className="movers-alert" role="status" data-tone={moverTone(mark.newest)}>
       <span className="eyebrow">自选异动</span>
       <button type="button" className="movers-alert-text" onClick={openMovers}><time dateTime={mark.newest.at}>{moverClock(mark.newest)}</time>
-        <strong>{mark.newest.name}</strong><span>{mark.newest.kind==='surge'||mark.newest.kind==='plunge'||mark.newest.kind==='volume'?moverText(mark.newest):moverNames[mark.newest.kind]}</span>
+        <strong>{mark.newest.name}</strong><span>{moverText(mark.newest)}</span>
         {mark.fresh>1&&<small>等 {mark.fresh} 条</small>}<i aria-hidden="true">查看 ›</i></button>
       <button type="button" className="link-button" onClick={()=>markSeen(movers[0].at)}>知道了</button>
     </p>}

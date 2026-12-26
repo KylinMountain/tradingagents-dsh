@@ -455,10 +455,13 @@ everyone from its own sweep of the whole market, about a minute apart, so the
 list is the same for every reader and costs no unit; the panel reads it each
 minute through `GET /api/tradingagents/data?movers=1`. The list can be
 narrowed to the watched stocks or to one kind; a row can be sent to the
-conversation as a study request or put on the watchlist. The strip above
-every page counts the day's events, and when a watched stock has one the
-owner has not looked at it says so once, until the list is opened or the note
-is put away. A watched stock's newest event is also marked on the watchlist.
+conversation as a study request or put on the watchlist. The list holds the
+market's newest 200 events and every event of the watched stocks, which are
+asked for by name so that one from the morning is still there in the
+afternoon; when the market has had more than the list holds, its count is
+shown with a `+`. The strip above every page shows that count, and when a
+watched stock has an event the owner has not looked at it says so once, until
+the list is opened or the note is put away. A watched stock's newest event is also marked on the watchlist.
 After the close the day's list stays until midnight. Each event says what
 happened and when, with its figures; the page does not say what it means or
 what follows. A service that does not offer movers leaves all of this out.

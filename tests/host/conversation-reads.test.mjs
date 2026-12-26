@@ -105,7 +105,9 @@ test('ta_read_intraday reads the day\'s movers as statements of what happened, f
     event('10:05','000858.SZ','五粮液','volume',{window_min:3,volume_ratio:6,amount_yi:1.8}),
     event('10:03','600519.SH','贵州茅台','surge',{change_pct:2.5,window_min:3}),
     event('10:02','300750.SZ','宁德时代','plunge',{change_pct:-4.2,window_min:5.2,pct_chg:-6})]
-  const read=tool({movers:async()=>rows},'ta_read_intraday')
+  // The desk is asked for the given stocks by name, and answers with theirs alone: the market's list is only its newest.
+  const asked=[]
+  const read=tool({movers:async(signal,symbols)=>{asked.push(symbols);return symbols?rows.filter(r=>symbols.includes(r.ts_code)):rows}},'ta_read_intraday')
   const all=await read.read({scope:'movers'},turn)
   assert.equal(all.available,true)
   assert.equal(all.source,'TradingAgents-AShare Cloud')
@@ -120,11 +122,18 @@ test('ta_read_intraday reads the day\'s movers as statements of what happened, f
   // A stock with no event today is an answer of none, not a gap in the data.
   const none=await read.read({scope:'movers',symbols:['601318.SH']},turn)
   assert.deepEqual([none.available,none.total,none.events],[true,0,[]])
+  assert.match(none.note,/say only that none of these events was noticed/)
+  assert.deepEqual(asked,[undefined,['600519.SH'],['601318.SH']])
   // A long day is cut to the newest forty, and its total still says how many there were.
   const many=await tool({movers:async()=>Array.from({length:120},(_,i)=>event('10:'+String(59-i%60).padStart(2,'0'),'600519.SH','贵州茅台','limit_up'))},'ta_read_intraday').read({scope:'movers'},turn)
   assert.deepEqual([many.total,many.events.length],[120,40])
   for(const desk of [{},{movers:async()=>[]},{movers:async()=>{throw Error('down')}},{movers:async()=>null}])
     assert.equal((await tool(desk,'ta_read_intraday').read({scope:'movers'},turn)).available,false)
+  // A read that failed is told as that, for the market and for given stocks: it is not an answer of none.
+  for(const args of [{scope:'movers'},{scope:'movers',symbols:['600519.SH']}]){
+    const down=await tool({movers:async()=>{throw Error('down')}},'ta_read_intraday').read(args,turn)
+    assert.deepEqual([down.available,/could not be read just now.*do not say that nothing did/.test(down.note)],[false,true])
+  }
   await assert.rejects(read.read({scope:'movers',symbols:['贵州茅台']},turn),/Invalid conversation arguments/)
   await assert.rejects(read.read({scope:'movers',symbols:'600519.SH'},turn),/Invalid conversation arguments/)
 })

@@ -4,6 +4,7 @@ import React,{useEffect,useRef,useState} from 'react'
 import {boardSizes,boardSorts,createBoardClient,findMembers,kindWord,liveBoards,liveMembers,signedPct,signedYi,sortBoards,studyRequest,tone,
   type Member,type Board,type BoardList,type BoardMembers,type BoardSort} from './board-api'
 import {createWatchClient} from './watch-api'
+import {watchlistChanged} from './useMovers'
 import {Loading} from './Loading'
 
 const shownAtFirst=60
@@ -75,6 +76,7 @@ export function Boards({ask}:{ask?:(text:string)=>void}){
     setWatched(w=>({...w,[symbol]:'正在加入…'}))
     try{
       await watch.act({action:'watch',symbol})
+      watchlistChanged()
       setWatched(w=>({...w,[symbol]:'已加入自选'}))
     }catch(error){setWatched(w=>({...w,[symbol]:error instanceof Error?error.message:'没能加入'}))}
   }

@@ -1,48 +1,56 @@
 import {useEffect,useState} from 'react'
-import {parseMovers,type Mover} from './mover-events'
+import {parseMovers,sessionMinute,type Mover} from './mover-events'
 import {createWatchClient} from './watch-api'
 import {shanghaiDay} from './useSpot'
 
-// The strip above every page and the market page ask once between them.
-const sharedFor=20_000
-let held:{at:number;rows:Promise<Mover[]|undefined>}|undefined
-function read():Promise<Mover[]|undefined> {
-  if(held&&Date.now()-held.at<sharedFor)return held.rows
-  // undefined is "could not ask": the list on screen stays. An empty list is an answer.
-  const rows=fetch('/api/tradingagents/data?movers=1',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(18000)})
-    .then(async res=>{const result=res.ok?await res.json():null;return result?.ok===true?parseMovers(result.rows,shanghaiDay()):undefined},()=>undefined)
-  held={at:Date.now(),rows}
-  return rows
+// One list for the whole panel: the strip above every page, the market page and the watched stocks show the same
+// events at the same moment, and ask for them once a minute between them however many of them are on screen.
+type Held={rows:Mover[];more:boolean}
+let held:Held={rows:[],more:false}, readAt=0, busy=false, timer:ReturnType<typeof setInterval>|undefined
+const listeners=new Set<()=>void>()
+const same=(a:Held,b:Held)=>a.more===b.more&&a.rows.length===b.rows.length&&a.rows[0]?.at===b.rows[0]?.at&&a.rows[0]?.symbol===b.rows[0]?.symbol&&a.rows[0]?.kind===b.rows[0]?.kind
+async function poll(always:boolean) {
+  if(busy||document.hidden||!always&&!sessionMinute(Date.now()))return
+  busy=true
+  try{
+    // A read that could not be made leaves the list on screen. An empty list is an answer.
+    const res=await fetch('/api/tradingagents/data?movers=1',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(18000)})
+    const result=res.ok?await res.json():null
+    if(result?.ok!==true)return
+    readAt=Date.now()
+    const next={rows:parseMovers(result.rows,shanghaiDay()),more:result.more===true}
+    if(!same(held,next)){held=next;listeners.forEach(tell=>tell())}
+  }catch{/* could not ask: the list stays */}
+  finally{busy=false}
+}
+const visible=()=>void poll(true)
+function listen(tell:()=>void) {
+  listeners.add(tell)
+  if(listeners.size===1){
+    timer=setInterval(()=>void poll(false),60_000)
+    document.addEventListener('visibilitychange',visible)
+  }
+  // A page opened a moment after another read has that read; later it asks at once.
+  if(Date.now()-readAt>20_000)void poll(true)
+  return ()=>{
+    listeners.delete(tell)
+    if(!listeners.size){clearInterval(timer);document.removeEventListener('visibilitychange',visible)}
+  }
 }
 
 /**
- * Today's movers, the newest first. Read when the page opens, and each minute
- * while a session is under way; after the close the day's list stays.
+ * Today's movers, the newest first. Read when a page that shows them opens,
+ * and each minute while a session is under way; after the close the day's
+ * list stays.
  */
 export function useMovers(enabled=true):Mover[] {
-  const [rows,set]=useState<Mover[]>([])
-  useEffect(()=>{
-    if(!enabled)return
-    let live=true,busy=false
-    const poll=async(always:boolean)=>{
-      if(busy||document.hidden)return
-      const local=new Date(Date.now()+28800000),m=local.getUTCHours()*60+local.getUTCMinutes()
-      if(!always&&(m<570||m>=905||[0,6].includes(local.getUTCDay())))return
-      busy=true
-      try{
-        const next=await read()
-        if(live&&next)set(old=>old.length===next.length&&old[0]?.at===next[0]?.at&&old[0]?.symbol===next[0]?.symbol&&old[0]?.kind===next[0]?.kind?old:next)
-      }finally{busy=false}
-    }
-    void poll(true)
-    const timer=setInterval(()=>void poll(false),60_000)
-    const visible=()=>void poll(true)
-    document.addEventListener('visibilitychange',visible)
-    return ()=>{live=false;clearInterval(timer);document.removeEventListener('visibilitychange',visible)}
-  },[enabled])
+  const [,turn]=useState(0)
+  useEffect(()=>enabled?listen(()=>turn(n=>n+1)):undefined,[enabled])
   const today=shanghaiDay()
-  return enabled?rows.filter(m=>m.at.slice(0,10)===today):[]
+  return enabled?held.rows.filter(m=>m.at.slice(0,10)===today):[]
 }
+/** Whether the market had more events than the list holds, so its count is a floor. Read beside useMovers. */
+export const moversCut=()=>held.more
 
 const watchChanged='tradingagents:watchlist'
 /** Tell the parts of the panel that show the watched stocks that the list changed. */
