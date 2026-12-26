@@ -108,7 +108,7 @@ export function DataManager(){
     </section>}
     {view?.update&&<section className="data-card" data-version={view.update.current}>
       <h2>版本</h2>
-      <Setting name="当前版本" note={view.update.off?'已关闭新版本检查':'每天向 npm 镜像查一次有没有新版本，不带任何关于你的信息'}>
+      <Setting name="当前版本" note={view.update.off?'已关闭新版本检查':'每小时向 npm 镜像查一次有没有新版本，不带任何关于你的信息'}>
         <div>
           <p>{view.update.current}{view.update.latest?'，有新版本 '+view.update.latest:''}</p>
           {view.update.latest&&<p className="data-meta" data-update={view.update.latest}>{updateSteps}</p>}

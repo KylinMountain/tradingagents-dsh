@@ -2,7 +2,7 @@ import { aboutHere } from './usage-ping.mjs'
 
 // A newer version: a plugin is updated by removing it and adding it again, so
 // an installed copy stays as it is unless its owner hears of a newer one. About
-// once a day the plugin asks an npm registry which version of the package is
+// once an hour the plugin asks an npm registry which version of the package is
 // the latest, and the panel says so when that one is newer than the one running
 // and old enough to be installed. The mirror in mainland China is asked first:
 // the desktop app's 添加插件 installs from it there, so what it names is what
@@ -83,7 +83,7 @@ async function latestAt(registry,{fetch,timeoutMs}){
  * time is missing or unreadable is not named at all, and is asked about again.
  */
 export function createUpdateCheck({current=runningVersion(),enabled=true,fetch=globalThis.fetch,clock=Date.now,sources=registries,
-  cacheMs=24*3_600_000,retryMs=3_600_000,timeoutMs=8_000,minAgeMs=installableAfterMs}={}){
+  cacheMs=3_600_000,retryMs=3_600_000,timeoutMs=8_000,minAgeMs=installableAfterMs}={}){
   const running=parseVersion(current)?current:undefined, on=enabled!==false&&!!running&&typeof fetch==='function'
   let found, nextCheck=0, pending
   const latest=()=>found&&clock()-found.publishedAt>=minAgeMs?found.version:undefined
@@ -114,8 +114,8 @@ export function createUpdateCheck({current=runningVersion(),enabled=true,fetch=g
   }
 }
 
-/** Looks soon after the start and again every hour, as the usage ping does: a host may run for days. The check itself asks about once a day. */
-export function watchUpdates(update,{first=30_000,every=60*60_000}={}){
+/** Looks soon after the start and again every hour, as the usage ping does: a host may run for days. */
+export function watchUpdates(update,{first=30_000,every=60*60_000+1_000}={}){
   const look=()=>void update.check().catch(()=>{})
   const soon=setTimeout(look,first), hourly=setInterval(look,every)
   soon.unref();hourly.unref()

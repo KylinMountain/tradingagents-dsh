@@ -52,11 +52,11 @@ test('a newer version is named once it is a day old, and the request says nothin
   assert.ok(options.signal instanceof AbortSignal)
   assert.deepEqual(Object.keys(options).sort(),['headers','redirect','signal'],'a plain GET with no body')
   assert.deepEqual(options.headers,{accept:'application/json','user-agent':'node'})
-  // One answer serves for about a day, and calls made together share one question.
-  now+=23*hour
+  // One answer serves for an hour, and calls made together share one question.
+  now+=hour-1
   await update.check()
   assert.equal(asked.length,1)
-  now+=hour
+  now+=1
   await Promise.all([update.check(),update.check()])
   assert.equal(asked.length,2)
 })

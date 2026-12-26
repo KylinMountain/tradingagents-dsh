@@ -155,17 +155,17 @@ keeps for about a week how many each address brought, without their ids.
 `usageStats: false` on the `tradingagents-terminal` row, or `DO_NOT_TRACK=1` in
 the environment of DSH, turns it off; use it for test profiles.
 
-**Newer versions.** About once a day the plugin asks an npm registry which
+**Newer versions.** About once an hour the plugin asks an npm registry which
 version of `tradingagents-dsh` is the latest: `GET /tradingagents-dsh` on
 `registry.npmmirror.com`, and on `registry.npmjs.org` only when the mirror
 cannot be read. The request names the package and nothing else: no device id,
 no key, nothing about the user or the installation, and the data service is
 not asked; the registry sees the address the request comes from, as any site
 does. When that version is newer than the one running and was published
-at least a day ago (DSH does not install a younger one), the panel shows a
-line with both versions and the steps to update, which the owner can put away
-until a still newer version; the settings page shows the same. A failed
-request is tried again an hour later and changes nothing. `updateCheck: false`
+at least a day ago (DSH does not install a younger one), the bar shows a
+small mark naming it; the mark opens the settings page, which gives both
+versions and the steps to update. A failed request is tried again an hour
+later and changes nothing. `updateCheck: false`
 on the `tradingagents-terminal` row turns it off.
 
 Daily bars are cached per stock:

@@ -62,9 +62,8 @@ export const terminalCss = `
   .study-foot .receipts{margin-top:10px}
   .receipts{color:var(--muted);font-size:12px}.receipts summary{cursor:pointer}
   .stance-pill{display:inline-block;border-radius:999px;padding:3px 14px;font-size:15px;font-weight:600;color:var(--on);background:var(--stance,var(--accent))}
-  .update-notice{padding:6px clamp(14px,2.4vw,30px);background:var(--picked);border-bottom:1px solid var(--line);font-size:13px}
-  .update-notice p{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin:0}.update-notice p+p{margin-top:4px;color:var(--ink)}
-  .update-notice .link-button{margin-left:0;font-size:13px}.update-notice .link-button:first-of-type{margin-left:auto}
+  .update-mark{flex:none;border:1px solid currentColor;border-radius:999px;background:var(--picked);color:var(--accent);padding:3px 10px;font-size:12px;font-weight:550;white-space:nowrap}
+  .update-mark:hover{background:var(--surface)}.command-bar .update-mark{margin-left:auto}.command-bar .update-mark+.settings{margin-left:0}
   .market-bar{padding:7px clamp(14px,2.4vw,30px) 8px;background:var(--surface);border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;container-type:inline-size}
   .market-bar-row{display:flex;align-items:center;gap:14px;min-width:0;min-height:24px}
   .market-bar-when{display:flex;align-items:baseline;gap:6px;margin:0;flex:none}.market-bar-when time{font-size:12px;color:var(--muted)}

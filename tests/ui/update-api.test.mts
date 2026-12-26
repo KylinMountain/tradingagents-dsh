@@ -1,15 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {DataRefusal,parseDataView,parseUpdate} from '../../src/ui/data-api.ts'
-import {createUpdateClient,dismiss,dismissed,noticeOf,updateSteps} from '../../src/ui/update-api.ts'
+import {createUpdateClient,updateSteps} from '../../src/ui/update-api.ts'
 
 const json=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status})
-/** What a panel keeps, as a browser's storage does. */
-function shelf(){
-  const values=new Map<string,string>()
-  return {values,getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>{values.set(key,value)}}
-}
-const refusing={getItem():string|null{throw new Error('denied')},setItem(){throw new Error('denied')}}
 
 test('what the Host says of versions is read only as versions',()=>{
   assert.deepEqual(parseUpdate({current:'0.3.1',latest:'0.4.0',registry:'https://example.com',secret:'x'}),{current:'0.3.1',latest:'0.4.0'})
@@ -47,25 +41,6 @@ test('the notice is read from the Host by its own request',async()=>{
   // A Host from before it looked for newer versions refuses the request.
   await assert.rejects(answer({ok:false,code:'MARKET_INVALID_INPUT'},422),/读不到版本信息/)
   await assert.rejects(createUpdateClient((async()=>new Response('<html>')) as typeof fetch).read(),/读不到版本信息/)
-})
-
-test('a notice put away stays away for that version, and a newer version is told again',()=>{
-  const store=shelf()
-  const update={current:'0.3.1',latest:'0.4.0'}
-  assert.equal(noticeOf(update,store),'0.4.0')
-  assert.equal(noticeOf({current:'0.3.1'},store),undefined)
-  assert.equal(noticeOf(undefined,store),undefined)
-  dismiss('0.4.0',store)
-  assert.deepEqual([...store.values],[['tradingagents.update.dismissed','0.4.0']])
-  assert.equal(dismissed('0.4.0',store),true)
-  assert.equal(noticeOf(update,store),undefined)
-  assert.equal(noticeOf({current:'0.3.1',latest:'0.4.1'},store),'0.4.1')
-  dismiss('0.4.1',store)
-  assert.equal(noticeOf({current:'0.3.1',latest:'0.4.1'},store),undefined)
-  assert.equal(noticeOf({current:'0.3.1',latest:'0.5.0'},store),'0.5.0')
-  // A panel that may not keep anything shows the notice, and putting it away does not throw.
-  assert.equal(noticeOf(update,refusing),'0.4.0')
-  assert.doesNotThrow(()=>dismiss('0.4.0',refusing))
 })
 
 test('the steps to update are the README\'s',async()=>{
