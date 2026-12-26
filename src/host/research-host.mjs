@@ -454,6 +454,18 @@ async function stockIndex(config,data){
 // chart or a study needs them, and only missing closed days are fetched.
 // Spot is an optional display feed. Only current, timestamped values cross
 // into the panel. A stale or unsupported feed leaves closed-day data intact.
+export const moverKinds=['surge','plunge','volume','limit_up','limit_down','limit_open']
+/** The day's intraday events that are well formed and of today: an event of another day is not shown as news. */
+export function moverRows(rows,now){
+  const today=dayOf(now), num=v=>v===null||v===undefined||Number.isFinite(v)
+  return (Array.isArray(rows)?rows:[]).filter(r=>r&&typeof r.trade_time==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+08:00$/.test(r.trade_time)&&
+    r.trade_time.slice(0,10)===today&&typeof r.ts_code==='string'&&symbolPattern.test(r.ts_code)&&typeof r.name==='string'&&r.name.length<=40&&
+    moverKinds.includes(r.kind)&&Number.isFinite(r.price)&&r.price>0&&Number.isFinite(r.pct_chg)&&
+    [r.change_pct,r.window_min,r.volume_ratio,r.amount_yi].every(num)).slice(0,200)
+    .map(({trade_time,ts_code,name,kind,price,pct_chg,change_pct,window_min,volume_ratio,amount_yi})=>({trade_time,ts_code,name,kind,price,pct_chg,
+      ...(Number.isFinite(change_pct)&&{change_pct}),...(Number.isFinite(window_min)&&{window_min}),
+      ...(Number.isFinite(volume_ratio)&&{volume_ratio}),...(Number.isFinite(amount_yi)&&{amount_yi})}))
+}
 export function freshSpot(row,now){
   const at=Date.parse(row?.trade_time)
   if(!Number.isFinite(at)||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+08:00$/.test(row.trade_time))return false
@@ -596,6 +608,16 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
     return task
   }
   return {
+    // Today's intraday events, the newest first, as the service found them. Optional display data like the snapshots:
+    // a service that does not offer them has none, and one that could not be asked says so, so a list on screen can stay.
+    async movers(signal){
+      if(!cloud?.configured?.())return []
+      try{return moverRows(await cloud.get('/v1/movers',{limit:200},signal,{optional:true,quiet:true}),clock())}
+      catch(error){
+        if(error?.code==='CLOUD_NOT_OFFERED'||error?.code==='CLOUD_PLAN_REQUIRED')return []
+        throw error
+      }
+    },
     async spot(scope,arg,signal){
       if(!cloud?.configured?.()||!['indices','market','boards','members','watch'].includes(scope))return []
       if(scope==='watch'&&(typeof arg!=='string'||arg.split(',').length>30||!arg.split(',').every(c=>/^\d{6}\.(SH|SZ)$/.test(c))))return []
@@ -1835,7 +1857,7 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
   // What else the conversation may read: the readers the pages use, so it answers from what the owner sees.
   const deskForConversation={source:cloudSource,
     boards:signal=>data.boards(signal),boardMembers:(name,signal)=>data.boardMembers(name,signal),
-    briefs:signal=>data.briefs(signal),spot:(scope,arg,signal)=>data.spot(scope,arg,signal),
+    briefs:signal=>data.briefs(signal),spot:(scope,arg,signal)=>data.spot(scope,arg,signal),movers:signal=>data.movers(signal),
     watchlist:()=>watchlist.view(),
     // A stock as a study would be given it today, through the same cache: a study of it that day asks the service for no more.
     async stock(symbol,signal){
@@ -1859,6 +1881,10 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
     try{
       if(req.method==='GET'){
         const params=new URL(req.url??dataPath,'http://localhost').searchParams
+        if(params.size===1&&params.get('movers')==='1'){
+          try{return respond(res,200,{ok:true,rows:await data.movers(AbortSignal.timeout(16000))})}
+          catch{return respond(res,503,{ok:false,code:'CLOUD_UNAVAILABLE'})}
+        }
         if(params.has('spot')){
           const scope=params.get('spot')
           const rows=await data.spot(scope,params.get('arg'),AbortSignal.timeout(16000)).catch(()=>[])

@@ -41,6 +41,7 @@ Then open **TradingAgents-AShare** in the sidebar and type “分析一下宁德
 - **大盘 (the market):** each index over its recent sessions, charts of how many stocks rose and fell, the limit-ups and limit-downs and the turnover session by session, and figures such as the runs of limit-ups; during a session the snapshots are laid over them. Figures only; nothing is called strong or weak.
 - **筹码分布 (chips):** a study estimates, from the sessions and their turnover, what the float cost its holders: the average cost, the share in profit and how concentrated it is.
 - **板块 (boards):** the day's boards ranked by price moves and money flow, with their members.
+- **盘中异动 (movers):** during a session the market page lists what moved sharply across the whole market within minutes: a fast rise or fall, a burst of turnover, a price limit reached or lost. It can be narrowed to your watchlist, and a watched stock's event is flagged above every page. It says what happened, not what follows.
 - **盘中 (the session):** once the data service offers it, indices, the watchlist and the boards show timed quotes. A study made during trading freezes the quote it saw and gives the session a section of its own; one made after the close is a separate study, and both stay.
 - **今日资讯 (briefing):** market news four times a day, facts only.
 

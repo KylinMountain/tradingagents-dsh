@@ -245,7 +245,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
         </svg>Star
       </a>
     </header>
-    {host&&!forbidden&&shown!=='settings'&&<MarketBar/>}
+    {host&&!forbidden&&shown!=='settings'&&<MarketBar openMovers={()=>setView('market')}/>}
     </div>
     {shown==='settings'&&<DataManager/>}
     {host&&shown==='desk'&&<div className="workspace desk-space" data-rail={!!rail}>

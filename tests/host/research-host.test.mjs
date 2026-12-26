@@ -1606,6 +1606,54 @@ test('the market of the last session is read without naming a stock, and served 
   assert.equal((await get('?market=1',{kind:'guest'})).status,403)
 })
 
+test('the day\'s movers are read as optional display data, checked, and served to the owner',async t=>{
+  const {ctx,config}=await fixture(t)
+  let route, fails, rows
+  const now=Date.parse('2026-12-28T10:10:00+08:00'), calls=[]
+  const event=(clock,ts_code,kind,more={})=>({trade_time:'2026-12-28T'+clock+':00+08:00',ts_code,name:'样例',kind,price:10.25,pct_chg:2.5,
+    change_pct:null,window_min:null,volume_ratio:null,amount_yi:null,...more})
+  const cloud={configured:()=>true,status:()=>undefined,async get(path,params,signal,options){
+    calls.push([path,params,options])
+    if(fails)throw Object.assign(Error('x'),{code:fails})
+    return path==='/v1/movers'?rows:[]
+  }}
+  const data=createDataStore(config,undefined,{clock:()=>now,cloud})
+  rows=[event('10:09','600519.SH','limit_open'),event('10:05','000858.SZ','volume',{window_min:3,volume_ratio:6,amount_yi:1.8}),
+    event('10:03','600519.SH','surge',{change_pct:2.5,window_min:3}),
+    {...event('10:02','300750.SZ','plunge'),trade_time:'2026-12-25T10:02:00+08:00'},   // another day's
+    event('10:02','300750.SZ','breakout'),event('10:02','茅台','surge'),{...event('10:02','300750.SZ','surge'),price:0},
+    {...event('10:02','300750.SZ','surge'),change_pct:'2.5'},null]
+  const read=await data.movers()
+  assert.deepEqual(calls.at(-1),['/v1/movers',{limit:200},{optional:true,quiet:true}])
+  assert.deepEqual(read,[
+    {trade_time:'2026-12-28T10:09:00+08:00',ts_code:'600519.SH',name:'样例',kind:'limit_open',price:10.25,pct_chg:2.5},
+    {trade_time:'2026-12-28T10:05:00+08:00',ts_code:'000858.SZ',name:'样例',kind:'volume',price:10.25,pct_chg:2.5,window_min:3,volume_ratio:6,amount_yi:1.8},
+    {trade_time:'2026-12-28T10:03:00+08:00',ts_code:'600519.SH',name:'样例',kind:'surge',price:10.25,pct_chg:2.5,change_pct:2.5,window_min:3}])
+  // A service that does not offer them has none; one that could not be asked says so; with no service there are none.
+  fails='CLOUD_NOT_OFFERED'
+  assert.deepEqual(await data.movers(),[])
+  fails='CLOUD_UNAVAILABLE'
+  await assert.rejects(data.movers(),{code:'CLOUD_UNAVAILABLE'})
+  assert.deepEqual(await createDataStore(config,undefined,{cloud:{configured:()=>false}}).movers(),[])
+
+  ctx.webServer={register(r){if(r.path.endsWith('/data'))route=r}}
+  mountResearchRoute(ctx,config,undefined,undefined,undefined,cloud)
+  async function get(query,principal={kind:'owner'}){
+    const req={method:'GET',url:'/api/tradingagents/data'+query,headers:{}}
+    const res={writeHead(status){this.status=status},end(str){this.body=JSON.parse(str)}}
+    await route.handler(req,res,principal&&{principal})
+    return res
+  }
+  assert.deepEqual([(await get('?movers=1')).status,(await get('?movers=1')).body],[503,{ok:false,code:'CLOUD_UNAVAILABLE'}])
+  // The route's store keeps its own clock: an event is of today by that clock, and the earlier rows are no longer.
+  fails=undefined
+  const today=new Date(Date.now()+8*3600_000).toISOString().slice(0,10)
+  rows=[...rows,{...event('10:09','600519.SH','limit_up'),trade_time:today+'T10:09:00+08:00'}]
+  const served=await get('?movers=1')
+  assert.deepEqual([served.status,served.body.ok,served.body.rows.map(r=>r.kind)],[200,true,['limit_up']])
+  assert.equal((await get('?movers=1',{kind:'guest'})).status,403)
+})
+
 test('the data route serves the watchlist to the owner and leaves other actions to the data store',async t=>{
   const {ctx,config}=await fixture(t)
   let route
