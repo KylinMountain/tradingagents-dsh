@@ -2,7 +2,7 @@ import React,{useEffect,useState} from 'react'
 import type {UpdateState} from './data-api'
 import {createUpdateClient,dismiss,noticeOf,updateSteps} from './update-api'
 
-const readEvery=60*60_000
+const readEvery=60*60_000, readAgain=15_000
 
 /** One line under the bar while a newer version can be installed. Put away, it stays away until a still newer one. */
 export function UpdateNotice(){
@@ -16,10 +16,12 @@ export function UpdateNotice(){
     // The Host learns of a version some time after it starts, and a panel may stay open for days.
     const read=()=>{void client.read(controller.signal).then(setUpdate).catch(()=>{})}
     read()
+    // The first read sets the Host asking when it has not yet; its answer is there a moment later.
+    const again=setTimeout(read,readAgain)
     const visible=()=>{if(!document.hidden)read()}
     document.addEventListener('visibilitychange',visible)
     const timer=setInterval(visible,readEvery)
-    return ()=>{document.removeEventListener('visibilitychange',visible);controller.abort();clearInterval(timer)}
+    return ()=>{document.removeEventListener('visibilitychange',visible);controller.abort();clearTimeout(again);clearInterval(timer)}
   },[client])
   const latest=noticeOf(update)
   if(!update||!latest||latest===away)return null
