@@ -1546,7 +1546,7 @@ test('the market\'s state is shown to everyone, with a count of what followed it
   const plain=store({stance:undefined}), shown=await plain.market()
   assert.deepEqual(shown.state,{date:'2026-12-25',name:'回落',sessions:3,since:'2026-12-23',band:0.5,
     rule:'全市场等权指数的 20 日均线比 5 个交易日前高 1.31%，算向上（变动不到 0.5% 算走平）；收盘在均线下方，相差 4.21%。均线向上、收盘在均线下方，归为「回落」'})
-  assert.deepEqual(shown.stateHistory,['按 2020-02-13 至 2026-12-25 的交易日统计，相邻的天数互相重叠，误差按段数估算',
+  assert.deepEqual(shown.stateHistory,['按 2020-02-13 至 2026-12-25 的交易日统计，相邻的天数互相重叠，误差按段数和互不重叠的区间数里较少的一个估算',
     '历史上处于「回落」的 37 段、68 天里，之后 1 个交易日全市场等权指数上涨的占 63%（误差约 ±17 个百分点），不分状态时占 54%，差别在误差之内；涨跌中位数 +0.48%，中间一半在 -0.65% 到 +1.31% 之间'])
   const licensed=store({stance:true})
   assert.deepEqual(await licensed.market(),shown)

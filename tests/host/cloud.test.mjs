@@ -601,6 +601,9 @@ test('the market\'s state is read only whole, and its history only for that stat
   for(const odd of [{state:'euphoric'},{trade_date:'20261227'},{since:'20261226'},{since:null},{sessions_in_state:0},{ew_vs_ma20:null},{ma20_chg_5d:null},{flat_band:undefined}])
     assert.equal(marketStateRow([{...row,...odd}],'2026-12-26'),null,JSON.stringify(odd))
   for(const none of [[],null,undefined,[null]])assert.equal(marketStateRow(none,'2026-12-26'),null)
+  // A run that reaches the oldest session a state can be read on is marked a floor; anything but true is not.
+  assert.equal(marketStateRow([{...row,sessions_at_least:true}],'2026-12-26').atLeast,true)
+  for(const not of [false,1,'true',null])assert.equal('atLeast' in marketStateRow([{...row,sessions_at_least:not}],'2026-12-26'),false)
 
   const past={horizon:5,from:'20200213',to:'20261221',days:68,episodes:37,windows:33,up_pct:53,up_margin:18,median:0.42,p25:-2.8,p75:3.59}
   const rows=[{...past,state:'all',episodes:null,up_pct:54},{...past,state:'pullback'},{...past,state:'pullback',horizon:20,windows:26,up_pct:null,up_margin:null,median:null,p25:null,p75:null},{...past,state:'falling'}]

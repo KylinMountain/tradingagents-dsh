@@ -455,7 +455,8 @@ export function marketStateRow(rows,asOf){
   const r=Array.isArray(rows)?rows[0]:undefined, n=key=>num(r[key]), date=dashed(r?.trade_date), since=dashed(r?.since)
   if(!date||date>asOf||!since||since>date||!marketStates.has(r.state)||!(n('sessions_in_state')>=1)||
     ![n('sessions_in_state'),n('ew_vs_ma20'),n('ma20_chg_5d'),n('flat_band')].every(Number.isFinite))return null
-  return {date,key:r.state,sessions:n('sessions_in_state'),since,vsMa20:n('ew_vs_ma20'),maChange:n('ma20_chg_5d'),band:n('flat_band')}
+  return {date,key:r.state,sessions:n('sessions_in_state'),since,vsMa20:n('ew_vs_ma20'),maChange:n('ma20_chg_5d'),band:n('flat_band'),
+    ...(r.sessions_at_least===true?{atLeast:true}:{})}
 }
 
 /**

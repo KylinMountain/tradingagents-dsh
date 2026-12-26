@@ -485,6 +485,18 @@ test('the market\'s state is told with the rule and the figures that met it',()=
     ['rebound',2.26,-0.53,'低 0.53%，算向下（变动不到 0.5% 算走平）；收盘在均线上方，相差 2.26%。均线向下、收盘在均线上方，归为「反弹」'],
     ['falling',-1.76,-0.96,'低 0.96%，算向下（变动不到 0.5% 算走平）；收盘在均线下方，相差 1.76%。均线向下、收盘在均线下方，归为「下跌」']])
     assert.ok(marketStateWords({...row,key,vsMa20,maChange}).rule.endsWith(end),key)
+  // The figures come rounded, the state does not: the side and the way are the state's, and a figure that rounds onto the line is told as under it.
+  for(const [key,vsMa20,maChange,end] of [['rising',0,0.61,'高 0.61%，算向上（变动不到 0.5% 算走平）；收盘在均线上方，相差不到 0.01%。均线向上、收盘在均线上方，归为「上升」'],
+    ['rebound',-0,-0.61,'低 0.61%，算向下（变动不到 0.5% 算走平）；收盘在均线上方，相差不到 0.01%。均线向下、收盘在均线上方，归为「反弹」'],
+    ['pullback',0,0.5,'高 0.50%，算向上（变动不到 0.5% 算走平）；收盘在均线下方，相差不到 0.01%。均线向上、收盘在均线下方，归为「回落」'],
+    ['range',1.2,0.5,'高不到 0.5%，算走平（变动不到 0.5% 算走平）；收盘在均线上方，相差 1.20%。均线走平，归为「震荡」'],
+    ['range',-1.2,-0.5,'低不到 0.5%，算走平（变动不到 0.5% 算走平）；收盘在均线下方，相差 1.20%。均线走平，归为「震荡」']])
+    assert.ok(marketStateWords({...row,key,vsMa20,maChange}).rule.endsWith(end),key+' '+marketStateWords({...row,key,vsMa20,maChange}).rule)
+  // A run that reaches the oldest session a state can be read on is a floor.
+  const floor=marketStateWords({...row,sessions:6,since:'2026-12-14',atLeast:true})
+  assert.equal(floor.atLeast,true)
+  assert.ok(marketStateLine(floor).startsWith('市场状态（2026-12-21 收盘）：上升，已持续至少 6 个交易日（自 2026-12-14，更早的数据不足以判断）。'))
+  assert.equal('atLeast' in marketStateWords(row),false)
   // A state this version has no word for is not shown.
   assert.equal(marketStateWords({...row,key:'euphoric'}),null)
   assert.equal(marketStateWords(null),null)
@@ -494,10 +506,12 @@ test('what followed a state is told as history with its sample, and not at all f
   const base={from:'2020-02-13',to:'2026-12-21'}
   const full={...base,horizon:5,days:612,episodes:62,windows:146,up:56,margin:13,median:0.35,p25:-1.28,p75:2,every:53}
   const lines=marketStateHistoryWords([full,{...full,up:70,margin:10},{...base,horizon:20,days:114,episodes:28,windows:24}],'反弹')
-  assert.deepEqual(lines,['按 2020-02-13 至 2026-12-21 的交易日统计，相邻的天数互相重叠，误差按段数估算',
+  assert.deepEqual(lines,['按 2020-02-13 至 2026-12-21 的交易日统计，相邻的天数互相重叠，误差按段数和互不重叠的区间数里较少的一个估算',
     '历史上处于「反弹」的 62 段、612 天里，之后 5 个交易日全市场等权指数上涨的占 56%（误差约 ±13 个百分点），不分状态时占 53%，差别在误差之内；涨跌中位数 +0.35%，中间一半在 -1.28% 到 +2.00% 之间',
     '历史上处于「反弹」的 62 段、612 天里，之后 5 个交易日全市场等权指数上涨的占 70%（误差约 ±10 个百分点），不分状态时占 53%，相差 17 个百分点；涨跌中位数 +0.35%，中间一半在 -1.28% 到 +2.00% 之间',
-    '历史上处于「反弹」的 28 段、114 天里，之后 20 个交易日的涨跌样本太少（互不重叠的只有 24 个区间），不列统计'])
+    '历史上处于「反弹」的 28 段、114 天里，之后 20 个交易日的涨跌样本太少（28 段，互不重叠的区间 24 个），不列统计'])
+  // Which of the two counts falls short is not guessed at: both are given.
+  assert.ok(marketStateHistoryWords([full,{...base,horizon:20,days:300,episodes:29,windows:41}],'反弹')[2].endsWith('的涨跌样本太少（29 段，互不重叠的区间 41 个），不列统计'))
   // One year of sessions: the counts, and no share, median or quartile.
   const year=marketStateHistoryWords([1,5,20].map(horizon=>({from:'2026-01-14',to:'2026-12-25',horizon,days:horizon===1?11:9,episodes:horizon===1?6:5,windows:4})),'回落')
   assert.deepEqual(year,['按 2026-01-14 至 2026-12-25 的交易日统计，「回落」只出现过 6 段、共 11 天，样本太少，不列之后的涨跌'])

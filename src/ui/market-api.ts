@@ -17,8 +17,8 @@ export type MarketFigures={[key in typeof figureKeys[number]]?:number}
 export type MarketSession={date:string;advances:number;declines:number;flat:number;medianPct?:number;amount?:number;limitUp?:number;limitDown?:number;limitBroken?:number;live?:string}
 /** An index's closes, the oldest first. */
 export type IndexCloses={name:string;closes:readonly Readonly<{date:string;close:number}>[]}
-/** The state the service's fixed rule gives the closes up to date, how many sessions it has held, and the rule in words. band: the change of the mean, in percent, under which it counts as flat. */
-export type MarketState={date:string;name:string;sessions:number;since:string;rule:string;band?:number}
+/** The state the service's fixed rule gives the closes up to date, how many sessions it has held, and the rule in words. band: the change of the mean, in percent, under which it counts as flat. atLeast: the run reaches the oldest session a state can be read on, so sessions is a floor. */
+export type MarketState={date:string;name:string;sessions:number;since:string;rule:string;band?:number;atLeast?:true}
 /**
  * sessions: how many the longer window is (20). streakTop: the stock with the longest run of limit-up closes.
  * series and indexSeries are the sessions before the date, for the charts; a service from before them sends neither.
@@ -55,7 +55,7 @@ export function parseMarket(raw:unknown):MarketView|null {
 function stateOf(raw:unknown):MarketState|undefined{
   const x=obj(raw), sessions=count(x?.sessions), band=num(x?.band)
   if(!x||!day(x.date)||!day(x.since)||!sessions||typeof x.name!=='string'||!x.name||typeof x.rule!=='string'||!x.rule)return undefined
-  return {date:x.date,name:x.name.slice(0,10),sessions,since:x.since,rule:x.rule.slice(0,300),...(band===undefined?{}:{band})}
+  return {date:x.date,name:x.name.slice(0,10),sessions,since:x.since,rule:x.rule.slice(0,300),...(band===undefined?{}:{band}),...(x.atLeast===true?{atLeast:true as const}:{})}
 }
 const count=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0?v:undefined
 /** Sessions in order, each with its three counts; one out of order or without them is left out, and so is a figure not sent. */

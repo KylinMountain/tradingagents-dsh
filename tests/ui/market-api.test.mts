@@ -176,5 +176,8 @@ test('the state of the last close is read with its rule, and its history only be
   // A name without the rule that gave it is not shown, nor history without a state; a service from before it sends neither.
   for(const odd of [{...state,rule:''},{...state,name:7},{...state,sessions:0},{...state,since:'12-17'},null])
     assert.deepEqual(parseMarket({market:{...market,state:odd,stateHistory:['历史上……']}}),market)
+  // The mark that the count of sessions is a floor is kept only as true.
+  assert.deepEqual(parseMarket({market:{...market,state:{...state,atLeast:true}}}),{...market,state:{...state,atLeast:true}})
+  assert.deepEqual(parseMarket({market:{...market,state:{...state,atLeast:'yes'}}}),{...market,state})
   assert.deepEqual(stateRules.map(([,,name])=>name),['上升','回落','震荡','反弹','下跌'])
 })

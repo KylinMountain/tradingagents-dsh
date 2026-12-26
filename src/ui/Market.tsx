@@ -17,7 +17,7 @@ function Stats({stats}:{stats:readonly Stat[]}){
 function State({state,history}:{state:MarketState;history?:readonly string[]}){
   return <SheetSection title="市场状态" caption="STATE" note="按固定规则给全市场等权指数最近的收盘归类，只描述已经发生的走势，不说明之后会怎样。">
     <div className="slab market-state">
-      <p><strong>{state.name}</strong><span>截至 {state.date.slice(5)} 收盘，已持续 {state.sessions} 个交易日{state.sessions>1&&'（自 '+state.since.slice(5)+'）'}</span></p>
+      <p><strong>{state.name}</strong><span>截至 {state.date.slice(5)} 收盘，已持续{state.atLeast?'至少 ':' '}{state.sessions} 个交易日{(state.sessions>1||state.atLeast)&&'（自 '+(state.since.slice(0,4)===state.date.slice(0,4)?state.since.slice(5):state.since)+(state.atLeast?'，更早的数据不足以判断':'')+'）'}</span></p>
       <p>{state.rule}。</p>
     </div>
     {history&&<div className="slab state-history"><h4>历史上处于这个状态之后</h4>
@@ -27,7 +27,7 @@ function State({state,history}:{state:MarketState;history?:readonly string[]}){
       <div className="slab trend-table"><table className="indices">
         <thead><tr><th scope="col">状态</th><th scope="col">20 日均线（较 5 个交易日前）</th><th scope="col">收盘</th></tr></thead>
         <tbody>{stateRules.map(([mean,close,name])=><tr key={name}><th scope="row">{name}</th><td>{mean}</td><td>{close}</td></tr>)}</tbody></table>
-        {state.band!==undefined&&<p className="stat-note">均线变动不到 {state.band}% 算走平。等权指数由每个交易日全部成交股票涨跌幅的平均值连乘得到，不计涨跌达到 35% 的股票。</p>}</div></details>
+        {state.band!==undefined&&<p className="stat-note">均线变动不到 {state.band}% 算走平。等权指数由每个交易日沪深两市全部成交股票涨跌幅的平均值连乘得到，不计涨跌达到 35% 的股票。</p>}</div></details>
   </SheetSection>
 }
 

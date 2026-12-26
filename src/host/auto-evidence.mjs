@@ -241,18 +241,25 @@ const stateNames={rising:'上升',pullback:'回落',range:'震荡',rebound:'反�
  * The market's state in words: its name, how long it has held, and the rule
  * that put it there with the figures that met it, so a reader can check it.
  * A description of closed sessions; it says nothing of the next one.
+ * Which way the mean went and which side the close is on are the state's
+ * own two facts, so they are taken from its name: the figures come rounded,
+ * and a close 0.004% above the mean must not be told as under it. A figure
+ * that rounds onto the band or onto nothing is given as under it.
  */
 export function marketStateWords(row) {
   const name=stateNames[row?.key]
   if(!name)return null
-  const {date,sessions,since,vsMa20,maChange,band}=row
-  const way=row.key==='range'?'走平':maChange>0?'向上':'向下', side=vsMa20>0?'上方':'下方'
-  return {date,name,sessions,since,band,
-    rule:'全市场等权指数的 20 日均线比 5 个交易日前'+(maChange>=0?'高 ':'低 ')+fixed(Math.abs(maChange))+'%，算'+way+'（变动不到 '+band+'% 算走平）；'
-      +'收盘在均线'+side+'，相差 '+fixed(Math.abs(vsMa20))+'%。均线'+way+(row.key==='range'?'':'、收盘在均线'+side)+'，归为「'+name+'」'}
+  const {date,sessions,since,vsMa20,maChange,band,atLeast}=row
+  const flat=row.key==='range', up=flat?maChange>=0:row.key==='rising'||row.key==='pullback'
+  const way=flat?'走平':up?'向上':'向下', side=(flat?vsMa20>=0:row.key==='rising'||row.key==='rebound')?'上方':'下方'
+  const moved=flat&&Math.abs(maChange)>=band?'不到 '+band+'%':' '+fixed(Math.abs(maChange))+'%'
+  const apart=Math.abs(vsMa20)<0.005?'不到 0.01%':' '+fixed(Math.abs(vsMa20))+'%'
+  return {date,name,sessions,since,band,...(atLeast?{atLeast:true}:{}),
+    rule:'全市场等权指数的 20 日均线比 5 个交易日前'+(up?'高':'低')+moved+'，算'+way+'（变动不到 '+band+'% 算走平）；'
+      +'收盘在均线'+side+'，相差'+apart+'。均线'+way+(flat?'':'、收盘在均线'+side)+'，归为「'+name+'」'}
 }
-/** The same in one line, for a reader that is handed text. */
-export const marketStateLine=state=>'市场状态（'+state.date+' 收盘）：'+state.name+'，已持续 '+state.sessions+' 个交易日（自 '+state.since+'）。'+state.rule+'。'
+/** The same in one line, for a reader that is handed text. A run that reaches the oldest session a state can be read on is a floor, and said so. */
+export const marketStateLine=state=>'市场状态（'+state.date+' 收盘）：'+state.name+'，已持续'+(state.atLeast?'至少 ':' ')+state.sessions+' 个交易日（自 '+state.since+(state.atLeast?'，更早的数据不足以判断':'')+'）。'+state.rule+'。'
 /**
  * What followed the state in past sessions, a line for each stretch after it.
  * Counts of what happened, with the sample beside every share and the share
@@ -268,9 +275,9 @@ export function marketStateHistoryWords(rows,name) {
     const most=list.reduce((a,b)=>b.days>a.days?b:a)
     return [span+'，「'+name+'」只出现过 '+most.episodes+' 段、共 '+most.days+' 天，样本太少，不列之后的涨跌']
   }
-  return [span+'，相邻的天数互相重叠，误差按段数估算',...list.map(r=>{
+  return [span+'，相邻的天数互相重叠，误差按段数和互不重叠的区间数里较少的一个估算',...list.map(r=>{
     const head='历史上处于「'+name+'」的 '+r.episodes+' 段、'+r.days+' 天里，之后 '+r.horizon+' 个交易日'
-    if(!told.includes(r))return head+'的涨跌样本太少（互不重叠的只有 '+r.windows+' 个区间），不列统计'
+    if(!told.includes(r))return head+'的涨跌样本太少（'+r.episodes+' 段，互不重叠的区间 '+(has(r.windows)?r.windows:0)+' 个），不列统计'
     const gap=has(r.every)?r.up-r.every:undefined
     return head+'全市场等权指数上涨的占 '+fixed(r.up,0)+'%（误差约 ±'+fixed(r.margin,0)+' 个百分点）'
       +(gap===undefined?'':'，不分状态时占 '+fixed(r.every,0)+'%，'+(Math.abs(gap)<=r.margin?'差别在误差之内':'相差 '+fixed(Math.abs(gap),0)+' 个百分点'))
