@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type {Turn} from '../../src/ui/conversation.ts'
 import {createTerminalHost} from '../../src/ui/client-api.ts'
-import {liveReplyFor,parseReplyUpdate,type ReplyUpdate} from '../../src/ui/reply-stream.ts'
+import {liveReplyFor,liveThinkingFor,parseReplyUpdate,replyPhases,thinkingLine,type ReplyUpdate} from '../../src/ui/reply-stream.ts'
 
 const id='request_test_01'
 const first={requestId:id,text:'现金流'}
@@ -69,4 +69,34 @@ test('a stream cannot create a bubble, overwrite a different turn, or mask durab
     {...base,status:'failed'}, {...base,status:'running',runId:'run-a'}, {...base,status:'queued'},
     {...base,status:'reconciliation_needed'},
   ] as const satisfies readonly Turn[])assert.equal(liveReplyFor(row,first),undefined)
+})
+
+test('thinking is shown while a turn waits, as the end of it on running text, and is never the answer',()=>{
+  const turn={requestId:id,text:'问',createdAt:'',status:'thinking'} as Turn
+  const update=parseReplyUpdate(JSON.stringify({requestId:id,thinking:'先看问的是不是大盘。\n再读数据。'}))
+  assert.deepEqual(update,{kind:'preview',reply:{requestId:id,text:'',thinking:'先看问的是不是大盘。\n再读数据。'}})
+  const reply=update!.kind==='preview'?update!.reply:null
+  assert.equal(liveThinkingFor(turn,reply),'先看问的是不是大盘。 再读数据。')
+  assert.equal(liveReplyFor(turn,reply),undefined)
+  // Only the turn it belongs to, while it waits, and only until the saved answer or a study takes over.
+  for(const other of [{...turn,requestId:'request_other_1'},{...turn,status:'answered',reply:'答'},{...turn,status:'sending'},{...turn,status:'running',runId:'ta-1'}] as Turn[])
+    assert.equal(liveThinkingFor(other,reply),undefined)
+  assert.equal(liveThinkingFor(turn,null),undefined)
+  assert.equal(liveThinkingFor(turn,{requestId:id,text:'',phase:'market'}),undefined)
+  assert.equal(liveThinkingFor(turn,{requestId:id,text:'正文',thinking:'想'}),undefined)
+  // The host sends at most 600 characters; more, none, or a frame with anything else beside it is no thinking.
+  assert.equal(parseReplyUpdate(JSON.stringify({requestId:id,thinking:'长'.repeat(600)}))?.kind,'preview')
+  for(const bad of [{requestId:id,thinking:'长'.repeat(601)},{requestId:id,thinking:''},{requestId:id,thinking:7},{requestId:id,thinking:'想',text:'正文'},{thinking:'想'}])
+    assert.equal(parseReplyUpdate(JSON.stringify(bad)),null)
+  assert.equal(thinkingLine('短'),'短')
+  assert.equal(thinkingLine('  多\n\n行\t文 字 '),'多 行 文 字')
+  const long=thinkingLine('头'+'长'.repeat(200)+'尾')
+  assert.equal(long.length,97)
+  assert.ok(long.startsWith('…长')&&long.endsWith('尾'))
+})
+
+test('every state the host names while it reads is a state the panel knows',()=>{
+  for(const phase of replyPhases)
+    assert.deepEqual(parseReplyUpdate(JSON.stringify({requestId:id,phase})),{kind:'preview',reply:{requestId:id,text:'',phase}})
+  assert.deepEqual([...replyPhases],['reading','market','boards','news','intraday','stock','watchlist','writing'])
 })

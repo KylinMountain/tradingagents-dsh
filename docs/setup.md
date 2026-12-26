@@ -36,9 +36,9 @@ The build produces `bundle/lib/client.js`, the conversation and native Team pres
 
 ## One conversation, separate research runs
 
-The owner panel sends text to `POST /api/tradingagents/conversation` with a request ID and reads the thread through `GET`. A persistent native DSH session interprets each turn. Its tools can read published research, reply, or queue a new study. It neither runs a research Team inside the chat turn nor uses a stock-name parser to decide intent. Ask a question about published work while a Team is still running. A clear request for another study joins the queue without interrupting the current one.
+The owner panel sends text to `POST /api/tradingagents/conversation` with a request ID and reads the thread through `GET`. A persistent native DSH session interprets each turn. Its tools can read published research and the data the pages show, reply, or queue a new study. It neither runs a research Team inside the chat turn nor uses a stock-name parser to decide intent. Ask a question about published work while a Team is still running. A clear request for another study joins the queue without interrupting the current one.
 
-Foreground replies stream into the same message when DSH reaches the dedicated public answer step. The owner-only stream carries only visible assistant text, never reasoning or tool input. Reconnecting can restore the current public prefix without sending the message again; the committed answer replaces that prefix. Queue notices and missing-data notices are immediate, and a Team's final report still appears only after its native tasks and evidence checks settle.
+Foreground replies stream into the same message when DSH reaches the dedicated public answer step. The owner-only stream carries the visible assistant text and, while there is none yet, either what is being read or the end of what the assistant is thinking (at most 600 characters, as with a seat at work in a study). The thinking is drawn under the waiting line and is never part of the answer; tool input is never sent. Reconnecting can restore the current public prefix without sending the message again; the committed answer replaces that prefix. Queue notices and missing-data notices are immediate, and a Team's final report still appears only after its native tasks and evidence checks settle.
 
 A new study uses the Shanghai calendar date when the message is accepted unless the user specifies another date. A clear cutoff in the user message is binding even when the agent omits the date; a conflicting tool date cannot start a study. If several dates could be the cutoff, the conversation asks for one date rather than guessing. An explicit cutoff such as \`as of 2026-01-05\` wins over separately referenced dates, such as when a news item was published. Relative calendar dates, such as “yesterday” or “上周五”, use the Shanghai date of message acceptance. A trading-day reference without an exact date needs clarification. The model does not pick a cutoff from the evidence catalog. Research still requires an authorized packet for the requested stock and date. When it is absent, the conversation says so instead of quietly running an older packet as today's research. Questions about an existing report use that report's own date. For point-in-time studies, the source must have been public by the cutoff. An optional ISO `publishedOn` on an evidence item is checked against the packet date; legacy items without it rely on the authorized provider's declared cutoff, not inferred dates from the summary.
 
@@ -455,6 +455,31 @@ the two series yet leaves the page with the close's figures and the table.
 Asked about the whole market, the conversation reads the same figures with
 its `ta_read_market` tool and answers from them alone, naming the session
 they are of. It forecasts nothing.
+
+### What the conversation can read
+
+The conversation's model sees only the tools on its allow-list, and each one
+is a reader the pages already use, worded by the Host. It calls the one a
+question needs; nothing is read unasked.
+
+| Tool | Reads | Spends a unit |
+| --- | --- | --- |
+| `ta_read_research` | a finished study and its evidence | no |
+| `ta_read_market` | the whole market at its last closed session | no |
+| `ta_read_boards` | the ranking of every board, or one board's members | no |
+| `ta_read_news` | the newest three briefings | no |
+| `ta_read_intraday` | snapshots of the session under way: the market, the boards, one board's members, or up to ten stocks | no |
+| `ta_read_stock` | one stock as of today: price and volume, valuation, money flow, the chip estimate, the latest results, announcements and news, and its boards | one per stock per day |
+| `ta_read_watchlist` | the watched stocks and each one's latest study | no |
+
+`ta_read_stock` gathers what a study of that stock would be given today,
+through the same cache, so a study of it on the same day asks the service for
+no more. A message reads at most three stocks, and only the stock it names.
+It answers questions of fact; a request to analyse or judge a stock still
+starts a study. From all of these the conversation reports what happened and
+ranks or compares when asked. It recommends no board and no stock, and
+forecasts nothing. When a reader has nothing, it says so and does not answer
+from memory.
 
 ### Boards
 

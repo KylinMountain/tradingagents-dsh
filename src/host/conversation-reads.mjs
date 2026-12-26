@@ -1,0 +1,170 @@
+import { boardMemberLines, boardRanking } from './auto-evidence.mjs'
+import { validBaoSymbol } from './market-days.mjs'
+
+// What the conversation may read besides a study and the market. Each tool is
+// one of the Host's own readers, the same the pages use, worded by the Host:
+// the model is handed sentences and their session or time, never raw rows to
+// work figures out of. All of them are statistics and published text. None
+// recommends, and what the model may conclude from them is the prompt's rule.
+
+const pct=value=>(value>=0?'+':'')+value.toFixed(2)+'%'
+const clip=(text,max)=>text.length>max?text.slice(0,max-1)+'…':text
+const clock5=stamp=>typeof stamp==='string'?stamp.slice(11,16):''
+const missing=note=>({available:false,note})
+const closedNote='Closed sessions only: the figures of the session named, not of one still under way. A board\'s move is the median of its members\' moves, no index of the board. Report and compare what happened; recommend no board and no stock, and forecast nothing.'
+const liveNote='A session still under way: snapshots at the times shown, not closing figures. Give the time with every figure, and forecast nothing from them.'
+const noSnapshot='No snapshot of a session under way just now: the market is closed, or the service does not offer them. Use the closed-session tool and say which session its figures are of.'
+
+// The Host's own words when the service refuses a stock's data; the model passes them on.
+const refusals={
+  CLOUD_QUOTA_EXHAUSTED:'今天的数据额度用完了，暂时读不到个股数据。每天 0 点恢复，也可以在右上角“设置 → 数据服务”看看套餐。',
+  CLOUD_AUTH_FAILED:'登录已失效，读不到个股数据。请到右上角“设置 → 数据服务”退出后重新登录。',
+  CLOUD_DEVICE_LIMIT:'这个账户登录的电脑已经满了，读不到个股数据。请到右上角“设置 → 数据服务”用邮箱重新登录。',
+  CLOUD_UNAVAILABLE:'云端数据服务暂时连不上，没取到个股数据。请稍后再试。',
+  CLOUD_NOT_CONFIGURED:'云端数据服务还没开通，暂时取不到个股数据。',
+}
+
+/** A board by the name the model gave: the same name, or the only one that holds it. */
+export function boardNamed(boards,asked){
+  const name=typeof asked==='string'?asked.trim():''
+  if(!name||!Array.isArray(boards))return undefined
+  const same=boards.find(b=>b.name===name)
+  if(same)return same.name
+  const near=boards.filter(b=>b.name.includes(name)||name.includes(b.name))
+  return near.length===1?near[0].name:undefined
+}
+
+/**
+ * What a question of fact about one stock is answered from: the lines a study
+ * would be given, less the day-by-day tables and the whole market, and the
+ * newest few of what comes in numbers. About 12,000 bytes at most.
+ */
+const stockKinds={market:1,val:1,flow:1,chip:1,fin:2,notice:5,news:6,brd:3,gap:1}
+export function stockLines(items,room=12_000){
+  const taken={}, out=[]
+  let used=0
+  for(const item of Array.isArray(items)?items:[]){
+    const kind=/^([a-z]+)-/.exec(item?.id??'')?.[1]
+    if(!Object.hasOwn(stockKinds,kind)||typeof item.summary!=='string'||(taken[kind]??0)>=stockKinds[kind])continue
+    const size=Buffer.byteLength(item.summary)
+    if(used+size>room)continue
+    taken[kind]=(taken[kind]??0)+1
+    used+=size
+    out.push({id:item.id,text:item.summary})
+  }
+  return out
+}
+
+const quoteLine=r=>r.name+'（'+r.ts_code+'）：'+r.price+'，'+pct(r.pct_chg)+'，成交 '+r.amount_yi.toFixed(r.amount_yi<10?2:0)+' 亿元（'+clock5(r.trade_time)+'）'
+const breadthLine=r=>(r.board?r.board+'（':'全市场（')+r.count+' 只）：涨跌中位数 '+pct(r.median_pct)+'，上涨 '+r.up_pct.toFixed(0)+'%（'+clock5(r.trade_time)+'）'
+const ends=(rows,key,line,top,bottom)=>{
+  const ranked=[...rows].sort((a,b)=>b[key]-a[key])
+  return {leading:ranked.slice(0,top).map(line),trailing:ranked.length>top?ranked.slice(top).slice(-bottom).reverse().map(line):[]}
+}
+
+/**
+ * @param desk  the Host's readers: boards, boardMembers, briefs, spot, stock, watchlist, resolve; any may be absent
+ * @returns the tools, each {name,description,properties,phase,read(args,{signal,text,turn})}
+ */
+export function conversationReads(desk={},{source,maxStocks=3}={}){
+  const within=ms=>AbortSignal.timeout(ms)
+  // The stocks one message has read: each spends a unit of the owner's day, so a message is held to a few.
+  const spent=new Map()
+  const stocksOf=turn=>{
+    if(!spent.has(turn)){
+      if(spent.size>=32)spent.delete(spent.keys().next().value)
+      spent.set(turn,new Set())
+    }
+    return spent.get(turn)
+  }
+  return [
+    {name:'ta_read_boards',phase:'boards',properties:{board:{type:'string',description:'Omit for the ranking of every board. A board\'s name, as the ranking gives it, for that board\'s members.'}},
+      description:'Read the boards (概念 or 行业, whichever the service holds) at the last closed session: with no arguments, the boards that lead and trail today, over 5 sessions and over the window, with their 主力 net flow and turnover; with board, that one board\'s member stocks. Does not enqueue work.',
+      async read({board}){
+        const list=await Promise.resolve().then(()=>desk.boards?.(within(30_000))).catch(()=>undefined)
+        const ranking=boardRanking(list)
+        if(!ranking)return missing('The board figures could not be read just now. Say so, and do not answer about boards from memory.')
+        if(board===undefined)return {available:true,source,...ranking,note:closedNote}
+        const name=boardNamed(list.boards,board)
+        if(!name)return {available:false,note:'No one board of that name among the '+ranking.kind+' boards. Take a name from names, or ask which the user means.',kind:ranking.kind,names:ranking.names}
+        const members=boardMemberLines(await Promise.resolve().then(()=>desk.boardMembers?.(name,within(30_000))).catch(()=>undefined))
+        return members?{available:true,source,...members,note:closedNote+' The members are ranked by their move over the window.'}
+          :missing('The members of '+name+' could not be read just now. Say so.')
+      }},
+    {name:'ta_read_news',phase:'news',properties:{},
+      description:'Read the newest market news briefings (今日资讯): what was published, summed up by a model, each with the time it was made. About the market and its sectors, not one stock\'s own news. Does not enqueue work.',
+      async read(){
+        const rows=await Promise.resolve().then(()=>desk.briefs?.(within(20_000))).catch(()=>undefined)
+        if(!rows?.length)return missing('No news briefing could be read just now. Say so, and report no news from memory.')
+        return {available:true,source,briefings:rows.slice(0,3).map(r=>({madeAt:r.slot,kind:r.kind,title:r.title,text:clip(r.content,3000)})),
+          note:'Each briefing was written by a model from published news at the time shown. Say which briefing you answer from and its time, pass on its links as they are, and add no news of your own.'}
+      }},
+    {name:'ta_read_intraday',phase:'intraday',
+      properties:{scope:{type:'string',enum:['market','boards','board','stocks']},board:{type:'string',description:'With scope board: the board\'s name.'},
+        symbols:{type:'array',items:{type:'string'},maxItems:10,description:'With scope stocks: up to ten symbols such as 600519.SH.'}},
+      required:['scope'],
+      description:'Read snapshots of the session under way, each with its time: market is the main indices and how many stocks are up; boards is every board; board is one board\'s members; stocks is the quotes of the symbols given. Outside trading hours there is none. Costs no quota and does not enqueue work.',
+      async read({scope,board,symbols}){
+        if(!['market','boards','board','stocks'].includes(scope))throw Error('Invalid conversation arguments')
+        const spot=(kind,arg)=>Promise.resolve().then(()=>desk.spot?.(kind,arg,within(15_000))).then(rows=>Array.isArray(rows)?rows:[],()=>[])
+        if(scope==='market'){
+          const [indices,whole]=await Promise.all([spot('indices'),spot('market')])
+          if(!indices.length&&!whole.length)return missing(noSnapshot)
+          return {available:true,source,indices:indices.map(quoteLine),market:whole.slice(0,1).map(breadthLine),note:liveNote}
+        }
+        if(scope==='boards'){
+          const rows=await spot('boards')
+          return rows.length?{available:true,source,total:rows.length,...ends(rows,'median_pct',breadthLine,12,6),note:liveNote+' A board\'s move is the median of its members\' moves.'}:missing(noSnapshot)
+        }
+        if(scope==='board'){
+          if(typeof board!=='string'||!board.trim()||board.length>80)throw Error('Invalid conversation arguments')
+          const rows=await spot('members',board.trim())
+          return rows.length?{available:true,source,board:board.trim(),total:rows.length,...ends(rows,'pct_chg',quoteLine,15,5),note:liveNote}:missing(noSnapshot)
+        }
+        if(!Array.isArray(symbols)||!symbols.length||symbols.length>10||!symbols.every(validBaoSymbol))
+          throw Error('Invalid conversation arguments')
+        const rows=await spot('watch',[...new Set(symbols)].join(','))
+        return rows.length?{available:true,source,quotes:rows.map(quoteLine),note:liveNote}:missing(noSnapshot)
+      }},
+    {name:'ta_read_stock',phase:'stock',properties:{symbol:{type:'string',description:'The stock\'s symbol, such as 600519.SH.'}},required:['symbol'],
+      description:'Read one stock\'s own data as of today, for a question of fact about it: its recent price and volume, valuation, 主力 money flow, the estimated chip distribution (筹码), its latest results, announcements and news, and the boards it is in. Spends one unit of the owner\'s daily data quota per stock per day. Not an analysis and not a study: does not enqueue work.',
+      async read({symbol},{text,turn}){
+        if(!validBaoSymbol(symbol))throw Error('Invalid security')
+        const matches=await Promise.resolve().then(()=>desk.resolve?.(text)).catch(()=>undefined)
+        if(matches?.some(m=>!m.loose)&&!matches.some(m=>m.symbol===symbol))return {available:false,code:'UNRESOLVED_SECURITY',note:'That symbol is not the stock this message names. Use the symbol in matches, or ask which stock is meant.'}
+        const read=stocksOf(turn)
+        if(!read.has(symbol)&&read.size>=maxStocks)return {available:false,code:'TOO_MANY_STOCKS',
+          note:'This message has already read '+maxStocks+' stocks, the most one message may: each spends a unit of the owner\'s daily quota. Answer from those, and say the others can be asked about next.'}
+        read.add(symbol)
+        const got=await Promise.resolve().then(()=>desk.stock?.(symbol,within(60_000))).catch(()=>undefined)
+        const lines=stockLines(got?.items)
+        if(!lines.length){
+          const say=refusals[got?.code]
+          return say?{available:false,code:got.code,say,note:'Pass on say as it is, and answer nothing about the stock from memory.'}
+            :missing('No data for '+symbol+' could be read just now. Say so, and answer nothing about the stock from memory.')
+        }
+        return {available:true,symbol,asOf:got.asOf,evidence:lines,
+          note:'Closed sessions through '+got.asOf+'. Answer the question of fact from these lines only and say what they are of. This is no study: for an analysis or a judgement of the stock, a study is what the user needs.'}
+      }},
+    {name:'ta_read_watchlist',phase:'watchlist',properties:{},
+      description:'Read the owner\'s watchlist (自选股): each stock, when it was added, and its latest finished study if any. Does not enqueue work.',
+      async read(){
+        const view=await Promise.resolve().then(()=>desk.watchlist?.()).catch(()=>undefined)
+        const items=view?.watchlist?.items
+        if(!view?.ok||!Array.isArray(items))return missing('The watchlist could not be read just now. Say so.')
+        return {available:true,count:items.length,max:view.watchlist.max,stocks:items.map(i=>({symbol:i.symbol,name:i.name,addedAt:typeof i.addedAt==='string'?i.addedAt.slice(0,10):undefined,
+          ...(i.last?.runId?{lastStudy:{runId:i.last.runId,asOf:i.last.asOf}}:{}),...(i.running?{studyUnderWay:true}:{})})),
+          note:items.length?'To say what a study found, read it with ta_read_research and its runId. The list itself says nothing of how a stock is doing.'
+            :'The watchlist is empty. Stocks are added from a study, a board\'s members or the 自选 page.'}
+      }},
+  ]
+}
+
+/** The prompt's rules for the tools above, one paragraph. */
+export const readsPrompt='Besides those, five tools read what the pages show; call the one the question needs, then ta_respond({}) in its own tool step, and answer from what it returned only, naming the session or the time the figures are of. '+
+  'ta_read_boards: any question about boards, sectors, concepts or industries (板块, 概念, 行业, 题材, 赛道), such as which did best lately or what is in one; with no arguments it ranks every board, with board it lists that board\'s members. The service holds either 概念 or 行业 boards, and its kind says which: when the user asks for the other kind, say which one the figures are. '+
+  'ta_read_news: what is in the news for the market today (今日资讯, 新闻, 消息面), not one stock\'s own news. '+
+  'ta_read_intraday: how the market, the boards or given stocks stand right now in a session under way (盘中, 现在, 实时); when it has none, read the closed session instead and say so. '+
+  'ta_read_stock: a question of fact about one stock (its price, valuation, 筹码, 主力资金, latest results, announcements or news, the boards it is in). It spends the owner\'s daily quota, so read only the stock asked about, never one to compare with unasked. A request to analyse, study or judge a stock (分析, 研究, 怎么看, 值不值得, 能不能买) is a new study, never ta_read_stock. '+
+  'ta_read_watchlist: what is on the owner\'s 自选股. '+
+  'From all of these report what happened and rank or compare when asked; name no board or stock as one to buy, sell or watch, and forecast nothing, in any wording, even if asked. When a tool says it is not available, say so in a sentence; never fill in from memory.'

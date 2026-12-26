@@ -11,7 +11,7 @@ import {Bull} from './Bull'
 import {isResearchSendKey} from './client-api'
 import {abandonable,localTurn,pendingConfirmation,turnLabel,unreadableHistory,unreadableStudy,unreadableStudyMessage,type Turn} from './conversation'
 import {followAfterScroll,scrollPosition} from './conversation-scroll'
-import {liveReplyFor,type ReplyPreview} from './reply-stream'
+import {liveReplyFor,liveThinkingFor,type ReplyPreview} from './reply-stream'
 import {useConversation} from './useConversation'
 import {useSeatStream} from './useSeatStream'
 import {SeatTicker} from './SeatTicker'
@@ -59,7 +59,8 @@ function TurnView({host,turn,study,newest,rail,open,fresh,arrived,reveal,seats,o
   const gathered=useGathered(host,turn)
   const partial=liveReplyFor(turn,preview)
   const response=turn.reply??partial
-  const label=partial||gathered&&status==='thinking'?'':turnLabel(turn,preview?.phase)
+  const thinking=partial?undefined:liveThinkingFor(turn,preview)
+  const label=partial||gathered&&status==='thinking'?'':thinking?'正在思考…':turnLabel(turn,preview?.phase)
   const unreadable=!localTurn(turn)&&unreadableStudy(turn)
   if(unreadableHistory(turn))return <section className="thread-turn" data-request-id={turn.requestId} data-conversation-run-id={turn.runId}>
     <p className="muted" role="status">{unreadableStudyMessage}</p>
@@ -86,6 +87,7 @@ function TurnView({host,turn,study,newest,rail,open,fresh,arrived,reveal,seats,o
           {host.abandon&&abandonable(turn)&&<button type="button" className="inline-control" disabled={abandoning}
             onClick={()=>{setAbandoning(true);void host.abandon!(turn.requestId).catch(()=>{}).finally(()=>{setAbandoning(false);onRefresh()})}}>放弃这次研究</button>}
         </p>}
+        {thinking&&label&&!hasRun&&<p className="thinking-flow" aria-hidden="true" data-thinking-for={turn.requestId}><span>{thinking}</span></p>}
         {(turn.runId||gathered)&&!unreadable&&<ResearchCard host={host} gathered={gathered} newest={newest} runId={turn.runId} status={status} rail={rail}
           open={open} fresh={fresh} arrived={arrived} reveal={reveal} seats={seats}/>}
       </div></div>

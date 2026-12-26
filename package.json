@@ -35,6 +35,7 @@
     "src/host/market-days.mjs",
     "src/host/research-host.mjs",
     "src/host/conversation.mjs",
+    "src/host/conversation-reads.mjs",
     "src/host/conversation-store.mjs",
     "src/host/reply-stream.mjs",
     "src/host/seat-stream.mjs",

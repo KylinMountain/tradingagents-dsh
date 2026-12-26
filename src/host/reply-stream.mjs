@@ -1,5 +1,8 @@
 export const replyStreamPath='/api/tradingagents/conversation/reply-stream'
 export const maxReplyLength=8000
+// The owner sees the end of what the assistant is thinking, as of a seat at work (seat-stream.mjs), not all of it.
+export const thinkingTail=600
+const tail=text=>text.length>thinkingTail?text.slice(-thinkingTail):text
 export const toolFreeHeader=header=>!!header&&(!Object.hasOwn(header,'tools')||
   Array.isArray(header.tools)&&header.tools.length===0)
 // Desktop keeps advertising its built-in CUA tool after restrict({allow:[]}).
@@ -8,9 +11,38 @@ export const desktopHeader=header=>Array.isArray(header?.tools)&&header.tools.le
   header.tools[0]?.name==='cua_run_code'
 
 // Hold only the current public attempt. Never proxy a native journal/chunk,
-// expose attempt IDs, or replay the private tools/reasoning prefix on reconnect.
-export function replyStream({interval=64}={}) {
-  let grant,current,closed=false,flush
+// expose attempt IDs, or replay the private tool calls on reconnect. While the
+// assistant has no public text yet, the owner is shown the end of what it is
+// thinking, so a wait is not a blank: `turnOf(agent)` names the open owner
+// message an agent is at work on, and no other agent's thinking is shown.
+export function replyStream({interval=64,turnOf}={}) {
+  let grant,current,closed=false,flush,thinker
+  // The steps before the public one: the assistant deciding what to read. A
+  // study's seats stream here too while the owner talks, so each agent's
+  // step is followed apart, and only the conversation's own is ever shown.
+  const musings=new Map()
+  function muse(agent,frame) {
+    if(frame.type==='start'){
+      if(!musings.has(agent)&&musings.size>=64)musings.delete(musings.keys().next().value)
+      musings.set(agent,{id:frame.attemptId,index:0,text:''})
+      return
+    }
+    const step=musings.get(agent)
+    if(!step||step.id!==frame.attemptId)return
+    if(frame.type!=='chunk'||frame.index!==step.index){musings.delete(agent);return}
+    step.index++
+    const chunk=frame.chunk
+    // What it writes before the public step is a draft no one is shown whole, and is thinking too.
+    if(chunk?.type!=='reasoning-delta'&&chunk?.type!=='text-delta'||typeof chunk.text!=='string'||!chunk.text)return
+    // Asked once per step, at its first words: by then the turn is in the session's journal.
+    if(step.requestId===undefined){
+      try{step.requestId=turnOf?.(agent)??null}catch{step.requestId=null}
+    }
+    if(!step.requestId)return
+    step.text=tail(step.text+chunk.text)
+    thinker=agent.session
+    publish({requestId:step.requestId,thinking:step.text},true)
+  }
   const clients=new Set()
   function send(client,value) {
     // Keep one latest replacement while a subscriber drains, not tokens or
@@ -29,7 +61,8 @@ export function replyStream({interval=64}={}) {
     for(const client of clients)send(client,current??{})
   }
   function publish(value,coalesce=false) {
-    const update=!!current?.text&&coalesce
+    // Words of one kind follow each other at the interval; the reply's first word does not wait behind the thinking.
+    const update=coalesce&&!!(value?.text?current?.text:current?.thinking)
     current=value
     if(!update){broadcast();return}
     if(!flush){
@@ -64,6 +97,8 @@ export function replyStream({interval=64}={}) {
     arm(next) {
       if(closed||grant)return false
       grant=next
+      musings.delete(next.agent)
+      thinker=undefined
       // Also replaces the previous settled marker, stale once a response starts.
       publish({requestId:next.requestId,phase:'writing'})
       return true
@@ -75,13 +110,15 @@ export function replyStream({interval=64}={}) {
     // A live permit exists for one authenticated Agent and one exact native
     // turn+step. A retry replaces its previous prefix from character zero.
     accept(agent,frame) {
-      if(!grant||grant.agent!==agent||grant.blocked||!frame||
+      if(closed||!frame)return
+      if(!grant){muse(agent,frame);return}
+      if(grant.agent!==agent||grant.blocked||
         !Number.isSafeInteger(frame.revision)||frame.revision<=(grant.revision??0))return
       if(frame.type==='start'){
         if(frame.turn!==grant.turn||frame.step!==grant.step||
           !(toolFreeHeader(agent.session.requestHeader())||desktopHeader(agent.session.requestHeader())))return
         grant.revision=frame.revision
-        grant.attempt={id:frame.attemptId,index:0,text:''}
+        grant.attempt={id:frame.attemptId,index:0,text:'',thinking:''}
         if(current?.text)publish(undefined)
         return
       }
@@ -114,7 +151,14 @@ export function replyStream({interval=64}={}) {
         if(current)publish(undefined)
         return
       }
-      if(chunk?.type!=='text-delta'||typeof chunk.text!=='string'||!chunk.text)return
+      if(typeof chunk?.text!=='string'||!chunk.text)return
+      if(chunk.type==='reasoning-delta'){
+        // Before the reply's first word. Once it has one, the reply is what is shown.
+        attempt.thinking=tail(attempt.thinking+chunk.text)
+        if(!attempt.text)publish({requestId:grant.requestId,thinking:attempt.thinking},true)
+        return
+      }
+      if(chunk.type!=='text-delta')return
       if(attempt.text.length+chunk.text.length>maxReplyLength){
         grant.attempt=undefined
         if(current)publish(undefined)
@@ -134,7 +178,16 @@ export function replyStream({interval=64}={}) {
       }
     },
     release(session,committed) {
-      if(!grant||(session&&grant.agent.session!==session))return
+      if(!grant){
+        for(const agent of musings.keys())if(!session||agent.session===session)musings.delete(agent)
+        // A turn that ended with no public reply (a study queued, a failure) leaves no thinking behind.
+        if(thinker&&(!session||thinker===session)){
+          thinker=undefined
+          if(current?.thinking)publish(undefined)
+        }
+        return
+      }
+      if(session&&grant.agent.session!==session)return
       const {unmask,requestId,blocked}=grant
       grant=undefined
       publish(committed&&!blocked?{requestId,settled:true}:undefined)

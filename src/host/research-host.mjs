@@ -1832,7 +1832,22 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
     const view=await data.market(signal)
     return view?{date:view.date,source:cloudSource,facts:view.facts??[],indices:indexItem({indices:view.indices},cloudSource)?.summary}:null
   }
-  const disposeConversation=mountConversationRoute(ctx,config,service,{authorizeModel:permittedNativeModel,body,respond,market:marketForConversation})
+  // What else the conversation may read: the readers the pages use, so it answers from what the owner sees.
+  const deskForConversation={source:cloudSource,
+    boards:signal=>data.boards(signal),boardMembers:(name,signal)=>data.boardMembers(name,signal),
+    briefs:signal=>data.briefs(signal),spot:(scope,arg,signal)=>data.spot(scope,arg,signal),
+    watchlist:()=>watchlist.view(),
+    // A stock as a study would be given it today, through the same cache: a study of it that day asks the service for no more.
+    async stock(symbol,signal){
+      const asOf=shanghaiToday()
+      let chart=null
+      try{chart=await data.recentChart({symbol,asOf},signal)??null}catch{/* the bars are part of what may be missing */}
+      const auto=await data.autoEvidence({symbol,asOf,chart},signal).catch(()=>undefined)
+      if(auto?.items?.length)return {asOf,items:auto.items}
+      const status=data.cloudStatus?.()
+      return {code:status?.state==='error'?status.code:undefined}
+    }}
+  const disposeConversation=mountConversationRoute(ctx,config,service,{authorizeModel:permittedNativeModel,body,respond,market:marketForConversation,desk:deskForConversation})
   // The watched stocks live beside the data catalog and read studies through the service.
   const watchBase=config?.dataDirectory??(typeof config?.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)
     ?join(config.receiptDirectory,'data'):undefined)

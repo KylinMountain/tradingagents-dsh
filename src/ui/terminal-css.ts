@@ -47,7 +47,8 @@ export const terminalCss = `
   .archived-phases button{font-size:12px}
   .assistant{display:flex;gap:12px}.assistant-body{flex:1;min-width:0}.byline{display:flex;gap:15px;align-items:baseline;flex-wrap:wrap;margin:3px 0 12px}
   .byline strong{font-weight:560}.overview h1{font-size:30px;line-height:1.25;margin-bottom:7px}
-  .status-copy{font-size:16px;margin-bottom:10px}.status-copy+button{margin-left:8px}
+  .status-copy{font-size:16px;margin-bottom:10px}
+.thinking-flow{display:flex;flex-direction:column;justify-content:flex-end;max-height:4.8em;margin:-4px 0 10px;padding-left:10px;border-left:2px solid var(--line);overflow:hidden;color:var(--muted);font-size:13px;line-height:1.6;overflow-wrap:anywhere}.status-copy+button{margin-left:8px}
   .phases,.receipts{margin-top:14px}
   .eyebrow{color:var(--accent);letter-spacing:.05em;font-size:11px}
   .phases{display:grid}

@@ -71,6 +71,8 @@ test('empty answers, unknown statuses, and malformed run identifiers fail closed
   assert.equal(turnLabel({...first,status:'answered',reply:'result'}),'')
   assert.match(turnLabel({...first,status:'thinking'} as Turn),/正在思考/)
   assert.equal(turnLabel({...first,status:'thinking'} as Turn,'reading'),'正在读研究报告…')
+  for(const [phase,label] of [['boards','正在读板块数据…'],['news','正在读今日资讯…'],['intraday','正在读盘中行情…'],['stock','正在读个股数据…'],['watchlist','正在读自选股…'],['writing','正在写回答…']] as const)
+    assert.equal(turnLabel({...first,status:'thinking'} as Turn,phase),label)
   assert.equal(turnLabel({...first,status:'thinking'} as Turn,'market'),'正在读大盘数据…')
   assert.equal(turnLabel({...first,status:'thinking'} as Turn,'writing'),'正在写回答…')
 })

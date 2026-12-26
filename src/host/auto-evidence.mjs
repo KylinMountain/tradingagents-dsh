@@ -346,6 +346,41 @@ export function boardItems(row,source,room=boardBytes,places=maxBoards+2) {
   return [...overview(shown.length),...shown]
 }
 
+/**
+ * Every board of one session, for a question about boards in conversation:
+ * the boards that lead and trail over each window, a line each, in the Host's
+ * own words. A board's move is the median of its members' moves, which is
+ * what the board page ranks by, and no index of the board. Statistics of
+ * what happened, with nothing about what to buy.
+ */
+export function boardRanking(view) {
+  const all=Array.isArray(view?.boards)?view.boards:[]
+  if(!view?.date||!all.length)return null
+  const concept=view.kind==='concept', n=sessionsOf(view)
+  const line=b=>b.name+'（'+b.count+' 只）：'+[has(b.medianPct)&&'当日 '+pct(b.medianPct)+(has(b.upPct)?'、上涨 '+fixed(b.upPct,0)+'%':''),
+    has(b.median5)&&'近 5 日 '+pct(b.median5),has(b.median20)&&'近 '+n+' 日 '+pct(b.median20),
+    has(b.mainNet5)&&'主力 5 日净额 '+signedWan(b.mainNet5),has(b.amount)&&'当日成交 '+fixed(b.amount,b.amount<10?1:0)+' 亿元'].filter(Boolean).join('，')
+  // The strongest first, or the weakest when `last`; a board without the figure is in neither.
+  const pick=(key,count,last=false)=>all.filter(b=>has(b[key])).sort((a,b)=>last?a[key]-b[key]:b[key]-a[key]).slice(0,count).map(line)
+  return {session:view.date,kind:concept?'概念':'行业',members:concept?(view.asOf?'成分截至 '+view.asOf:'按当前成分'):'按当前行业分类',
+    total:all.length,window:n,
+    leading:{['近 '+n+' 个交易日']:pick('median20',12),'近 5 个交易日':pick('median5',10),'当日':pick('medianPct',10),'近 5 个交易日主力净额':pick('mainNet5',8)},
+    trailing:{['近 '+n+' 个交易日']:pick('median20',8,true),'近 5 个交易日':pick('median5',5,true),'当日':pick('medianPct',5,true)},
+    names:clip(all.map(b=>b.name).join('、'),6000)}
+}
+
+/** One board's members at that session, the strongest over the window first, a line each. */
+export function boardMemberLines(view,shown=20) {
+  const all=Array.isArray(view?.members)?view.members:[]
+  if(!view?.date||!view.board?.name||!all.length)return null
+  const n=sessionsOf(view)
+  const line=m=>m.name+'（'+m.symbol+'）：'+[has(m.pct)&&'当日 '+pct(m.pct),has(m.ret5)&&'近 5 日 '+pct(m.ret5),has(m.ret20)&&'近 '+n+' 日 '+pct(m.ret20),
+    has(m.mainNet5)&&'主力 5 日净额 '+signedWan(m.mainNet5),has(m.pe)&&'市盈率 TTM '+fixed(m.pe),has(m.pb)&&'市净率 '+fixed(m.pb)].filter(Boolean).join('，')
+  const ranked=all.filter(m=>has(m.ret20)).sort((a,b)=>b.ret20-a.ret20)
+  return {session:view.date,board:view.board.name,kind:view.kind==='concept'?'概念':'行业',total:all.length,window:n,
+    leading:ranked.slice(0,shown).map(line),trailing:ranked.length>shown?ranked.slice(shown).slice(-5).reverse().map(line):[]}
+}
+
 function resultItem(row) {
   const label=row.period.endsWith('-03-31')?'一季报':row.period.endsWith('-06-30')?'半年报':row.period.endsWith('-09-30')?'三季报':row.period.endsWith('-12-31')?'年报':'报告'
   const facts=[

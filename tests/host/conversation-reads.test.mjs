@@ -1,0 +1,225 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { boardMemberLines, boardRanking } from '../../src/host/auto-evidence.mjs'
+import { boardNamed, conversationReads, readsPrompt, stockLines } from '../../src/host/conversation-reads.mjs'
+
+const board=(name,i)=>({name,count:30+i,upPct:50+i,medianPct:i-3,median5:i*1.5-4,median20:i*2-5,mainNet5:(i-4)*12000,amount:5+i*20})
+const names=['机器人','算力','白酒','光伏','创新药','稀土','军工','券商','煤炭','银行','半导体','机器人减速器','锂电','储能']
+const boards={date:'2026-12-25',sessions:20,kind:'concept',asOf:'2026-12-20',boards:names.map(board)}
+const members={date:'2026-12-25',sessions:20,kind:'concept',board:{name:'白酒'},members:[
+  {symbol:'600519.SH',name:'贵州茅台',pct:1.2,ret5:2,ret20:3.5,mainNet5:-5000,pe:22.3,pb:7.1},
+  {symbol:'000858.SZ',name:'五粮液',pct:-0.4,ret5:-1,ret20:9.25}]}
+const at='2026-12-28T10:31:00+08:00'
+const quote=(ts_code,name,pct_chg)=>({ts_code,name,open:10,price:10.5,high:10.8,low:9.9,pct_chg,amount_yi:12.3,volume:1000,trade_time:at})
+const tool=(desk,name,options)=>conversationReads(desk,{source:'TradingAgents-AShare Cloud',...options}).find(t=>t.name===name)
+const turn={text:'五粮液的筹码怎么样',turn:'rpc-1'}
+
+test('the board ranking names the boards that lead and trail each window, in the Host\'s words',()=>{
+  const r=boardRanking(boards)
+  assert.equal(r.session,'2026-12-25')
+  assert.equal(r.kind,'概念')
+  assert.equal(r.members,'成分截至 2026-12-20')
+  assert.equal(r.total,14)
+  assert.equal(r.leading['近 20 个交易日'].length,12)
+  assert.match(r.leading['近 20 个交易日'][0],/^储能（43 只）：当日 \+10\.00%、上涨 63%，近 5 日 \+15\.50%，近 20 日 \+21\.00%，主力 5 日净额 \+10\.80 亿元，当日成交 265 亿元$/)
+  assert.match(r.trailing['近 20 个交易日'][0],/^机器人（30 只）.*近 20 日 -5\.00%/)
+  assert.match(r.leading['近 5 个交易日主力净额'][0],/^储能/)
+  assert.equal(r.names.split('、').length,14)
+  // A board without a figure is in neither end of that figure's ranking, and no board at all is nothing to rank.
+  const gap=boardRanking({...boards,boards:[...boards.boards,{name:'新板块',count:9}]})
+  assert.equal(gap.total,15)
+  assert.ok(!JSON.stringify([gap.leading,gap.trailing]).includes('新板块'))
+  assert.equal(boardRanking({date:'2026-12-25',boards:[]}),null)
+  assert.equal(boardRanking(null),null)
+  assert.equal(boardRanking({...boards,kind:'industry',asOf:undefined}).members,'按当前行业分类')
+})
+
+test('a board\'s members are ranked by their move over the window',()=>{
+  const m=boardMemberLines(members)
+  assert.equal(m.board,'白酒')
+  assert.deepEqual(m.leading,['五粮液（000858.SZ）：当日 -0.40%，近 5 日 -1.00%，近 20 日 +9.25%',
+    '贵州茅台（600519.SH）：当日 +1.20%，近 5 日 +2.00%，近 20 日 +3.50%，主力 5 日净额 -5000 万元，市盈率 TTM 22.30，市净率 7.10'])
+  assert.deepEqual(m.trailing,[])
+  const many={...members,members:Array.from({length:30},(_,i)=>({symbol:'6000'+String(i).padStart(2,'0')+'.SH',name:'股'+i,ret20:i}))}
+  const long=boardMemberLines(many)
+  assert.equal(long.leading.length,20)
+  assert.match(long.leading[0],/^股29/)
+  assert.deepEqual(long.trailing.map(line=>line.slice(0,2)),['股0','股1','股2','股3','股4'])
+  assert.equal(boardMemberLines({...members,members:[]}),null)
+})
+
+test('a board is found by its own name, or by the only name that holds what was asked',()=>{
+  assert.equal(boardNamed(boards.boards,'白酒'),'白酒')
+  assert.equal(boardNamed(boards.boards,' 半导体 '),'半导体')
+  assert.equal(boardNamed(boards.boards,'白酒概念'),'白酒')
+  // 机器人 is a board itself; 减速器 is in one name only; 电 is in none, 能 in one.
+  assert.equal(boardNamed(boards.boards,'机器人'),'机器人')
+  assert.equal(boardNamed(boards.boards,'减速器'),'机器人减速器')
+  assert.equal(boardNamed(boards.boards,'机器'),undefined)
+  assert.equal(boardNamed(boards.boards,'元宇宙'),undefined)
+  assert.equal(boardNamed(boards.boards,''),undefined)
+  assert.equal(boardNamed(boards.boards,7),undefined)
+})
+
+test('ta_read_boards ranks every board, lists one board\'s members, and says when it cannot',async()=>{
+  const asked=[]
+  const desk={boards:async()=>boards,boardMembers:async name=>{asked.push(name);return name==='白酒'?members:null}}
+  const read=tool(desk,'ta_read_boards')
+  assert.equal(read.phase,'boards')
+  const all=await read.read({},turn)
+  assert.equal(all.available,true)
+  assert.equal(all.source,'TradingAgents-AShare Cloud')
+  assert.equal(all.kind,'概念')
+  assert.match(all.note,/recommend no board and no stock, and forecast nothing/)
+  const one=await read.read({board:'白酒概念'},turn)
+  assert.equal(one.board,'白酒')
+  assert.equal(one.leading.length,2)
+  assert.deepEqual(asked,['白酒'])
+  const unknown=await read.read({board:'元宇宙'},turn)
+  assert.equal(unknown.available,false)
+  assert.match(unknown.names,/白酒/)
+  assert.deepEqual(asked,['白酒'])
+  assert.equal((await read.read({board:'银行'},turn)).available,false)
+  for(const source of [async()=>null,async()=>{throw Error('down')},undefined]){
+    const none=await tool({boards:source},'ta_read_boards').read({},turn)
+    assert.equal(none.available,false)
+    assert.match(none.note,/do not answer about boards from memory/)
+  }
+})
+
+test('ta_read_news gives the newest briefings with their times, cut to size',async()=>{
+  const rows=Array.from({length:5},(_,i)=>({slot:'2026-12-2'+(8-i)+' 08:30',kind:'早报',title:'题'+i,content:'文'.repeat(i?10:5000)}))
+  const got=await tool({briefs:async()=>rows},'ta_read_news').read({},turn)
+  assert.equal(got.briefings.length,3)
+  assert.deepEqual(Object.keys(got.briefings[0]),['madeAt','kind','title','text'])
+  assert.equal(got.briefings[0].madeAt,'2026-12-28 08:30')
+  assert.equal(got.briefings[0].text.length,3000)
+  assert.match(got.note,/written by a model from published news/)
+  for(const source of [async()=>[],async()=>{throw Error('down')},undefined])
+    assert.equal((await tool({briefs:source},'ta_read_news').read({},turn)).available,false)
+})
+
+test('ta_read_intraday words each scope with its time, and has nothing outside a session',async()=>{
+  const calls=[]
+  const rows={indices:[quote('000001.SH','上证指数',0.52)],market:[{count:5321,median_pct:0.41,up_pct:62.4,trade_time:at}],
+    boards:names.map((name,i)=>({board:name,count:30,median_pct:i-5,up_pct:50,trade_time:at})),
+    members:[quote('600519.SH','贵州茅台',1.2),quote('000858.SZ','五粮液',-0.4)],watch:[quote('600519.SH','贵州茅台',1.2)]}
+  const desk={spot:async(scope,arg)=>{calls.push([scope,arg]);return rows[scope]}}
+  const read=tool(desk,'ta_read_intraday')
+  assert.deepEqual(read.required,['scope'])
+  const market=await read.read({scope:'market'},turn)
+  assert.deepEqual(market.indices,['上证指数（000001.SH）：10.5，+0.52%，成交 12 亿元（10:31）'])
+  assert.deepEqual(market.market,['全市场（5321 只）：涨跌中位数 +0.41%，上涨 62%（10:31）'])
+  assert.match(market.note,/not closing figures/)
+  const all=await read.read({scope:'boards'},turn)
+  assert.equal(all.total,14)
+  assert.equal(all.leading.length,12)
+  assert.match(all.leading[0],/^储能（30 只）：涨跌中位数 \+8\.00%，上涨 50%（10:31）$/)
+  assert.deepEqual(all.trailing.map(line=>line.slice(0,2)),['机器','算力'])
+  const one=await read.read({scope:'board',board:' 白酒 '},turn)
+  assert.equal(one.board,'白酒')
+  assert.match(one.leading[0],/^贵州茅台/)
+  const picked=await read.read({scope:'stocks',symbols:['600519.SH','600519.SH']},turn)
+  assert.equal(picked.quotes.length,1)
+  assert.deepEqual(calls.at(-1),['watch','600519.SH'])
+  assert.deepEqual(calls.at(-2),['members','白酒'])
+  for(const args of [{scope:'all'},{scope:'board'},{scope:'board',board:' '},{scope:'stocks'},{scope:'stocks',symbols:[]},{scope:'stocks',symbols:['茅台']},
+    {scope:'stocks',symbols:Array(11).fill('600519.SH')}])await assert.rejects(read.read(args,turn),/Invalid conversation arguments/)
+  for(const source of [async()=>[],async()=>{throw Error('down')},undefined]){
+    const shut=tool({spot:source},'ta_read_intraday')
+    for(const args of [{scope:'market'},{scope:'boards'},{scope:'board',board:'白酒'},{scope:'stocks',symbols:['600519.SH']}]){
+      const none=await shut.read(args,turn)
+      assert.equal(none.available,false)
+      assert.match(none.note,/Use the closed-session tool/)
+    }
+  }
+})
+
+const items=[{id:'market-2026-12-25',summary:'日线行情'},{id:'bars-2026-12-25-1',summary:'逐日表'},{id:'val-2026-12-25',summary:'估值'},
+  {id:'flow-2026-12-25',summary:'资金流向'},{id:'flow-days-2026-12-25',summary:'逐日资金'},{id:'chip-2026-12-25',summary:'筹码分布'},
+  {id:'mkt-2026-12-25',summary:'全市场'},{id:'brd-1',summary:'概念一'},{id:'brd-2',summary:'概念二'},{id:'brd-3',summary:'概念三'},{id:'brd-4',summary:'概念四'},
+  {id:'fin-1',summary:'年报'},{id:'fin-2',summary:'三季报'},{id:'fin-3',summary:'半年报'},
+  ...Array.from({length:8},(_,i)=>({id:'notice-'+i,summary:'公告'+i})),...Array.from({length:9},(_,i)=>({id:'news-'+i,summary:'新闻'+i})),
+  {id:'gap-2026-12-25',summary:'自动取证说明'},{id:'spot-1',summary:'盘中'},{id:'odd',summary:'无类'},{id:'val-x'}]
+
+test('a stock\'s lines are a study\'s, less the tables and the whole market, the newest few of each',()=>{
+  const lines=stockLines(items)
+  assert.deepEqual(lines.map(line=>line.id),['market-2026-12-25','val-2026-12-25','flow-2026-12-25','chip-2026-12-25','brd-1','brd-2','brd-3','fin-1','fin-2',
+    'notice-0','notice-1','notice-2','notice-3','notice-4','news-0','news-1','news-2','news-3','news-4','news-5','gap-2026-12-25'])
+  assert.deepEqual(lines[3],{id:'chip-2026-12-25',text:'筹码分布'})
+  // What does not fit is left out, and a shorter line after it may still go in.
+  assert.deepEqual(stockLines([{id:'market-1',summary:'长'.repeat(100)},{id:'val-1',summary:'短'}],40).map(line=>line.id),['val-1'])
+  assert.deepEqual(stockLines(undefined),[])
+})
+
+test('ta_read_stock reads the stock the message names, a few a message, and passes on a refusal',async()=>{
+  const asked=[]
+  const desk={resolve:async()=>[{symbol:'000858.SZ'}],stock:async symbol=>{asked.push(symbol);return {asOf:'2026-12-25',items}}}
+  const read=tool(desk,'ta_read_stock')
+  assert.deepEqual(read.required,['symbol'])
+  const got=await read.read({symbol:'000858.SZ'},turn)
+  assert.equal(got.available,true)
+  assert.equal(got.asOf,'2026-12-25')
+  assert.equal(got.evidence.length,21)
+  assert.equal(got.source,undefined)
+  assert.match(got.note,/This is no study/)
+  // Another stock than the one the message names is not read, and spends nothing.
+  const other=await read.read({symbol:'600519.SH'},turn)
+  assert.equal(other.code,'UNRESOLVED_SECURITY')
+  assert.deepEqual(asked,['000858.SZ'])
+  await assert.rejects(read.read({symbol:'茅台'},turn),/Invalid security/)
+  await assert.rejects(read.read({symbol:'830001.BJ'},turn),/Invalid security/)
+  // A follow-up names no stock, so any may be read: three to a message, and one already read is no fourth.
+  const open=tool({resolve:async()=>[],stock:desk.stock},'ta_read_stock')
+  asked.length=0
+  for(const symbol of ['600519.SH','000858.SZ','600036.SH','600519.SH'])assert.equal((await open.read({symbol},{text:'它们呢',turn:'rpc-2'})).available,true)
+  const fourth=await open.read({symbol:'000001.SZ'},{text:'它们呢',turn:'rpc-2'})
+  assert.equal(fourth.code,'TOO_MANY_STOCKS')
+  assert.equal(asked.length,4)
+  assert.equal((await open.read({symbol:'000001.SZ'},{text:'那这只呢',turn:'rpc-3'})).available,true)
+  // A loose match is no claim that the message is about that stock.
+  const loose=tool({resolve:async()=>[{symbol:'000858.SZ',loose:true}],stock:desk.stock},'ta_read_stock')
+  assert.equal((await loose.read({symbol:'600519.SH'},turn)).available,true)
+  for(const [code,say] of [['CLOUD_QUOTA_EXHAUSTED',/今天的数据额度用完了/],['CLOUD_AUTH_FAILED',/登录已失效/],['CLOUD_UNAVAILABLE',/暂时连不上/]]){
+    const refused=await tool({stock:async()=>({code})},'ta_read_stock').read({symbol:'600519.SH'},turn)
+    assert.equal(refused.available,false)
+    assert.equal(refused.code,code)
+    assert.match(refused.say,say)
+    assert.doesNotMatch(refused.say,/研究/)
+  }
+  for(const source of [async()=>({}),async()=>({asOf:'2026-12-25',items:[]}),async()=>{throw Error('down')},undefined]){
+    const none=await tool({stock:source},'ta_read_stock').read({symbol:'600519.SH'},turn)
+    assert.equal(none.available,false)
+    assert.match(none.note,/answer nothing about the stock from memory/)
+  }
+})
+
+test('ta_read_watchlist lists the watched stocks and their latest study, and no stance',async()=>{
+  const view={ok:true,watchlist:{max:30,items:[
+    {symbol:'600519.SH',name:'贵州茅台',addedAt:'2026-12-01T02:03:04.000Z',last:{runId:'ta-'+'a'.repeat(32),asOf:'2026-12-20',stance:'bullish'},check:null},
+    {symbol:'000858.SZ',name:'五粮液',addedAt:'2026-12-02T02:03:04.000Z',last:null,check:null,running:true}]}}
+  const got=await tool({watchlist:async()=>view},'ta_read_watchlist').read({},turn)
+  assert.deepEqual(got.stocks,[{symbol:'600519.SH',name:'贵州茅台',addedAt:'2026-12-01',lastStudy:{runId:'ta-'+'a'.repeat(32),asOf:'2026-12-20'}},
+    {symbol:'000858.SZ',name:'五粮液',addedAt:'2026-12-02',studyUnderWay:true}])
+  assert.equal(got.count,2)
+  assert.doesNotMatch(JSON.stringify(got),/bullish|stance/)
+  const empty=await tool({watchlist:async()=>({ok:true,watchlist:{items:[],max:30}})},'ta_read_watchlist').read({},turn)
+  assert.equal(empty.count,0)
+  assert.match(empty.note,/The watchlist is empty/)
+  for(const source of [async()=>({ok:false,code:'DATA_NOT_CONFIGURED'}),async()=>{throw Error('down')},undefined])
+    assert.equal((await tool({watchlist:source},'ta_read_watchlist').read({},turn)).available,false)
+})
+
+test('the tools are the five, each with a waiting state, and the prompt forbids advice from them',()=>{
+  const tools=conversationReads()
+  assert.deepEqual(tools.map(t=>[t.name,t.phase]),[['ta_read_boards','boards'],['ta_read_news','news'],['ta_read_intraday','intraday'],
+    ['ta_read_stock','stock'],['ta_read_watchlist','watchlist']])
+  for(const t of tools){
+    assert.match(readsPrompt,new RegExp(t.name))
+    assert.match(t.description,/[Dd]oes not enqueue work/)
+  }
+  assert.match(readsPrompt,/name no board or stock as one to buy, sell or watch, and forecast nothing/)
+  assert.match(readsPrompt,/is a new study, never ta_read_stock/)
+  // What the model is told cites the service by the one name the Host gives it.
+  assert.equal(conversationReads({boards:async()=>null},{source:'TradingAgents-AShare Cloud'}).length,5)
+})
