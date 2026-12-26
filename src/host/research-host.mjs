@@ -469,7 +469,7 @@ function spotEvidence(q){
     '。现价 '+q.price+' 元，较昨收 '+q.pct_chg+'%，今开 '+q.open+'，最高 '+q.high+'，最低 '+q.low+
     '，累计成交 '+q.volume+' 股，成交额 '+q.amount_yi.toFixed(2)+' 亿元。不得当作已确认日线或全日成交。'}
 }
-export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
+export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,update}={}){
   const base=config.dataDirectory??(typeof config.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)
     ?join(config.receiptDirectory,'data'):undefined)
   const configured=typeof base==='string'&&isAbsolute(base)
@@ -516,6 +516,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
       cloud:cloud?{enabled:true,keyed:cloud.keyed,...(cloud.ownKey?{ownKey:true}:{}),...(cloud.email?{email:cloud.email}:{}),...cloud.status(),account:cloud.account?.()??null,
         ...(cloud.offer?.()?{offer:cloud.offer()}:{}),...(cloud.purchasable?.()!==undefined?{purchasable:cloud.purchasable()}:{}),...(upgradeUrl?{upgradeUrl}:{})}:{enabled:false},
       ...(licenseOf(config)?.present?{license:licenseOf(config).status()}:{}),
+      ...(update?.status()?{update:update.status()}:{}),
       latest:snapshots[0]??null,snapshots,lastAttempt:db.lastAttempt,
       lastSuccess:snapshots[0]?.importedAt??null,lastFailure:db.lastFailure??null}
   }
@@ -610,7 +611,9 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud}={}){
           r.low>0&&r.low<=Math.min(r.open,r.price)&&r.high>=Math.max(r.open,r.price)&&Number.isSafeInteger(r.volume)&&r.volume>0&&r.amount_yi>=0
       })
     },
-    async view(){await cloud?.signedIn?.();await Promise.all([refreshCloud(),licenseOf(config)?.check(AbortSignal.timeout(8_000))]);return view(await read())},
+    async view(){void update?.check();await cloud?.signedIn?.();await Promise.all([refreshCloud(),licenseOf(config)?.check(AbortSignal.timeout(8_000))]);return view(await read())},
+    /** The version running and a newer one to install, as last learned; a view never waits for a registry. */
+    update(){void update?.check();return update?.status()??null},
     /** The cloud's last outcome, for telling the owner when it fell back. */
     cloudStatus(){return cloud?.status()},
     /** The cloud's shared news briefs, read at most every five minutes. */
@@ -1811,8 +1814,8 @@ async function body(req,max=8192) {
   try{return JSON.parse(Buffer.concat(chunks).toString('utf8'))} catch {return undefined}
 }
 
-export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud) {
-  const data=createDataStore(config??{},bars,{evidence,cloud})
+export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update) {
+  const data=createDataStore(config??{},bars,{evidence,cloud,update})
   const seats=seatStream()
   const service=createResearchService(ctx,config,{domain,data,seats})
   const disposeSeats=[
@@ -1850,6 +1853,8 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud) {
           try{return respond(res,200,{ok:true,briefs:await data.briefs(AbortSignal.timeout(20_000))})}
           catch(error){return respond(res,503,{ok:false,code:/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'CLOUD_UNAVAILABLE'})}
         }
+        // The panel's notice of a newer version reads this alone: it asks nothing of the data service.
+        if(params.size===1&&params.get('update')==='1')return respond(res,200,{ok:true,update:data.update()})
         if(params.size===1&&params.get('market')==='1'){
           try{return respond(res,200,{ok:true,market:await data.market(AbortSignal.timeout(20_000))})}
           catch(error){return respond(res,503,{ok:false,code:/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'CLOUD_UNAVAILABLE'})}

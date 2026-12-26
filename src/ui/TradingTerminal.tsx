@@ -1,6 +1,7 @@
 import React, {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {DataManager} from './DataManager'
 import {MarketBar} from './MarketBar'
+import {UpdateNotice} from './UpdateNotice'
 import {terminalCss} from './terminal-css'
 import {themeCss} from './theme-css'
 import {deskCss} from './desk-css'
@@ -241,6 +242,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
         </svg>Star
       </a>
     </header>
+    {host&&!forbidden&&shown!=='settings'&&<UpdateNotice/>}
     {host&&!forbidden&&shown!=='settings'&&<MarketBar/>}
     </div>
     {shown==='settings'&&<DataManager/>}

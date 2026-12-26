@@ -8,6 +8,7 @@ import { cloudBarProvider, cloudClient, cloudEvidence, cloudUrl } from './cloud.
 import { withDefaults } from './defaults.mjs'
 import { createLicense, holdLicense, licenseSecret } from './license.mjs'
 import { dailyPing, statsAllowed } from './usage-ping.mjs'
+import { createUpdateCheck, updateAllowed, watchUpdates } from './update-check.mjs'
 
 export const name = 'tradingagents-terminal-host'
 export const inject = ['webServer','sessionController','agentTeams','agents','agentDefaultModel','llm','tools','subagents']
@@ -37,6 +38,10 @@ export function apply(ctx,given) {
   // a packet for that symbol and date was imported. Set autoEvidence false to
   // require imported packets.
   const evidence=config?.autoEvidence!==false&&usable?autoEvidence({directory:base,source:cloudEvidence(cloud)}):undefined
-  ctx.effect(() => mountResearchRoute(ctx,config,domain,bars,evidence,cloud))
+  // Whether a newer version is published is asked of an npm registry, never of
+  // the data service. Set updateCheck false to ask nothing.
+  const update=createUpdateCheck({enabled:updateAllowed(config)})
+  ctx.effect(() => mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update))
   ctx.effect(() => dailyPing(cloud))
+  if(update.enabled)ctx.effect(() => watchUpdates(update))
 }
