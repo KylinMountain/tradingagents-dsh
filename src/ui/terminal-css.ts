@@ -241,7 +241,7 @@ export const terminalCss = `
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;border:0}
 }
 .ta-terminal[data-narrow=true]{
-  .command-bar{gap:7px}.command-bar>strong{display:none}.command-bar button{font-size:13px;padding-inline:9px}.views{margin-left:2px}
+  .command-bar{gap:7px}.command-bar>strong{display:none}.command-bar .update-mark{padding:3px 8px;font-size:12px}.update-mark span{display:none}.command-bar button{font-size:13px;padding-inline:9px}.views{margin-left:2px}
   .workspace[data-rail=true]{grid-template-columns:minmax(0,1fr)}
   .sheet-shade{display:block;position:absolute;inset:0;background:#142b3570;z-index:1}
   .detail-rail{position:absolute;inset:auto 0 0;z-index:2;max-height:83%;width:100%;border-left:0;border-top:1px solid var(--line);border-radius:18px 18px 0 0;animation:ta-sheet .21s ease-out both}

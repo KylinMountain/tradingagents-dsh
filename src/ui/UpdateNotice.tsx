@@ -22,5 +22,5 @@ export function UpdateNotice({open}:{open:()=>void}){
   },[client])
   if(!update?.latest)return null
   return <button type="button" className="update-mark" data-update={update.latest} onClick={open}
-    title={'当前 '+update.current+'。'+updateSteps}>新版本 {update.latest}</button>
+    title={'新版本 '+update.latest+'，当前 '+update.current+'。'+updateSteps}>新版本<span> {update.latest}</span></button>
 }

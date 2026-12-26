@@ -61,46 +61,59 @@ async function textWithin(response,limit){
   return Buffer.concat(parts).toString('utf8')
 }
 
-/** What one registry names as the latest version and when it was published (NaN when it does not say). Throws when the registry cannot be read. */
+/** What one registry names as the latest version, and when each of the package's versions was published (NaN when it does not say). Throws when the registry cannot be read. */
 async function latestAt(registry,{fetch,timeoutMs}){
   // The package's whole document: `/latest` names the version but not when it was published.
   // The agent is named here so that the program making the request adds nothing of the app or the system.
   const response=await fetch(registry+'/'+packageName,{redirect:'error',headers:{accept:'application/json','user-agent':'node'},
     signal:AbortSignal.timeout(timeoutMs)})
-  if(!response.ok)throw Error('Registry answered '+response.status)
+  if(!response.ok){
+    // An answer left unread keeps its connection open.
+    await response.body?.cancel().catch(()=>{})
+    throw Error('Registry answered '+response.status)
+  }
   const doc=JSON.parse(await textWithin(response,maxDocument))
   const version=doc?.['dist-tags']?.latest
   if(!parseVersion(version))throw Error('No latest version')
-  const times=doc.time, at=times!==null&&typeof times==='object'&&Object.hasOwn(times,version)?times[version]:undefined
-  return {version,publishedAt:typeof at==='string'?Date.parse(at):NaN}
+  const times=doc.time!==null&&typeof doc.time==='object'?doc.time:{}
+  const at=name=>Object.hasOwn(times,name)&&typeof times[name]==='string'?Date.parse(times[name]):NaN
+  // The releases before it, for when the latest is too young to install: no test builds, and nothing withdrawn.
+  const listed=doc.versions!==null&&typeof doc.versions==='object'?doc.versions:undefined
+  const earlier=Object.keys(times).filter(name=>name!==version&&parseVersion(name)?.pre.length===0&&compareVersions(name,version)===-1&&
+    (!listed||Object.hasOwn(listed,name)))
+  return {version,releases:[version,...earlier].map(name=>({version:name,publishedAt:at(name)}))}
 }
 
 /**
  * `status()` is what was last learned, read without waiting; `check()` asks
- * again when that is older than `cacheMs`, or `retryMs` after no registry
- * could be read. A newer version is named only once it is `minAgeMs` old: until
- * then the installer would still give the one before it. One whose publish
- * time is missing or unreadable is not named at all, and is asked about again.
+ * again when that is older than `cacheMs`, counted from when it asked. A newer
+ * version is named only once it is `minAgeMs` old: until then the installer
+ * would still give the one before it, so the newest release that is old enough
+ * is the one named. One whose publish time is missing or unreadable is not
+ * named at all.
  */
 export function createUpdateCheck({current=runningVersion(),enabled=true,fetch=globalThis.fetch,clock=Date.now,sources=registries,
   cacheMs=3_600_000,retryMs=3_600_000,timeoutMs=8_000,minAgeMs=installableAfterMs}={}){
   const running=parseVersion(current)?current:undefined, on=enabled!==false&&!!running&&typeof fetch==='function'
-  let found, nextCheck=0, pending
-  const latest=()=>found&&clock()-found.publishedAt>=minAgeMs?found.version:undefined
+  // The newer versions with a publish time, the newest first.
+  let found=[], nextCheck=0, pending
+  const latest=()=>found.find(release=>clock()-release.publishedAt>=minAgeMs)?.version
   const status=()=>running?{current:running,...(on?{}:{off:true}),...(latest()?{latest:latest()}:{})}:undefined
   async function ask(){
+    // Counted from the asking, so that a slow answer does not push the next one past its hour.
+    const asked=clock()
     for(const registry of sources){
       let answer
       try{answer=await latestAt(registry,{fetch,timeoutMs})}catch{continue}
-      const newer=compareVersions(answer.version,running)===1
-      const dated=Number.isFinite(answer.publishedAt)&&answer.publishedAt<=clock()+clockSkewMs
       // A young version is kept with its time, so it is named when it has aged, without asking again.
-      found=newer&&dated?answer:undefined
-      nextCheck=clock()+(newer&&!dated?retryMs:cacheMs)
+      found=answer.releases.filter(release=>compareVersions(release.version,running)===1&&
+        Number.isFinite(release.publishedAt)&&release.publishedAt<=clock()+clockSkewMs)
+        .sort((a,b)=>compareVersions(b.version,a.version))
+      nextCheck=asked+cacheMs
       return
     }
     // No registry could be read: what was known stands.
-    nextCheck=clock()+retryMs
+    nextCheck=asked+retryMs
   }
   return {
     enabled:on,
@@ -115,7 +128,7 @@ export function createUpdateCheck({current=runningVersion(),enabled=true,fetch=g
 }
 
 /** Looks soon after the start and again every hour, as the usage ping does: a host may run for days. */
-export function watchUpdates(update,{first=30_000,every=60*60_000+1_000}={}){
+export function watchUpdates(update,{first=30_000,every=60*60_000}={}){
   const look=()=>void update.check().catch(()=>{})
   const soon=setTimeout(look,first), hourly=setInterval(look,every)
   soon.unref();hourly.unref()

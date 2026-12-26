@@ -8,7 +8,8 @@ const hour=3_600_000, start=Date.parse('2026-12-26T02:00:00Z')
 const mirror='https://registry.npmmirror.com', official='https://registry.npmjs.org'
 const iso=ms=>new Date(ms).toISOString()
 /** A registry's document of the package: the latest version and when each was published. */
-const doc=(latest,time={})=>({name:packageName,'dist-tags':{latest},time:{created:'2026-01-01T00:00:00.000Z',...time},versions:{}})
+const doc=(latest,time={},withdrawn=[])=>({name:packageName,'dist-tags':{latest},time:{created:'2026-01-01T00:00:00.000Z',...time},
+  versions:Object.fromEntries([latest,...Object.keys(time)].filter(name=>!withdrawn.includes(name)).map(name=>[name,{}]))})
 /** Registries by address: a document to answer with, a status, or an error to fail with. Every request is kept. */
 function net(answers){
   const asked=[]
@@ -125,9 +126,59 @@ test('a version whose publish time is missing, unreadable or ahead of the clock 
   // A document with no time at all, and a time a few minutes ahead of this computer's clock.
   const bare=net({[mirror]:{'dist-tags':{latest:'0.4.0'}}})
   assert.deepEqual(await createUpdateCheck({current:'0.3.1',fetch:bare.fetch,clock:()=>start}).check(),{current:'0.3.1'})
+  // A time two minutes ahead is this computer's clock running slow: the version is kept and named once the clock reaches it.
+  let now=start
   const ahead=net({[mirror]:doc('0.4.0',{'0.4.0':iso(start+2*60_000)})})
-  const update=createUpdateCheck({current:'0.3.1',fetch:ahead.fetch,clock:()=>start,minAgeMs:0})
-  assert.deepEqual(await update.check(),{current:'0.3.1'},'not a day old yet by this clock')
+  const update=createUpdateCheck({current:'0.3.1',fetch:ahead.fetch,clock:()=>now,minAgeMs:0})
+  assert.deepEqual(await update.check(),{current:'0.3.1'},'not out yet by this clock')
+  now=start+2*60_000
+  assert.deepEqual(update.status(),{current:'0.3.1',latest:'0.4.0'})
+  assert.equal(ahead.asked.length,1)
+  // Six minutes ahead is not a clock running slow: the version is dropped, and time alone does not bring it back.
+  const far=net({[mirror]:doc('0.4.0',{'0.4.0':iso(start+6*60_000)})})
+  const wary=createUpdateCheck({current:'0.3.1',fetch:far.fetch,clock:()=>now,minAgeMs:0})
+  now=start
+  await wary.check()
+  now=start+30*60_000
+  assert.deepEqual(wary.status(),{current:'0.3.1'})
+})
+
+test('while the latest version is too young, the newest release old enough to install is the one named',async()=>{
+  let now=start
+  const time={'0.3.1':iso(start-30*24*hour),'0.3.2':iso(start-20*24*hour),'0.4.0':iso(start-10*24*hour),'0.4.1-rc.1':iso(start-5*24*hour),
+    '0.4.1':iso(start-2*hour),'0.3.9':iso(start-3*24*hour),'0.9.0':iso(start-9*24*hour)}
+  // 0.3.9 was withdrawn, 0.4.1-rc.1 is a test build, and 0.9.0 is above what the registry calls the latest.
+  const {asked,fetch}=net({[mirror]:doc('0.4.1',time,['0.3.9'])})
+  const update=createUpdateCheck({current:'0.3.1',fetch,clock:()=>now})
+  assert.deepEqual(await update.check(),{current:'0.3.1',latest:'0.4.0'},'the installer still gives 0.4.0')
+  now=start+22*hour-1
+  assert.deepEqual(update.status(),{current:'0.3.1',latest:'0.4.0'})
+  now=start+22*hour
+  assert.deepEqual(update.status(),{current:'0.3.1',latest:'0.4.1'},'named when it has aged')
+  // Someone already on the release before the young one hears nothing until then.
+  const current=createUpdateCheck({current:'0.4.0',fetch,clock:()=>start})
+  assert.deepEqual(await current.check(),{current:'0.4.0'})
+  assert.equal(asked.length,2)
+})
+
+test('the hour is counted from the asking, and an answer that is refused is not left unread',async()=>{
+  let now=start, asked=0, cancelled=0
+  const slow=async()=>{
+    asked++
+    now+=2_000
+    return new Response(JSON.stringify(doc('0.4.0',{'0.4.0':iso(start-2*24*hour)})))
+  }
+  const update=createUpdateCheck({current:'0.3.1',fetch:slow,clock:()=>now})
+  await update.check()
+  now=start+hour-1
+  await update.check()
+  assert.equal(asked,1)
+  now=start+hour
+  await update.check()
+  assert.equal(asked,2,'a slow answer does not push the next asking past its hour')
+  const refused=async()=>new Response(new ReadableStream({cancel(){cancelled++}}),{status:503})
+  assert.deepEqual(await createUpdateCheck({current:'0.3.1',fetch:refused,clock:()=>start}).check(),{current:'0.3.1'})
+  assert.equal(cancelled,2,'both registries answered 503, and both answers were let go')
 })
 
 test('when no registry can be read nothing changes, and they are asked again an hour later',async()=>{
