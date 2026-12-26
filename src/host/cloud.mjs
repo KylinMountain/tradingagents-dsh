@@ -179,7 +179,7 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
     if(response.status===401||response.status===403)throw fail('CLOUD_AUTH_FAILED')
     if(response.status===429&&body?.code==='QUOTA_EXHAUSTED')
       throw fail('CLOUD_QUOTA_EXHAUSTED',{...quota,...(typeof body?.reset_at==='string'?{resetAt:body.reset_at}:{})})
-    const ok=()=>{if(quiet&&path==='/v1/spot')return;status={state:'ok',at:new Date(clock()).toISOString(),...quota}}
+    const ok=()=>{if(quiet&&(path==='/v1/spot'||path==='/v1/movers'))return;status={state:'ok',at:new Date(clock()).toISOString(),...quota}}
     // No data for this symbol or window is an answer, not a failure.
     if(response.status===404&&body?.code==='NO_DATA'){ok();return {noData:true}}
     if(!response.ok||typeof body?.code==='number'&&body.code!==0)throw fail('CLOUD_UNAVAILABLE')

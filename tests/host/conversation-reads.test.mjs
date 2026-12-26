@@ -99,6 +99,45 @@ test('ta_read_news gives the newest briefings with their times, cut to size',asy
     assert.equal((await tool({briefs:source},'ta_read_news').read({},turn)).available,false)
 })
 
+test('ta_read_intraday reads the day\'s movers as statements of what happened, for the market or for given stocks',async()=>{
+  const event=(clock,ts_code,name,kind,more={})=>({trade_time:'2026-12-28T'+clock+':00+08:00',ts_code,name,kind,price:10.25,pct_chg:2.5,...more})
+  const rows=[event('10:09','600519.SH','贵州茅台','limit_open',{pct_chg:8}),
+    event('10:05','000858.SZ','五粮液','volume',{window_min:3,volume_ratio:6,amount_yi:1.8}),
+    event('10:03','600519.SH','贵州茅台','surge',{change_pct:2.5,window_min:3}),
+    event('10:02','300750.SZ','宁德时代','plunge',{change_pct:-4.2,window_min:5.2,pct_chg:-6})]
+  // The desk is asked for the given stocks by name, and answers with theirs alone: the market's list is only its newest.
+  const asked=[]
+  const read=tool({movers:async(signal,symbols)=>{asked.push(symbols);return symbols?rows.filter(r=>symbols.includes(r.ts_code)):rows}},'ta_read_intraday')
+  const all=await read.read({scope:'movers'},turn)
+  assert.equal(all.available,true)
+  assert.equal(all.source,'TradingAgents-AShare Cloud')
+  assert.equal(all.total,4)
+  assert.deepEqual(all.events,['10:09 贵州茅台（600519.SH）涨停打开，当时 10.25，当日 +8.00%',
+    '10:05 五粮液（000858.SZ）3 分钟成交 1.80 亿元，约为当日此前平均速度的 6.0 倍，当时 10.25，当日 +2.50%',
+    '10:03 贵州茅台（600519.SH）3 分钟内上涨 2.50%，当时 10.25，当日 +2.50%',
+    '10:02 宁德时代（300750.SZ）5 分钟内下跌 4.20%，当时 10.25，当日 -6.00%'])
+  assert.match(all.note,/None is a signal/)
+  const one=await read.read({scope:'movers',symbols:['600519.SH']},turn)
+  assert.deepEqual([one.total,one.events.length,one.of],[2,2,['600519.SH']])
+  // A stock with no event today is an answer of none, not a gap in the data.
+  const none=await read.read({scope:'movers',symbols:['601318.SH']},turn)
+  assert.deepEqual([none.available,none.total,none.events],[true,0,[]])
+  assert.match(none.note,/say only that none of these events was noticed/)
+  assert.deepEqual(asked,[undefined,['600519.SH'],['601318.SH']])
+  // A long day is cut to the newest forty, and its total still says how many there were.
+  const many=await tool({movers:async()=>Array.from({length:120},(_,i)=>event('10:'+String(59-i%60).padStart(2,'0'),'600519.SH','贵州茅台','limit_up'))},'ta_read_intraday').read({scope:'movers'},turn)
+  assert.deepEqual([many.total,many.events.length],[120,40])
+  for(const desk of [{},{movers:async()=>[]},{movers:async()=>{throw Error('down')}},{movers:async()=>null}])
+    assert.equal((await tool(desk,'ta_read_intraday').read({scope:'movers'},turn)).available,false)
+  // A read that failed is told as that, for the market and for given stocks: it is not an answer of none.
+  for(const args of [{scope:'movers'},{scope:'movers',symbols:['600519.SH']}]){
+    const down=await tool({movers:async()=>{throw Error('down')}},'ta_read_intraday').read(args,turn)
+    assert.deepEqual([down.available,/could not be read just now.*do not say that nothing did/.test(down.note)],[false,true])
+  }
+  await assert.rejects(read.read({scope:'movers',symbols:['贵州茅台']},turn),/Invalid conversation arguments/)
+  await assert.rejects(read.read({scope:'movers',symbols:'600519.SH'},turn),/Invalid conversation arguments/)
+})
+
 test('ta_read_intraday words each scope with its time, and has nothing outside a session',async()=>{
   const calls=[]
   const rows={indices:[quote('000001.SH','上证指数',0.52)],market:[{count:5321,median_pct:0.41,up_pct:62.4,trade_time:at}],

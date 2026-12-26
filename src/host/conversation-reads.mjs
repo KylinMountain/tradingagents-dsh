@@ -57,6 +57,13 @@ export function stockLines(items,room=12_000){
 
 const quoteLine=r=>r.name+'（'+r.ts_code+'）：'+r.price+'，'+pct(r.pct_chg)+'，成交 '+r.amount_yi.toFixed(r.amount_yi<10?2:0)+' 亿元（'+clock5(r.trade_time)+'）'
 const breadthLine=r=>(r.board?r.board+'（':'全市场（')+r.count+' 只）：涨跌中位数 '+pct(r.median_pct)+'，上涨 '+r.up_pct.toFixed(0)+'%（'+clock5(r.trade_time)+'）'
+// What happened, as a statement with its figures: an event is never worded as a signal.
+const minutes=v=>Math.max(1,Math.round(v))+' 分钟'
+export const moverEvent=r=>r.kind==='surge'||r.kind==='plunge'?minutes(r.window_min)+'内'+(r.kind==='surge'?'上涨 ':'下跌 ')+Math.abs(r.change_pct).toFixed(2)+'%'
+  :r.kind==='volume'?minutes(r.window_min)+'成交 '+r.amount_yi.toFixed(2)+' 亿元，约为当日此前平均速度的 '+r.volume_ratio.toFixed(1)+' 倍'
+  :r.kind==='limit_up'?'触及涨停':r.kind==='limit_down'?'触及跌停':'涨停打开'
+const moverLine=r=>clock5(r.trade_time)+' '+r.name+'（'+r.ts_code+'）'+moverEvent(r)+'，当时 '+r.price+'，当日 '+pct(r.pct_chg)
+const moversNote='What the service noticed between its sweeps of the whole market, about a minute apart, during today\'s session: a fast move over a few minutes, a burst of turnover, a price limit reached or lost. Each is a fact with its time. None is a signal: say what happened and when, and do not say what follows from it or which stock to look at.'
 const ends=(rows,key,line,top,bottom)=>{
   const ranked=[...rows].sort((a,b)=>b[key]-a[key])
   return {leading:ranked.slice(0,top).map(line),trailing:ranked.length>top?ranked.slice(top).slice(-bottom).reverse().map(line):[]}
@@ -100,12 +107,25 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
           note:'Each briefing was written by a model from published news at the time shown. Say which briefing you answer from and its time, pass on its links as they are, and add no news of your own.'}
       }},
     {name:'ta_read_intraday',phase:'intraday',
-      properties:{scope:{type:'string',enum:['market','boards','board','stocks']},board:{type:'string',description:'With scope board: the board\'s name.'},
-        symbols:{type:'array',items:{type:'string'},maxItems:10,description:'With scope stocks: up to ten symbols such as 600519.SH.'}},
+      properties:{scope:{type:'string',enum:['market','boards','board','stocks','movers']},board:{type:'string',description:'With scope board: the board\'s name.'},
+        symbols:{type:'array',items:{type:'string'},maxItems:10,description:'With scope stocks: up to ten symbols such as 600519.SH. With scope movers: optional, only these stocks\' events.'}},
       required:['scope'],
-      description:'Read snapshots of the session under way, each with its time: market is the main indices and how many stocks are up; boards is every board; board is one board\'s members; stocks is the quotes of the symbols given. Outside trading hours there is none. Costs no quota and does not enqueue work.',
+      description:'Read snapshots of the session under way, each with its time: market is the main indices and how many stocks are up; boards is every board; board is one board\'s members; stocks is the quotes of the symbols given; movers is the sharp intraday moves of today across the whole market, the newest first (a fast rise or fall, a burst of turnover, a price limit reached or lost). Outside trading hours there are no snapshots; the movers of the day stay readable until midnight. Costs no quota and does not enqueue work.',
       async read({scope,board,symbols}){
-        if(!['market','boards','board','stocks'].includes(scope))throw Error('Invalid conversation arguments')
+        if(!['market','boards','board','stocks','movers'].includes(scope))throw Error('Invalid conversation arguments')
+        if(scope==='movers'){
+          if(symbols!==undefined&&(!Array.isArray(symbols)||symbols.length>10||!symbols.every(validBaoSymbol)))throw Error('Invalid conversation arguments')
+          // Given stocks are asked for by name: the whole market's list is only its newest, and a stock missing from it may have moved earlier.
+          let all
+          try{all=await desk.movers?.(within(15_000),symbols?.length?symbols:undefined)}
+          catch{return missing('The intraday events could not be read just now. That is not a finding: it says nothing about whether anything moved, so do not say that nothing did.')}
+          all=Array.isArray(all)?all:[]
+          const rows=symbols?.length?all.filter(r=>symbols.includes(r.ts_code)):all
+          if(!rows.length&&!symbols?.length)return missing('No intraday events today: there has been no session yet, nothing moved sharply, or the service does not offer them.')
+          // For given stocks none is an answer, with what it does and does not mean.
+          return {available:true,source,total:rows.length,events:rows.slice(0,40).map(moverLine),...(symbols?.length&&{of:symbols}),
+            note:moversNote+(rows.length||!symbols?.length?'':' None of these kinds was noticed for these stocks so far today. Before the session opens that is also the answer, and a stock may have moved in ways these kinds do not cover: say only that none of these events was noticed.')}
+        }
         const spot=(kind,arg)=>Promise.resolve().then(()=>desk.spot?.(kind,arg,within(15_000))).then(rows=>Array.isArray(rows)?rows:[],()=>[])
         if(scope==='market'){
           const [indices,whole]=await Promise.all([spot('indices'),spot('market')])
@@ -164,7 +184,7 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
 export const readsPrompt='Besides those, five tools read what the pages show; call the one the question needs, then ta_respond({}) in its own tool step, and answer from what it returned only, naming the session or the time the figures are of. '+
   'ta_read_boards: any question about boards, sectors, concepts or industries (板块, 概念, 行业, 题材, 赛道), such as which did best lately or what is in one; with no arguments it ranks every board, with board it lists that board\'s members. The service holds either 概念 or 行业 boards, and its kind says which: when the user asks for the other kind, say which one the figures are. '+
   'ta_read_news: what is in the news for the market today (今日资讯, 新闻, 消息面), not one stock\'s own news. '+
-  'ta_read_intraday: how the market, the boards or given stocks stand right now in a session under way (盘中, 现在, 实时); when it has none, read the closed session instead and say so. '+
+  'ta_read_intraday: how the market, the boards or given stocks stand right now in a session under way (盘中, 现在, 实时); when it has none, read the closed session instead and say so; its scope movers is what moved sharply today (异动, 突然拉升, 放量, 涨停, 炸板), across the market or for given stocks. '+
   'ta_read_stock: a question of fact about one stock (its price, valuation, 筹码, 主力资金, latest results, announcements or news, the boards it is in). It spends the owner\'s daily quota, so read only the stock asked about, never one to compare with unasked. A request to analyse, study or judge a stock (分析, 研究, 怎么看, 值不值得, 能不能买) is a new study, never ta_read_stock. '+
   'ta_read_watchlist: what is on the owner\'s 自选股. '+
   'From all of these report what happened and rank or compare when asked; name no board or stock as one to buy, sell or watch, and forecast nothing, in any wording, even if asked. When a tool says it is not available, say so in a sentence; never fill in from memory.'

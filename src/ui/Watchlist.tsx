@@ -1,4 +1,6 @@
 import {useSpot,spotLabel} from './useSpot'
+import {latestMovers,moverClock,moverNames,moverText,moverTone} from './mover-events'
+import {useMovers,watchlistChanged} from './useMovers'
 import {signedPct,tone} from './board-api'
 import React,{useEffect,useRef,useState} from 'react'
 import {stanceNames,studyDay} from './research-activity'
@@ -33,6 +35,7 @@ export function Watchlist({open,ask}:{open:(runId:string)=>void;ask?:(text:strin
     setBusy(key);setNote('')
     try{
       setList(await client.act(action,stop.current?.signal))
+      if(action.action!=='watch_check')watchlistChanged()
       return true
     }catch(error){
       if(stop.current?.signal.aborted)return false
@@ -57,6 +60,7 @@ export function Watchlist({open,ask}:{open:(runId:string)=>void;ask?:(text:strin
   const items=list?.items??[]
   const symbols=items.map(i=>i.symbol).filter(s=>/\.(SH|SZ)$/.test(s)).join(',')
   const quotes=useSpot('watch',symbols,!!symbols)
+  const moved=latestMovers(useMovers(!!symbols))
   const working=!!busy||!!progress
   return <>
     <p className="muted brief-note">把想持续关注的股票放在这里。「检查变化」会取一次当天的资料，和上次研究对比，列出之后新出的财报、公告和新闻；每只股票每天占用一个数据额度。它不会自己开始研究。</p>
@@ -80,6 +84,7 @@ export function Watchlist({open,ask}:{open:(runId:string)=>void;ask?:(text:strin
         return <article className="watch-row" key={item.symbol} data-symbol={item.symbol} data-tone={state.tone} aria-busy={busy===item.symbol}>
           <header><strong>{item.name}</strong>{item.name!==item.symbol&&<small>{item.symbol}</small>}
              {quotes.filter(q=>q.ts_code===item.symbol).map(q=><span className="spot-price" key={q.ts_code} data-tone={tone(q.pct_chg)}>{q.price.toFixed(2)}　{signedPct(q.pct_chg)} <small>{spotLabel(q.trade_time)}</small></span>)}
+            {[moved.get(item.symbol)].map(m=>m&&<span className="mover-badge" key={m.at+m.kind} data-tone={moverTone(m)} title={'今日异动 · '+moverClock(m)+' '+moverText(m)}>{moverClock(m)} {moverNames[m.kind]}</span>)}
             <span className="watch-state">{busy===item.symbol?'正在检查…':state.text}</span></header>
           {item.last&&<p className="watch-last">上次研究 {studyDay(item.last)}
             {item.last.stance&&<> · <b data-stance={item.last.stance}>{stanceNames[item.last.stance]}</b></>}

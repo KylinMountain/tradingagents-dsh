@@ -447,6 +447,25 @@ counts as one more, lighter column marked 盘中 with the time it was taken.
 Turnover so far is shown but not compared with a full day's. Once the day's
 close is synced, usually from 16:00 Beijing time, the snapshots are dropped.
 
+**盘中异动 (movers).** While a session is under way the page opens with what
+moved sharply, the newest first: a fast rise or fall within a few minutes, a
+burst of turnover against the stock's own pace of the day, a price limit
+reached, and an upper limit lost. The service works these out once for
+everyone from its own sweep of the whole market, about a minute apart, so the
+list is the same for every reader and costs no unit; the panel reads it each
+minute through `GET /api/tradingagents/data?movers=1`. The list can be
+narrowed to the watched stocks or to one kind; a row can be sent to the
+conversation as a study request or put on the watchlist. The list holds the
+market's newest 200 events and every event of the watched stocks, which are
+asked for by name so that one from the morning is still there in the
+afternoon; when the market has had more than the list holds, its count is
+shown with a `+`. The strip above every page shows that count, and when a
+watched stock has an event the owner has not looked at it says so once, until
+the list is opened or the note is put away. A watched stock's newest event is also marked on the watchlist.
+After the close the day's list stays until midnight. Each event says what
+happened and when, with its figures; the page does not say what it means or
+what follows. A service that does not offer movers leaves all of this out.
+
 The figures are the service's; the page calls nothing strong or weak. It
 reads `GET /api/tradingagents/data?market=1`, the route of the strip, and the
 strip's snapshots; none of it spends a unit. A service that does not send
@@ -468,7 +487,7 @@ question needs; nothing is read unasked.
 | `ta_read_market` | the whole market at its last closed session | no |
 | `ta_read_boards` | the ranking of every board, or one board's members | no |
 | `ta_read_news` | the newest three briefings | no |
-| `ta_read_intraday` | snapshots of the session under way: the market, the boards, one board's members, or up to ten stocks | no |
+| `ta_read_intraday` | snapshots of the session under way: the market, the boards, one board's members, or up to ten stocks; and the day's movers | no |
 | `ta_read_stock` | one stock as of today: price and volume, valuation, money flow, the chip estimate, the latest results, announcements and news, and its boards | one per stock per day |
 | `ta_read_watchlist` | the watched stocks and each one's latest study | no |
 
