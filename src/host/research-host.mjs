@@ -1099,7 +1099,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
   // driver:'coordinator' keeps the older model-driven loop.
   const hostDriven=config.driver!=='coordinator'
   class SeatOutputError extends Error {}
-  const driving=new Map() // runId -> AbortController
+  const driving=new Map() // runId -> {stop: AbortController, ended: Promise}
   const unreadableStart=input=>({ok:false,code:unreadableCode,retrySafe:false,
     receipt:{...unreadable(runFor(input.requestId)),requestId:input.requestId}})
   async function endStart(row){
@@ -1156,8 +1156,8 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
   }
   // Exhaustion stops the driver. Only an explicit owner action can restart it.
   function drive(runId,root){
-    const stop=new AbortController()
-    driving.set(runId,stop)
+    const stop=new AbortController(), ended=Promise.withResolvers()
+    driving.set(runId,{stop,ended:ended.promise})
     void (async()=>{
       try{
         // Let start() hand its receipt back before the first seat begins.
@@ -1176,7 +1176,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
           record(row,'native_ended_without_report',{reason:clip(String(error?.message??error),120)})
           await store.write(runId,row)
         }catch{/* Leave it for reconciliation. */}
-      }finally{driving.delete(runId)}
+      }finally{driving.delete(runId);ended.resolve()}
     })()
   }
   const replay=(row,input)=>{
@@ -1188,7 +1188,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
   const service={
     // Stops host-driven runs when the Host unloads; their receipts are left
     // for reconciliation, never resumed automatically.
-    stop(){for(const c of driving.values())c.abort()},
+    stop(){for(const d of driving.values())d.stop.abort()},
     async resolve(question){return resolveStockQuestion(question,[...await stockIndex(config,data),...inferredRows(question)])},
     /**
      * What a study being gathered has so far, for the owner to watch: the
@@ -1324,8 +1324,12 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       } finally { starting.delete(runId);settleStart() }
     },
     async resume(runId,jobId,version,claim){
-      if(!store||!runPattern.test(runId)||!Number.isSafeInteger(version)||starting.has(runId)||
-        active.has(runId)||driving.has(runId)||reconciling.has(runId))return false
+      if(!store||!runPattern.test(runId)||!Number.isSafeInteger(version))return false
+      // A driver writes that its study has stopped as its last act, and the receipt can be read a moment
+      // before it lets go. Wait for that driver; one still at work is refused.
+      const driver=driving.get(runId)
+      if(driver&&!starting.has(runId)&&!active.has(runId)&&(await store.read(runId))?.status==='failed')await driver.ended
+      if(starting.has(runId)||active.has(runId)||driving.has(runId)||reconciling.has(runId))return false
       const fence=Promise.withResolvers()
       starting.set(runId,fence.promise)
       try{

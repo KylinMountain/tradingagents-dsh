@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import fsp, { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -1807,6 +1808,35 @@ test('a study goes on with the model chosen now, and only a resume that is accep
   assert.deepEqual(selected,[])
   assert.equal(await f.service.resume(runId,request.requestId,resumeVersion,()=>true),true)
   assert.deepEqual(selected,[better])
+  assert.equal((await settle(f.service,runId,v=>v.status==='completed')).report.kind,'published')
+})
+
+test('a resume asked for the moment the receipt says the study stopped waits for its driver to let go',async t=>{
+  let fail=true,runId,hold=true
+  const f=await hostDriven(t,a=>fail&&a.role==='bear_researcher'?{stopReason:'max-tokens',output:[]}:undefined,{mode:'standard'})
+  // The receipt can be read as stopped before the driver that wrote it has let go: hold the driver there.
+  const rename=fsp.rename, written=Promise.withResolvers(), release=Promise.withResolvers()
+  fsp.rename=async(from,to)=>{
+    await rename(from,to)
+    if(hold&&runId&&String(to).endsWith(runId+'.json')&&JSON.parse(await readFile(to,'utf8')).status==='failed'){
+      hold=false;written.resolve();await release.promise
+    }
+  }
+  syncBuiltinESMExports()
+  t.after(()=>{release.resolve();fsp.rename=rename;syncBuiltinESMExports()})
+  ;({receipt:{runId}}=await f.service.start(request))
+  // A driver still at work refuses it at once.
+  assert.equal(await f.service.resume(runId,request.requestId,1,()=>true),false)
+  await written.promise
+  const [{status,resumeVersion}]=await f.service.historyForConversation()
+  assert.deepEqual([status,Number.isSafeInteger(resumeVersion),await f.service.rootActive(runId)],['failed',true,true])
+  fail=false
+  let answered
+  const resuming=f.service.resume(runId,request.requestId,resumeVersion,()=>true).then(ok=>answered=ok)
+  await new Promise(r=>setTimeout(r,30))
+  assert.equal(answered,undefined)
+  release.resolve()
+  assert.equal(await resuming,true)
   assert.equal((await settle(f.service,runId,v=>v.status==='completed')).report.kind,'published')
 })
 
