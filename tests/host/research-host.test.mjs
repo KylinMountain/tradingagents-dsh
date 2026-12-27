@@ -1652,8 +1652,8 @@ test('the market of the last session is read without naming a stock, and served 
 test('the day\'s movers are read as optional display data, checked, and served to the owner',async t=>{
   const {ctx,config}=await fixture(t)
   let route, fails, rows
-  const now=Date.parse('2026-12-28T10:10:00+08:00'), calls=[]
-  const event=(clock,ts_code,kind,more={})=>({trade_time:'2026-12-28T'+clock+':00+08:00',ts_code,name:'样例',kind,price:10.25,pct_chg:2.5,
+  const now=Date.parse('2026-12-24T10:10:00+08:00'), calls=[]
+  const event=(clock,ts_code,kind,more={})=>({trade_time:'2026-12-24T'+clock+':00+08:00',ts_code,name:'样例',kind,price:10.25,pct_chg:2.5,
     change_pct:null,window_min:null,volume_ratio:null,amount_yi:null,...more})
   const cloud={configured:()=>true,status:()=>undefined,async get(path,params,signal,options){
     calls.push([path,params,options])
@@ -1671,9 +1671,9 @@ test('the day\'s movers are read as optional display data, checked, and served t
   const read=await data.movers()
   assert.deepEqual(calls.at(-1),['/v1/movers',{limit:200},{optional:true,quiet:true}])
   assert.deepEqual(read,[
-    {trade_time:'2026-12-28T10:09:00+08:00',ts_code:'600519.SH',name:'样例',kind:'limit_open',price:10.25,pct_chg:2.5},
-    {trade_time:'2026-12-28T10:05:00+08:00',ts_code:'000858.SZ',name:'样例',kind:'volume',price:10.25,pct_chg:2.5,window_min:3,volume_ratio:6,amount_yi:1.8},
-    {trade_time:'2026-12-28T10:03:00+08:00',ts_code:'600519.SH',name:'样例',kind:'surge',price:10.25,pct_chg:2.5,change_pct:2.5,window_min:3}])
+    {trade_time:'2026-12-24T10:09:00+08:00',ts_code:'600519.SH',name:'样例',kind:'limit_open',price:10.25,pct_chg:2.5},
+    {trade_time:'2026-12-24T10:05:00+08:00',ts_code:'000858.SZ',name:'样例',kind:'volume',price:10.25,pct_chg:2.5,window_min:3,volume_ratio:6,amount_yi:1.8},
+    {trade_time:'2026-12-24T10:03:00+08:00',ts_code:'600519.SH',name:'样例',kind:'surge',price:10.25,pct_chg:2.5,change_pct:2.5,window_min:3}])
   // Given stocks are asked for by name, at most thirty of them, and anything that is not a symbol is left out.
   await data.movers(undefined,['600519.SH','茅台',7,'000858.SZ'])
   assert.deepEqual(calls.at(-1),['/v1/movers',{limit:200,codes:'600519.SH,000858.SZ'},{optional:true,quiet:true}])
