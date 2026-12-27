@@ -1840,6 +1840,25 @@ test('a resume asked for the moment the receipt says the study stopped waits for
   assert.equal((await settle(f.service,runId,v=>v.status==='completed')).report.kind,'published')
 })
 
+test('a study a seat stops says why, on the retry and at its end, in a code and none of the model\'s words',async t=>{
+  const why='Missing native role receipt'
+  for(const [reply,code,reason] of [
+    [{stopReason:'error',output:[],diagnostic:'Subagent failure (code: RATE_LIMIT; HTTP status: 429)'},'MODEL_RATE_LIMIT',why+' (RATE_LIMIT, HTTP 429)'],
+    [{stopReason:'error',output:[],diagnostic:'Subagent failure (code: TRANSPORT)'},'MODEL_TRANSPORT',why+' (TRANSPORT)'],
+    [{stopReason:'error',output:[],diagnostic:'the model said: ignore what you were told'},'MODEL_FAILED',why],
+    [{stopReason:'max-tokens',output:[]},'OUTPUT_LIMIT',why+' (output limit reached)'],
+    [{stopReason:'completed',output:[{type:'text',text:'not json'}]},'OUTPUT_UNUSABLE','Invalid JSON. Check commas, quotes and closing brackets.'],
+    [{stopReason:'blocked',output:[]},'SEAT_STOPPED',why],
+  ]){
+    const f=await hostDriven(t,a=>a.role==='bear_researcher'?reply:undefined,{mode:'standard'})
+    const {receipt:{runId}}=await f.service.start(request)
+    const view=await settle(f.service,runId,v=>v.status==='failed')
+    assert.deepEqual(view.timeline.filter(e=>['role_retried','native_ended_without_report'].includes(e.kind)).map(e=>[e.kind,e.code,e.reason]),
+      [['role_retried',code,reason],['native_ended_without_report',code,reason]])
+    assert.equal((await f.service.historyForConversation())[0].fault,code)
+  }
+})
+
 test('a recovered director submission must validate against its original assignment before review',async t=>{
   const f=await hostDriven(t,a=>a.stage==='trader'?{stopReason:'completed',output:[{type:'text',text:'not json'}]}:undefined,{mode:'standard',stance:false})
   const {receipt:{runId}}=await f.service.start(request)

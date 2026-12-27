@@ -20,6 +20,11 @@ const stoppedCode='NATIVE_RESEARCH_ENDED_WITHOUT_REPORT'
 // No native prompt was ever sent for this receipt, so no Team can be running for it.
 const startFailedCode='NATIVE_START_FAILED'
 const terminalCode=row=>row.terminal?.code===startFailedCode?startFailedCode:stoppedCode
+// The fault a stopped study's last event names, when it names one.
+const stoppedBy=row=>{
+  const last=row.timeline?.at(-1)
+  return last?.kind==='native_ended_without_report'&&typeof last.code==='string'?last.code:undefined
+}
 const coordinator = 'ta-coordinator'
 const stages = Object.freeze(['Analysis', 'Research', 'Proposal', 'Risk review'])
 const stageNames={analyst:stages[0],research:stages[1],trader:stages[2],risk:stages[3]}
@@ -1099,6 +1104,17 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
   // driver:'coordinator' keeps the older model-driven loop.
   const hostDriven=config.driver!=='coordinator'
   class SeatOutputError extends Error {}
+  // Why a seat's turn gave nothing usable, as a code the page can put into words. Of a failed model
+  // call DSH says "Subagent failure (code: RATE_LIMIT; HTTP status: 429)": that code and status are
+  // kept, and nothing of the model's own words.
+  const seatFault=settled=>{
+    if(settled.stopReason==='completed')return {code:'OUTPUT_UNUSABLE',said:''}
+    if(settled.stopReason==='max-tokens')return {code:'OUTPUT_LIMIT',said:' (output limit reached)'}
+    if(settled.stopReason!=='error')return {code:'SEAT_STOPPED',said:''}
+    const told=typeof settled.diagnostic==='string'?settled.diagnostic:''
+    const code=/\bcode: ([A-Z][A-Z_]{1,40})(?![A-Z_])/.exec(told)?.[1],http=/\bHTTP status: (\d{3})\b/.exec(told)?.[1]
+    return {code:'MODEL_'+(code??'FAILED'),said:code?' ('+code+(http?', HTTP '+http:'')+')':''}
+  }
   const driving=new Map() // runId -> {stop: AbortController, ended: Promise}
   const unreadableStart=input=>({ok:false,code:unreadableCode,retrySafe:false,
     receipt:{...unreadable(runFor(input.requestId)),requestId:input.requestId}})
@@ -1173,7 +1189,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
           if(row?.status!=='queued')return
           row.status='failed'
           row.terminal={code:stoppedCode,driver:'host',exhausted:error instanceof SeatOutputError}
-          record(row,'native_ended_without_report',{reason:clip(String(error?.message??error),120)})
+          record(row,'native_ended_without_report',{reason:clip(String(error?.message??error),120),...(error?.fault&&{code:error.fault})})
           await store.write(runId,row)
         }catch{/* Leave it for reconciliation. */}
       }finally{driving.delete(runId);ended.resolve()}
@@ -1560,7 +1576,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
               try{
                 const output=settled.output?.filter(block=>block.type==='text')
                 if(settled.stopReason!=='completed'||output?.length!==1)
-                  throw Error('Missing native role receipt'+(settled.stopReason==='max-tokens'?' (output limit reached)':''))
+                  throw Error('Missing native role receipt'+seatFault(settled).said)
                 product=parseProduct(output[0].text)
                 // Seats are asked for claims; a reply without them is unusable, like one that is not JSON.
                 if(!statesView(a)&&!Array.isArray(product?.claims))throw Error('Missing claims in the role receipt')
@@ -1569,7 +1585,8 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
               }catch(error){
                 signal?.throwIfAborted()
                 const reason=error instanceof SyntaxError?'Invalid JSON. Check commas, quotes and closing brackets.':clip(error.message,240)
-                if(attempt>=limit)throw new SeatOutputError(reason)
+                const fault=seatFault(settled).code
+                if(attempt>=limit)throw Object.assign(new SeatOutputError(reason),{fault})
                 const blocks=Array.isArray(settled.output)?settled.output.filter(block=>block.type==='text'):[]
                 const draft=settled.stopReason==='completed'&&blocks?.length===1?blocks[0].text:undefined
                 correction=undefined
@@ -1583,7 +1600,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
                 seatChild=randomUUID()
                 row.roleTasks[a.key]={taskId:roleTask.id,role:a.role,childId:seatChild}
                 bind(entry())
-                record(row,correction?'role_correcting':'role_retried',{stage:a.stage,taskId:roleTask.id,role:a.role,round:a.revision,reason:clip(reason,120)})
+                record(row,correction?'role_correcting':'role_retried',{stage:a.stage,taskId:roleTask.id,role:a.role,round:a.revision,reason:clip(reason,120),code:fault})
                 await persist()
               }
             }
@@ -1836,7 +1853,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       await ready()
       return (await store.all()).map(row=>row.code===unreadableCode?row:({
         requestId:row.requestId,runId:row.runId,status:row.status,symbol:row.symbol,asOf:row.asOf,...spotOf(row),
-        ...(row.status==='failed'&&{code:terminalCode(row),resumeVersion:checkpoint(row)}),
+        ...(row.status==='failed'&&{code:terminalCode(row),resumeVersion:checkpoint(row),...(stoppedBy(row)&&{fault:stoppedBy(row)})}),
         ...(subjectBound(row)&&{researchQuestion:row.researchQuestion}),
         createdAt:historyTime(row),
       })).sort((a,b)=>(a.createdAt??'').localeCompare(b.createdAt??'')||a.runId.localeCompare(b.runId))

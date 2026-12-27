@@ -59,6 +59,13 @@ const cloudNotes:Record<string,string>={
   CLOUD_NOT_CONFIGURED:'云端数据服务还没开通',
 }
 export const cloudNote=(code:string|undefined)=>code&&Object.hasOwn(cloudNotes,code)?cloudNotes[code]:'云端数据服务没能回答，部分资料没取到'
+// Why a seat gave nothing usable, in words. The host names it by a code; one this page has no words for is still a failed model call.
+const faultNotes:Record<string,string>={
+  MODEL_RATE_LIMIT:'模型限流或额度用完',MODEL_INVALID_REQUEST:'模型拒绝了这次请求',MODEL_TRANSPORT:'连不上模型服务',MODEL_FAILED:'模型调用失败',
+  OUTPUT_LIMIT:'回答超出了模型的输出上限',OUTPUT_UNUSABLE:'回答不符合要求的格式',
+}
+export const faultNote=(code:string|undefined)=>!code?undefined:Object.hasOwn(faultNotes,code)?faultNotes[code]
+  :code.startsWith('MODEL_')?'模型调用失败（'+code.slice(6)+'）':undefined
 export const kindName=(kind:string)=>Object.hasOwn(kindNames,kind)?kindNames[kind]:kind
 /** The kinds of evidence a gathered study went without, in plain names. */
 export function missingKinds(run:TerminalRun){
@@ -116,11 +123,11 @@ export function activityLines(run:TerminalRun,label:(role:string)=>string,now=Da
       case 'study_resumed':text='从「'+stageText(e.stage,e.round)+'」继续，沿用原始资料和已完成的研究';break
       case 'role_restored':text=who+' 上次的提交已修复并通过校验';break
       case 'role_correcting':text=who+' 正在按校验提示修正上次的提交';break
-      case 'role_retried':text=who+' 没给出可用结果，重新作答';break
+      case 'role_retried':text=who+' 没给出可用结果'+(faultNote(e.code)?'（'+faultNote(e.code)+'）':'')+'，重新作答';break
       case 'stage_completed':text=stageText(e.stage,e.round)+'完成';break
       case 'completed':text='研究完成';break
       case 'native_start_failed':text='研究没能启动';break
-      case 'native_ended_without_report':text='研究中途结束，没有报告';break
+      case 'native_ended_without_report':text='研究中途结束，没有报告'+(faultNote(e.code)?'：'+faultNote(e.code):'');break
     }
     if(text)lines.push({id:e.id,at:e.at,text,excerpt:e.kind==='role_published'?e.excerpt:undefined})
   }
