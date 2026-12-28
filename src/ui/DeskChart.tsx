@@ -95,9 +95,9 @@ export function DeskChart({value,asOf,pinned,quote}:{value:TerminalChart;asOf?:s
         {picked!==undefined&&<path className="cross" d={`M${x(at)} 4V${floor}`}/>}
       </svg>}
     </div>
-    {!quote&&<p className="muted">日线截至 {value.bars.at(-1)?.date} · {value.source} · {adjustmentLabel[value.adjustment]??value.adjustment}，均线只计算已收盘日线</p>}
+    {!quote&&<p className="muted">日线截至 {value.bars.at(-1)?.date} · {value.source} · {adjustmentLabel[value.adjustment]??value.adjustment}</p>}
     {spot&&!quote&&<p className="muted">{spotLabel(spot.trade_time)}　{money(spot.price)} 元（{spot.pct_chg>0?'+':''}{spot.pct_chg}%）{current?' · 虚线为当日快照':''}</p>}
     {pinned&&<p className="muted">研究采用的快照 · {pinned}</p>}
-    {spot&&!pinned&&!quote&&<p className="muted">当前报价仅供查看，未纳入本次研究。</p>}
+    {spot&&!pinned&&!quote&&<p className="muted">当前报价未纳入本次研究</p>}
   </div>
 }

@@ -44,7 +44,6 @@ export function Briefs(){
         <button type="button" onClick={()=>setEpoch(x=>x+1)}>刷新</button></div>
       <h2>{brief?<>{brief.kind} <time dateTime={brief.slot.slice(11)}>{brief.slot.slice(11)}</time></>:'今日资讯'}</h2>
       {brief&&<p className="cover-sub">{blocks.filter(block=>block.title).map(block=><span key={block.title}>{block.title} {itemsIn(block).length} 条</span>)}</p>}
-      <p className="cover-note">每天四次，只写事实</p>
       {items&&items.length>1&&<div className="editions" role="group" aria-label="选一份资讯">{[...new Set(items.map(item=>item.slot.slice(0,10)))].map(day=><div key={day}>
         <small>{dayName(day,today)}</small>
         {items.filter(item=>item.slot.startsWith(day)).map(item=><button type="button" key={item.slot} aria-pressed={item===brief}
@@ -53,9 +52,9 @@ export function Briefs(){
     </header>
     <div className="sheet-body">
       {failed?<p role="status">{failed}</p>:!items?<Loading label="正在读取资讯…" rows={8}/>:
-        !brief?<p className="muted">还没有资讯。云端开通新闻后，下一个整理时间点会生成第一份。</p>:
+        !brief?<p className="muted">还没有资讯。</p>:
         <div className="digest" key={brief.slot}>{blocks.map((block,i)=><DigestSection key={i} block={block}/>)}</div>}
-      <p className="sheet-foot">每天 08:30、11:40、15:30、21:30 各整理一次，所有人看到的是同一份。</p>
+      <p className="sheet-foot">每天 08:30、11:40、15:30、21:30 更新。</p>
     </div>
   </article>
 }

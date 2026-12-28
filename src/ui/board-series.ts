@@ -48,8 +48,7 @@ export function dayReading(d:BoardDay):readonly Stat[]{
     ...(d.amount===undefined?[]:[{label:d.live?'截至快照成交':'成交',value:d.amount<10?d.amount.toFixed(1)+' 亿':yi(d.amount)}])]
 }
 /** What the members and the line are, and how the list's figures differ, each said once. */
-export const trendNote=(view:BoardSeries)=>'走势按当前成分股回算，'+(view.asOf?'成分截至 '+view.asOf:'成分按当前分类')+(view.members?'，共 '+view.members+' 只':'')
-  +'；每天取成分股涨跌的等权平均，从 100 起连乘。列表和热力图里的板块涨跌是成分股的中位数，和这里会有出入。'
+export const trendNote=(view:BoardSeries)=>(view.members?view.members+' 只成分股':'成分股')+'等权，起点 100'+(view.asOf?' · 成分截至 '+view.asOf:'')
 
 /** The chart in a box as wide as it has sessions and 100 high: the line above, the turnover below, each session a column of one. */
 export const plot={top:3,line:66,bars:78}

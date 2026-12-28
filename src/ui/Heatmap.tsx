@@ -43,6 +43,6 @@ export function Heatmap({items,metric,area,open,stock,page=0,setPage=()=>{},sele
         </button>
       })}
     </div>
-    <div className="heat-tip">{current?<><b>{current.name}</b>　{fmt(current.value)}　{current.note}</>:stock?'灰色表示缺少数据，按名称或代码可筛选个股。':'点击板块查看个股热力图。概念之间可能包含相同的股票。'}</div>
+    <div className="heat-tip">{current?<><b>{current.name}</b>　{fmt(current.value)}　{current.note}</>:stock?'灰色：缺少数据':'点击板块看个股'}</div>
   </>
 }

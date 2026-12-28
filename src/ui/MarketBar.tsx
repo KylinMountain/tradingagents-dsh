@@ -56,7 +56,6 @@ export function MarketBar({openMovers}:{openMovers?:()=>void}={}){
     </p>}
     {(!open||!!stamp)&&!!line.length&&<dl className="market-line">{stamp&&broad&&<div><dt>沪深统计</dt><dd>{broad.trade_time.slice(11,19)}</dd></div>}{line.map(item=>
       <div key={item.label} data-tone={item.tone}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl>}
-    {open&&!stamp&&<p className="muted">当前显示最近已同步的收盘行情，交易日通常从北京时间 16:00 起同步。</p>}
     {open&&<ul className="index-tiles" aria-label="主要指数">{view.indices.map(quote=>
       <li key={quote.name} data-tone={quoteTone(quote)}><small>{quote.name}{older(quote.date)}</small>
         <strong>{quote.close.toFixed(2)}</strong>{quoteChange(quote)&&<span>{quoteChange(quote)}</span>}</li>)}</ul>}

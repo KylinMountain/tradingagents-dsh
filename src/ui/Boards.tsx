@@ -98,7 +98,7 @@ export function Boards({ask,quote}:{ask?:(text:string)=>void;quote?:OpenQuote}){
           <div ref={actionsBar} className="stock-pick" aria-live="polite">{chosen?<><strong><StockName symbol={chosen.symbol} name={chosen.name} open={quote}/></strong><small>{chosen.symbol}</small>
             {prices.has(chosen.symbol)&&<b>{prices.get(chosen.symbol)!.price.toFixed(2)} 元</b>}
             <span>当日 {signedPct(chosen.pct)}</span>{live&&<small>{by==='day'?members.date+' 收盘统计':stamp&&spotLabel(stamp)}</small>}<span>5 日 {signedPct(chosen.ret5)}</span><span>20 日 {signedPct(chosen.ret20)}</span>
-            {actions(chosen)}</>:<small>选择下方个股，查看报价、发起研究或加入自选。</small>}</div>
+            {actions(chosen)}</>:<small>点选下方个股</small>}</div>
           <Heatmap stock metric={by} area={live?'当日成交额':'近 5 日主力净额绝对值'} page={childPage} setPage={n=>{setChildPage(n);select('')}}
             selected={selected} open={select} items={filtered.map(m=>{
               const q=prices.get(m.symbol)
