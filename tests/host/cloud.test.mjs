@@ -621,11 +621,13 @@ test('those the project thanks are read strictly: a kind, a name and a day, and 
     {kind:'token',name:' 乙 ',github:'',provider:'某模型<b>服务</b>',day:'2026-12-20',email:'b@example.com'},
     {kind:'money',name:'甲',github:'some-one',provider:'',day:'2026-12-01'},
     {kind:'money',name:'丙',github:'https://github.com/x',day:'2026-11-30'},
+    {kind:'code',name:'己',github:'coder',provider:'修了续跑',day:'2026-11-20'},
     {kind:'gift',name:'丁',day:'2026-11-01'},{kind:'money',name:'',day:'2026-11-01'},{kind:'money',name:'戊',day:'last week'},null,
   ]),[
     {kind:'token',name:'乙',day:'2026-12-20',provider:'某模型服务'},
     {kind:'money',name:'甲',day:'2026-12-01',github:'some-one'},
     {kind:'money',name:'丙',day:'2026-11-30'},
+    {kind:'code',name:'己',day:'2026-11-20',github:'coder',provider:'修了续跑'},
   ])
   assert.deepEqual(sponsorRows(undefined),[])
 })

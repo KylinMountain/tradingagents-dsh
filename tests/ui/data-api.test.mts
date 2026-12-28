@@ -169,8 +169,9 @@ test('the settings page reads where a licence stands, and says it in plain words
 
 test('those the project thanks are read strictly from the host, and a failure to read them is thrown for the caller to drop',async()=>{
   assert.deepEqual(parseSponsors({sponsors:[{kind:'money',name:'甲',day:'2026-12-01',github:'some-one',email:'a@example.com'},
-    {kind:'token',name:'乙',day:'2026-12-20',provider:'某模型服务',github:'not an account'},{kind:'gift',name:'丙',day:'2026-12-01'},{kind:'money',name:'丁',day:'x'},7]}),
-    [{kind:'money',name:'甲',day:'2026-12-01',github:'some-one'},{kind:'token',name:'乙',day:'2026-12-20',provider:'某模型服务'}])
+    {kind:'token',name:'乙',day:'2026-12-20',provider:'某模型服务',github:'not an account'},{kind:'code',name:'己',day:'2026-11-20',github:'coder',provider:'修了续跑'},{kind:'gift',name:'丙',day:'2026-12-01'},{kind:'money',name:'丁',day:'x'},7]}),
+    [{kind:'money',name:'甲',day:'2026-12-01',github:'some-one'},{kind:'token',name:'乙',day:'2026-12-20',provider:'某模型服务'},
+      {kind:'code',name:'己',day:'2026-11-20',github:'coder',provider:'修了续跑'}])
   assert.deepEqual(parseSponsors(null),[])
   const client=createDataClient(async url=>{
     assert.equal(String(url),'/api/tradingagents/data?sponsors=1')

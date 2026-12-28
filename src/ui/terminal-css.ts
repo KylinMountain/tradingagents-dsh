@@ -25,14 +25,25 @@ export const terminalCss = `
   .github-star:hover{color:var(--accent);border-color:currentColor;background:var(--picked)}
   .command-bar .sponsor-open{display:flex;align-items:center;gap:6px;flex:none;border:1px solid var(--line);border-radius:9px;padding:6px 10px;background:transparent;color:var(--ink);font-size:13px;font-weight:550}
   .command-bar .sponsor-open svg,.sponsor h2 svg{color:#e5527b}.command-bar .sponsor-open:hover{border-color:#e5527b;background:var(--picked)}
-  .sponsor{width:min(520px,calc(100vw - 32px));border:1px solid var(--line);border-radius:16px;padding:22px 24px 20px;margin:auto;background:var(--surface);color:var(--ink);font:inherit}
+  .sponsor{width:min(560px,calc(100vw - 32px));border:1px solid var(--line);border-radius:16px;padding:22px 24px 20px;margin:auto;background:var(--surface);color:var(--ink);font:inherit}
   .sponsor::backdrop{background:color-mix(in srgb,#0b0d12 52%,transparent)}
   .sponsor header{display:flex;align-items:center;justify-content:space-between}.sponsor h2{display:flex;align-items:center;gap:8px;margin:0;font-size:17px}
   .sponsor header button{border-color:transparent;background:transparent;color:var(--muted);font-size:20px;line-height:1;padding:4px 8px;margin-right:-8px}
   .sponsor p{margin:6px 0 0;font-size:13px}.sponsor-codes{display:flex;justify-content:center;gap:24px;flex-wrap:wrap;margin:18px 0 14px}
-  .thanked{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}.thanked h3{display:flex;align-items:baseline;gap:8px;margin:0 0 8px;font-size:14px}.thanked h3 small{color:var(--muted);font-weight:400}
-  .thanked ul{list-style:none;margin:0;padding:0;max-height:190px;overflow:auto;display:grid;gap:6px}.thanked li{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:13px}
-  .thanked li span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.thanked a{margin-left:6px;color:var(--muted);text-decoration:none}.thanked a:hover{color:var(--accent)}.thanked li small{flex:none;color:var(--muted)}
+  /* The codes stay in view: a long list scrolls beneath them, and the window never outgrows the page. */
+  .sponsor[open]{display:flex;flex-direction:column;max-height:calc(100vh - 32px);overflow:hidden}.sponsor>*{flex:none}
+  .thanked{margin-top:18px;border-top:1px solid var(--line);padding:16px 6px 2px 0;flex:1 1 auto;min-height:120px;overflow:auto}.thanked h3{display:flex;align-items:baseline;gap:8px;margin:0;font-size:15px}
+  .thanked small{color:var(--muted);font-weight:400;font-size:12px}.thanked-group{margin-top:14px}.thanked h4{display:flex;align-items:baseline;gap:8px;margin:0 0 8px;color:var(--muted);font-size:12px;font-weight:550;letter-spacing:.04em}
+  .thanked ul{list-style:none;margin:0;padding:0}.thanked a{color:inherit;text-decoration:none}.thanked a:hover{color:var(--accent)}
+  .disc{display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;background:hsl(var(--hue) 46% 44%);color:#fff;font-size:12px;font-style:normal;font-weight:600;line-height:1}
+  .thanks-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+  .thanks-cards li{display:flex;align-items:center;gap:10px;min-width:0;border:1px solid var(--line);border-radius:12px;padding:9px 12px;background:var(--bubble)}
+  .thanks-cards .disc{width:34px;height:34px;font-size:15px}.thanks-cards div{display:grid;gap:2px;min-width:0}.thanks-cards strong{font-size:14px;font-weight:560;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .thanks-cards strong a{margin-left:6px;color:var(--muted);font-weight:400;font-size:12px}
+  .wall{display:flex;flex-wrap:wrap;gap:7px}
+  .wall li,.wall li a{display:flex;align-items:center;gap:6px;min-width:0}.wall li{max-width:190px;border:1px solid var(--line);border-radius:999px;padding:3px 11px 3px 3px;font-size:13px}
+  .wall span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .wall-more{margin-top:10px;border-color:transparent;background:transparent;color:var(--accent);font-size:13px;padding:2px 0}
   .sponsor figure{margin:0;text-align:center}.sponsor img{display:block;border-radius:12px;background:#fff}.sponsor figcaption{margin-top:8px;color:var(--muted);font-size:13px}
   .mark{display:grid;place-items:center;width:32px;height:32px;flex:0 0 32px;border-radius:10px;background:var(--picked);color:var(--accent)}
   .workspace[hidden]{display:none}
