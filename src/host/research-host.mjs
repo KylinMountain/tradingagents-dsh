@@ -10,6 +10,7 @@ import { articlesPerCall, articlesPerSeat, linkOf, openArticle } from './article
 import { evidenceFor as routeEvidence, indexItem, marketFacts, marketStateHistoryWords, marketStateLine, marketStateWords, shelfKindIds, shelfKindOf, shelve } from './auto-evidence.mjs'
 import { licenseOf, statesStance } from './license.mjs'
 import { boardMemberRows, boardRows, briefRows, sponsorRows, cloudSource, indexRows, indexSeriesRows, marketDayRow, marketSeriesRows, marketStateHistoryRows, marketStateRow } from './cloud.mjs'
+import { quotableSymbol, quoteReader } from './quote.mjs'
 
 export const researchPath = '/api/tradingagents/research'
 export const stockResolverPath = researchPath+'/resolve'
@@ -520,6 +521,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
       cloud.refreshOffer?.(AbortSignal.timeout(3_000)).catch(()=>{})])
   }
   let briefCache, boardCache, marketCache, sponsorCache
+  const quotes=quoteReader({cloud,clock})
   const memberCache=new Map()
   // Bull/bear rounds for the next study: owner's choice, then the operator's
   // debateRounds, then one round (two turns), the quicker default.
@@ -639,6 +641,8 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
       const rows=[...all,...own.filter(r=>!held.has(key(r)))].sort((a,b)=>a.trade_time<b.trade_time?1:a.trade_time>b.trade_time?-1:0)
       return {rows,more:all.length>=200}
     },
+    /** One stock's recent sessions and price today, or null; see quote.mjs. */
+    quote:(symbol,signal)=>quotes(symbol,signal),
     async spot(scope,arg,signal){
       if(!cloud?.configured?.()||!['indices','market','boards','members','watch'].includes(scope))return []
       if(scope==='watch'&&(typeof arg!=='string'||arg.split(',').length>30||!arg.split(',').every(c=>/^\d{6}\.(SH|SZ)$/.test(c))))return []
@@ -1954,6 +1958,16 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
           const scope=params.get('spot')
           const rows=await data.spot(scope,params.get('arg'),AbortSignal.timeout(16000)).catch(()=>[])
           return respond(res,200,{ok:true,rows})
+        }
+        // One stock's quote. A refusal that is an ordinary answer (used up, not offered) is told as one, not as an error of this Host.
+        if(params.size===1&&params.has('quote')){
+          const symbol=params.get('quote')
+          if(!quotableSymbol(symbol))return respond(res,422,{ok:false,code:'INVALID_INPUT'})
+          try{return respond(res,200,{ok:true,quote:await data.quote(symbol,AbortSignal.timeout(20_000))})}
+          catch(error){
+            const code=/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'CLOUD_UNAVAILABLE'
+            return respond(res,code==='CLOUD_UNAVAILABLE'?503:200,{ok:false,code,...(error?.resetAt?{resetAt:error.resetAt}:{}),...(error?.signIn===true?{signIn:true}:{})})
+          }
         }
         if(params.size===1&&params.get('briefs')==='1'){
           try{return respond(res,200,{ok:true,briefs:await data.briefs(AbortSignal.timeout(20_000))})}

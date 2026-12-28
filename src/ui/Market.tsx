@@ -9,6 +9,7 @@ import {SheetSection} from './Sheet'
 import {shanghaiDay,spotLabel,useSpot} from './useSpot'
 import {Movers} from './Movers'
 import {useMovers,useWatched} from './useMovers'
+import type {OpenQuote} from './Quote'
 
 function Stats({stats}:{stats:readonly Stat[]}){
   return <dl className="stats">{stats.map(stat=><div className="slab" key={stat.label}>
@@ -45,7 +46,7 @@ const of=(session:MarketSession|undefined)=>session?{advances:session.advances,d
  * The service's figures as it sends them, and the state its fixed rule gives
  * the closes; the page calls nothing strong or weak and forecasts nothing.
  */
-export function Market({ask}:{ask?:(text:string)=>void}={}){
+export function Market({ask,quote}:{ask?:(text:string)=>void;quote?:OpenQuote}={}){
   const movers=useMovers(), watched=useWatched()
   const [client]=useState(createMarketClient)
   const [view,setView]=useState<MarketView|null>()
@@ -86,7 +87,7 @@ export function Market({ask}:{ask?:(text:string)=>void}={}){
     </header>
     <div className="sheet-body">
       {/* The session's events do not wait for the closed figures: they are shown whether or not those were read. */}
-      <Movers rows={movers} watched={watched} ask={ask}/>
+      <Movers rows={movers} watched={watched} ask={ask} quote={quote}/>
       {failed&&view&&<p role="status" className="muted">{failed}下面是 {view.date.slice(5)} 收盘时读到的数据。</p>}
       {failed&&!view?<p role="status">{failed}</p>:view===undefined?<Loading label="正在读取市场数据…" rows={8}/>:
         !view?<p className="muted">还没有市场数据。交易日通常从北京时间 16:00 起同步当天的收盘数据。</p>:<div className="digest" key={view.date}>

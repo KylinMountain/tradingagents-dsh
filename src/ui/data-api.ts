@@ -116,6 +116,8 @@ export const horizonInfo:Readonly<Record<OwnerHorizon,{label:string;note:string}
   short:{label:'短期',note:'几天到几周，看量价、资金和消息'},
   long:{label:'中长期',note:'几个季度以上，看财报、估值和行业'},
 }
+/** Signed in with an account that has no plan: known to the service, with the free research quota. */
+export const withoutPlan=(cloud:CloudState)=>!!cloud.ownKey&&['free','promo'].includes(cloud.account?.plan??'')
 /** What is left of today's stocks. */
 export function quotaLeft(cloud:CloudState){
   const limit=cloud.account?.limit??cloud.limit, left=cloud.code==='CLOUD_QUOTA_EXHAUSTED'?0:cloud.account?.remaining??cloud.remaining

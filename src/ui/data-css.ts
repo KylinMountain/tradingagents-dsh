@@ -47,6 +47,7 @@ export const dataCss=`
   .price+.data-meta{margin:-4px 0 12px}
   .account{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 18px;margin:14px 0 20px;font-size:14px}
   dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}dd[data-soon]{color:var(--warning);font-weight:600}
+  .account+.data-meta{margin-bottom:14px}
   .service-actions{display:flex;gap:10px;flex-wrap:wrap}.service-actions .buy{width:auto;padding:7px 22px;font-size:14px}
 
   .signin{width:min(420px,calc(100vw - 32px));border:1px solid var(--line);border-radius:16px;padding:0;margin:auto;background:var(--surface);color:var(--ink);font:inherit}

@@ -8,6 +8,7 @@ import {Watchlist} from './Watchlist'
 import {Boards} from './Boards'
 import {Briefs} from './Briefs'
 import {Market} from './Market'
+import {StockQuote,type OpenQuote} from './Quote'
 import {Loading} from './Loading'
 import {Publications,Report} from './Report'
 import {StudyStream} from './StudyStream'
@@ -31,7 +32,7 @@ const runningPhrases:Record<string,string>={analyst:'分析师在看资料',rese
 const nativeTitles:Record<string,string>={analyst:'Analysis',research:'Research',trader:'Proposal',risk:'Risk review'}
 const stateDot=(status:string)=>status==='completed'?'done':status==='running'||status==='in_progress'?'live':'idle'
 
-export type Detail = {kind:'history'} | {kind:'briefs'} | {kind:'market'} | {kind:'watchlist'} | {kind:'boards'} | {
+export type Detail = {kind:'history'} | {kind:'briefs'} | {kind:'market'} | {kind:'watchlist'} | {kind:'boards'} | {kind:'quote';symbol:string;name:string} | {
   kind:'run'; runId:string; stage?:string; role?:string; evidenceId?:string; fromHistory?:boolean
 }
 export type OpenDetail=(next:Detail,trigger:HTMLButtonElement)=>void
@@ -267,7 +268,8 @@ function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Det
  * a study (a sheet over it on a narrow window); as a page it is one of the
  * terminal's views, with the whole width to itself.
  */
-export function DetailRail({host,detail,close,narrow,ask,page=false}:{host:TerminalHost;detail:Detail;close:()=>void;narrow:boolean;ask?:(text:string)=>void;page?:boolean}){
+export function DetailRail({host,detail,close,narrow,ask,quote,signIn,page=false,inert}:{host:TerminalHost;detail:Detail;close:()=>void;narrow:boolean;ask?:(text:string)=>void
+  /** For a page: opens a stock's quote beside it. */quote?:OpenQuote;/** For a quote: goes to where one signs in. */signIn?:()=>void;page?:boolean;inert?:boolean}){
   const [path,setPath]=useState<Detail[]>([detail])
   const root=useRef<HTMLElement>(null)
   const back=useRef<HTMLButtonElement>(null), exit=useRef<HTMLButtonElement>(null)
@@ -288,7 +290,7 @@ export function DetailRail({host,detail,close,narrow,ask,page=false}:{host:Termi
         return
       }
       if(e.key!=='Tab'||!narrow||page)return
-      const tabs=Array.from(root.current?.querySelectorAll<HTMLElement>('button:not([disabled]),a[href],summary')??[]).filter(el=>el.getClientRects().length)
+      const tabs=Array.from(root.current?.querySelectorAll<HTMLElement>('button:not([disabled]),a[href],summary,[tabindex="0"]')??[]).filter(el=>el.getClientRects().length)
       const first=tabs[0],last=tabs.at(-1)
       if(!first||!last)return
       if(!inside||(e.shiftKey&&document.activeElement===first)||(!e.shiftKey&&document.activeElement===last)){
@@ -299,12 +301,12 @@ export function DetailRail({host,detail,close,narrow,ask,page=false}:{host:Termi
     return ()=>document.removeEventListener('keydown',keyboard)
   },[narrow,close,page,deep])
   const select=(next:Detail)=>setPath(old=>[...old,next])
-  const title=panel.kind==='history'?'历史研究':panel.kind==='briefs'?'今日资讯':panel.kind==='market'?'大盘':panel.kind==='watchlist'?'自选股':panel.kind==='boards'?'板块':panel.evidenceId?'资料':panel.role?roleLabels[panel.role]??panel.role:
+  const title=panel.kind==='history'?'历史研究':panel.kind==='briefs'?'今日资讯':panel.kind==='market'?'大盘':panel.kind==='watchlist'?'自选股':panel.kind==='boards'?'板块':panel.kind==='quote'?panel.name:panel.evidenceId?'资料':panel.role?roleLabels[panel.role]??panel.role:
     panel.stage?stageNames[panel.stage]:'研究详情'
   const content=<>
     <div className="rail-top">
       {deep?<button type="button" ref={back} className="subtle" onClick={()=>setPath(old=>old.slice(0,-1))}>‹ 返回</button>:
-        !page&&<small className="eyebrow">{panel.kind!=='run'?'投研对话':panel.evidenceId?'研究用到的资料':panel.stage?'阶段详情 / 0'+(stageIndex(panel.stage)+1):'投研对话'}</small>}
+        !page&&<small className="eyebrow">{panel.kind==='quote'?'个股行情':panel.kind!=='run'?'投研对话':panel.evidenceId?'研究用到的资料':panel.stage?'阶段详情 / 0'+(stageIndex(panel.stage)+1):'投研对话'}</small>}
       {!page&&<button type="button" ref={exit} aria-label="关闭详情" onClick={close}>×</button>}
     </div>
     <div className="detail-content" key={title}>
@@ -312,13 +314,14 @@ export function DetailRail({host,detail,close,narrow,ask,page=false}:{host:Termi
       {!(panel.kind==='run'&&panel.evidenceId)&&panel.kind!=='briefs'&&panel.kind!=='market'&&<h2>{panel.kind==='run'&&panel.role&&<RoleIcon role={panel.role}/>}{title}</h2>}
       {panel.kind==='history'?<History host={host} select={runId=>select({kind:'run',runId,fromHistory:true})}/>:
         panel.kind==='briefs'?<Briefs/>:
-        panel.kind==='market'?<Market ask={ask}/>:
-        panel.kind==='watchlist'?<Watchlist ask={ask} open={runId=>select({kind:'run',runId,fromHistory:true})}/>:
-        panel.kind==='boards'?<Boards ask={ask}/>:
+        panel.kind==='market'?<Market ask={ask} quote={quote}/>:
+        panel.kind==='watchlist'?<Watchlist ask={ask} quote={quote} open={runId=>select({kind:'run',runId,fromHistory:true})}/>:
+        panel.kind==='boards'?<Boards ask={ask} quote={quote}/>:
+        panel.kind==='quote'?<StockQuote stock={panel} ask={ask} signIn={signIn}/>:
         <ResearchDetail host={host} panel={panel} select={select}/>}
     </div>
   </>
-  if(page)return <section className="detail-page" ref={root} aria-label={title} data-view={detail.kind}><div className="page-body">{content}</div></section>
+  if(page)return <section className="detail-page" ref={root} aria-label={title} data-view={detail.kind} inert={inert}><div className="page-body">{content}</div></section>
   return <>
     <div className="sheet-shade" aria-hidden="true" onClick={close}/>
     <aside className="detail-rail" ref={root} role={narrow?'dialog':undefined} aria-modal={narrow||undefined} aria-label={title}>{content}</aside>

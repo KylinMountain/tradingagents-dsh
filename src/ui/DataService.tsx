@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react'
-import {canBuy,cloudText,earlyPrice,expiry,period,planName,quotaLeft,teaser,yuan,type CloudState,type DataAction,type DataView} from './data-api'
+import {canBuy,cloudText,withoutPlan,earlyPrice,expiry,period,planName,quotaLeft,teaser,yuan,type CloudState,type DataAction,type DataView} from './data-api'
 
 type Act={available:boolean;run(action:DataAction,describe:(view:DataView)=>string):void}
 
@@ -17,7 +17,7 @@ function Marks({count,left=count,columns}:{count:number;left?:number;columns:num
 
 function Today({cloud}:{cloud:CloudState}){
   const quota=quotaLeft(cloud), trouble=cloudText(cloud), spent=quota?.left===0
-  const name=cloud.ownKey?'套餐额度':cloud.keyed?'部署时设置的额度':cloud.account?.promo?'限时免费':'免费额度'
+  const name=cloud.ownKey&&!withoutPlan(cloud)?'套餐额度':cloud.keyed&&!cloud.ownKey?'部署时设置的额度':cloud.account?.promo?'限时免费':'免费额度'
   return <div className="service-today">
     <h3>{!quota?'今天的额度':spent?'今天的额度用完了':'今天还能研究'}</h3>
     {quota&&<>
@@ -58,16 +58,17 @@ function Buy({cloud,onLeave}:{cloud:CloudState;onLeave():void}){
 }
 
 function Account({cloud,available,run}:{cloud:CloudState}&Act){
-  const ends=cloud.account?.expiresAt, near=ends?expiry(ends):undefined, offer=cloud.offer
+  const ends=cloud.account?.expiresAt, near=ends?expiry(ends):undefined, offer=cloud.offer, free=withoutPlan(cloud)
   return <div className="service-plan" data-signed-in>
     <h3>{planName(cloud.account?.plan,cloud.account?.planName)||'你的套餐'}</h3>
     <dl className="account">
       {cloud.email&&<><dt>账户</dt><dd>{cloud.email}</dd></>}
       {ends&&<><dt>有效期至</dt><dd data-soon={!!near||undefined}>{day(ends)}{near&&'，'+near.text}</dd></>}
-      {offer&&canBuy(cloud)&&<><dt>续费</dt><dd>¥{yuan(offer.plan.listCents)} / {period(offer.plan.days)}{ends&&!near?.ended&&'，从到期日顺延'}</dd></>}
+      {offer&&!free&&canBuy(cloud)&&<><dt>续费</dt><dd>¥{yuan(offer.plan.listCents)} / {period(offer.plan.days)}{ends&&!near?.ended&&'，从到期日顺延'}</dd></>}
     </dl>
+    {free&&<p className="data-meta">登录后每天能看更多股票的行情，研究额度和不登录时一样</p>}
     <div className="service-actions">
-      {canBuy(cloud)&&<a className="buy" data-buy href={cloud.upgradeUrl} target="_blank" rel="noopener noreferrer">续费</a>}
+      {canBuy(cloud)&&<a className="buy" data-buy href={cloud.upgradeUrl} target="_blank" rel="noopener noreferrer">{free?'开通'+(offer?.plan.name??'套餐'):'续费'}</a>}
       <button type="button" disabled={!available} onClick={()=>run({action:'logout'},()=>'已退出，回到免费额度')}>退出登录</button>
     </div>
   </div>
@@ -99,7 +100,7 @@ function SignIn({paid,buyUrl,draft,setDraft,close,available,busy,notice,run}:{pa
       if(byKey)run({action:'cloud_key',key:key.trim()},done)
       else run({action:'login',email:sentTo,code},done)}}>
       <header><h2 id="ta-signin">{paid?'付款后登录':'登录'}</h2><button type="button" aria-label="关闭" onClick={close}>×</button></header>
-      <p className="data-meta">{byKey?'粘贴付款成功页上的 key':'用付款时的邮箱，套餐自动恢复'}</p>
+      <p className="data-meta">{byKey?'粘贴付款成功页上的 key':paid?'用付款时的邮箱，套餐自动恢复':'用邮箱登录；买过套餐的用付款时的邮箱，套餐自动恢复'}</p>
       {byKey?<label>key<input type="password" autoComplete="off" spellCheck={false} ref={first} required value={key} onChange={e=>setKey(e.currentTarget.value)}/></label>:<>
         <label>邮箱<span className="with-button">
           <input type="email" autoComplete="email" inputMode="email" ref={first} required placeholder="you@example.com" value={email} onChange={e=>setDraft({email:e.currentTarget.value})}
@@ -122,8 +123,9 @@ function SignIn({paid,buyUrl,draft,setDraft,close,available,busy,notice,run}:{pa
 }
 
 /** The day's allowance, what more of it costs and brings, and the account that pays for it. */
-export function DataService({cloud,busy,notice,clear,...act}:{cloud:CloudState;busy:boolean;notice:string;clear():void}&Act){
-  const [signIn,setSignIn]=useState<'open'|'paid'>(),[draft,setDraft]=useState(noDraft)
+export function DataService({cloud,busy,notice,clear,signIn:asked=false,signInShown,...act}:{cloud:CloudState;busy:boolean;notice:string;clear():void;signIn?:boolean;signInShown?:()=>void}&Act){
+  const [signIn,setSignIn]=useState<'open'|'paid'|undefined>(asked?'open':undefined),[draft,setDraft]=useState(noDraft)
+  useEffect(()=>{if(asked)signInShown?.()},[])
   const show=(why:'open'|'paid')=>{clear();setSignIn(why)}
   if(!cloud.enabled)return <section className="data-card" data-cloud>
     <h2>数据服务</h2>

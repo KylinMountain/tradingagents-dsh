@@ -1,0 +1,82 @@
+// One stock's quote: what the Host serves, and how the panel words it. Prices,
+// changes and dates of what happened; nothing about what comes next.
+import {DataRefusal} from './data-api.ts'
+import type {ChartBar} from './terminal-model.ts'
+import type {Spot} from './useSpot.ts'
+
+export type QuoteSubject=Readonly<{symbol:string;name:string}>
+export type QuoteAllowance=Readonly<{limit:number;remaining:number;resetAt:string}>
+export type QuotePoint=Readonly<{price:number;date:string}>
+export type Quote=Readonly<{symbol:string;name?:string;/** The newest closed session, and its change. */date:string;pct?:number;source:string;adjustment:string
+  bars:readonly ChartBar[];moves:readonly {sessions:number;pct:number}[];high:QuotePoint;low:QuotePoint;exRights:readonly string[]
+  /** Today's price when the day has no closed bar yet. */latest?:Spot;allowance?:QuoteAllowance}>
+/** The quote was refused: `resetAt` and `signIn` say what can be done about an allowance that is used up. */
+export class QuoteRefusal extends Error {readonly code:string;readonly resetAt?:string;readonly signIn:boolean
+  constructor(code:string,resetAt?:string,signIn=false){super(quoteRefusalText(code,resetAt,signIn));this.code=code;this.resetAt=resetAt;this.signIn=signIn}
+  /** Whether another try soon may do. */
+  get passing(){return this.code==='CLOUD_UNAVAILABLE'||this.code==='CLOUD_RATE_LIMITED'}
+}
+
+const obj=(v:unknown):Record<string,unknown>|null=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null
+const num=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v)
+const day=(v:unknown):v is string=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)
+const time=(v:unknown):v is string=>typeof v==='string'&&Number.isFinite(Date.parse(v))
+export const quotable=(symbol:string)=>/^\d{6}\.(?:SH|SZ)$/.test(symbol)
+
+/** 12-29 00:00, in Beijing. */
+const clock=(value:string)=>new Date(Date.parse(value)+28800000).toISOString().slice(5,16).replace('T',' ')
+export function quoteRefusalText(code:string,resetAt?:string,signIn=false):string{
+  if(code==='CLOUD_QUOTES_USED_UP')return '今天能看的个股行情用完了'+(time(resetAt)?'，'+clock(resetAt)+' 恢复':'')+(signIn?'；登录后每天能看更多股票。':'。')
+  if(code==='CLOUD_NOT_OFFERED')return '数据服务暂时没有提供个股行情。'
+  if(code==='CLOUD_RATE_LIMITED')return '看得太快了，请稍后再试。'
+  if(code==='CLOUD_UNAVAILABLE')return '暂时读不到行情，请稍后再试。'
+  return new DataRefusal(code).message
+}
+
+/** null when the service has no session of the stock in the window; undefined when the reply cannot be read. */
+export function parseQuote(raw:unknown,symbol:string):Quote|null|undefined{
+  const body=obj(raw)
+  if(body?.ok!==true||!Object.hasOwn(body,'quote'))return undefined
+  if(body.quote===null)return null
+  const q=obj(body.quote), high=obj(q?.high), low=obj(q?.low)
+  if(!q||q.symbol!==symbol||!day(q.date)||!Array.isArray(q.bars)||!high||!low||!num(high.price)||!day(high.date)||!num(low.price)||!day(low.date))return undefined
+  const bars=q.bars.flatMap(value=>{
+    const b=obj(value)
+    return b&&day(b.date)&&[b.open,b.high,b.low,b.close,b.volume].every(num)
+      ?[{date:b.date,open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume} as ChartBar]:[]
+  })
+  if(!bars.length||bars.length!==q.bars.length)return undefined
+  const name=typeof q.name==='string'&&q.name?q.name:undefined
+  const now=obj(q.latest), left=obj(q.allowance)
+  const latest=now&&time(now.at)&&day(now.at.slice(0,10))&&[now.price,now.pct,now.open,now.high,now.low,now.volume,now.amount].every(num)
+    ?{trade_time:now.at,ts_code:symbol,name:name??symbol,price:now.price,pct_chg:now.pct,open:now.open,high:now.high,low:now.low,volume:now.volume,amount_yi:now.amount} as Spot:undefined
+  return {symbol,...(name?{name}:{}),date:q.date,...(num(q.pct)?{pct:q.pct}:{}),bars,
+    source:typeof q.source==='string'?q.source:'',adjustment:typeof q.adjustment==='string'?q.adjustment:'unadjusted',
+    moves:(Array.isArray(q.moves)?q.moves:[]).flatMap(value=>{const m=obj(value);return m&&num(m.sessions)&&num(m.pct)?[{sessions:m.sessions,pct:m.pct}]:[]}),
+    high:{price:high.price,date:high.date},low:{price:low.price,date:low.date},exRights:(Array.isArray(q.exRights)?q.exRights:[]).filter(day),
+    ...(latest?{latest}:{}),
+    ...(left&&num(left.limit)&&num(left.remaining)&&time(left.resetAt)?{allowance:{limit:left.limit,remaining:left.remaining,resetAt:left.resetAt}}:{})}
+}
+
+/** The price to show: today's while the day has no closed bar, whichever source has the later one; else the last close. */
+export function quotePrice(quote:Quote,spot?:Spot):{price:number;pct?:number;live?:Spot}{
+  const live=[spot,quote.latest].filter((x):x is Spot=>!!x&&x.trade_time.slice(0,10)>quote.date).sort((a,b)=>a.trade_time<b.trade_time?1:-1)[0]
+  return live?{price:live.price,pct:live.pct_chg,live}:{price:quote.bars.at(-1)!.close,...(quote.pct===undefined?{}:{pct:quote.pct})}
+}
+/** Said where the prices themselves may mislead: they are as traded, the changes allow for the restated close. */
+export const exRightsNote=(days:readonly string[])=>days.length?days.slice(-3).map(d=>d.slice(5)).join('、')+(days.length>3?' 等 '+days.length+' 天':' ')+'除权除息，涨跌幅已按除权后的昨收计算。':''
+
+export function createQuoteClient(request:typeof fetch=(url,options)=>fetch(url,options)){
+  return {async quote(symbol:string,signal?:AbortSignal):Promise<Quote|null>{
+    const deadline=AbortSignal.timeout(25_000)
+    let response:Response
+    try{response=await request('/api/tradingagents/data?'+new URLSearchParams({quote:symbol}),{credentials:'same-origin',cache:'no-store',signal:signal?AbortSignal.any([signal,deadline]):deadline})}
+    catch(error){if(signal?.aborted)throw error;throw new QuoteRefusal('CLOUD_UNAVAILABLE')}
+    if(response.status===401||response.status===403)throw new QuoteRefusal(response.status===401?'UNAUTHORIZED':'FORBIDDEN')
+    const raw=obj(await response.json().catch(()=>null))
+    if(raw?.ok===false&&typeof raw.code==='string')throw new QuoteRefusal(raw.code,time(raw.resetAt)?raw.resetAt:undefined,raw.signIn===true)
+    const quote=response.ok?parseQuote(raw,symbol):undefined
+    if(quote===undefined)throw new QuoteRefusal('CLOUD_UNAVAILABLE')
+    return quote
+  }}
+}

@@ -136,6 +136,10 @@ switching to another source.
   **退出登录** forgets the key here, and the computer goes back to the free
   quota. An operator may also set `cloudKey` on the `tradingagents-terminal`
   row; it is used only when the owner has no key on that computer.
+- **Signing in without a plan:** an email account that has bought nothing can
+  sign in too. The service then lets it look at more stocks' quotes in a day;
+  the research quota stays the free one. The page shows it as 免费 with the
+  account's email.
 - **Where it is:** the plugin connects to `https://ta.xiruistar.cn`
   (`defaultCloudUrl` in `src/host/cloud.mjs`) with nothing to set. An operator
   may set `cloudUrl` to another deployment or, for development, to a test
@@ -478,6 +482,27 @@ the list is opened or the note is put away. A watched stock's newest event is al
 After the close the day's list stays until midnight. Each event says what
 happened and when, with its figures; the page does not say what it means or
 what follows. A service that does not offer movers leaves all of this out.
+
+**A stock's quote.** In the movers, in a board's members and on the
+watchlist a stock's name is a button. It opens the stock beside the page (a
+sheet over it on a narrow window): the price and the day's change, with the
+time of a live one and the date of a close; the last 120 sessions as bars
+with volume and the 5, 10 and 20-day averages; the change over 5, 20 and 60
+sessions, compounded from each session's own change so that an ex-rights day
+is not a fall; the highest and lowest price of the window as traded; the
+stock's movers of the day; and 研究 and 加自选, as in the rows. Escape closes
+it and the focus returns to the name. The owner's data route serves it as
+`GET ?quote=600519.SH`, from the service's `/v1/quote`.
+
+Looking spends none of the research quota. The service counts it by itself,
+distinct stocks a day, a second look the same day being free: fewer without
+signing in, more signed in, more again on a plan. The numbers are the
+service's, and the panel says how many are left. When none is, it says when
+they come back and, where signing in would raise the number, offers 登录. The
+host keeps what was read for a minute while stocks trade and ten minutes
+otherwise, and shows the day's last reading when the service cannot be
+reached. A service from before quotes answers 404, and the panel says that it
+offers none.
 
 The figures are the service's; the page calls nothing strong or weak. It
 reads `GET /api/tradingagents/data?market=1`, the route of the strip, and the

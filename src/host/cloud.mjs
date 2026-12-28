@@ -249,6 +249,44 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
       if(response.status===404)return {granted:false,code:'LICENSE_NOT_OFFERED'}
       throw unavailable()
     },
+    /**
+     * One stock's recent sessions and its price today: {data, allowance?},
+     * without data when the service has nothing of the stock. The service
+     * counts these by themselves, so a spent research quota does not stop
+     * them, and a refusal here says nothing of the data service: it is thrown
+     * with its own code, when the allowance comes back and whether signing in
+     * would raise it.
+     */
+    async quote(symbol,signal) {
+      const refuse=(code,extra={})=>Object.assign(Error(code),{code,...extra})
+      if(!url)throw refuse('CLOUD_NOT_CONFIGURED')
+      let response
+      try{
+        const auth=await currentKey()
+        response=await fetch(url+'/v1/quote?'+new URLSearchParams({ts_code:symbol}),{
+          headers:{Accept:'application/json',...await deviceHeaders(),...(auth?{Authorization:'Bearer '+auth}:{})},
+          signal:AbortSignal.any([signal??new AbortController().signal,AbortSignal.timeout(timeoutMs)])})
+      }catch{throw refuse('CLOUD_UNAVAILABLE')}
+      const body=await response.json().catch(()=>null)
+      const time=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))?value:undefined
+      const [limit,remaining]=['limit','remaining'].map(name=>{
+        const value=response.headers.get('x-ta-quote-views-'+name)
+        return value!==null&&/^\d{1,9}$/.test(value)?Number(value):undefined
+      })
+      const resetAt=time(response.headers.get('x-ta-quote-views-reset'))
+      const allowance=limit!==undefined&&remaining!==undefined&&resetAt?{allowance:{limit,remaining,resetAt}}:{}
+      if(response.status===404&&body?.code==='NO_DATA')return allowance
+      if(response.status===404)throw refuse('CLOUD_NOT_OFFERED')
+      if(response.status===429&&body?.code==='QUOTE_VIEWS_USED_UP'){
+        const back=time(body.reset_at)
+        throw refuse('CLOUD_QUOTES_USED_UP',{...(back?{resetAt:back}:{}),signIn:body.sign_in_raises===true})
+      }
+      if(response.status===429)throw refuse('CLOUD_RATE_LIMITED')
+      if(response.status===403&&body?.code==='DEVICE_LIMIT')throw refuse('CLOUD_DEVICE_LIMIT')
+      if(response.status===401||response.status===403)throw refuse('CLOUD_AUTH_FAILED')
+      if(!response.ok||body?.code!==0||!body.data||typeof body.data!=='object')throw refuse('CLOUD_UNAVAILABLE')
+      return {data:body.data,...allowance}
+    },
     /** Current plan and what is left today, for the owner. */
     async refreshAccount(signal) {
       const result=await call('GET','/v1/account',{signal,rest:false})
@@ -275,12 +313,16 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
       if(!validEmail(email))throw Object.assign(Error('CLOUD_EMAIL_INVALID'),{code:'CLOUD_EMAIL_INVALID'})
       await call('POST','/v1/login/start',{json:{email},bearer:'',signal,rest:false,signIn:true})
     },
-    /** 登录 / 恢复购买: trade the emailed code for a new key of the account, bound to this device, and keep it. */
+    /**
+     * 登录 / 恢复购买: trade the emailed code for a new key of the account, bound to this device, and keep it.
+     * An account that has bought nothing gets one too, from a service that offers it: it raises what may be
+     * looked at in a day and leaves the research quota as it is.
+     */
     async login(email,code,signal) {
       email=normalEmail(email)
       if(!validEmail(email))throw Object.assign(Error('CLOUD_EMAIL_INVALID'),{code:'CLOUD_EMAIL_INVALID'})
       if(!validCode(code))throw Object.assign(Error('CLOUD_CODE_INVALID'),{code:'CLOUD_CODE_INVALID'})
-      const result=await call('POST','/v1/login/verify',{json:{email,code},bearer:'',signal,rest:false,signIn:true})
+      const result=await call('POST','/v1/login/verify',{json:{email,code,without_plan:true},bearer:'',signal,rest:false,signIn:true})
       const data=result.body?.data
       if(!validKey(data?.key))throw Object.assign(Error('Unexpected sign-in reply'),{code:'CLOUD_UNAVAILABLE'})
       account={...plan(data),at:new Date(clock()).toISOString()}

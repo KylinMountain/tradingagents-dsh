@@ -5,6 +5,7 @@ import {signedPct,tone} from './board-api'
 import React,{useEffect,useRef,useState} from 'react'
 import {stanceNames,studyDay} from './research-activity'
 import {Loading} from './Loading'
+import {StockName,type OpenQuote} from './Quote'
 import {createWatchClient,findingLabel,updateRequest,watchCaveat,watchPrice,watchState,WatchAmbiguous,
   type WatchAction,type WatchItem,type WatchMatch,type Watchlist as List} from './watch-api'
 
@@ -16,7 +17,7 @@ const findingsShown=3
  * last study; it starts nothing. Updating a study is a message to the
  * conversation, like any other request.
  */
-export function Watchlist({open,ask}:{open:(runId:string)=>void;ask?:(text:string)=>void}){
+export function Watchlist({open,ask,quote}:{open:(runId:string)=>void;ask?:(text:string)=>void;quote?:OpenQuote}){
   const [client]=useState(createWatchClient)
   const [list,setList]=useState<List>()
   const [note,setNote]=useState(''), [query,setQuery]=useState('')
@@ -82,7 +83,7 @@ export function Watchlist({open,ask}:{open:(runId:string)=>void;ask?:(text:strin
         const state=watchState(item), check=item.check
         const price=watchPrice(check), caveat=watchCaveat(check)
         return <article className="watch-row" key={item.symbol} data-symbol={item.symbol} data-tone={state.tone} aria-busy={busy===item.symbol}>
-          <header><strong>{item.name}</strong>{item.name!==item.symbol&&<small>{item.symbol}</small>}
+          <header><strong><StockName symbol={item.symbol} name={item.name} open={quote}/></strong>{item.name!==item.symbol&&<small>{item.symbol}</small>}
              {quotes.filter(q=>q.ts_code===item.symbol).map(q=><span className="spot-price" key={q.ts_code} data-tone={tone(q.pct_chg)}>{q.price.toFixed(2)}　{signedPct(q.pct_chg)} <small>{spotLabel(q.trade_time)}</small></span>)}
             {[moved.get(item.symbol)].map(m=>m&&<span className="mover-badge" key={m.at+m.kind} data-tone={moverTone(m)} title={'今日异动 · '+moverClock(m)+' '+moverText(m)}>{moverClock(m)} {moverNames[m.kind]}</span>)}
             <span className="watch-state">{busy===item.symbol?'正在检查…':state.text}</span></header>

@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {createQuoteClient,exRightsNote,parseQuote,quotable,quotePrice,quoteRefusalText} from '../../src/ui/quote-api.ts'
+import {parseCloud,withoutPlan} from '../../src/ui/data-api.ts'
+
+const symbol='600519.SH'
+const bar=(date:string,close:number)=>({date,open:10,high:12,low:9,close,volume:100})
+const quote={symbol,name:'贵州茅台',date:'2026-12-25',pct:1,source:'TradingAgents-AShare Cloud',adjustment:'unadjusted',bars:[bar('2026-12-24',10),bar('2026-12-25',11)],
+  moves:[{sessions:5,pct:2.5}],high:{price:12,date:'2026-12-24'},low:{price:9,date:'2026-12-24'},exRights:['2026-12-24'],
+  latest:{at:'2026-12-28T10:31:05+08:00',price:11.5,pct:4.55,open:11,high:11.6,low:10.9,volume:900,amount:1.2},
+  allowance:{limit:10,remaining:9,resetAt:'2026-12-29T00:00:00+08:00'}}
+const spot=(clock:string,price:number,day='2026-12-28')=>({trade_time:day+'T'+clock+'+08:00',ts_code:symbol,name:'贵州茅台',price,pct_chg:3,open:11,high:12,low:10,volume:1,amount_yi:1})
+
+test('a quote is read whole or not at all',()=>{
+  const read=parseQuote({ok:true,quote},symbol)!
+  assert.equal(read.bars.length,2);assert.equal(read.latest!.price,11.5);assert.equal(read.latest!.trade_time,quote.latest.at)
+  assert.deepEqual([read.moves,read.exRights,read.allowance],[quote.moves,quote.exRights,quote.allowance])
+  assert.equal(parseQuote({ok:true,quote:null},symbol),null,'nothing of the stock is an answer')
+  for(const bad of [null,{ok:true},{ok:false,quote},{ok:true,quote:{...quote,symbol:'000001.SZ'}},{ok:true,quote:{...quote,bars:[]}},{ok:true,quote:{...quote,bars:[{...bar('2026-12-25',1),close:'1'}]}},{ok:true,quote:{...quote,high:null}}])
+    assert.equal(parseQuote(bad,symbol),undefined)
+  assert.equal(parseQuote({ok:true,quote:{...quote,latest:{...quote.latest,price:null}}},symbol)!.latest,undefined)
+  assert.deepEqual([symbol,'830799.BJ','600519'].map(quotable),[true,false,false])
+})
+
+test('the price is today\'s while the day has no closed bar, whichever source is later; else the last close',()=>{
+  const read=parseQuote({ok:true,quote},symbol)!
+  assert.deepEqual([quotePrice(read).price,quotePrice(read,spot('10:32:00',11.7)).price,quotePrice(read,spot('10:30:00',11.2)).price],[11.5,11.7,11.5])
+  const closed={...read,latest:undefined}
+  assert.deepEqual(quotePrice(closed),{price:11,pct:1})
+  assert.deepEqual(quotePrice(closed,spot('15:00:00',99,'2026-12-25')),{price:11,pct:1},'a snapshot of a day that has its bar says nothing more')
+})
+
+test('a refusal is one plain sentence, with the time it ends and signing in only where that helps',()=>{
+  const at='2026-12-29T00:00:00+08:00'
+  assert.equal(quoteRefusalText('CLOUD_QUOTES_USED_UP',at,true),'今天能看的个股行情用完了，12-29 00:00 恢复；登录后每天能看更多股票。')
+  assert.equal(quoteRefusalText('CLOUD_QUOTES_USED_UP',at),'今天能看的个股行情用完了，12-29 00:00 恢复。')
+  assert.equal(quoteRefusalText('CLOUD_QUOTES_USED_UP'),'今天能看的个股行情用完了。')
+  assert.equal(quoteRefusalText('CLOUD_NOT_OFFERED'),'数据服务暂时没有提供个股行情。')
+  assert.equal(quoteRefusalText('CLOUD_AUTH_FAILED'),'登录已失效，请重新登录。')
+  assert.equal(exRightsNote([]),'')
+  assert.equal(exRightsNote(['2026-06-12']),'06-12 除权除息，涨跌幅已按除权后的昨收计算。')
+  assert.match(exRightsNote(['2026-06-12','2026-07-01','2026-08-01','2026-09-01']),/^07-01、08-01、09-01 等 4 天除权除息/)
+})
+
+test('the client asks the Host for one stock and keeps what a refusal says',async()=>{
+  const asked:string[]=[]
+  const client=(status:number,body:unknown)=>createQuoteClient((async(url:string)=>{asked.push(url);return new Response(JSON.stringify(body),{status})}) as unknown as typeof fetch)
+  assert.equal((await client(200,{ok:true,quote}).quote(symbol))!.name,'贵州茅台')
+  assert.deepEqual(asked,['/api/tradingagents/data?quote=600519.SH'])
+  await assert.rejects(client(200,{ok:false,code:'CLOUD_QUOTES_USED_UP',resetAt:'2026-12-29T00:00:00+08:00',signIn:true}).quote(symbol),{code:'CLOUD_QUOTES_USED_UP',signIn:true,passing:false})
+  await assert.rejects(client(503,{ok:false,code:'CLOUD_UNAVAILABLE'}).quote(symbol),{code:'CLOUD_UNAVAILABLE',passing:true})
+  await assert.rejects(client(200,'?').quote(symbol),{code:'CLOUD_UNAVAILABLE'})
+  await assert.rejects(client(403,{}).quote(symbol),{code:'FORBIDDEN'})
+})
+
+test('an account signed in without a plan is told from one that has one',()=>{
+  const cloud=(plan:string,ownKey=true)=>parseCloud({enabled:true,keyed:ownKey,ownKey,state:'ok',account:{plan}})
+  assert.deepEqual([cloud('free'),cloud('promo'),cloud('pro'),cloud('free',false)].map(withoutPlan),[true,true,false,false])
+})
