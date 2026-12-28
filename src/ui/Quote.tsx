@@ -81,11 +81,11 @@ export function StockQuote({stock,ask,signIn}:{stock:QuoteSubject;ask?:(text:str
         <div><dt>{quote.bars.length} 日最高</dt><dd>{quote.high.price.toFixed(2)}<small>{quote.high.date.slice(5)}</small></dd></div>
         <div><dt>{quote.bars.length} 日最低</dt><dd>{quote.low.price.toFixed(2)}<small>{quote.low.date.slice(5)}</small></dd></div>
       </dl>
-      <p className="muted">日线、均线和统计截至 {quote.date.slice(5)} 收盘，价格未复权，来自 {quote.source}。{exRightsNote(quote.exRights)}</p>
+      <p className="muted">截至 {quote.date.slice(5)} 收盘 · 未复权{exRightsNote(quote.exRights)}</p>
     </>}
     {movers.length>0&&<section className="quote-movers" aria-label="今日异动"><h3>今日异动</h3>
       <ul>{movers.map(m=><li key={m.at+m.kind} data-tone={moverTone(m)}><time dateTime={m.at}>{moverClock(m)}</time><b>{moverNames[m.kind]}</b>
         <span>{m.kind==='surge'||m.kind==='plunge'||m.kind==='volume'?moverText(m):m.price.toFixed(2)+' 元，当日 '+signedPct(m.pct)}</span></li>)}</ul></section>}
-    {left&&<p className="muted">今天还能看 {left.remaining} 只股票的行情{left.month&&'，本月还剩 '+left.month.remaining+' 只'}，看过的当天再看不算。</p>}
+    {left&&<p className="muted">今天还能看 {left.remaining} 只{left.month&&' · 本月还剩 '+left.month.remaining+' 只'}</p>}
   </div>
 }

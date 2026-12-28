@@ -160,7 +160,7 @@ export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,re
     })}
   </nav>
   const process=<Progress run={run} open={false}/>
-  const gaps=!!missingKinds(run).length&&<p className="muted" data-evidence-gaps>本次研究缺少：{missingKinds(run).join('、')}。分析师已被告知，结论里会说明。</p>
+  const gaps=!!missingKinds(run).length&&<p className="muted" data-evidence-gaps>本次研究缺少：{missingKinds(run).join('、')}</p>
   return <>
     <div className="research-title" data-root-session-id={run.rootSessionId}>
       <strong>{run.name??run.symbol}</strong>{run.name&&<small className="stock-code">{run.symbol}</small>}<ResearchDate of={run}/>
@@ -239,7 +239,7 @@ function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Det
     {run.researchQuestion&&<p className="report">{run.researchQuestion}</p>}
     <nav className="archived-phases" aria-label="研究阶段">{stagesOf(run).map(s=>
       <button type="button" key={s.id} onClick={()=>select({...panel,stage:s.id})}>{s.name}</button>)}</nav>
-    {!!missingKinds(run).length&&<p className="muted" data-evidence-gaps>本次研究缺少：{missingKinds(run).join('、')}。分析师已被告知，结论里会说明。</p>}
+    {!!missingKinds(run).length&&<p className="muted" data-evidence-gaps>本次研究缺少：{missingKinds(run).join('、')}</p>}
     <Report run={run} open={open}/>
     {run.status==='completed'&&run.report&&<p className="disclaimer" data-disclaimer>{disclaimer}</p>}
     {!run.report&&<p className="muted">还没有已发布的报告。</p>}

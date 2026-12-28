@@ -31,8 +31,7 @@ export function Movers({rows,watched,ask,quote}:{rows:readonly Mover[];watched:R
     catch(error){setNote(error instanceof Error?error.message:'DSH 未确认这次操作。')}
     finally{setBusy('')}
   }
-  return <SheetSection title="盘中异动" caption="MOVERS" anchor="movers"
-    note="全市场每分钟比对一次：几分钟内的快速涨跌、成交突然放大、触及涨停跌停和涨停打开。">
+  return <SheetSection title="盘中异动" caption="MOVERS" anchor="movers">
     <div className="board-bar movers-bar">
       <div role="group" aria-label="范围">
         <button type="button" aria-pressed={!filter.watched} onClick={()=>{setFilter({...filter,watched:false});setAll(false)}} title={cut?'全市场最新的 '+rows.length+' 条；自选股当天的异动全部列出':undefined}>全部 {rows.length}{cut&&'+'}</button>

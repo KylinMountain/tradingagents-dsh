@@ -64,7 +64,7 @@ export function Watchlist({open,ask,quote}:{open:(runId:string)=>void;ask?:(text
   const moved=latestMovers(useMovers(!!symbols))
   const working=!!busy||!!progress
   return <>
-    <p className="muted brief-note">把想持续关注的股票放在这里。「检查变化」会取一次当天的资料，和上次研究对比，列出之后新出的财报、公告和新闻；每只股票每天占用一个研究额度。它不会自己开始研究。</p>
+    <p className="muted brief-note">「检查变化」列出上次研究之后的新财报、公告和新闻，每只股票每天占一个研究额度。</p>
     <form className="watch-add" onSubmit={e=>{e.preventDefault();const text=query.trim();if(text)void add({action:'watch',query:text})}}>
       <label><span className="sr-only">股票名或代码</span>
         <input value={query} placeholder="股票名或代码" maxLength={40} onChange={e=>{setQuery(e.currentTarget.value);setMatches([])}}/></label>

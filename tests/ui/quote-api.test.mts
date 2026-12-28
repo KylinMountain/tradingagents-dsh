@@ -47,8 +47,8 @@ test('a refusal is one plain sentence, with the time it ends and signing in only
   assert.equal(quoteRefusalText('CLOUD_NOT_OFFERED'),'数据服务暂时没有提供个股行情。')
   assert.equal(quoteRefusalText('CLOUD_AUTH_FAILED'),'登录已失效，请重新登录。')
   assert.equal(exRightsNote([]),'')
-  assert.equal(exRightsNote(['2026-06-12']),'06-12 除权除息，涨跌幅已按除权后的昨收计算。')
-  assert.match(exRightsNote(['2026-06-12','2026-07-01','2026-08-01','2026-09-01']),/^07-01、08-01、09-01 等 4 天除权除息/)
+  assert.equal(exRightsNote(['2026-06-12']),' · 06-12 除权除息')
+  assert.match(exRightsNote(['2026-06-12','2026-07-01','2026-08-01','2026-09-01']),/^ · 07-01、08-01、09-01 等 4 天除权除息$/)
 })
 
 test('the client asks the Host for one stock and keeps what a refusal says',async()=>{

@@ -135,6 +135,5 @@ export function Desk({host,rows,preview,seats,ready,question,setQuestion,send,op
       </Panel>}
       {run&&<Evidence run={run} lit={lit} open={open}/>}
     </div>
-    <p className="desk-foot">仅为研究参考，不构成投资建议，也不会替你下单。行情为收盘数据，不是实时行情。</p>
   </main>
 }

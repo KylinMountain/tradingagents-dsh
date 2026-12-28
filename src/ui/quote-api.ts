@@ -106,7 +106,7 @@ export function settleDue(quote:Quote,live:Spot|undefined,now:number,tried:Tried
   return triesOn(tried,now)<(missed||priced===today?settleTries:1)&&now-tried.at>=settleEvery
 }
 /** Said where the prices themselves may mislead: they are as traded, the changes allow for the restated close. */
-export const exRightsNote=(days:readonly string[])=>days.length?days.slice(-3).map(d=>d.slice(5)).join('、')+(days.length>3?' 等 '+days.length+' 天':' ')+'除权除息，涨跌幅已按除权后的昨收计算。':''
+export const exRightsNote=(days:readonly string[])=>days.length?' · '+days.slice(-3).map(d=>d.slice(5)).join('、')+(days.length>3?' 等 '+days.length+' 天':' ')+'除权除息':''
 
 export function createQuoteClient(request:typeof fetch=(url,options)=>fetch(url,options)){
   return {async quote(symbol:string,signal?:AbortSignal):Promise<Quote|null>{
