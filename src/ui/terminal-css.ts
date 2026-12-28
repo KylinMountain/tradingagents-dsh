@@ -36,7 +36,7 @@ export const terminalCss = `
   .sponsor-tabs{display:flex;gap:4px;margin-top:14px;border-bottom:1px solid var(--line)}
   .sponsor-tabs button{display:flex;align-items:baseline;gap:6px;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:var(--muted);font-size:14px;padding:8px 12px;margin-bottom:-1px}
   .sponsor-tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent);font-weight:560}.sponsor-tabs small{color:var(--muted);font-size:12px;font-weight:400}
-  .sponsor>.sponsor-page{flex:1 1 auto;min-height:0;overflow:auto;padding-top:12px}.sponsor-tabs+.sponsor-page{min-height:372px}
+  .sponsor>.sponsor-page{flex:1 1 auto;min-height:0;overflow:auto;padding-top:12px}.sponsor-tabs+.sponsor-page{min-height:min(372px,calc(100vh - 180px))}
   .thanked{padding-right:6px}.thanked small{color:var(--muted);font-weight:400;font-size:12px}.thanked-group+.thanked-group{margin-top:18px}
   .thanked h3{display:flex;align-items:baseline;gap:8px;margin:0 0 10px;font-size:13px;font-weight:560}
   .thanked ul{list-style:none;margin:0;padding:0}.thanked a{color:inherit;text-decoration:none}.thanked a:hover{color:var(--accent)}
