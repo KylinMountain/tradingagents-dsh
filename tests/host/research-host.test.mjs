@@ -1799,6 +1799,27 @@ test('the day\'s movers are read as optional display data, checked, and served t
   assert.equal((await get('?movers=1',{kind:'guest'})).status,403)
 })
 
+test('the movers read asks for the watched stocks by name',async t=>{
+  const {ctx,config}=await fixture(t)
+  let route
+  const asked=[]
+  const cloud={configured:()=>true,status:()=>undefined,async get(path,params){if(path==='/v1/movers')asked.push(params.codes);return []}}
+  ctx.webServer={register(r){if(r.path.endsWith('/data'))route=r}}
+  mountResearchRoute(ctx,config,undefined,undefined,undefined,cloud)
+  async function send(payload){
+    const req={method:payload?'POST':'GET',url:'/api/tradingagents/data'+(payload?'':'?movers=1'),headers:{'content-type':'application/json'},
+      async *[Symbol.asyncIterator](){yield JSON.stringify(payload)}}
+    const res={writeHead(status){this.status=status},end(str){this.body=JSON.parse(str)}}
+    await route.handler(req,res,{principal:{kind:'owner'}})
+    return res
+  }
+  assert.equal((await send()).status,200)
+  assert.deepEqual(asked.splice(0),[undefined])   // nothing watched: the market's list alone
+  for(const symbol of ['600519.SH','000858.SZ'])assert.equal((await send({action:'watch',symbol})).status,200)
+  assert.equal((await send()).status,200)
+  assert.deepEqual(asked,[undefined,'600519.SH,000858.SZ'])
+})
+
 test('the data route serves the watchlist to the owner and leaves other actions to the data store',async t=>{
   const {ctx,config}=await fixture(t)
   let route

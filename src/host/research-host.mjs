@@ -1982,7 +1982,7 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
         if(params.size===1&&params.get('movers')==='1'){
           try{
             // A list that cannot be read costs the watched stocks their own events, not the market's.
-            const watched=await watchlist.view().then(view=>(view?.items??[]).map(item=>item.symbol),()=>[])
+            const watched=await watchlist.view().then(view=>(view?.watchlist?.items??[]).map(item=>item.symbol),()=>[])
             return respond(res,200,{ok:true,...await data.moversView(AbortSignal.timeout(16000),watched)})
           }catch{return respond(res,503,{ok:false,code:'CLOUD_UNAVAILABLE'})}
         }
