@@ -1535,6 +1535,51 @@ test('the data route serves the boards of the day and a board\'s members from th
   assert.equal((await get('?boards=1',{kind:'guest'})).status,403)
 })
 
+test('the data route serves one board session by session, and none from a service that has no such series',async t=>{
+  const {ctx,config}=await fixture(t)
+  let route, now=Date.parse('2026-12-22T02:00:00Z'), fails, live=false
+  const calls=[]
+  const row=(trade_date,brd_index,trade_time=null)=>({trade_date,board_kind:'concept',board:'固态电池',board_as_of:'20260921',brd_members:120,brd_count:118,brd_up_pct:60,
+    brd_median_pct_chg:1,brd_amount:400,brd_index,trade_time})
+  const cloud={configured:()=>true,status:()=>undefined,async get(path,params,signal,options){
+    calls.push([path,params,options])
+    if(fails)throw Object.assign(Error('x'),{code:fails})
+    return params.board==='固态电池'?[row('20261218',100),row('20261221',101),...(live?[row('20261222',102,'2026-12-22T10:00:00+08:00')]:[])]:[]
+  }}
+  ctx.webServer={register(r){if(r.path.endsWith('/data'))route=r}}
+  mountResearchRoute(ctx,config,undefined,undefined,undefined,cloud)
+  async function get(name,principal={kind:'owner'}){
+    const res={writeHead(status){this.status=status},end(str){this.body=JSON.parse(str)}}
+    await route.handler({method:'GET',url:'/api/tradingagents/data?boardSeries='+encodeURIComponent(name),headers:{}},res,{principal})
+    return res
+  }
+  const got=await get('固态电池')
+  assert.deepEqual([got.status,got.body.series.board,got.body.series.date,got.body.series.days.map(d=>d.index)],[200,'固态电池','2026-12-21',[100,101]])
+  assert.equal(calls[0][0],'/v1/board_series')
+  assert.equal(calls[0][1].board,'固态电池')
+  assert.match(calls[0][1].end_date,/^\d{8}$/)
+  // An extra: its failure is not the service's.
+  assert.deepEqual(calls[0][2],{optional:true,quiet:true})
+  // Kept five minutes when it ends at a close, a minute while a session is under way.
+  const data=createDataStore(config,undefined,{clock:()=>now,cloud}), newest=async()=>(await data.boardSeries('固态电池')).days.at(-1)
+  const counted=async(wait,asked)=>{now+=wait;const before=calls.length, day=await newest();assert.equal(calls.length-before,asked);return day}
+  await counted(0,1);await counted(299_000,0)
+  live=true
+  assert.equal((await counted(2_000,1)).live,'10:00')
+  await counted(30_000,0);await counted(30_000,1)
+  assert.deepEqual((await get('没有')).body,{ok:true,series:null})
+  // A service from before the endpoint is no failure, and is not asked again at once; one that is down is a failure.
+  fails='CLOUD_NOT_OFFERED'
+  const before=calls.length
+  assert.deepEqual([(await get('旧的')).body,(await get('旧的')).body,calls.length-before],[{ok:true,series:null},{ok:true,series:null},1])
+  fails='CLOUD_UNAVAILABLE'
+  const down=await get('新的')
+  assert.deepEqual([down.status,down.body],[503,{ok:false,code:'CLOUD_UNAVAILABLE'}])
+  assert.equal((await get('')).status,422)
+  assert.equal((await get('长'.repeat(41))).status,422)
+  assert.equal((await get('固态电池',{kind:'guest'})).status,403)
+})
+
 test('the market\'s state is shown to everyone, with a count of what followed it',async t=>{
   const {ctx,config}=await fixture(t)
   let now=Date.parse('2026-12-25T12:00:00Z'), state=true, down=false, historyDown=false

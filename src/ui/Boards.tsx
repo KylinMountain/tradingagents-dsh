@@ -6,6 +6,7 @@ import {boardSizes,boardSorts,createBoardClient,findMembers,kindWord,liveBoards,
 import {createWatchClient} from './watch-api'
 import {watchlistChanged} from './useMovers'
 import {Loading} from './Loading'
+import {BoardTrend} from './BoardTrend'
 
 const shownAtFirst=60
 
@@ -88,6 +89,7 @@ export function Boards({ask}:{ask?:(text:string)=>void}){
     return <>
       <p className="board-back"><button type="button" className="subtle" onClick={()=>{setPicked(undefined);setMembers(undefined);setNote('')}}>← 全部板块</button></p>
       <h3 className="board-title">{picked}</h3>
+      <BoardTrend key={picked} board={picked}/>
       {note&&<p role="status" className="watch-note">{note}</p>}
       {members===undefined?!note&&<Loading label="正在读取成员…" rows={6}/>:!members?<p className="muted">这个板块今天没有统计。</p>:<>
         {caption(members.date)}{toolbar}

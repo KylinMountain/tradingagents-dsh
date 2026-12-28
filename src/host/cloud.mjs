@@ -379,6 +379,32 @@ export function boardMemberRows(rows){
     board:{name,code:plain(first.board_code)||undefined},members}
 }
 
+/**
+ * One board session by session (protocol 6.17), the oldest first: the index
+ * chained from its median member's daily change, that change, the share that
+ * rose, how many traded and their turnover in 亿元. The changes over 5, 20 and
+ * 60 sessions are the last closed session's, the medians the board list
+ * shows. live is the time of a snapshot of a session still under way, on the
+ * last row only. null when fewer than two sessions can be read.
+ */
+export function boardSeriesRows(rows,asOf){
+  const list=Array.isArray(rows)?rows:[], first=list[0], name=plain(first?.board).slice(0,40)
+  let last='', closed, live=false
+  const days=list.flatMap(r=>{
+    const n=key=>num(r[key]), date=dashed(r?.trade_date), index=num(r?.brd_index), count=num(r?.brd_count)
+    if(live||!date||date>asOf||date<=last||plain(r.board)!==plain(first.board)||!(index>0)||!(Number.isSafeInteger(count)&&count>0)||
+      !Number.isFinite(n('brd_median_pct_chg')))return []
+    last=date
+    const at=/^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2})/.exec(r.trade_time??'')?.[1]
+    if(at)live=true
+    else closed=r
+    return [known({date,index,pct:n('brd_median_pct_chg'),upPct:n('brd_up_pct'),count,amount:n('brd_amount'),live:at})]
+  }).slice(-maxSessions-1)
+  if(!name||!closed||days.length<2)return null
+  return known({board:name,date:dashed(closed.trade_date),kind:first.board_kind==='concept'?'concept':'industry',asOf:dashed(first.board_as_of),members:num(first.brd_members),
+    ret5:num(closed.brd_median_ret_5d),ret20:num(closed.brd_median_ret_20d),ret60:num(closed.brd_median_ret_60d),days})
+}
+
 // Fields a service may not send yet are left out, so its rows stay as they were.
 const known=object=>Object.fromEntries(Object.entries(object).filter(([,value])=>value!==undefined))
 /**
