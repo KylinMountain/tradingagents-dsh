@@ -61,6 +61,7 @@ export const dataCss=`
   .signin .link-button{justify-self:center;text-decoration:none}
 
   .about a{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+  .group-code img{display:block;margin-bottom:8px;border-radius:8px;background:#fff}
   .setting{display:grid;grid-template-columns:176px minmax(0,1fr);gap:20px;padding-block:16px;border-top:1px solid var(--line)}
   h2+.setting{border-top:0;padding-top:0}.setting:last-child{padding-bottom:2px}
   .setting .data-meta{margin-top:4px}
