@@ -276,6 +276,8 @@ export const terminalCss = `
 }
 .ta-terminal[data-narrow=true]{
   .command-bar{gap:7px}.command-bar>strong{display:none}.command-bar .update-mark{padding:3px 8px;font-size:12px}.update-mark span{display:none}.command-bar button{font-size:13px;padding-inline:9px}.views{margin-left:2px}
+  /* The tabs keep the room: beside them the two outlined buttons are their icons alone. */
+  .command-bar .sponsor-open span,.github-star span{display:none}.command-bar .sponsor-open,.github-star{padding:6px 8px}
   .workspace[data-rail=true]{grid-template-columns:minmax(0,1fr)}
   .sheet-shade{display:block;position:absolute;inset:0;background:#142b3570;z-index:1}
   .detail-rail{position:absolute;inset:auto 0 0;z-index:2;max-height:83%;width:100%;border-left:0;border-top:1px solid var(--line);border-radius:18px 18px 0 0;animation:ta-sheet .21s ease-out both}

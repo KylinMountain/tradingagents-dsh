@@ -6,7 +6,7 @@ const Heart=()=><svg width="15" height="15" viewBox="0 0 16 16" fill="currentCol
 
 /** The button in the bar that opens the way to support the project. */
 export function SponsorButton({open}:{open:()=>void}){
-  return <button type="button" className="sponsor-open" title="赞助支持" onClick={open}><Heart/>赞助</button>
+  return <button type="button" className="sponsor-open" title="赞助支持" aria-label="赞助支持" onClick={open}><Heart/><span>赞助</span></button>
 }
 
 /** The maintainer's two codes, for whoever wishes to support the project. Nothing in the plugin depends on it. */
