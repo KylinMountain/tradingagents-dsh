@@ -1,4 +1,5 @@
 // The owner's watched stocks: what the Host stores, and how the panel words it.
+import {refusalCodes} from '../host/allowance.mjs'
 import {spotSnapshot} from './client-api.ts'
 import {DataRefusal} from './data-api.ts'
 import type {SpotSnapshot} from './terminal-model.ts'
@@ -70,8 +71,9 @@ export type WatchTone='new'|'quiet'|'never'|'unchecked'|'failed'|'running'
 export function watchState(item:WatchItem):{tone:WatchTone;text:string} {
   if(item.running)return {tone:'running',text:'正在研究'}
   const check=item.check
-  // A check that gathered nothing says why; one that gathered part still reports what it found.
-  if(check?.code&&!check.items.length&&!check.price)
+  // A check that gathered nothing says why, and so does one the service refused, though the bars kept here gave a move;
+  // one that gathered part still reports what it found.
+  if(check?.code&&(refusalCodes.has(check.code)||!check.items.length&&!check.price))
     return {tone:'failed',text:Object.hasOwn(failures,check.code)?failures[check.code]:'数据服务暂时不可用，没能检查'}
   if(!item.last)return {tone:'never',text:'还没研究过'}
   if(!check)return {tone:'unchecked',text:'还没检查'}
