@@ -6,6 +6,7 @@ import {boardSizes,boardSorts,createBoardClient,findMembers,kindWord,liveBoards,
 import {createWatchClient} from './watch-api'
 import {watchlistChanged} from './useMovers'
 import {Loading} from './Loading'
+import {StockName,type OpenQuote} from './Quote'
 import {BoardTrend} from './BoardTrend'
 
 const shownAtFirst=60
@@ -15,7 +16,7 @@ const shownAtFirst=60
  * the market did: nothing here says what to buy or what comes next. Studying
  * a member is a message to the conversation, like any other request.
  */
-export function Boards({ask}:{ask?:(text:string)=>void}){
+export function Boards({ask,quote}:{ask?:(text:string)=>void;quote?:OpenQuote}){
   const [client]=useState(createBoardClient)
   const [watch]=useState(createWatchClient)
   const [list,setList]=useState<BoardList|null>()
@@ -94,7 +95,7 @@ export function Boards({ask}:{ask?:(text:string)=>void}){
       {members===undefined?!note&&<Loading label="正在读取成员…" rows={6}/>:!members?<p className="muted">这个板块今天没有统计。</p>:<>
         {caption(members.date)}{toolbar}
         {!filtered.length?<p className="muted">没有符合条件的个股。</p>:map?<>
-          <div ref={actionsBar} className="stock-pick" aria-live="polite">{chosen?<><strong>{chosen.name}</strong><small>{chosen.symbol}</small>
+          <div ref={actionsBar} className="stock-pick" aria-live="polite">{chosen?<><strong><StockName symbol={chosen.symbol} name={chosen.name} open={quote}/></strong><small>{chosen.symbol}</small>
             {prices.has(chosen.symbol)&&<b>{prices.get(chosen.symbol)!.price.toFixed(2)} 元</b>}
             <span>当日 {signedPct(chosen.pct)}</span>{live&&<small>{by==='day'?members.date+' 收盘统计':stamp&&spotLabel(stamp)}</small>}<span>5 日 {signedPct(chosen.ret5)}</span><span>20 日 {signedPct(chosen.ret20)}</span>
             {actions(chosen)}</>:<small>选择下方个股，查看报价、发起研究或加入自选。</small>}</div>
@@ -109,7 +110,7 @@ export function Boards({ask}:{ask?:(text:string)=>void}){
           <div role="row" className="board-head"><span role="columnheader">股票</span><span role="columnheader">当日</span>
             <span role="columnheader">5 日</span><span role="columnheader">{members.sessions??20} 日</span><span role="columnheader">主力 5 日</span></div>
           {filtered.map(m=><div role="row" className="board-member" key={m.symbol} data-symbol={m.symbol}>
-            <span role="cell" className="board-name"><strong>{m.name}</strong><small>{m.symbol.slice(0,6)}{m.rank20?' · 第 '+m.rank20:''}
+            <span role="cell" className="board-name"><strong><StockName symbol={m.symbol} name={m.name} open={quote}/></strong><small>{m.symbol.slice(0,6)}{m.rank20?' · 第 '+m.rank20:''}
               {m.pe!==undefined?' · PE '+m.pe.toFixed(1):''}{m.pb!==undefined?' · PB '+m.pb.toFixed(2):''}</small></span>
             <span role="cell" data-tone={tone(m.pct)}>{signedPct(m.pct)}</span>
             <span role="cell" data-tone={tone(m.ret5)}>{signedPct(m.ret5)}</span>

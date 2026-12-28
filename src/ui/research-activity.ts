@@ -52,7 +52,8 @@ export function claimGroups(item:TerminalProduct):{horizon?:Horizon;claims:Index
 }
 export const disclaimer='仅为研究参考，不构成投资建议。'
 const cloudNotes:Record<string,string>={
-  CLOUD_QUOTA_EXHAUSTED:'今天的数据额度用完了，部分资料没取到',
+  CLOUD_QUOTA_EXHAUSTED:'研究额度用完了，部分资料没取到',
+  CLOUD_BLOCKED:'数据服务暂停了，部分资料没取到',
   CLOUD_AUTH_FAILED:'登录已失效，部分资料没取到',
   CLOUD_DEVICE_LIMIT:'账户登录的电脑满了，部分资料没取到',
   CLOUD_UNAVAILABLE:'云端数据服务暂时不可用，部分资料没取到，研究照常进行',

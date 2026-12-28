@@ -8,5 +8,4 @@ export const aboutLinks:readonly {name:string;note:string;links:readonly {text:s
   ]},
   {name:'反馈问题',note:'写上插件版本，贴上「研究过程」的最后几行，更容易查到原因',links:[{text:'在 GitHub 提一个 issue',href:'https://github.com/KylinMountain/tradingagents-dsh/issues/new'}]},
 ]
-/** The users' QQ group: its number and the link its code holds. */
-export const qqGroup={number:'895962111',href:'https://qm.qq.com/q/NX9AcspY8E'} as const
+export {qqGroup} from '../host/allowance.mjs'

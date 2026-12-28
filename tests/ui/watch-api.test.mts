@@ -40,7 +40,7 @@ test('each stock gets one line: new, quiet, never studied, not checked, failed o
   assert.deepEqual(watchState(item({last:null})),{tone:'never',text:'还没研究过'})
   assert.deepEqual(watchState(item({running:true,check:parsed})),{tone:'running',text:'正在研究'})
   const failed=(code:string)=>watchState(item({check:{at:'x',asOf:'2026-03-06',baseRunId:'ta-1',changed:false,items:[],missing:[],code}}))
-  assert.deepEqual(failed('CLOUD_QUOTA_EXHAUSTED'),{tone:'failed',text:'今天的数据额度用完了，没能检查'})
+  assert.deepEqual(failed('CLOUD_QUOTA_EXHAUSTED'),{tone:'failed',text:'研究额度用完了，没能检查'})
   assert.deepEqual(failed('WATCH_NO_DATA'),{tone:'failed',text:'这次没取到资料'})
   assert.deepEqual(failed('CLOUD_UNAVAILABLE'),{tone:'failed',text:'数据服务暂时不可用，没能检查'})
   // A check that found something despite a partial failure still reports what it found.
@@ -89,4 +89,12 @@ test('the client reads the list, sends one action at a time and reports refusals
   await assert.rejects(client.read(),(error:unknown)=>error instanceof WatchRefusal&&error.code==='FORBIDDEN')
   reply=()=>json({ok:true})
   await assert.rejects(client.read(),{message:'DSH 未确认这次操作。'})
+})
+
+test('a check the service refused says so, though the bars kept here gave a price move',()=>{
+  const last={runId:'r1',asOf:'2026-12-24'}, price={from:'2026-12-24',to:'2026-12-25',pct:1.2,sessions:1}
+  const item=(code?:string)=>({symbol:'600519.SH',name:'贵州茅台',last,running:false,check:{at:'2026-12-28T02:00:00Z',asOf:'2026-12-28',baseRunId:'r1',changed:false,items:[],price,missing:[],...(code?{code}:{})}})
+  assert.deepEqual(watchState(item('CLOUD_QUOTA_EXHAUSTED')),{tone:'failed',text:'研究额度用完了，没能检查'})
+  for(const code of ['CLOUD_BLOCKED','CLOUD_AUTH_FAILED','CLOUD_DEVICE_LIMIT'])assert.equal(watchState(item(code)).tone,'failed')
+  assert.equal(watchState(item()).tone,'quiet')
 })

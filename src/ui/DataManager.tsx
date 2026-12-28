@@ -18,7 +18,8 @@ function Setting({name,note,children,...rest}:{name:string;note?:string;children
   return <div className="setting" {...rest}><div><h3>{name}</h3>{note&&<p className="data-meta">{note}</p>}</div>{children}</div>
 }
 
-export function DataManager(){
+/** signIn: open on the sign-in form, for a page that sent the owner here for it. */
+export function DataManager({signIn=false,signInShown}:{signIn?:boolean;signInShown?:()=>void}={}){
   const [client]=useState(createDataClient)
   const [view,setView]=useState<DataView|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState('')
   const [busy,setBusy]=useState(false),[loading,setLoading]=useState(true)
@@ -69,7 +70,7 @@ export function DataManager(){
     {view&&!view.configured&&<p role="alert" className="data-error">DSH 还没有设置数据保存位置，请联系部署的人。</p>}
     {!error&&loading&&!view&&<p role="status" className="data-meta">正在读取设置…</p>}
     <div className="data-notice" role="status">{notice&&<p>{notice}</p>}</div>
-    {view&&<DataService cloud={view.cloud} available={available} busy={busy} notice={notice} clear={()=>setNotice('')} run={(action,describe)=>void run(action,describe)}/>}
+    {view&&<DataService signIn={signIn} signInShown={signInShown} cloud={view.cloud} available={available} busy={busy} notice={notice} clear={()=>setNotice('')} run={(action,describe)=>void run(action,describe)}/>}
     {study&&<section className="data-card">
       <h2>下一次研究</h2>
       {view?.license&&<Setting name="License" note="一个 license 同一时间只在一台设备上生效" data-license={view.license.state}>

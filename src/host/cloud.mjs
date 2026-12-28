@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
+import { refusalDetail } from './allowance.mjs'
 import { chipDistribution } from './chips.mjs'
 import { dayOf, validBaoSymbol, validDay } from './market-days.mjs'
 
@@ -61,17 +62,23 @@ const normalEmail=value=>typeof value==='string'?value.trim().toLowerCase():valu
 // The service's sign-in refusals, as ours. None of them is a data outage.
 const signInCodes={BAD_EMAIL:'CLOUD_EMAIL_INVALID',CODE_INVALID:'CLOUD_CODE_INVALID',CODE_LOCKED:'CLOUD_CODE_LOCKED',
   CODE_TOO_SOON:'CLOUD_CODE_TOO_SOON',CODE_LIMIT:'CLOUD_CODE_LIMIT',MAIL_FAILED:'CLOUD_MAIL_FAILED',RATE_LIMITED:'CLOUD_RATE_LIMITED',
-  PLAN_REQUIRED:'CLOUD_NO_PLAN',DEVICE_LIMIT:'CLOUD_DEVICE_LIMIT',AUTH_FAILED:'CLOUD_AUTH_FAILED'}
+  PLAN_REQUIRED:'CLOUD_NO_PLAN',DEVICE_LIMIT:'CLOUD_DEVICE_LIMIT',AUTH_FAILED:'CLOUD_AUTH_FAILED',BLOCKED:'CLOUD_BLOCKED'}
+// The paths that count a stock against the research allowance.
+const unitPaths=new Set(['/v1/daily','/v1/daily_basic','/v1/moneyflow','/v1/fina_indicator','/v1/anns','/v1/news','/v1/market_context'])
+// A rule per network that says when it ends: the free allowance of this network is used up, whatever it counted.
+const networkEnded=(response,body)=>response.status===429&&body?.code==='RATE_LIMITED'&&body.scope==='network'&&typeof body.reset_at==='string'
 
 /** What the purchase page sells now, in numbers: the plan it puts forward beside what is free. Nothing when it sells none. */
 export function saleOf(data) {
   const n=v=>Number.isSafeInteger(v)&&v>0?v:undefined
   const plans=Array.isArray(data?.plans)?data.plans:[], plan=plans.find(p=>p?.highlight===true)??plans[0]
   const name=plain(plan?.name).slice(0,20), cents=n(plan?.price_cents), listCents=n(plan?.list_price_cents)
-  const daily=n(plan?.daily_units), free=n(data?.free?.daily_units)
+  const daily=n(plan?.daily_units), free=n(data?.free?.daily_units), more=(key,value)=>n(value)?{[key]:value}:{}
+  const member=n(data?.signed_in?.daily_units)
   if(!name||!cents||!listCents||!daily||!free)return undefined
-  return {free:{daily:free,computers:n(data.free.max_devices)??1},
-    plan:{name,cents,listCents,days:n(plan.period_days)??30,daily,computers:n(plan.max_devices)??1}}
+  return {free:{daily:free,...more('monthly',data.free.monthly_units),computers:n(data.free.max_devices)??1},
+    ...(member?{signedIn:{daily:member,...more('monthly',data.signed_in.monthly_units)}}:{}),
+    plan:{name,cents,listCents,days:n(plan.period_days)??30,daily,...more('monthly',plan.monthly_units),computers:n(plan.max_devices)??1}}
 }
 
 /**
@@ -81,7 +88,7 @@ export function saleOf(data) {
  * shown) is sent instead and the account's plan applies. An operator's
  * cloudKey is used only when the owner has no key of their own.
  */
-export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThis.fetch,clock=Date.now,timeoutMs=20_000,cooldownMs=10*60_000}={}) {
+export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThis.fetch,clock=Date.now,timeoutMs=20_000,cooldownMs=10*60_000,spentMs=60_000}={}) {
   const usable=typeof directory==='string'&&isAbsolute(directory)
   let device,saved,savedLoaded=false,account,offer,purchasable,status=url?{state:'unused'}:{state:'error',code:'CLOUD_NOT_CONFIGURED'}
   async function readJson(name) {
@@ -137,8 +144,11 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
     status={state:'error',code,at:new Date(clock()).toISOString(),...extra}
     return Object.assign(Error(code),{code})
   }
-  const restCodes=['CLOUD_QUOTA_EXHAUSTED','CLOUD_AUTH_FAILED','CLOUD_DEVICE_LIMIT']
-  const resting=()=>restCodes.includes(status.code)&&clock()-Date.parse(status.at)<cooldownMs
+  // How long not to ask again after a refusal. A used-up allowance or a block may be raised from elsewhere at any
+  // moment (a plan turned on by hand), so those are asked about sooner; and only what counts a stock waits for the first.
+  const rests={CLOUD_QUOTA_EXHAUSTED:spentMs,CLOUD_BLOCKED:spentMs,CLOUD_AUTH_FAILED:cooldownMs,CLOUD_DEVICE_LIMIT:cooldownMs}
+  const spent=()=>status.code==='CLOUD_QUOTA_EXHAUSTED'
+  const resting=path=>Object.hasOwn(rests,status.code??'')&&clock()-Date.parse(status.at)<rests[status.code]&&(!spent()||unitPaths.has(path))
   /** One call: the service's error codes become ours; quota headers are kept. */
   async function call(method,path,{params={},json,bearer,signal,rest=true,signIn=false,optional=false,quiet=false}={}) {
     // A quiet call is an extra the caller can do without: its failure is the caller's alone,
@@ -146,7 +156,7 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
     const fail=quiet?code=>Object.assign(Error(code),{code}):failed
     if(!url)throw Object.assign(Error('CLOUD_NOT_CONFIGURED'),{code:'CLOUD_NOT_CONFIGURED'})
     // After a refused key or a spent quota, do not ask again for a while.
-    if(rest&&resting())throw Object.assign(Error(status.code),{code:status.code})
+    if(rest&&resting(path))throw Object.assign(Error(status.code),{code:status.code})
     const auth=bearer===undefined?await currentKey():bearer
     let response
     try{
@@ -161,7 +171,9 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
     // A wrong or late code says nothing about the data service.
     if(signIn){
       if(!response.ok||body?.code!==0)
-        throw Object.assign(Error('Sign-in refused'),{code:Object.hasOwn(signInCodes,body?.code)?signInCodes[body.code]:'CLOUD_UNAVAILABLE'})
+        throw Object.assign(Error('Sign-in refused'),{code:body?.code==='CODE_LIMIT'&&body.new_accounts===true?'CLOUD_NEW_ACCOUNTS'
+          :body?.code==='BAD_EMAIL'&&body.mailbox_taken===true?'CLOUD_MAILBOX_TAKEN'
+          :Object.hasOwn(signInCodes,body?.code)?signInCodes[body.code]:'CLOUD_UNAVAILABLE'})
       return {body}
     }
     const quota={}
@@ -176,22 +188,33 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
       throw Object.assign(Error('Not offered'),{code:response.status===404?'CLOUD_NOT_OFFERED':'CLOUD_PLAN_REQUIRED'})
     if(response.status===403&&body?.code==='PLAN_REQUIRED')throw fail('CLOUD_PLAN_REQUIRED',quota)
     if(response.status===403&&body?.code==='DEVICE_LIMIT')throw fail('CLOUD_DEVICE_LIMIT')
+    if(response.status===403&&body?.code==='BLOCKED')throw fail('CLOUD_BLOCKED',refusalDetail(body))
     if(response.status===401||response.status===403)throw fail('CLOUD_AUTH_FAILED')
-    if(response.status===429&&body?.code==='QUOTA_EXHAUSTED')
-      throw fail('CLOUD_QUOTA_EXHAUSTED',{...quota,...(typeof body?.reset_at==='string'?{resetAt:body.reset_at}:{})})
-    const ok=()=>{if(quiet&&(path==='/v1/spot'||path==='/v1/movers'||path==='/v1/sponsors'))return;status={state:'ok',at:new Date(clock()).toISOString(),...quota}}
+    if(response.status===429&&body?.code==='QUOTA_EXHAUSTED')throw fail('CLOUD_QUOTA_EXHAUSTED',{...quota,...refusalDetail(body)})
+    if(networkEnded(response,body))throw fail('CLOUD_QUOTA_EXHAUSTED',{...refusalDetail(body),period:'day'})
+    // What costs nothing says nothing of the allowance that ended.
+    const ok=()=>{if(spent()&&!unitPaths.has(path)&&path!=='/v1/account')return;if(quiet&&(path==='/v1/spot'||path==='/v1/movers'||path==='/v1/sponsors'))return;status={state:'ok',at:new Date(clock()).toISOString(),...quota}}
     // No data for this symbol or window is an answer, not a failure.
     if(response.status===404&&body?.code==='NO_DATA'){ok();return {noData:true}}
     if(!response.ok||typeof body?.code==='number'&&body.code!==0)throw fail('CLOUD_UNAVAILABLE')
     ok()
     return {body}
   }
+  // Who is calling has changed: what was refused before is asked again.
+  const forgetRefusal=()=>{if(Object.hasOwn(rests,status.code??''))status={state:'unused'}}
   const plan=data=>{
     const n=v=>Number.isSafeInteger(v)&&v>=0?v:undefined
     const flag=v=>typeof v==='boolean'?v:undefined
     const name=plain(data?.plan_name).slice(0,20)
     const pct=n(data?.early_user_discount_percent)
-    return {plan:typeof data?.plan==='string'&&/^[a-z0-9_-]{1,40}$/.test(data.plan)?data.plan:undefined,
+    const pool=raw=>{
+      const limit=n(raw?.limit), remaining=n(raw?.remaining), resetAt=typeof raw?.reset_at==='string'&&Number.isFinite(Date.parse(raw.reset_at))?raw.reset_at:undefined
+      return limit!==undefined&&remaining!==undefined&&resetAt?{limit,remaining,resetAt}:undefined
+    }
+    const day=pool(data?.day), month=pool(data?.month)
+    // purchasable has been here since before and stays; the reset and the rest of the detail say which allowance is nearer its end
+    const {resetAt:_,purchasable:__,...detail}=refusalDetail(data)
+    return {...detail,...(day?{day}:{}),...(month?{month}:{}),plan:typeof data?.plan==='string'&&/^[a-z0-9_-]{1,40}$/.test(data.plan)?data.plan:undefined,
       ...(name?{planName:name}:{}),
       limit:n(data?.limit),remaining:n(data?.remaining),
       resetAt:typeof data?.reset_at==='string'&&Number.isFinite(Date.parse(data.reset_at))?data.reset_at:undefined,
@@ -249,6 +272,59 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
       if(response.status===404)return {granted:false,code:'LICENSE_NOT_OFFERED'}
       throw unavailable()
     },
+    /**
+     * The live prices of the stocks named: {rows, left?}. left is how many the
+     * day's allowance left out, and whether signing in would show more: the
+     * list stands with what came.
+     */
+    async watch(codes,signal) {
+      const result=await call('GET','/v1/spot',{params:{scope:'watch',codes},signal,optional:true,quiet:true})
+      if(result.noData)return {rows:[]}
+      const out=result.body?.data?.left_out
+      return {rows:tableRows(result.body),...(Number.isSafeInteger(out)&&out>0?{left:{count:out,signIn:result.body.data.sign_in_raises===true}}:{})}
+    },
+    /**
+     * One stock's recent sessions and its price today: {data, allowance?},
+     * without data when the service has nothing of the stock. The service
+     * counts these by themselves, so a spent research quota does not stop
+     * them, and a refusal here says nothing of the data service: it is thrown
+     * with its own code, when the allowance comes back and whether signing in
+     * would raise it.
+     */
+    async quote(symbol,signal) {
+      const refuse=(code,extra={})=>Object.assign(Error(code),{code,...extra})
+      if(!url)throw refuse('CLOUD_NOT_CONFIGURED')
+      let response
+      try{
+        const auth=await currentKey()
+        response=await fetch(url+'/v1/quote?'+new URLSearchParams({ts_code:symbol}),{
+          headers:{Accept:'application/json',...await deviceHeaders(),...(auth?{Authorization:'Bearer '+auth}:{})},
+          signal:AbortSignal.any([signal??new AbortController().signal,AbortSignal.timeout(timeoutMs)])})
+      }catch{throw refuse('CLOUD_UNAVAILABLE')}
+      const body=await response.json().catch(()=>null)
+      const time=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))?value:undefined
+      const pool=(of='')=>{
+        const [limit,remaining]=['limit','remaining'].map(name=>{
+          const value=response.headers.get('x-ta-quote-views-'+of+name)
+          return value!==null&&/^\d{1,9}$/.test(value)?Number(value):undefined
+        })
+        const resetAt=time(response.headers.get('x-ta-quote-views-'+of+'reset'))
+        return limit!==undefined&&remaining!==undefined&&resetAt?{limit,remaining,resetAt}:undefined
+      }
+      // The first is the pool that ends first; the month's comes beside it from a service that has one.
+      const tight=pool(), month=pool('month-')
+      const allowance=tight?{allowance:{...tight,...(month?{month}:{})}}:{}
+      if(response.status===404&&body?.code==='NO_DATA')return allowance
+      if(response.status===404)throw refuse('CLOUD_NOT_OFFERED')
+      if(response.status===429&&body?.code==='QUOTE_VIEWS_USED_UP')throw refuse('CLOUD_QUOTES_USED_UP',{signIn:false,...refusalDetail(body)})
+      if(networkEnded(response,body))throw refuse('CLOUD_QUOTES_USED_UP',{...refusalDetail(body),period:'day'})
+      if(response.status===429)throw refuse('CLOUD_RATE_LIMITED')
+      if(response.status===403&&body?.code==='DEVICE_LIMIT')throw refuse('CLOUD_DEVICE_LIMIT')
+      if(response.status===403&&body?.code==='BLOCKED')throw refuse('CLOUD_BLOCKED',refusalDetail(body))
+      if(response.status===401||response.status===403)throw refuse('CLOUD_AUTH_FAILED')
+      if(!response.ok||body?.code!==0||!body.data||typeof body.data!=='object')throw refuse('CLOUD_UNAVAILABLE')
+      return {data:body.data,...allowance}
+    },
     /** Current plan and what is left today, for the owner. */
     async refreshAccount(signal) {
       const result=await call('GET','/v1/account',{signal,rest:false})
@@ -275,17 +351,21 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
       if(!validEmail(email))throw Object.assign(Error('CLOUD_EMAIL_INVALID'),{code:'CLOUD_EMAIL_INVALID'})
       await call('POST','/v1/login/start',{json:{email},bearer:'',signal,rest:false,signIn:true})
     },
-    /** 登录 / 恢复购买: trade the emailed code for a new key of the account, bound to this device, and keep it. */
+    /**
+     * 登录 / 恢复购买: trade the emailed code for a new key of the account, bound to this device, and keep it.
+     * An account that has bought nothing gets one too, from a service that offers it: it raises what may be
+     * looked at in a day and leaves the research quota as it is.
+     */
     async login(email,code,signal) {
       email=normalEmail(email)
       if(!validEmail(email))throw Object.assign(Error('CLOUD_EMAIL_INVALID'),{code:'CLOUD_EMAIL_INVALID'})
       if(!validCode(code))throw Object.assign(Error('CLOUD_CODE_INVALID'),{code:'CLOUD_CODE_INVALID'})
-      const result=await call('POST','/v1/login/verify',{json:{email,code},bearer:'',signal,rest:false,signIn:true})
+      const result=await call('POST','/v1/login/verify',{json:{email,code,without_plan:true},bearer:'',signal,rest:false,signIn:true})
       const data=result.body?.data
       if(!validKey(data?.key))throw Object.assign(Error('Unexpected sign-in reply'),{code:'CLOUD_UNAVAILABLE'})
       account={...plan(data),at:new Date(clock()).toISOString()}
       await keep(data.key,account.email)
-      if(restCodes.includes(status.code))status={state:'unused'}
+      forgetRefusal()
       return account
     },
     /** Check a pasted key with the service, bind it to this device, then keep it. */
@@ -294,14 +374,14 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
       const result=await call('POST','/v1/activate',{bearer:newKey,signal,rest:false,signIn:true})
       account={...plan(result.body?.data),at:new Date(clock()).toISOString()}
       await keep(newKey,account.email)
-      if(restCodes.includes(status.code))status={state:'unused'}
+      forgetRefusal()
       return account
     },
     /** Sign out here: forget this device's key. The key stays on the account until revoked on the account page. */
     async logout() {
       if(usable)await unlink(join(directory,'cloud-key.json')).catch(()=>{})
       saved=undefined;savedLoaded=true;account=undefined
-      if(restCodes.includes(status.code))status={state:'unused'}
+      forgetRefusal()
     },
     /**
      * Say once a day that the plugin runs here. Its outcome is nobody's concern: it

@@ -7,6 +7,9 @@ import {terminalCss} from './terminal-css'
 import {themeCss} from './theme-css'
 import {deskCss} from './desk-css'
 import {sheetCss} from './sheet-css'
+import {quoteCss} from './quote-css'
+import type {OpenQuote} from './Quote'
+import type {QuoteSubject} from './quote-api'
 import {Desk} from './Desk'
 import {Bull} from './Bull'
 import {isResearchSendKey} from './client-api'
@@ -101,6 +104,9 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
   const [question,setQuestion]=useState('')
   const [view,setView]=useState<View>('chat')
   const [rail,setRail]=useState<Detail|null>(null)
+  // A stock's quote beside one of the pages. It belongs to the page it was opened from and leaves with it.
+  const [quoted,setQuoted]=useState<QuoteSubject&{on:View}>()
+  const [signingIn,setSigningIn]=useState(false)
   const [narrow,setNarrow]=useState(false)
   const [sponsoring,setSponsoring]=useState(false)
   const [theme,setTheme]=useState<string|undefined>()
@@ -108,7 +114,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
   const [completed,setCompleted]=useState<Turn>()
   const activeTurns=useRef(new Set<string>())
   const shell=useRef<HTMLDivElement>(null)
-  const railOpener=useRef<HTMLButtonElement|null>(null)
+  const railOpener=useRef<HTMLButtonElement|null>(null), quoteOpener=useRef<HTMLButtonElement|null>(null)
   const composer=useRef<HTMLTextAreaElement>(null), composing=useRef(false)
   // The mark above the pages leads to the list of the session's events itself, not only to the page that holds it:
   // the page may be open already, or may still be drawing, so the list is looked for until it is there.
@@ -170,6 +176,26 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
   // Without access only the conversation and the settings are there to show.
   const shown:View=forbidden&&view!=='settings'?'chat':view
   const away=shown!=='chat'
+  const quote=quoted?.on===shown?quoted:undefined
+  useEffect(()=>setQuoted(old=>old?.on===shown?old:undefined),[shown])
+  function closeQuote(){
+    setQuoted(undefined)
+    // Back to the name it was opened from; a list that has moved on leaves the page's own tab.
+    window.requestAnimationFrame(()=>{const opener=quoteOpener.current
+      ;(opener?.isConnected?opener:shell.current?.querySelector<HTMLElement>('.views [aria-current=page]'))?.focus({preventScroll:true})})
+  }
+  const openQuote:OpenQuote=(stock,trigger)=>{
+    if(quote?.symbol===stock.symbol){closeQuote();return}
+    quoteOpener.current=trigger
+    setQuoted({symbol:stock.symbol,name:stock.name,on:shown})
+  }
+  function askFromPage(text:string){
+    // A study asked for from a page is a message like any other, and the conversation is where it is answered.
+    if(!send(text))return
+    if(transcript.current)setFollowing(transcript.current,true)
+    setQuoted(undefined)
+    setView('chat')
+  }
   function backToChat(){
     setView('chat')
     window.requestAnimationFrame(()=>composer.current?.focus({preventScroll:true}))
@@ -241,9 +267,9 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
       target.closest('dialog,[role="dialog"],[role="alertdialog"],[popover],select,input,textarea,[contenteditable="true"]'))return
     event.preventDefault();event.stopPropagation();backToChat()
   }}>
-    <style>{themeCss+terminalCss+deskCss+sheetCss}</style>
+    <style>{themeCss+terminalCss+deskCss+sheetCss+quoteCss}</style>
     <div className="masthead">
-    <header className="command-bar" inert={(!away||shown==='desk')&&narrow&&!!rail}>
+    <header className="command-bar" inert={narrow&&((!away||shown==='desk')&&!!rail||!!quote)}>
       <b className="mark"><Bull size={22}/></b><strong>TradingAgents-AShare</strong>
       <nav className="views" aria-label="功能">
         {views.map(item=><button type="button" key={item.id} data-view={item.id} aria-current={shown===item.id?'page':undefined}
@@ -263,20 +289,19 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     {host&&!forbidden&&shown!=='settings'&&<MarketBar openMovers={toMovers}/>}
     </div>
     {sponsoring&&<Sponsor close={()=>setSponsoring(false)}/>}
-    {shown==='settings'&&<DataManager/>}
+    {shown==='settings'&&<DataManager signIn={signingIn} signInShown={()=>setSigningIn(false)}/>}
     {host&&shown==='desk'&&<div className="workspace desk-space" data-rail={!!rail}>
       <Desk host={host} rows={rows} preview={preview} seats={seats} ready={ready} question={question} setQuestion={setQuestion} send={send}
         open={open} toChat={backToChat} examples={examples} inert={narrow&&!!rail}
         notice={error&&<div role="alert" className="feedback">{error} <button type="button" onClick={refresh}>刷新</button></div>}/>
       {rail&&<DetailRail key={JSON.stringify(rail)} host={host} detail={rail} close={closeRail} narrow={narrow}/>}
     </div>}
-    {host&&shown!=='chat'&&shown!=='desk'&&shown!=='settings'&&<DetailRail key={shown} page host={host} detail={{kind:shown}} close={backToChat} narrow={false}
-      ask={text=>{
-        // A study asked for from a page is a message like any other, and the conversation is where it is answered.
-        if(!send(text))return
-        if(transcript.current)setFollowing(transcript.current,true)
-        setView('chat')
-      }}/>}
+    {host&&shown!=='chat'&&shown!=='desk'&&shown!=='settings'&&<div className="workspace" data-quote={quote?.symbol}>
+      <DetailRail key={shown} page host={host} detail={{kind:shown}} close={quote?closeQuote:backToChat} narrow={false} inert={narrow&&!!quote}
+        ask={askFromPage} quote={openQuote}/>
+      {quote&&<DetailRail key={quote.symbol} host={host} detail={{kind:'quote',symbol:quote.symbol,name:quote.name}} close={closeQuote} narrow={narrow}
+        ask={askFromPage} signIn={()=>{setQuoted(undefined);setSigningIn(true);setView('settings')}}/>}
+    </div>}
     <div className="workspace desk-space" data-rail={!!rail} hidden={away}>
       <main className="chat" inert={narrow&&!!rail}>
         <div className="timeline" ref={transcript} tabIndex={0} role="region" aria-label="研究对话记录" onScroll={e=>{

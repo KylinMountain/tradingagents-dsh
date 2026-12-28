@@ -77,7 +77,7 @@ test('plan, quota and the purchase page come from the service; other pages are n
 })
 
 test('the free period hides buying; max and promo plans have names; an early-user discount is read',async()=>{
-  const {parseCloud,canBuy,planName,teaser}=await import('../../src/ui/data-api.ts')
+  const {parseCloud,canBuy,planName}=await import('../../src/ui/data-api.ts')
   assert.equal(planName('max'),'旗舰版');assert.equal(planName('promo'),'限时免费');assert.equal(planName('x1','季卡'),'季卡')
   const promo=parseCloud({enabled:true,state:'ok',upgradeUrl:'https://data.example.com/upgrade?device=d1',
     account:{plan:'promo',planName:'限时免费',limit:50,remaining:49,promo:true,purchasable:false,earlyUser:true,discountPercent:30}})
@@ -90,7 +90,6 @@ test('the free period hides buying; max and promo plans have names; an early-use
   // An expired key reads no account; the purchase page's own word is enough, and comes first.
   assert.equal(canBuy(parseCloud({enabled:true,ownKey:true,state:'error',code:'CLOUD_AUTH_FAILED',purchasable:true,upgradeUrl:paid.upgradeUrl})),true)
   assert.equal(canBuy({...paid,purchasable:false}),false)
-  assert.deepEqual([990,3990,9900].map(teaser),['?.9','?9.9','?9'])
   assert.equal(parseCloud({enabled:true,account:{discountPercent:150}}).account?.discountPercent,undefined)
   for(const bad of ['javascript:alert(1)','http://data.example.com/upgrade','https://u:p@data.example.com/upgrade','https://data.example.com/pay'])
     assert.equal(parseCloud({enabled:true,upgradeUrl:bad}).upgradeUrl,undefined)
@@ -180,4 +179,31 @@ test('those the project thanks are read strictly from the host, and a failure to
   assert.deepEqual(await client.sponsors(),[{kind:'money',name:'甲',day:'2026-12-01'}])
   for(const answer of [new Response(JSON.stringify({ok:false,code:'CLOUD_UNAVAILABLE'}),{status:503}),new Response('',{status:403})])
     await assert.rejects(createDataClient(async()=>answer).sponsors())
+})
+
+test('what is left is shown by the day and the month, and what ended says which',async()=>{
+  const {parseCloud,cloudText,quotaLeft,spentDetail}=await import('../../src/ui/data-api.ts')
+  const at='2027-01-01T00:00:00+08:00', tomorrow='2026-12-29T00:00:00+08:00'
+  const account=(day:number,month:number,over={})=>({plan:'free',limit:2,remaining:Math.min(day,month),resetAt:month?tomorrow:at,period:month?'day':'month',scope:'device',signIn:true,signInLimits:{day:3,month:20},
+    day:{limit:2,remaining:day,resetAt:tomorrow},month:{limit:5,remaining:month,resetAt:at},...over})
+  const view=(raw:object)=>parseCloud({enabled:true,state:'ok',...raw})
+  assert.deepEqual(quotaLeft(view({account:account(2,4)})),{limit:2,left:2,month:{limit:5,left:4,resetAt:at}})
+  assert.equal(quotaLeft(view({account:account(2,1)}))!.left,1,'no more today than the month has')
+  assert.equal(spentDetail(view({account:account(1,4)})),undefined)
+  assert.deepEqual([spentDetail(view({account:account(2,0)}))!.period,spentDetail(view({account:account(0,3)}))!.period],['month','day'])
+  // The refusal is newer than the account read before it.
+  const refused=view({state:'error',code:'CLOUD_QUOTA_EXHAUSTED',period:'month',scope:'account',resetAt:at,signIn:false,planRaises:true,account:account(1,1)})
+  assert.deepEqual(quotaLeft(refused),{limit:2,left:0,month:{limit:5,left:0,resetAt:at}})
+  assert.equal(cloudText(refused),'这个月的研究额度用完了，1 月 1 日恢复。想继续用，可以加 QQ 群 895962111 找群主开通套餐。')
+  assert.match(cloudText({...refused,purchasable:true,upgradeUrl:'https://data.example.com/upgrade'}),/恢复。开通套餐可以马上继续。$/)
+  assert.match(cloudText(view({state:'error',code:'CLOUD_BLOCKED',scope:'device',resetAt:'2027-01-04T10:00:00+08:00'})),/^这台电脑的数据服务暂停了，1 月 4 日恢复。/)
+})
+
+test('one quiet line says which live prices were left out, and signing in only where it helps',async()=>{
+  const {parseWatchlist,leftOutText}=await import('../../src/ui/watch-api.ts')
+  const item=(close:unknown)=>parseWatchlist({watchlist:{max:30,items:[{symbol:'600519.SH',name:'贵州茅台',close}]}})!.items[0].close
+  assert.deepEqual(item({date:'2026-12-25',close:1500.5}),{date:'2026-12-25',close:1500.5})
+  assert.equal(item({date:'soon',close:1}),undefined)
+  assert.equal(leftOutText({count:5,signIn:true}),'还有 5 只没有实时价，登录后可以看更多。')
+  assert.equal(leftOutText({count:2,signIn:false}),'今天能看的实时价到上限了，还有 2 只没有实时价。')
 })

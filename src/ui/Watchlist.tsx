@@ -1,11 +1,12 @@
-import {useSpot,spotLabel} from './useSpot'
+import {useSpotView,spotLabel} from './useSpot'
 import {latestMovers,moverClock,moverNames,moverText,moverTone} from './mover-events'
 import {useMovers,watchlistChanged} from './useMovers'
 import {signedPct,tone} from './board-api'
 import React,{useEffect,useRef,useState} from 'react'
 import {stanceNames,studyDay} from './research-activity'
 import {Loading} from './Loading'
-import {createWatchClient,findingLabel,updateRequest,watchCaveat,watchPrice,watchState,WatchAmbiguous,
+import {StockName,type OpenQuote} from './Quote'
+import {createWatchClient,findingLabel,leftOutText,updateRequest,watchCaveat,watchPrice,watchState,WatchAmbiguous,
   type WatchAction,type WatchItem,type WatchMatch,type Watchlist as List} from './watch-api'
 
 // A check can turn up a dozen items; the newest few say whether to look, and the rest are one click away.
@@ -16,7 +17,7 @@ const findingsShown=3
  * last study; it starts nothing. Updating a study is a message to the
  * conversation, like any other request.
  */
-export function Watchlist({open,ask}:{open:(runId:string)=>void;ask?:(text:string)=>void}){
+export function Watchlist({open,ask,quote}:{open:(runId:string)=>void;ask?:(text:string)=>void;quote?:OpenQuote}){
   const [client]=useState(createWatchClient)
   const [list,setList]=useState<List>()
   const [note,setNote]=useState(''), [query,setQuery]=useState('')
@@ -59,11 +60,11 @@ export function Watchlist({open,ask}:{open:(runId:string)=>void;ask?:(text:strin
   }
   const items=list?.items??[]
   const symbols=items.map(i=>i.symbol).filter(s=>/\.(SH|SZ)$/.test(s)).join(',')
-  const quotes=useSpot('watch',symbols,!!symbols)
+  const {rows:quotes,left}=useSpotView('watch',symbols,!!symbols)
   const moved=latestMovers(useMovers(!!symbols))
   const working=!!busy||!!progress
   return <>
-    <p className="muted brief-note">把想持续关注的股票放在这里。「检查变化」会取一次当天的资料，和上次研究对比，列出之后新出的财报、公告和新闻；每只股票每天占用一个数据额度。它不会自己开始研究。</p>
+    <p className="muted brief-note">把想持续关注的股票放在这里。「检查变化」会取一次当天的资料，和上次研究对比，列出之后新出的财报、公告和新闻；每只股票每天占用一个研究额度。它不会自己开始研究。</p>
     <form className="watch-add" onSubmit={e=>{e.preventDefault();const text=query.trim();if(text)void add({action:'watch',query:text})}}>
       <label><span className="sr-only">股票名或代码</span>
         <input value={query} placeholder="股票名或代码" maxLength={40} onChange={e=>{setQuery(e.currentTarget.value);setMatches([])}}/></label>
@@ -78,12 +79,14 @@ export function Watchlist({open,ask}:{open:(runId:string)=>void;ask?:(text:strin
         <button type="button" disabled={working} onClick={()=>void checkAll(items)}>检查全部变化</button>
         <span className="muted" role="status">{progress?'正在检查 '+Math.min(progress.done+1,progress.total)+' / '+progress.total+'…':items.length+' / '+list.max+' 只'}</span>
       </div>
+      {left&&<p className="muted" data-left-out={left.count}>{leftOutText(left)}</p>}
       {items.map(item=>{
         const state=watchState(item), check=item.check
         const price=watchPrice(check), caveat=watchCaveat(check)
         return <article className="watch-row" key={item.symbol} data-symbol={item.symbol} data-tone={state.tone} aria-busy={busy===item.symbol}>
-          <header><strong>{item.name}</strong>{item.name!==item.symbol&&<small>{item.symbol}</small>}
+          <header><strong><StockName symbol={item.symbol} name={item.name} open={quote}/></strong>{item.name!==item.symbol&&<small>{item.symbol}</small>}
              {quotes.filter(q=>q.ts_code===item.symbol).map(q=><span className="spot-price" key={q.ts_code} data-tone={tone(q.pct_chg)}>{q.price.toFixed(2)}　{signedPct(q.pct_chg)} <small>{spotLabel(q.trade_time)}</small></span>)}
+             {left&&item.close&&!quotes.some(q=>q.ts_code===item.symbol)&&<span className="spot-price">{item.close.close.toFixed(2)} <small>{item.close.date.slice(5)} 收盘</small></span>}
             {[moved.get(item.symbol)].map(m=>m&&<span className="mover-badge" key={m.at+m.kind} data-tone={moverTone(m)} title={'今日异动 · '+moverClock(m)+' '+moverText(m)}>{moverClock(m)} {moverNames[m.kind]}</span>)}
             <span className="watch-state">{busy===item.symbol?'正在检查…':state.text}</span></header>
           {item.last&&<p className="watch-last">上次研究 {studyDay(item.last)}

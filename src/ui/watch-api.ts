@@ -1,4 +1,5 @@
 // The owner's watched stocks: what the Host stores, and how the panel words it.
+import {refusalCodes} from '../host/allowance.mjs'
 import {spotSnapshot} from './client-api.ts'
 import {DataRefusal} from './data-api.ts'
 import type {SpotSnapshot} from './terminal-model.ts'
@@ -7,7 +8,7 @@ export type WatchFinding={id:string;kind:'fin'|'notice'|'news';date:string;text:
 export type WatchCheck={at:string;asOf:string;baseRunId:string|null;baseAsOf?:string;changed:boolean;items:readonly WatchFinding[];
   price?:{from:string;to:string;pct:number;sessions:number};missing:readonly string[];code?:string}
 export type WatchStudy={runId:string;asOf:string;spot?:SpotSnapshot;stance?:'bullish'|'neutral'|'bearish';mode?:string}
-export type WatchItem={symbol:string;name:string;last:WatchStudy|null;check:WatchCheck|null;running:boolean}
+export type WatchItem={symbol:string;name:string;last:WatchStudy|null;check:WatchCheck|null;running:boolean;/** The newest close kept on this computer. */close?:{date:string;close:number}}
 export type Watchlist={items:readonly WatchItem[];max:number}
 export type WatchAction={action:'watch';symbol:string}|{action:'watch';query:string}|{action:'unwatch';symbol:string}|{action:'watch_check';symbol:string}
 export type WatchMatch={symbol:string;name:string}
@@ -48,13 +49,15 @@ export function parseWatchlist(raw:unknown):Watchlist|null {
     const s=obj(row.last)
     const last=s&&str(s.runId)&&day(s.asOf)?{runId:s.runId,asOf:s.asOf,...spotSnapshot(s.spot),
       ...(stances.includes(s.stance as string)?{stance:s.stance as WatchStudy['stance']}:{}),...(str(s.mode)?{mode:s.mode}:{})}:null
-    return [{symbol:row.symbol,name:str(row.name)?row.name:row.symbol,last,check:parseCheck(row.check),running:row.running===true}]
+    const held=obj(row.close)
+    return [{symbol:row.symbol,name:str(row.name)?row.name:row.symbol,last,check:parseCheck(row.check),running:row.running===true,
+      ...(held&&day(held.date)&&Number.isFinite(held.close)?{close:{date:held.date,close:held.close as number}}:{})}]
   })
   return {items,max:Number.isSafeInteger(list.max)?list.max as number:items.length}
 }
 
 const failures:Record<string,string>={
-  CLOUD_QUOTA_EXHAUSTED:'今天的数据额度用完了，没能检查',CLOUD_AUTH_FAILED:'数据服务登录已失效，没能检查',
+  CLOUD_QUOTA_EXHAUSTED:'研究额度用完了，没能检查',CLOUD_BLOCKED:'数据服务暂停了，没能检查',CLOUD_AUTH_FAILED:'数据服务登录已失效，没能检查',
   CLOUD_DEVICE_LIMIT:'这个账号的设备数已满，没能检查',CLOUD_NOT_CONFIGURED:'数据服务还没有设置',
   CLOUD_RATE_LIMITED:'请求太频繁，稍后再检查',WATCH_NO_DATA:'这次没取到资料',
 }
@@ -68,8 +71,9 @@ export type WatchTone='new'|'quiet'|'never'|'unchecked'|'failed'|'running'
 export function watchState(item:WatchItem):{tone:WatchTone;text:string} {
   if(item.running)return {tone:'running',text:'正在研究'}
   const check=item.check
-  // A check that gathered nothing says why; one that gathered part still reports what it found.
-  if(check?.code&&!check.items.length&&!check.price)
+  // A check that gathered nothing says why, and so does one the service refused, though the bars kept here gave a move;
+  // one that gathered part still reports what it found.
+  if(check?.code&&(refusalCodes.has(check.code)||!check.items.length&&!check.price))
     return {tone:'failed',text:Object.hasOwn(failures,check.code)?failures[check.code]:'数据服务暂时不可用，没能检查'}
   if(!item.last)return {tone:'never',text:'还没研究过'}
   if(!check)return {tone:'unchecked',text:'还没检查'}
@@ -125,3 +129,6 @@ export function createWatchClient(request:typeof fetch=(url,options)=>fetch(url,
   }
   return {read:(signal?:AbortSignal)=>call(undefined,signal),act:(action:WatchAction,signal?:AbortSignal)=>call(action,signal)}
 }
+
+/** The one line on live prices the day's allowance left out. */
+export const leftOutText=(left:{count:number;signIn:boolean})=>left.signIn?'还有 '+left.count+' 只没有实时价，登录后可以看更多。':'今天能看的实时价到上限了，还有 '+left.count+' 只没有实时价。'

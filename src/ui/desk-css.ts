@@ -49,18 +49,18 @@ export const deskCss = `
   .tags button[data-lit]{background:var(--c);color:var(--on);font-weight:650;border-color:var(--c)}
   .desk-foot{padding:12px 4px 0;font-size:12px;color:var(--muted)}
 }
-.ta-terminal :is(.desk,.stream){
+.ta-terminal :is(.desk,.stream,.quote){
   font-variant-numeric:tabular-nums;
   button{border-radius:4px;background:transparent}
   .source{border:0;padding:6px 0;color:var(--muted);font-size:12px}
   .desk-chart{display:grid;gap:6px;flex:1;grid-template-rows:auto minmax(270px,1fr) auto}
   .desk-read{display:flex;flex-wrap:wrap;gap:2px 14px;font:12.5px/1.6 var(--mono);color:var(--muted)}
-  .desk-read i{display:inline-block;width:12px;height:3px;margin-right:5px;vertical-align:3px;background:var(--market)}.desk-read i[data-line=b]{background:var(--fin)}
+  .desk-read i{display:inline-block;width:12px;height:3px;margin-right:5px;vertical-align:3px;background:var(--market)}.desk-read i[data-line=b]{background:var(--fin)}.desk-read i[data-line=c]{background:var(--val)}
   .desk-plot{position:relative;min-width:0;min-height:0}.desk-plot svg{position:absolute;inset:0;display:block;touch-action:pan-y;animation:desk-draw .9s ease-out both}
   .desk-plot text{fill:var(--muted);font:11.5px var(--mono)}
   .desk-plot path{fill:none}.desk-plot .grid{stroke:var(--grid)}.desk-plot .cross{stroke:var(--ink);stroke-dasharray:2 3;opacity:.7}
   .desk-plot g[data-tone]{stroke:currentColor;fill:currentColor}.desk-plot rect{stroke:none}.desk-plot .volume{opacity:.45}
-  .desk-plot .average{stroke:var(--market);stroke-width:1.8;stroke-linejoin:round}.desk-plot .average[data-line=b]{stroke:var(--fin)}
+  .desk-plot .average{stroke:var(--market);stroke-width:1.8;stroke-linejoin:round}.desk-plot .average[data-line=b]{stroke:var(--fin)}.desk-plot .average[data-line=c]{stroke:var(--val)}
   .desk-plot .close path{stroke-dasharray:3 3;opacity:.75}.desk-plot .close text{fill:var(--on);stroke:none;font-weight:700}
   .desk-team{position:relative;flex:1;display:flex;justify-content:space-between;gap:clamp(12px,3.4cqi,60px);min-height:380px}
   .desk-team canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}

@@ -21,6 +21,8 @@ export const dataCss=`
   .service-today{align-self:center}.service-today h3{color:var(--muted);font-weight:500}
   .quota-count{color:var(--muted);font-size:16px;margin-block:2px 12px}
   .quota-count strong{color:var(--ink);font-size:52px;line-height:1.1;font-weight:620;letter-spacing:-.03em;font-variant-numeric:tabular-nums;margin-right:4px}
+  .service :is(.data-meta,.service-trouble,[data-closed]) a{color:var(--accent)}.service [data-closed]{font-size:14px;margin:0 0 6px}
+  .quota-month{color:var(--muted);font-size:14px;margin:0 0 6px}.quota-month b{color:var(--ink);font-variant-numeric:tabular-nums}
   .quota{margin-bottom:10px;--mark:var(--accent)}.quota[data-low]{--mark:var(--warning)}
   .quota .marks{height:20px;width:auto;display:block}
   .quota-bar{display:block;height:8px;border-radius:99px;background:var(--track);overflow:hidden}
@@ -47,6 +49,7 @@ export const dataCss=`
   .price+.data-meta{margin:-4px 0 12px}
   .account{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 18px;margin:14px 0 20px;font-size:14px}
   dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}dd[data-soon]{color:var(--warning);font-weight:600}
+  .account+.data-meta{margin-bottom:14px}
   .service-actions{display:flex;gap:10px;flex-wrap:wrap}.service-actions .buy{width:auto;padding:7px 22px;font-size:14px}
 
   .signin{width:min(420px,calc(100vw - 32px));border:1px solid var(--line);border-radius:16px;padding:0;margin:auto;background:var(--surface);color:var(--ink);font:inherit}

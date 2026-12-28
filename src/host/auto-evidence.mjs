@@ -1,4 +1,5 @@
 import { withLink } from './article.mjs'
+import { refusalCodes } from './allowance.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
@@ -16,6 +17,8 @@ import { dayOf, shiftDay, validBaoSymbol, validDay } from './market-days.mjs'
 const kinds=['valuation','moneyflow','chips','context','fundamentals','announcements','news']
 const kindNames={market:'日线行情',valuation:'估值',moneyflow:'资金流向',chips:'筹码分布',context:'市场与板块',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
 const freshMs=60*60_000
+// Evidence with a gap that is a refusal is this moment's: it is never kept, nor used again where an earlier version kept it.
+const refusalIn=row=>Object.values(row?.kinds??{}).find(state=>refusalCodes.has(state?.code))?.code
 const listMaxAgeMs=7*24*60*60_000
 const noticeDays=90, newsDays=30
 const maxResults=4, maxNotices=10, maxNews=8
@@ -491,6 +494,7 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       await rename(temp,path)
     }finally{await unlink(temp).catch(()=>{})}
   }
+  const keep=(path,row)=>row.version!==1||refusalIn(row)?undefined:writeCache(path,row).catch(()=>{})
   // A source that has no market context, or works out no chips, is not asked for them, and none is missed.
   const extras={context:'context',chips:'chips'}
   const offered=kinds.filter(kind=>!Object.hasOwn(extras,kind)||typeof source?.[extras[kind]]==='function')
@@ -526,6 +530,7 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
      * `onItems(kind,items)` is told of each kind as it comes in, for the owner
      * to watch; what is returned is the study's evidence, and may hold fewer
      * boards when the packet has no room for them all.
+     * `refused` is the code when the service declined some of it: what is here is then not what the stock has.
      * `everyNews` is for a check of what is new: the news a study would leave out as less relevant is given too.
      */
     async collect({symbol,asOf,chart,everyNews=false},signal,onItems) {
@@ -535,11 +540,15 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       let cached=await readCache(path)
       const complete=cached&&offered.every(kind=>cached.kinds?.[kind]?.ok)
       const fresh=cached&&clock()-Date.parse(cached.fetchedAt)<freshMs
-      if(!cached||cached.version!==1||!(fresh||complete&&asOf<today)){
+      if(!cached||cached.version!==1||refusalIn(cached)||!(fresh||complete&&asOf<today)){
         if(!source.configured())cached={kinds:{}}
         else{
+          const held=cached
           cached={version:1,symbol,asOf,fetchedAt:new Date(clock()).toISOString(),kinds:await fetchKinds({symbol,asOf},signal,(kind,state)=>onItems?.(kind,itemsFor(kind,state,asOf)))}
-          await writeCache(path,cached).catch(()=>{})
+          await keep(path,cached)
+          // Refused, perhaps only because another stock just was and the client is resting: what was gathered whole for
+          // this same day stands. A kind the service does not offer is no gap in it.
+          if(refusalIn(cached)&&held?.version===1&&offered.every(kind=>held.kinds?.[kind]?.ok||['CLOUD_NOT_OFFERED','CLOUD_PLAN_REQUIRED'].includes(held.kinds?.[kind]?.code)))cached=held
         }
       }
       // A market row kept without the main indices (the request for them failed, or the row is from
@@ -551,7 +560,7 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
         const list=await source.indices({asOf},signal).catch(()=>null)
         cached={...cached,indicesAskedAt:new Date(clock()).toISOString(),
           ...(Array.isArray(list)&&list.length?{kinds:{...cached.kinds,context:{...cached.kinds.context,rows:[{...around0,indices:list},...cached.kinds.context.rows.slice(1)]}}}:{})}
-        if(cached.version===1)await writeCache(path,cached).catch(()=>{})
+        await keep(path,cached)
       }
       // The ex-rights days of the chart's range are asked for once and kept with the day's evidence.
       const start=chart?.adjustment==='unadjusted'&&Array.isArray(chart.bars)?chart.bars[0]?.date:undefined
@@ -559,7 +568,7 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
         const days=await source.exRights({symbol,start,end:asOf},signal).catch(()=>null)
         if(Array.isArray(days)){
           cached={...cached,exRights:{start,days}}
-          if(cached.version===1)await writeCache(path,cached).catch(()=>{})
+          await keep(path,cached)
         }
       }
       const exRights=cached.exRights?.start<=start?cached.exRights.days.filter(day=>day?.date<=asOf):undefined
@@ -595,7 +604,7 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       if(!items.length)return undefined
       const unique=[...new Map(items.map(item=>[item.id,item])).values()]
       if(gaps.length)unique.push({id:'gap-'+asOf,summary:'自动取证说明：本次没有'+gaps.join('、')+'。分析时不要假定这些资料存在，并在结论里说明缺了什么。'})
-      return {symbol,asOf,version:'auto-'+hash(unique).slice(0,32),items:unique,coverage,collection,...(exRights?{exRights}:{})}
+      return {symbol,asOf,version:'auto-'+hash(unique).slice(0,32),items:unique,coverage,collection,...(exRights?{exRights}:{}),...(refusalIn(cached)?{refused:refusalIn(cached)}:{})}
     },
     /** Cached stock names for matching questions; refreshed in the background when old. */
     async stockRows() {

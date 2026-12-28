@@ -1,4 +1,5 @@
 import { isAbsolute } from 'node:path'
+import { refusalSentence } from './allowance.mjs'
 import { conversationReads, readsPrompt } from './conversation-reads.mjs'
 import { conversationStore } from './conversation-store.mjs'
 import { licenseOf, statesStance } from './license.mjs'
@@ -20,7 +21,9 @@ const notAdmitted='START_NOT_ADMITTED'
 const abandoned='ABANDONED_BY_OWNER'
 // The host's own words when the cloud data service cannot supply a study.
 const cloudReplies={
+  // from a service that says no more than that
   CLOUD_QUOTA_EXHAUSTED:'今天的数据额度用完了，这次没有开始研究。每天 0 点恢复，也可以在右上角“设置 → 数据服务”看看套餐。',
+  CLOUD_BLOCKED:'数据服务暂停了，这次没有开始研究。',
   CLOUD_AUTH_FAILED:'登录已失效，这次没有开始研究。请到右上角“设置 → 数据服务”退出后重新登录。',
   CLOUD_DEVICE_LIMIT:'这个账户登录的电脑已经满了，这次没有开始研究。请到右上角“设置 → 数据服务”用邮箱重新登录，会自动腾出最久没用的那台。',
   CLOUD_UNAVAILABLE:'云端数据服务暂时连不上，没取到数据，这次没有开始研究。请稍后再试。',
@@ -481,7 +484,7 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
         if(!pin.ok){
           if(pin.code==='EVIDENCE_UNAVAILABLE'||Object.hasOwn(cloudReplies,pin.code)){
             const match=matches?.find(m=>m.symbol===symbol)
-            const reply=(match?.name??symbol)+'：研究日期 '+asOf+'（北京时间）。'+(Object.hasOwn(cloudReplies,pin.code)?cloudReplies[pin.code]:
+            const reply=(match?.name??symbol)+'：研究日期 '+asOf+'（北京时间）。'+(Object.hasOwn(cloudReplies,pin.code)?refusalSentence(pin.refusal,'这次没有开始研究')??cloudReplies[pin.code]:
               '这一天的行情、财报、公告和新闻都没取到，这次没有开始研究。'+
               (match?.asOf&&match.asOf<asOf?'现有资料截至 '+match.asOf+'，没有用它替代。':''))
             if(!store.endTurn(rpcId,'answered',reply))throw Error('Conversation message already handled')

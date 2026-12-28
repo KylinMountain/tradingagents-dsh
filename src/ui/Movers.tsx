@@ -4,6 +4,7 @@ import {filterMovers,moverClock,moverCounts,moverKinds,moverNames,moverText,move
 import {SheetSection} from './Sheet'
 import {moversCut,useSeenMovers,watchlistChanged} from './useMovers'
 import {createWatchClient} from './watch-api'
+import {StockName,type OpenQuote} from './Quote'
 
 // The newest dozen say what is going on now; the day's list can run to hundreds.
 const shownAtFirst=12
@@ -13,7 +14,7 @@ const shownAtFirst=12
  * how much, for the whole market or the watched stocks. A row can be studied
  * or put on the watchlist; the page says what happened and nothing of what follows.
  */
-export function Movers({rows,watched,ask}:{rows:readonly Mover[];watched:ReadonlySet<string>;ask?:(text:string)=>void}){
+export function Movers({rows,watched,ask,quote}:{rows:readonly Mover[];watched:ReadonlySet<string>;ask?:(text:string)=>void;quote?:OpenQuote}){
   const [client]=useState(createWatchClient)
   const [filter,setFilter]=useState<MoverFilter>({watched:false,kind:'all'})
   const [all,setAll]=useState(false), [note,setNote]=useState(''), [busy,setBusy]=useState('')
@@ -49,7 +50,7 @@ export function Movers({rows,watched,ask}:{rows:readonly Mover[];watched:Readonl
         const own=watched.has(m.symbol)
         return <li key={m.at+m.symbol+m.kind} data-kind={m.kind} data-move={moverTone(m)} data-watched={own||undefined}>
           <time dateTime={m.at}>{moverClock(m)}</time>
-          <p className="mover-who"><strong>{m.name}</strong><small>{m.symbol}</small>{own&&<i>自选</i>}</p>
+          <p className="mover-who"><strong><StockName symbol={m.symbol} name={m.name} open={quote}/></strong><small>{m.symbol}</small>{own&&<i>自选</i>}</p>
           <p className="mover-what"><b>{moverNames[m.kind]}</b>{m.kind==='surge'||m.kind==='plunge'||m.kind==='volume'?<span>{moverText(m)}</span>:null}</p>
           <p className="mover-price" data-tone={m.pct>0?'up':m.pct<0?'down':undefined}><span>{m.price.toFixed(2)}</span><span>当日 {signedPct(m.pct)}</span></p>
           <p className="mover-actions">

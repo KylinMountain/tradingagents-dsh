@@ -160,7 +160,7 @@ test('ta_read_intraday words each scope with its time, and has nothing outside a
   const rows={indices:[quote('000001.SH','上证指数',0.52)],market:[{count:5321,median_pct:0.41,up_pct:62.4,trade_time:at}],
     boards:names.map((name,i)=>({board:name,count:30,median_pct:i-5,up_pct:50,trade_time:at})),
     members:[quote('600519.SH','贵州茅台',1.2),quote('000858.SZ','五粮液',-0.4)],watch:[quote('600519.SH','贵州茅台',1.2)]}
-  const desk={spot:async(scope,arg)=>{calls.push([scope,arg]);return rows[scope]}}
+  const desk={spot:async(scope,arg)=>{calls.push([scope,arg]);return rows[scope]},watch:async codes=>{calls.push(['watch',codes]);return {rows:rows.watch}}}
   const read=tool(desk,'ta_read_intraday')
   assert.deepEqual(read.required,['scope'])
   const market=await read.read({scope:'market'},turn)
@@ -182,13 +182,31 @@ test('ta_read_intraday words each scope with its time, and has nothing outside a
   for(const args of [{scope:'all'},{scope:'board'},{scope:'board',board:' '},{scope:'stocks'},{scope:'stocks',symbols:[]},{scope:'stocks',symbols:['茅台']},
     {scope:'stocks',symbols:Array(11).fill('600519.SH')}])await assert.rejects(read.read(args,turn),/Invalid conversation arguments/)
   for(const source of [async()=>[],async()=>{throw Error('down')},undefined]){
-    const shut=tool({spot:source},'ta_read_intraday')
+    const shut=tool({spot:source,watch:source},'ta_read_intraday')
     for(const args of [{scope:'market'},{scope:'boards'},{scope:'board',board:'白酒'},{scope:'stocks',symbols:['600519.SH']}]){
       const none=await shut.read(args,turn)
       assert.equal(none.available,false)
       assert.match(none.note,/Use the closed-session tool/)
     }
   }
+})
+
+test('live prices the day has none left of are told as that, never as a closed market',async()=>{
+  const asked=['600519.SH','000858.SZ','300750.SZ']
+  const read=(rows,left)=>tool({watch:async()=>({rows,...(left?{left}:{})})},'ta_read_intraday').read({scope:'stocks',symbols:asked},turn)
+  const all=await read([],{count:3,signIn:true})
+  assert.deepEqual([all.available,all.leftOut],[false,{count:3,symbols:asked,signingInRaises:true}])
+  assert.equal(all.say,'今天能看的实时价用完了，问到的 3 只都没有实时价。登录后可以看更多，到右上角“设置 → 数据服务”登录；不登录的话明天恢复。')
+  assert.match(all.note,/no sign that the market is closed/)
+  assert.doesNotMatch(all.note,/closed-session tool/)
+  const some=await read([quote('600519.SH','贵州茅台',1.2)],{count:2,signIn:false})
+  assert.deepEqual([some.available,some.quotes.length,some.leftOut],[true,1,{count:2,symbols:['000858.SZ','300750.SZ'],signingInRaises:false}])
+  assert.equal(some.say,'今天能看的实时价用完了，问到的 3 只里有 2 只没有实时价。明天恢复。')
+  assert.match(some.note,/Give the time with every figure.*give no price for a stock left out/)
+  // One more is missing for a reason of its own: which were left out is then not known, and not guessed.
+  assert.deepEqual((await read([quote('600519.SH','贵州茅台',1.2)],{count:1,signIn:false})).leftOut,{count:1,signingInRaises:false})
+  // Without a word of anything left out, nothing live is what it was: no session.
+  assert.match((await read([])).note,/Use the closed-session tool/)
 })
 
 const items=[{id:'market-2026-12-25',summary:'日线行情'},{id:'bars-2026-12-25-1',summary:'逐日表'},{id:'val-2026-12-25',summary:'估值'},

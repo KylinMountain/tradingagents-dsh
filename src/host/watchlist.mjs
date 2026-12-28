@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { movePct } from './auto-evidence.mjs'
+import { refusalOf } from './allowance.mjs'
 import { dayOf, validBaoSymbol, validDay } from './market-days.mjs'
 
 // The owner's watched stocks, and for each one what has been published since
@@ -15,7 +16,7 @@ const watchedKinds=['fundamentals','announcements','news']
 const kindOf=id=>/^(fin|notice|news)-/.exec(id)?.[1]
 const clip=(text,max)=>text.length>max?text.slice(0,max-1)+'…':text
 const stances=['bullish','neutral','bearish']
-const refusals=['CLOUD_QUOTA_EXHAUSTED','CLOUD_AUTH_FAILED','CLOUD_DEVICE_LIMIT','CLOUD_NOT_CONFIGURED','CLOUD_UNAVAILABLE','CLOUD_RATE_LIMITED']
+const refusals=['CLOUD_QUOTA_EXHAUSTED','CLOUD_AUTH_FAILED','CLOUD_DEVICE_LIMIT','CLOUD_NOT_CONFIGURED','CLOUD_UNAVAILABLE','CLOUD_RATE_LIMITED','CLOUD_BLOCKED']
 
 /**
  * What changed for one stock since its last study.
@@ -51,6 +52,7 @@ export function changesSince(base,items,bars,exRights) {
  * @param deps.resolve(query)            -> [{symbol,name}] stocks a text names
  * @param deps.history()                 -> studies, oldest first: {runId,symbol,asOf,status}
  * @param deps.read(runId)               -> a study's view: {asOf,evidence,report,outcome,mode}
+ * @param deps.lastClose(symbol)         -> {date,close} of the newest session kept on this computer; asks nobody
  * @param deps.chart({symbol,asOf},signal), deps.evidence({symbol,asOf,chart,everyNews},signal), deps.cloudStatus()
  */
 export function createWatchlist({directory,clock=Date.now,...deps}={}) {
@@ -109,7 +111,8 @@ export function createWatchlist({directory,clock=Date.now,...deps}={}) {
       }
       // A check answers "what is new since that study"; a newer study retires it.
       const check=item.check&&item.check.baseRunId===(item.last?.runId??null)?item.check:null
-      items.push({symbol:item.symbol,name:item.name,addedAt:item.addedAt,last:item.last??null,check,...(running.has(item.symbol)?{running:true}:{})})
+      const held=await Promise.resolve().then(()=>deps.lastClose?.(item.symbol)).catch(()=>undefined)
+      items.push({symbol:item.symbol,name:item.name,addedAt:item.addedAt,last:item.last??null,check,...(held?{close:held}:{}),...(running.has(item.symbol)?{running:true}:{})})
     }
     if(dirty)await save(db).catch(()=>{})
     return {ok:true,watchlist:{items,max:maxWatched}}
@@ -151,7 +154,7 @@ export function createWatchlist({directory,clock=Date.now,...deps}={}) {
     try{auto=await deps.evidence?.({symbol,asOf,chart,everyNews:true},signal)}catch{auto=undefined}
     const cloud=deps.cloudStatus?.()
     const failed=cloud?.state==='error'&&refusals.includes(cloud.code)&&
-      (cloud.code==='CLOUD_NOT_CONFIGURED'||Date.parse(cloud.at)>=startedAt)?cloud.code:undefined
+      (cloud.code==='CLOUD_NOT_CONFIGURED'||Date.parse(cloud.at)>=startedAt)?cloud.code:refusalOf(auto,cloud)
     const at=new Date(clock()).toISOString()
     const head={at,asOf,baseRunId:base?.runId??null,...(base?{baseAsOf:base.asOf}:{})}
     if(!auto?.items?.length)item.check={...head,code:failed??'WATCH_NO_DATA'}

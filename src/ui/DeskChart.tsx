@@ -1,10 +1,11 @@
-import {useSpot,spotLabel,shanghaiDay} from './useSpot'
+import {useSpot,spotLabel,shanghaiDay,type Spot} from './useSpot'
 import React,{useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {movingAverage,priceTicks} from './desk-model'
 import type {TerminalChart} from './terminal-model'
 
 const adjustmentLabel:Record<string,string>={unadjusted:'不复权',qfq:'前复权',hfq:'后复权'}
 const averages=[{days:5,mark:'a'},{days:20,mark:'b'}] as const
+const quoteAverages=[{days:5,mark:'a'},{days:10,mark:'c'},{days:20,mark:'b'}] as const
 const axis=58
 const money=(value:number)=>value.toFixed(2)
 
@@ -12,10 +13,12 @@ const money=(value:number)=>value.toFixed(2)
  * The study's daily bars, as many as the width holds, with volume and two
  * averages of the closes as traded. The pointer or the arrow keys pick a day
  * and its figures replace the last one's. Red up, green down.
+ * For a quote it draws every session it is given and the 10-day average too;
+ * the day's price is the caller's, who says it above the chart.
  */
-export function DeskChart({value,asOf,pinned}:{value:TerminalChart;asOf?:string;pinned?:string}){
+export function DeskChart({value,asOf,pinned,quote}:{value:TerminalChart;asOf?:string;pinned?:string;quote?:{live?:Spot}}){
   const [visible,show]=useState(false)
-  const spot=useSpot('watch',value.symbol,visible&&asOf===shanghaiDay()&&/\.(SH|SZ)$/.test(value.symbol))[0]
+  const own=useSpot('watch',value.symbol,!quote&&visible&&asOf===shanghaiDay()&&/\.(SH|SZ)$/.test(value.symbol))[0], spot=quote?quote.live:own
   const current=spot&&value.adjustment==='unadjusted'&&spot.trade_time.slice(0,10)>(value.bars.at(-1)?.date??'')?spot:undefined
   const series=current?[...value.bars,{date:current.trade_time.slice(0,10),open:current.open,high:current.high,low:current.low,close:current.price,volume:current.volume}]:value.bars
   const box=useRef<HTMLDivElement>(null)
@@ -31,9 +34,9 @@ export function DeskChart({value,asOf,pinned}:{value:TerminalChart;asOf?:string;
     viewport.observe(node)
     return ()=>{observer.disconnect();viewport.disconnect()}
   },[])
-  const lines=useMemo(()=>averages.map(line=>({...line,values:movingAverage(value.bars,line.days)})),[value])
+  const lines=useMemo(()=>(quote?quoteAverages:averages).map(line=>({...line,values:movingAverage(value.bars,line.days)})),[value,!!quote])
   const {width,height}=size, plot=Math.max(0,width-axis)
-  const count=Math.min(series.length,Math.max(20,Math.floor(plot/11))), first=series.length-count
+  const count=quote?series.length:Math.min(series.length,Math.max(20,Math.floor(plot/11))), first=series.length-count
   const bars=series.slice(first), last=bars.at(-1)
   if(!last)return null
   const at=picked!==undefined&&picked<count?picked:count-1, bar=bars[at], tone=(b:typeof bar)=>b.close>=b.open?'up':'down'
@@ -58,7 +61,11 @@ export function DeskChart({value,asOf,pinned}:{value:TerminalChart;asOf?:string;
     <p className="desk-read"><time dateTime={bar.date}>{bar.date}</time>
       <span>开 {money(bar.open)}</span><span>高 {money(bar.high)}</span><span>低 {money(bar.low)}</span>
       <b data-tone={tone(bar)}>{current&&at===count-1?'现':'收'} {money(bar.close)}</b><span>量 {(bar.volume/1e4).toFixed(0)} 万股</span>
-      {lines.map(line=>line.values[first+at]!==undefined&&<span key={line.days}><i data-line={line.mark}/>MA{line.days} {money(line.values[first+at]!)}</span>)}
+      {lines.map(line=>{
+        // A quote names its lines on the day under way too, with where they stood at the last close.
+        const mean=line.values[quote?Math.min(first+at,value.bars.length-1):first+at]
+        return mean!==undefined&&<span key={line.days}><i data-line={line.mark}/>MA{line.days} {money(mean)}</span>
+      })}
     </p>
     <div className="desk-plot" ref={box}>
       {plot>0&&<svg key={value.symbol+value.asOf} width={width} height={height} role="img" tabIndex={0}
@@ -88,9 +95,9 @@ export function DeskChart({value,asOf,pinned}:{value:TerminalChart;asOf?:string;
         {picked!==undefined&&<path className="cross" d={`M${x(at)} 4V${floor}`}/>}
       </svg>}
     </div>
-    <p className="muted">日线截至 {value.bars.at(-1)?.date} · {value.source} · {adjustmentLabel[value.adjustment]??value.adjustment}，均线只计算已收盘日线</p>
-    {spot&&<p className="muted">{spotLabel(spot.trade_time)}　{money(spot.price)} 元（{spot.pct_chg>0?'+':''}{spot.pct_chg}%）{current?' · 虚线为当日快照':''}</p>}
+    {!quote&&<p className="muted">日线截至 {value.bars.at(-1)?.date} · {value.source} · {adjustmentLabel[value.adjustment]??value.adjustment}，均线只计算已收盘日线</p>}
+    {spot&&!quote&&<p className="muted">{spotLabel(spot.trade_time)}　{money(spot.price)} 元（{spot.pct_chg>0?'+':''}{spot.pct_chg}%）{current?' · 虚线为当日快照':''}</p>}
     {pinned&&<p className="muted">研究采用的快照 · {pinned}</p>}
-    {spot&&!pinned&&<p className="muted">当前报价仅供查看，未纳入本次研究。</p>}
+    {spot&&!pinned&&!quote&&<p className="muted">当前报价仅供查看，未纳入本次研究。</p>}
   </div>
 }
