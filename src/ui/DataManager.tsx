@@ -110,7 +110,7 @@ export function DataManager(){
     </section>}
     {view?.update&&<section className="data-card" data-version={view.update.current}>
       <h2>版本</h2>
-      <Setting name="当前版本" note={view.update.off?'已关闭新版本检查':'每小时向 npm 镜像查一次有没有新版本，请求里只有包名'}>
+      <Setting name="当前版本" note={view.update.off?'已关闭新版本检查':''}>
         <div>
           <p>{view.update.current}{view.update.latest?'，有新版本 '+view.update.latest:''}</p>
           {view.update.latest&&<p className="data-meta" data-update={view.update.latest}>{updateSteps}</p>}
@@ -120,7 +120,7 @@ export function DataManager(){
     <section className="data-card about" data-about>
       <h2>关于</h2>
       {aboutLinks.map(link=><Setting key={link.name} name={link.name} note={link.note}>
-        <p><a href={link.href} target="_blank" rel="noopener noreferrer">{link.text}</a></p>
+        <p className="about-links">{link.links.map(l=><a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer">{l.text}</a>)}</p>
       </Setting>)}
       <Setting name="QQ 交流群" note={'群号 '+qqGroup.number} data-group>
         <div className="group-code">
