@@ -12,11 +12,11 @@
 [![npm](https://img.shields.io/npm/v/tradingagents-dsh)](https://www.npmjs.com/package/tradingagents-dsh)
 
 <picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/study-report.png">
-  <img src="docs/images/demo.gif" alt="A question about 贵州茅台 is typed, the evidence arrives chart by chart, the team works in turn, and the report sets out the short and the long term." width="860">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/flow.png">
+  <img src="docs/images/flow.webp" alt="A question about 宁德时代 is typed, the evidence arrives chart by chart, the seats of the team work in turn, the report sets the points for and against side by side, and the market, a board's trend and a stock's quote follow." width="860">
 </picture>
 
-*A real study, about 13 minutes cut to 26 seconds. A demonstration, not a view on the stock.*
+*A real study recorded, about 5 minutes cut to 25 seconds.*
 
 ## Install
 
@@ -40,7 +40,8 @@ Then open **TradingAgents-AShare** in the sidebar and type “分析一下宁德
 - **自选股 (watchlist):** the results, announcements and news since each stock's last study.
 - **大盘 (the market):** each index over its recent sessions, charts of how many stocks rose and fell, the limit-ups and limit-downs and the turnover session by session, and figures such as the runs of limit-ups; during a session the snapshots are laid over them. Figures only; nothing is called strong or weak.
 - **筹码分布 (chips):** a study estimates, from the sessions and their turnover, what the float cost its holders: the average cost, the share in profit and how concentrated it is.
-- **板块 (boards):** the day's boards ranked by price moves and money flow, with their members.
+- **板块 (boards):** the day's boards as a heat map or a list, ranked by price moves and money flow. A board opens its own trend over the last 120 sessions with its turnover, and its members.
+- **A stock's quote:** in the movers, in a board's members and on the watchlist a stock's name opens a panel beside the page: the price, the last 120 sessions as bars with volume and averages, and the change over 5, 20 and 60 sessions. Looking spends none of the research allowance; it is counted by itself.
 - **盘中异动 (movers):** during a session the market page lists what moved sharply across the whole market within minutes: a fast rise or fall, a burst of turnover, a price limit reached or lost. It can be narrowed to your watchlist, and a watched stock's event is flagged above every page. It says what happened, not what follows.
 - **盘中 (the session):** once the data service offers it, indices, the watchlist and the boards show timed quotes. A study made during trading freezes the quote it saw and gives the session a section of its own; one made after the close is a separate study, and both stay.
 - **今日资讯 (briefing):** market news four times a day, facts only.
