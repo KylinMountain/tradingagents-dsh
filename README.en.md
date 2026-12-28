@@ -34,7 +34,7 @@ Then open **TradingAgents-AShare** in the sidebar and type “分析一下宁德
 
 ## What it does
 
-- **研究 (studies):** ask in plain Chinese, and follow up. Short term and long term are kept apart, each with the points for and against.
+- **研究 (studies):** ask in plain Chinese, and follow up. A study looks at the short term by default; the long term can be added in the settings, and the two are kept apart, each with the points for and against.
 - **Ask about the data:** the market, boards and concepts, the day's briefing, the session under way, your watchlist, and one stock's price, valuation, chips and announcements can all be asked about in the conversation, which answers from the figures the pages show. While you wait you see what it is thinking and what it is reading.
 - **Sources you can open:** every point links to its evidence, and figures that do not match it are marked.
 - **自选股 (watchlist):** the results, announcements and news since each stock's last study.
