@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { auditProduct, checkFigures, figuresIn } from '../../src/research/audit.mts'
+import { holderItems } from '../../src/host/auto-evidence.mjs'
+import { holderRow, tableRows } from '../../src/host/cloud.mjs'
+import { holderFields, holderTable } from '../host/holders-fixture.mjs'
 
 const fin = '2025 年三季报（截至 2025-09-30，2025-10-28 披露）：营业总收入 1309.04 亿元，同比 +6.32%；归母净利润 646.27 亿元，同比 +6.25%；加权 ROE 24.64%；毛利率 91.29%。'
 const val = '估值（2026-12-18，TradingAgents-AShare Cloud）：市盈率 TTM 21.35，市净率 7.42，总市值 18234.56 亿元，换手率 0.31%，量比 0.92；近 60 个交易日市盈率 TTM 在 20.10 到 23.80 之间。'
@@ -136,4 +139,16 @@ test('older reports without claims and trader proposals are checked against thei
   [{ part: 'text', figure: '2243123 元' }])
   // Chinese text follows a link without a space: the link ends there, and the figures after it are still stated.
   assert.deepEqual(checkFigures('营收 12.5 亿元，占 22.43%。', ['详见https://news.example.com/22.43，营收12.5亿元']).unverified, ['22.43%'])
+})
+
+test('a figure on the holders is found in their items, and one that is not there is flagged', () => {
+  const evidence = holderItems(holderRow(tableRows({ code: 0, data: { fields: holderFields, items: holderTable } }), '600519.SH', '2026-12-18'), 'TradingAgents-AShare Cloud')
+  const [about, list] = evidence.map((item: { id: string }) => item.id)
+  const report = (text: string, ...claims: [string, string[]][]) => auditProduct({ kind: 'report', text, evidenceIds: [about, list], claims: claims.map(([claim, evidenceIds]) => ({ text: claim, evidenceIds })) }, evidence)
+  assert.deepEqual(report('截至 2026-09-30，前十大流通股东合计占流通股 75.14%，较上期升 0.17 个百分点。',
+    ['香港中央结算有限公司持 1.06 亿股，占流通股 11.73%，较上期增加 320 万股。', [list]], ['股东户数 16.61 万户，较上期下降 3.65%。', [about]]), { figures: 7, unverified: [] })
+  assert.deepEqual(report('没有数字。', ['前十大流通股东合计占流通股 82.36%，股东户数下降 9.1%。', [about]]).unverified,
+    [{ part: 'claim', index: 0, figure: '82.36%' }, { part: 'claim', index: 0, figure: '9.1%' }])
+  // Cited to the wrong one of the two, it is said where it stands.
+  assert.deepEqual(report('没有数字。', ['香港中央结算有限公司占流通股 11.73%。', [about]]).unverified, [{ part: 'claim', index: 0, figure: '11.73%', elsewhere: [list] }])
 })
