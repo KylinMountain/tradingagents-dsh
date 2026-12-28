@@ -75,6 +75,29 @@ export function quotePrice(quote:Quote,spot?:Spot):{price:number;pct?:number;liv
   const live=[spot,quote.latest].filter((x):x is Spot=>!!x&&x.trade_time.slice(0,10)>quote.date).sort((a,b)=>a.trade_time<b.trade_time?1:-1)[0]
   return live?{price:live.price,pct:live.pct_chg,live}:{price:quote.bars.at(-1)!.close,...(quote.pct===undefined?{}:{pct:quote.pct})}
 }
+/**
+ * The newest live price of one stock, kept while its panel is open. A poll that failed, or the end of the session,
+ * brings none and takes away none: an older price is never shown after a newer one.
+ */
+export function newestLive():(spot?:Spot)=>Spot|undefined{
+  let held:Spot|undefined
+  return spot=>{
+    if(spot&&(!held||spot.trade_time>held.trade_time))held=spot
+    return held
+  }
+}
+const settleEvery=10*60_000, settleTries=18
+/**
+ * Whether to read the quote again: the session has closed and its bar is not in the quote yet. The bar is in as a rule
+ * minutes after 16:00, so one reading does; until it is, another every ten minutes, for three hours. On a weekday with
+ * no price of its own, perhaps a holiday, one reading is all. tried: how often it was read for this, and when last.
+ */
+export function settleDue(quote:Quote,live:Spot|undefined,now:number,tried:{times:number;at:number}):boolean{
+  const local=new Date(now+28800000), today=local.toISOString().slice(0,10), minute=local.getUTCHours()*60+local.getUTCMinutes()
+  if(quote.date>=today||[0,6].includes(local.getUTCDay())||minute<965)return false
+  const traded=[live,quote.latest].some(x=>x?.trade_time.slice(0,10)===today)
+  return tried.times<(traded?settleTries:1)&&now-tried.at>=settleEvery
+}
 /** Said where the prices themselves may mislead: they are as traded, the changes allow for the restated close. */
 export const exRightsNote=(days:readonly string[])=>days.length?days.slice(-3).map(d=>d.slice(5)).join('、')+(days.length>3?' 等 '+days.length+' 天':' ')+'除权除息，涨跌幅已按除权后的昨收计算。':''
 

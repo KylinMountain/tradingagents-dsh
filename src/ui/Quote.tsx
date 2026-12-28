@@ -1,10 +1,10 @@
-import React,{useEffect,useState} from 'react'
+import React,{useEffect,useRef,useState} from 'react'
 import {signedPct,studyRequest,tone} from './board-api'
 import {DeskChart} from './DeskChart'
 import {Loading} from './Loading'
 import {moverClock,moverNames,moverText,moverTone} from './mover-events'
 import {qqGroup} from './about'
-import {createQuoteClient,exRightsNote,quotable,quotePrice,QuoteRefusal,type Quote,type QuoteSubject} from './quote-api'
+import {createQuoteClient,exRightsNote,newestLive,quotable,quotePrice,settleDue,QuoteRefusal,type Quote,type QuoteSubject} from './quote-api'
 import {useMovers,useWatched,watchlistChanged} from './useMovers'
 import {spotLabel,useSpot} from './useSpot'
 import {createWatchClient} from './watch-api'
@@ -29,7 +29,7 @@ export function StockQuote({stock,ask,signIn}:{stock:QuoteSubject;ask?:(text:str
   const [adding,setAdding]=useState(false), [note,setNote]=useState('')
   const watched=useWatched().has(symbol), movers=useMovers().filter(m=>m.symbol===symbol)
   // The same live price the lists show; the service's own word on the day stands in where that has none.
-  const spot=useSpot('watch',symbol,!!quote)[0]
+  const [newest]=useState(newestLive), spot=newest(useSpot('watch',symbol,!!quote)[0]), settled=useRef({times:0,at:0})
   useEffect(()=>{
     const stop=new AbortController()
     setRefused(undefined)
@@ -37,6 +37,20 @@ export function StockQuote({stock,ask,signIn}:{stock:QuoteSubject;ask?:(text:str
       .catch(error=>{if(!stop.signal.aborted)setRefused(error instanceof QuoteRefusal?error:new QuoteRefusal('CLOUD_UNAVAILABLE'))})
     return ()=>stop.abort()
   },[client,symbol,epoch])
+  // After the close the day's own bar takes the place of its last price, in a panel left open too.
+  useEffect(()=>{
+    if(!quote)return
+    const stop=new AbortController()
+    const check=()=>{
+      if(document.hidden||!settleDue(quote,newest(),Date.now(),settled.current))return
+      settled.current={times:settled.current.times+1,at:Date.now()}
+      void client.quote(symbol,stop.signal).then(next=>{if(next&&next.date>=quote.date)setQuote(next)}).catch(()=>{/* what is shown stays */})
+    }
+    check()
+    const timer=setInterval(check,60_000)
+    document.addEventListener('visibilitychange',check)
+    return ()=>{stop.abort();clearInterval(timer);document.removeEventListener('visibilitychange',check)}
+  },[client,symbol,quote])
   async function add(){
     setAdding(true);setNote('')
     try{await watch.act({action:'watch',symbol});watchlistChanged()}

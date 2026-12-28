@@ -523,7 +523,8 @@ month. When none is, it says which of the two ended, when it comes back, and the
 way on: 登录 where that raises the number, else a plan. The
 host keeps what was read for a minute while stocks trade and ten minutes
 otherwise, and shows the day's last reading when the service cannot be
-reached. A service from before quotes answers 404, and the panel says that it
+reached. An open panel keeps the newest live price it has seen, and after the
+close reads the quote again until the day's own bar is in it. A service from before quotes answers 404, and the panel says that it
 offers none.
 
 The figures are the service's; the page calls nothing strong or weak. It

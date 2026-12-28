@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {createQuoteClient,exRightsNote,parseQuote,quotable,quotePrice,quoteRefusalText} from '../../src/ui/quote-api.ts'
+import {createQuoteClient,exRightsNote,newestLive,parseQuote,quotable,quotePrice,quoteRefusalText,settleDue} from '../../src/ui/quote-api.ts'
 import {parseCloud,withoutPlan} from '../../src/ui/data-api.ts'
 
 const symbol='600519.SH'
@@ -65,4 +65,33 @@ test('the client asks the Host for one stock and keeps what a refusal says',asyn
 test('an account signed in without a plan is told from one that has one',()=>{
   const cloud=(plan:string,ownKey=true)=>parseCloud({enabled:true,keyed:ownKey,ownKey,state:'ok',account:{plan}})
   assert.deepEqual([cloud('free'),cloud('promo'),cloud('pro'),cloud('free',false)].map(withoutPlan),[true,true,false,false])
+})
+
+test('an open panel never goes back to an older price: not when a poll fails, nor when the session ends',()=>{
+  const read=parseQuote({ok:true,quote},symbol)!, newest=newestLive()
+  const shown=(live?:ReturnType<typeof spot>)=>{const p=quotePrice(read,newest(live));return [p.price,p.live?.trade_time.slice(11,16)]}
+  assert.deepEqual(shown(),[11.5,'10:31'],'what the quote came with, until there is a live price')
+  assert.deepEqual(shown(spot('10:45:00',11.8)),[11.8,'10:45'])
+  assert.deepEqual(shown(),[11.8,'10:45'],'a failed poll brings none')
+  assert.deepEqual(shown(spot('10:44:00',11.7)),[11.8,'10:45'],'nor does a late answer take it back')
+  assert.deepEqual(shown(spot('15:00:00',12.1)),[12.1,'15:00'])
+  assert.deepEqual(shown(),[12.1,'15:00'],'after 16:00 there are no live rows')
+  // The day's bar is in the quote read again: it is the word on the day, whatever was held.
+  const settled={...read,date:'2026-12-28',pct:10.5,bars:[...read.bars,bar('2026-12-28',12.15)],latest:undefined}
+  assert.deepEqual(quotePrice(settled,newest()),{price:12.15,pct:10.5})
+  assert.equal(newest(spot('09:31:00',12.3,'2026-12-29'))!.price,12.3,'the next session begins')
+})
+
+test('after the close the quote is read again until the day\'s bar is in it',()=>{
+  const at=(clock:string,day='2026-12-28')=>Date.parse(day+'T'+clock+':00+08:00'), never={times:0,at:0}
+  const read=parseQuote({ok:true,quote},symbol)!, live=spot('15:00:00',12.1)
+  assert.equal(settleDue(read,live,at('15:59'),never),false)
+  assert.equal(settleDue(read,live,at('16:05'),never),true)
+  assert.equal(settleDue(read,live,at('16:06'),{times:1,at:at('16:05')}),false)
+  assert.equal(settleDue(read,live,at('16:15'),{times:1,at:at('16:05')}),true,'the bar was not in yet')
+  assert.equal(settleDue(read,live,at('20:00'),{times:18,at:at('19:00')}),false)
+  assert.equal(settleDue({...read,date:'2026-12-28',latest:undefined},live,at('16:15'),never),false,'settled')
+  // A weekday on which nothing traded is asked about once, a weekend not at all.
+  const quiet={...read,latest:undefined}
+  assert.deepEqual([settleDue(quiet,undefined,at('16:05'),never),settleDue(quiet,undefined,at('16:30'),{times:1,at:at('16:05')}),settleDue(quiet,undefined,at('16:05','2026-12-27'),never)],[true,false,false])
 })
