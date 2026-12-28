@@ -297,7 +297,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
               <ol className="how" aria-label="研究怎么进行">
                 <li><b>1</b>说出股票和关心的问题</li>
                 <li><b>2</b>分析师梳理资料，多空两方各写一边</li>
-                <li><b>3</b>分短期和中长期列出有利、不利的论据和出处</li>
+                <li><b>3</b>列出有利、不利的论据和出处；默认看短期，中长期在设置里加</li>
               </ol>
             </div>}
           </div>
