@@ -17,7 +17,7 @@ function Stats({stats}:{stats:readonly Stat[]}){
 
 /** The state of the last close: its name, the rule that gave it, and how all of them are told apart. */
 function State({state,history}:{state:MarketState;history?:readonly string[]}){
-  return <SheetSection title="市场状态" caption="STATE" note="按固定规则给全市场等权指数最近的收盘归类，只描述已经发生的走势，不说明之后会怎样。">
+  return <SheetSection title="市场状态" caption="STATE" note="按固定规则，给全市场等权指数最近的收盘归一个状态。">
     <div className="slab market-state">
       <p><strong>{state.name}</strong><span>截至 {state.date.slice(5)} 收盘，已持续{state.atLeast?'至少 ':' '}{state.sessions} 个交易日{(state.sessions>1||state.atLeast)&&'（自 '+(state.since.slice(0,4)===state.date.slice(0,4)?state.since.slice(5):state.since)+(state.atLeast?'，更早的数据不足以判断':'')+'）'}</span></p>
       <p>{state.rule}。</p>
@@ -82,7 +82,7 @@ export function Market({ask}:{ask?:(text:string)=>void}={}){
       <h2>大盘{view&&<time dateTime={live?.stamp??view.date}>{live?spotLabel(live.stamp):view.date.slice(5)+' 收盘'}</time>}</h2>
       {(now||f?.count!==undefined)&&<p className="cover-sub"><span>{closedCover}沪深 {now?now.advances+now.declines+now.flat:f?.count} 只成交</span><span>指数走势 · 涨跌家数 · 情绪</span></p>}
       {cover.length>0&&<dl className="cover-facts">{cover.map(fact=><div key={fact.name}><dt>{fact.name}</dt><dd data-tone={fact.tone}>{fact.text}</dd></div>)}</dl>}
-      <p className="cover-note">{view?.state?'只列数字和按固定规则归类的状态，不预测走势，不构成投资建议':'只列数字，不判断强弱，不构成投资建议'}</p>
+      <p className="cover-note">{live?'盘中数字来自最近一次全市场快照，其余是上一个收盘日的统计':'上一个收盘日的全市场统计'}</p>
     </header>
     <div className="sheet-body">
       {/* The session's events do not wait for the closed figures: they are shown whether or not those were read. */}
