@@ -426,7 +426,9 @@ own category and figures with the day it was announced. The top of the list
 names the stocks that plan to report within 14 days. TradingAgents-AShare Cloud
 refreshes these once a day; reading them spends no research quota. The
 conversation answers from the same dates. A service without them, or one that
-does not answer, leaves the list as it is.
+does not answer within two seconds, leaves the list as it is. The day a plan
+was moved from is known only for moves made since the service began to keep
+them.
 
 **检查变化** (one stock) and **检查全部变化** gather the day's evidence for the
 stock exactly as a new study would, and compare it with the last finished

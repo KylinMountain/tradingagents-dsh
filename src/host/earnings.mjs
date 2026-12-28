@@ -18,8 +18,8 @@ export const reportName=period=>reports[period.slice(5)]??'报告'
  * next is the reports still to come, the soonest first, each {period,on,before?},
  * before being the day it was planned for until it was moved. Of the forecasts and
  * of the preliminary results the newest is kept. What was announced after today
- * is dropped, and so is a planned day that has passed. Net profit ranges are in
- * 万元, a preliminary result's figures in yuan, changes in percent.
+ * is dropped, and so is a planned day that has passed. A range is {min?,max?}, an
+ * end the company did not give being absent; net profit ranges are in 万元, a preliminary result's figures in yuan, changes in percent.
  */
 export function earningsRows(rows,today) {
   const bySymbol=new Map()
@@ -36,7 +36,7 @@ export function earningsRows(rows,today) {
       const on=day(r.actual_date)
       if(on&&on<=today)one.disclosed={period,on}
     }else if(r.kind==='forecast'&&newer(one.forecast)){
-      const type=word(r.type), range=(from,to)=>{const ends=[num(from),num(to)].filter(v=>v!==undefined);return ends.length?ends:undefined}
+      const type=word(r.type), range=(from,to)=>{const ends=known({min:num(from),max:num(to)});return Object.keys(ends).length?ends:undefined}
       const change=range(r.p_change_min,r.p_change_max), profit=range(r.net_profit_min,r.net_profit_max)
       if(type||change||profit)one.forecast=known({period,published,type:type||undefined,change,profit,revised:r.revised===true||undefined})
     }else if(r.kind==='express'&&newer(one.express)){
@@ -50,9 +50,11 @@ export function earningsRows(rows,today) {
 
 const trim=value=>String(Math.round(value*100)/100)
 export const signedPct=value=>(value>=0?'+':'')+value.toFixed(2)+'%'
-export const between=(ends,show)=>[...new Set(ends.map(show))].join('~')
-export const pctRange=ends=>between(ends,v=>trim(v)+'%')
-export const wanRange=ends=>ends.some(v=>Math.abs(v)>=1e4)?between(ends,v=>(v/1e4).toFixed(2))+' 亿元':between(ends,trim)+' 万元'
+/** A range in words: both its ends, or which end the company gave. */
+const between=({min,max},show,unit)=>min===undefined?'不高于 '+show(max)+unit:max===undefined?'不低于 '+show(min)+unit
+  :(show(min)===show(max)?show(min):show(min)+'~'+show(max))+unit
+export const pctRange=range=>between(range,v=>trim(v)+'%','')
+export const wanRange=range=>Math.max(...Object.values(range).map(Math.abs))>=1e4?between(range,v=>(v/1e4).toFixed(2),' 亿元'):between(range,trim,' 万元')
 export const yuan=value=>Math.abs(value)>=1e8?(value/1e8).toFixed(2)+' 亿元':(value/1e4).toFixed(2)+' 万元'
 
 /** One stock's record as sentences, for the conversation. */
@@ -60,7 +62,7 @@ export function earningsLines(one) {
   const named=x=>x.period.slice(0,4)+' 年'+reportName(x.period)
   return [
     ...(one.next??[]).map(x=>named(x)+'：预约 '+x.on+' 披露'+(x.before?'，原定 '+x.before:'')),
-    ...(one.disclosed?[named(one.disclosed)+'：已于 '+one.disclosed.on+' 披露，下一期的预约日还没有公布']:[]),
+    ...(one.disclosed?[named(one.disclosed)+'：已于 '+one.disclosed.on+' 披露']:[]),
     ...(one.forecast?[named(one.forecast)+'业绩预告'+(one.forecast.revised?'（修正）':'')+'：'+[one.forecast.type,
       one.forecast.change&&'净利润同比 '+pctRange(one.forecast.change),one.forecast.profit&&'净利润 '+wanRange(one.forecast.profit)].filter(Boolean).join('，')+'（'+one.forecast.published+' 公告）']:[]),
     ...(one.express?[named(one.express)+'业绩快报：'+[one.express.revenue!==undefined&&'营业收入 '+yuan(one.express.revenue),one.express.profit!==undefined&&'净利润 '+yuan(one.express.profit),
@@ -80,7 +82,7 @@ const hour=3_600_000
  * refusal or a failure leaves the list as it was, and nothing is asked for a while.
  * @param cloud  {configured(),calendar(codes,asOf,signal)} -> {rows,refreshed?}
  */
-export function earningsCalendar({cloud,clock=Date.now,timeoutMs=5_000,restMs=10*60_000}={}) {
+export function earningsCalendar({cloud,clock=Date.now,timeoutMs=2_000,restMs=10*60_000}={}) {
   const held=new Map()   // symbol -> {day,until,one}
   let quietUntil=0, tail=Promise.resolve()
   const fresh=(symbol,today)=>{const h=held.get(symbol);return h?.day===today&&clock()<h.until}

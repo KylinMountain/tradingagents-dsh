@@ -23,7 +23,7 @@ test('the rows become one record a stock: plans by date, the newest announcement
   assert.deepEqual(Object.fromEntries(got),{
     '600519.SH':{next:[{period:'2026-12-31',on:'2027-01-08',before:'2027-03-30'}]},
     '300750.SZ':{next:[{period:'2026-12-31',on:'2027-01-04'},{period:'2027-03-31',on:'2027-04-28'}],
-      forecast:{period:'2026-12-31',published:'2026-12-16',type:'预增',change:[30,50],profit:[6500000,7500000],revised:true}},
+      forecast:{period:'2026-12-31',published:'2026-12-16',type:'预增',change:{min:30,max:50},profit:{min:6500000,max:7500000},revised:true}},
     '000001.SZ':{disclosed:{period:'2026-09-30',on:'2026-10-24'},express:{period:'2026-12-31',published:'2026-12-15',revenue:1.5e11,profit:4.6e10,profitYoY:4.55}},
   })
 })
@@ -45,10 +45,39 @@ test('the conversation is told of plans as plans, and of figures as the company 
   assert.deepEqual(earningsLines(got.get('600519.SH')),['2026 年年报：预约 2027-01-08 披露，原定 2027-03-30'])
   assert.deepEqual(earningsLines(got.get('300750.SZ')),['2026 年年报：预约 2027-01-04 披露','2027 年一季报：预约 2027-04-28 披露',
     '2026 年年报业绩预告（修正）：预增，净利润同比 30%~50%，净利润 650.00~750.00 亿元（2026-12-16 公告）'])
-  assert.deepEqual(earningsLines(got.get('000001.SZ')),['2026 年三季报：已于 2026-10-24 披露，下一期的预约日还没有公布',
+  assert.deepEqual(earningsLines(got.get('000001.SZ')),['2026 年三季报：已于 2026-10-24 披露',
     '2026 年年报业绩快报：营业收入 1500.00 亿元，净利润 460.00 亿元，净利润同比 +4.55%（2026-12-15 公告）'])
   assert.deepEqual(dueLines([{symbol:'600519.SH',name:'贵州茅台',earnings:got.get('600519.SH')},{symbol:'300750.SZ',name:'宁德时代',earnings:got.get('300750.SZ')},{symbol:'000858.SZ',name:'五粮液'}]),
     ['2027-01-04 宁德时代（300750.SZ）2026 年年报','2027-01-08 贵州茅台（600519.SH）2026 年年报','2027-04-28 宁德时代（300750.SZ）2027 年一季报'])
+})
+
+test('a forecast with one end says which end it is, never an exact figure',()=>{
+  const said=over=>{
+    const row={...objects(items)[4],p_change_min:null,p_change_max:null,net_profit_min:null,net_profit_max:null,revised:false,...over}
+    return earningsLines(earningsRows([row],today).get('300750.SZ'))[0].replace(/^2026 年年报业绩预告：|（2026-12-16 公告）$/g,'')
+  }
+  assert.equal(said({p_change_min:50}),'预增，净利润同比 不低于 50%')
+  assert.equal(said({type:'预减',p_change_max:-30.5}),'预减，净利润同比 不高于 -30.5%')
+  assert.equal(said({type:'首亏',net_profit_min:-9000}),'首亏，净利润 不低于 -9000 万元')
+  assert.equal(said({type:'扭亏',net_profit_max:12000}),'扭亏，净利润 不高于 1.20 亿元')
+  assert.equal(said({p_change_min:0,p_change_max:20}),'预增，净利润同比 0%~20%')
+  assert.equal(said({p_change_min:50,p_change_max:50}),'预增，净利润同比 50%') // the company gave the one figure for both
+})
+
+test('a calendar that hangs does not hold the list: it arrives in a moment, without one',async()=>{
+  const alive=setInterval(()=>{},1000)
+  try{
+    let calls=0
+    const client=cloudClient({url:'http://127.0.0.1:1',fetch:(_,{signal})=>{calls++;return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason)))}})
+    const calendar=earningsCalendar({cloud:client}), started=performance.now()
+    assert.deepEqual(await calendar.onto(list('600519.SH')),list('600519.SH'))
+    assert.ok(performance.now()-started<3_500,'waited '+Math.round(performance.now()-started)+' ms')
+    // The next view does not wait at all.
+    const again=performance.now()
+    await calendar.onto(list('600519.SH'))
+    assert.ok(performance.now()-again<200)
+    assert.equal(calls,1)
+  }finally{clearInterval(alive)}
 })
 
 test('a stock is asked about once a day, and again after an hour while the service has not refreshed',async()=>{

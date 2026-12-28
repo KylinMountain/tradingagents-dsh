@@ -16,7 +16,7 @@ const missing=note=>({available:false,note})
 const closedNote='Closed sessions only: the figures of the session named, not of one still under way. A board\'s move is the median of its members\' moves, no index of the board. Report and compare what happened; recommend no board and no stock, and forecast nothing.'
 const liveNote='A session still under way: snapshots at the times shown, not closing figures. Give the time with every figure, and forecast nothing from them.'
 const leftOutNote='The live prices the service gives this owner in a day are used up for the stocks left out. Pass on say as it is. This is no sign that the market is closed or that a stock is not trading: do not say either, and give no price for a stock left out.'
-const earningsNote='reportsDue is every planned report, the soonest first, and earnings is what one company said of its own reports. A planned day is the company\'s plan and can move: call it 预约披露日. A stock without one has published none yet. A forecast\'s category (预增, 预减, …) is the company\'s word: give it with the figures and the day it was announced, and do not say whether it is good or bad, above or below expectations, or what follows from it.'
+const earningsNote='reportsDue is every planned report, the soonest first, and earnings is what one company said of its own reports. A planned day is the company\'s plan and can move: call it 预约披露日. A stock without one has no upcoming date known: say that, and not why. One marked earningsNotRead could not be read just now, which says nothing of whether it has a date or a forecast. A forecast\'s category (预增, 预减, …) is the company\'s word: give it with the figures and the day it was announced, and do not say whether it is good or bad, above or below expectations, or what follows from it.'
 const noEarningsNote='The report dates could not be read just now: if asked for them, say so.'
 const noSnapshot='No snapshot of a session under way just now: the market is closed, or the service does not offer them. Use the closed-session tool and say which session its figures are of.'
 
@@ -200,10 +200,10 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
         const view=await Promise.resolve().then(()=>desk.watchlist?.()).catch(()=>undefined)
         const items=view?.watchlist?.items
         if(!view?.ok||!Array.isArray(items))return missing('The watchlist could not be read just now. Say so.')
-        // Said only when the calendar was read: without it, no planned date means nothing.
+        // Some of the stocks may lack a calendar that others have: one added while it could not be read. Each of those is marked.
         const calendar=items.some(i=>i.earnings), due=dueLines(items)
         return {available:true,count:items.length,max:view.watchlist.max,today:dayOf(Date.now()),...(due.length?{reportsDue:due}:{}),stocks:items.map(i=>({symbol:i.symbol,name:i.name,addedAt:typeof i.addedAt==='string'?i.addedAt.slice(0,10):undefined,
-          ...(i.last?.runId?{lastStudy:{runId:i.last.runId,asOf:i.last.asOf}}:{}),...(i.running?{studyUnderWay:true}:{}),...(i.earnings&&earningsLines(i.earnings).length?{earnings:earningsLines(i.earnings)}:{})})),
+          ...(i.last?.runId?{lastStudy:{runId:i.last.runId,asOf:i.last.asOf}}:{}),...(i.running?{studyUnderWay:true}:{}),...(!i.earnings?calendar?{earningsNotRead:true}:{}:earningsLines(i.earnings).length?{earnings:earningsLines(i.earnings)}:{})})),
           note:items.length?'To say what a study found, read it with ta_read_research and its runId. The list itself says nothing of how a stock is doing. '+(calendar?earningsNote:noEarningsNote)
             :'The watchlist is empty. Stocks are added from a study, a board\'s members or the 自选 page.'}
       }},

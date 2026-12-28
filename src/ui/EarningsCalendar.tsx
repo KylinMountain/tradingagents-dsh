@@ -7,9 +7,11 @@ const stripShown=8
 export function EarningsStrip({items}:{items:readonly {symbol:string;name:string;earnings?:Earnings}[]}){
   const due=dueSoon(items)
   if(!due.length)return null
+  // Cut by stock, so that what is left out is a number of stocks.
+  const stocks=[...new Set(due.map(d=>d.symbol))], shown=stocks.slice(0,stripShown)
   return <p className="earnings-strip"><b>两周内预约披露</b>
-    {due.slice(0,stripShown).map(d=><span key={d.symbol}>{d.name} {d.on.slice(5)} {d.report}</span>)}
-    {due.length>stripShown&&<span>还有 {due.length-stripShown} 只</span>}</p>
+    {due.filter(d=>shown.includes(d.symbol)).map(d=><span key={d.symbol+d.on}>{d.name} {d.on.slice(5)} {d.report}</span>)}
+    {stocks.length>stripShown&&<span>还有 {stocks.length-stripShown} 只</span>}</p>
 }
 
 /** One stock's next planned report, and its company's latest forecast or preliminary result. */
