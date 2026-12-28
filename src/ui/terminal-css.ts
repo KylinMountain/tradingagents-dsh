@@ -23,6 +23,14 @@ export const terminalCss = `
   .command-bar .settings{margin-left:auto}
   .github-star{display:flex;align-items:center;gap:6px;flex:none;border:1px solid var(--line);border-radius:9px;padding:6px 10px;color:var(--ink);font-size:13px;font-weight:550;text-decoration:none}
   .github-star:hover{color:var(--accent);border-color:currentColor;background:var(--picked)}
+  .command-bar .sponsor-open{display:flex;align-items:center;gap:6px;flex:none;border:1px solid var(--line);border-radius:9px;padding:6px 10px;background:transparent;color:var(--ink);font-size:13px;font-weight:550}
+  .command-bar .sponsor-open svg,.sponsor h2 svg{color:#e5527b}.command-bar .sponsor-open:hover{border-color:#e5527b;background:var(--picked)}
+  .sponsor{width:min(520px,calc(100vw - 32px));border:1px solid var(--line);border-radius:16px;padding:22px 24px 20px;margin:auto;background:var(--surface);color:var(--ink);font:inherit}
+  .sponsor::backdrop{background:color-mix(in srgb,#0b0d12 52%,transparent)}
+  .sponsor header{display:flex;align-items:center;justify-content:space-between}.sponsor h2{display:flex;align-items:center;gap:8px;margin:0;font-size:17px}
+  .sponsor header button{border-color:transparent;background:transparent;color:var(--muted);font-size:20px;line-height:1;padding:4px 8px;margin-right:-8px}
+  .sponsor p{margin:6px 0 0;font-size:13px}.sponsor-codes{display:flex;justify-content:center;gap:24px;flex-wrap:wrap;margin:18px 0 14px}
+  .sponsor figure{margin:0;text-align:center}.sponsor img{display:block;border-radius:12px;background:#fff}.sponsor figcaption{margin-top:8px;color:var(--muted);font-size:13px}
   .mark{display:grid;place-items:center;width:32px;height:32px;flex:0 0 32px;border-radius:10px;background:var(--picked);color:var(--accent)}
   .workspace[hidden]{display:none}
   .workspace{display:grid;grid-template-columns:minmax(0,1fr);min-height:0;position:relative;overflow:hidden}
@@ -268,6 +276,8 @@ export const terminalCss = `
 }
 .ta-terminal[data-narrow=true]{
   .command-bar{gap:7px}.command-bar>strong{display:none}.command-bar .update-mark{padding:3px 8px;font-size:12px}.update-mark span{display:none}.command-bar button{font-size:13px;padding-inline:9px}.views{margin-left:2px}
+  /* The tabs keep the room: beside them the two outlined buttons are their icons alone. */
+  .command-bar .sponsor-open span,.github-star span{display:none}.command-bar .sponsor-open,.github-star{padding:6px 8px}
   .workspace[data-rail=true]{grid-template-columns:minmax(0,1fr)}
   .sheet-shade{display:block;position:absolute;inset:0;background:#142b3570;z-index:1}
   .detail-rail{position:absolute;inset:auto 0 0;z-index:2;max-height:83%;width:100%;border-left:0;border-top:1px solid var(--line);border-radius:18px 18px 0 0;animation:ta-sheet .21s ease-out both}

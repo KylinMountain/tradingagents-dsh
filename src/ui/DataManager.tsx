@@ -4,6 +4,8 @@ import {dataCss} from './data-css'
 import {DataService} from './DataService'
 import {RoleIcon} from './role-icons'
 import {ownerHorizonIds} from './terminal-model'
+import {aboutLinks,qqGroup} from './about'
+import {qqGroupCode} from './about-qr'
 import {updateSteps} from './update-api'
 const errorText=(e:unknown)=>e instanceof Error?e.message:'暂未收到确认。'
 const researchModes:readonly {id:ResearchMode;name:string;seats:readonly string[];note:string}[]=[
@@ -115,5 +117,17 @@ export function DataManager(){
         </div>
       </Setting>
     </section>}
+    <section className="data-card about" data-about>
+      <h2>关于</h2>
+      {aboutLinks.map(link=><Setting key={link.name} name={link.name} note={link.note}>
+        <p><a href={link.href} target="_blank" rel="noopener noreferrer">{link.text}</a></p>
+      </Setting>)}
+      <Setting name="QQ 交流群" note={'群号 '+qqGroup.number} data-group>
+        <div className="group-code">
+          <img src={qqGroupCode} width={140} height={140} alt={'QQ 群 '+qqGroup.number+' 的二维码'}/>
+          <p>用手机 QQ 扫码加入，或者<a href={qqGroup.href} target="_blank" rel="noopener noreferrer">打开入群链接</a></p>
+        </div>
+      </Setting>
+    </section>
   </main>
 }
