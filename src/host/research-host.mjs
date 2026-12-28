@@ -1906,6 +1906,22 @@ async function body(req,max=8192) {
   try{return JSON.parse(Buffer.concat(chunks).toString('utf8'))} catch {return undefined}
 }
 
+// What else the conversation may read: the readers the pages use, so it answers from what the owner sees.
+export const conversationDesk=(data,watchlist)=>({source:cloudSource,
+  boards:signal=>data.boards(signal),boardMembers:(name,signal)=>data.boardMembers(name,signal),
+  briefs:signal=>data.briefs(signal),spot:(scope,arg,signal)=>data.spot(scope,arg,signal),watch:(codes,signal)=>data.spotView('watch',codes,signal),movers:(signal,symbols)=>data.movers(signal,symbols),
+  watchlist,
+  // A stock as a study would be given it today, through the same cache: a study of it that day asks the service for no more.
+  async stock(symbol,signal){
+    const asOf=shanghaiToday()
+    let chart=null
+    try{chart=await data.recentChart({symbol,asOf},signal)??null}catch{/* the bars are part of what may be missing */}
+    const auto=await data.autoEvidence({symbol,asOf,chart},signal).catch(()=>undefined)
+    if(auto?.items?.length)return {asOf,items:auto.items}
+    const status=data.cloudStatus?.()
+    return status?.state==='error'?{code:status.code,refusal:status}:{code:undefined}
+  }})
+
 export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update) {
   const data=createDataStore(config??{},bars,{evidence,cloud,update})
   const seats=seatStream()
@@ -1928,21 +1944,7 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
       ...(state?{state:marketStateLine(state)}:{}),
       ...(history?{stateHistory:history}:{})}
   }
-  // What else the conversation may read: the readers the pages use, so it answers from what the owner sees.
-  const deskForConversation={source:cloudSource,
-    boards:signal=>data.boards(signal),boardMembers:(name,signal)=>data.boardMembers(name,signal),
-    briefs:signal=>data.briefs(signal),spot:(scope,arg,signal)=>data.spot(scope,arg,signal),movers:(signal,symbols)=>data.movers(signal,symbols),
-    watchlist:()=>watchlist.view(),
-    // A stock as a study would be given it today, through the same cache: a study of it that day asks the service for no more.
-    async stock(symbol,signal){
-      const asOf=shanghaiToday()
-      let chart=null
-      try{chart=await data.recentChart({symbol,asOf},signal)??null}catch{/* the bars are part of what may be missing */}
-      const auto=await data.autoEvidence({symbol,asOf,chart},signal).catch(()=>undefined)
-      if(auto?.items?.length)return {asOf,items:auto.items}
-      const status=data.cloudStatus?.()
-      return status?.state==='error'?{code:status.code,refusal:status}:{code:undefined}
-    }}
+  const deskForConversation=conversationDesk(data,()=>watchlist.view())
   const disposeConversation=mountConversationRoute(ctx,config,service,{authorizeModel:permittedNativeModel,body,respond,market:marketForConversation,desk:deskForConversation})
   // The watched stocks live beside the data catalog and read studies through the service.
   const watchBase=config?.dataDirectory??(typeof config?.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)

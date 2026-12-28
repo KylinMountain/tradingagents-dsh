@@ -8,7 +8,8 @@ import { blockedText, refusalDetail, refusalSentence, usedUp, wayOn } from '../.
 import { barCache } from '../../src/host/bar-cache.mjs'
 import { autoEvidence } from '../../src/host/auto-evidence.mjs'
 import { cloudClient, cloudEvidence } from '../../src/host/cloud.mjs'
-import { createDataStore, createResearchService } from '../../src/host/research-host.mjs'
+import { conversationReads } from '../../src/host/conversation-reads.mjs'
+import { conversationDesk, createDataStore, createResearchService } from '../../src/host/research-host.mjs'
 import { createWatchlist } from '../../src/host/watchlist.mjs'
 
 const now=Date.parse('2026-12-28T10:00:00+08:00')
@@ -99,6 +100,10 @@ test('stocks the day has no live price left for are counted, not failed; the clo
   const got=await data.spotView('watch','600519.SH,000001.SZ,300750.SZ')
   assert.deepEqual([got.rows.length,got.left],[1,{count:2,signIn:true}])
   assert.equal((await data.spot('watch','600519.SH')).length,1)
+  // The conversation is told of them too, by the readers it really has.
+  const read=conversationReads(conversationDesk(data,async()=>null)).find(tool=>tool.name==='ta_read_intraday')
+  const said=await read.read({scope:'stocks',symbols:['600519.SH','000001.SZ','300750.SZ']},{text:'',turn:'t'})
+  assert.deepEqual([said.available,said.quotes.length,said.leftOut],[true,1,{count:2,symbols:['000001.SZ','300750.SZ'],signingInRaises:true}])
   assert.equal(f.cloud.status().state,'unused','an extra says nothing of the service')
   const bars=barCache({directory:f.dir,clock:()=>now,provider:{source:'S',adjustment:'unadjusted',maxDays:100,configured:()=>true,supports:()=>true,
     fetch:async()=>[{date:'2026-12-24',open:1,high:2,low:1,close:1.5,volume:1},{date:'2026-12-25',open:1,high:2,low:1,close:1.8,volume:1}]}})

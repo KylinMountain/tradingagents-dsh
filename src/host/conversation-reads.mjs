@@ -1,4 +1,4 @@
-import { refusalSentence } from './allowance.mjs'
+import { leftOutSentence, refusalSentence } from './allowance.mjs'
 import { boardMemberLines, boardRanking } from './auto-evidence.mjs'
 import { validBaoSymbol } from './market-days.mjs'
 
@@ -14,6 +14,7 @@ const clock5=stamp=>typeof stamp==='string'?stamp.slice(11,16):''
 const missing=note=>({available:false,note})
 const closedNote='Closed sessions only: the figures of the session named, not of one still under way. A board\'s move is the median of its members\' moves, no index of the board. Report and compare what happened; recommend no board and no stock, and forecast nothing.'
 const liveNote='A session still under way: snapshots at the times shown, not closing figures. Give the time with every figure, and forecast nothing from them.'
+const leftOutNote='The live prices the service gives this owner in a day are used up for the stocks left out. Pass on say as it is. This is no sign that the market is closed or that a stock is not trading: do not say either, and give no price for a stock left out.'
 const noSnapshot='No snapshot of a session under way just now: the market is closed, or the service does not offer them. Use the closed-session tool and say which session its figures are of.'
 
 // The Host's own words when the service refuses a stock's data; the model passes them on.
@@ -72,7 +73,7 @@ const ends=(rows,key,line,top,bottom)=>{
 }
 
 /**
- * @param desk  the Host's readers: boards, boardMembers, briefs, spot, stock, watchlist, resolve; any may be absent
+ * @param desk  the Host's readers: boards, boardMembers, briefs, spot, watch, stock, watchlist, resolve; any may be absent
  * @returns the tools, each {name,description,properties,phase,read(args,{signal,text,turn})}
  */
 export function conversationReads(desk={},{source,maxStocks=3}={}){
@@ -145,8 +146,15 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
         }
         if(!Array.isArray(symbols)||!symbols.length||symbols.length>10||!symbols.every(validBaoSymbol))
           throw Error('Invalid conversation arguments')
-        const rows=await spot('watch',[...new Set(symbols)].join(','))
-        return rows.length?{available:true,source,quotes:rows.map(quoteLine),note:liveNote}:missing(noSnapshot)
+        const asked=[...new Set(symbols)]
+        const {rows,left}=await Promise.resolve().then(()=>desk.watch?.(asked.join(','),within(15_000)))
+          .then(got=>({rows:Array.isArray(got?.rows)?got.rows:[],left:got?.left}),()=>({rows:[]}))
+        const quotes=rows.map(quoteLine)
+        if(!left)return rows.length?{available:true,source,quotes,note:liveNote}:missing(noSnapshot)
+        // The service counts what it left out without naming it; when nothing else is missing, those are the ones.
+        const absent=asked.filter(symbol=>!rows.some(r=>r.ts_code===symbol)), count=Math.min(left.count,asked.length)
+        const leftOut={count,...(absent.length===count?{symbols:absent}:{}),signingInRaises:left.signIn===true}, say=leftOutSentence(count,asked.length,left.signIn)
+        return rows.length?{available:true,source,quotes,leftOut,say,note:liveNote+' '+leftOutNote}:{available:false,leftOut,say,note:leftOutNote}
       }},
     {name:'ta_read_stock',phase:'stock',properties:{symbol:{type:'string',description:'The stock\'s symbol, such as 600519.SH.'}},required:['symbol'],
       description:'Read one stock\'s own data as of today, for a question of fact about it: its recent price and volume, valuation, 主力 money flow, the estimated chip distribution (筹码), its latest results, announcements and news, and the boards it is in. Spends one unit of the owner\'s data quota per stock per day. Not an analysis and not a study: does not enqueue work.',
@@ -186,7 +194,7 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
 export const readsPrompt='Besides those, five tools read what the pages show; call the one the question needs, then ta_respond({}) in its own tool step, and answer from what it returned only, naming the session or the time the figures are of. '+
   'ta_read_boards: any question about boards, sectors, concepts or industries (板块, 概念, 行业, 题材, 赛道), such as which did best lately or what is in one; with no arguments it ranks every board, with board it lists that board\'s members. The service holds either 概念 or 行业 boards, and its kind says which: when the user asks for the other kind, say which one the figures are. '+
   'ta_read_news: what is in the news for the market today (今日资讯, 新闻, 消息面), not one stock\'s own news. '+
-  'ta_read_intraday: how the market, the boards or given stocks stand right now in a session under way (盘中, 现在, 实时); when it has none, read the closed session instead and say so; its scope movers is what moved sharply today (异动, 突然拉升, 放量, 涨停, 炸板), across the market or for given stocks. '+
+  'ta_read_intraday: how the market, the boards or given stocks stand right now in a session under way (盘中, 现在, 实时); when it has none, read the closed session instead and say so, but when it gives leftOut the day\'s live prices are used up, which says nothing of whether the market is open: pass on its say; its scope movers is what moved sharply today (异动, 突然拉升, 放量, 涨停, 炸板), across the market or for given stocks. '+
   'ta_read_stock: a question of fact about one stock (its price, valuation, 筹码, 主力资金, latest results, announcements or news, the boards it is in). It spends the owner\'s daily quota, so read only the stock asked about, never one to compare with unasked. A request to analyse, study or judge a stock (分析, 研究, 怎么看, 值不值得, 能不能买) is a new study, never ta_read_stock. '+
   'ta_read_watchlist: what is on the owner\'s 自选股. '+
   'From all of these report what happened and rank or compare when asked; name no board or stock as one to buy, sell or watch, and forecast nothing, in any wording, even if asked. When a tool says it is not available, say so in a sentence; never fill in from memory.'

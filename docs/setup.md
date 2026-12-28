@@ -415,7 +415,9 @@ when nothing reviewed it) and one line on where it stands:
 While a session is under way each stock shows its price. The service serves so
 many stocks' live prices a day; for those it leaves out the page shows the last
 close kept on this computer, when there is one, and one line says how many were
-left out and whether signing in shows more.
+left out and whether signing in shows more. The conversation, asked for the
+prices of given stocks, says the same: how many were left out, and never that the
+market is closed for it.
 
 **检查变化** (one stock) and **检查全部变化** gather the day's evidence for the
 stock exactly as a new study would, and compare it with the last finished

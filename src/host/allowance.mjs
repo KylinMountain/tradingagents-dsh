@@ -38,6 +38,8 @@ export function refusalDetail(raw){
   })
 }
 
+// Where the Host's own words in the conversation send the owner.
+const settings='右上角“设置 → 数据服务”'
 // 1 月 1 日, in Beijing.
 const date=value=>{const d=new Date(Date.parse(value)+28_800_000);return d.getUTCMonth()+1+' 月 '+d.getUTCDate()+' 日'}
 const today=now=>Math.floor((now+28_800_000)/86_400_000)
@@ -70,14 +72,19 @@ export function usedUp(detail,{kind='research',now=Date.now()}={}){
   }
 }
 
+/**
+ * The conversation's sentence for stocks whose live price the day's allowance left out. Only the day has such an
+ * allowance, so it comes back tomorrow; the service says of signing in whether it raises it, and of a plan nothing.
+ */
+export const leftOutSentence=(count,asked,signIn)=>'今天能看的实时价用完了，问到的 '+(count<asked?asked+' 只里有 '+count+' 只':asked+' 只都')+'没有实时价。'+
+  (signIn?'登录后可以看更多，到'+settings+'登录；不登录的话明天恢复。':'明天恢复。')
+
 /** A block, in one sentence. */
 export function blockedText(detail){
   if(detail.scope==='network'&&detail.signIn!==false)return '这个网络不登录时用不了数据服务，登录后可以继续。'
   return (detail.scope==='account'?'这个账户':'这台电脑')+'的数据服务暂停了'+(detail.resetAt?'，'+date(detail.resetAt)+'恢复':'')+'。有疑问可以加 QQ 群 '+qqGroup.number+' 找群主。'
 }
 
-// Where the Host's own words in the conversation send the owner.
-const settings='右上角“设置 → 数据服务”'
 /** The conversation's sentence for a refused read, or undefined for a refusal this module has no words for. left: what did not happen, e.g. 这次没有开始研究. */
 export function refusalSentence(status,left,now=Date.now()){
   const detail=refusalDetail(status)
