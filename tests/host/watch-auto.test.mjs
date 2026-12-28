@@ -551,17 +551,27 @@ test('the list can be read while a check is gathering, and a stock removed meanw
 
 test('it starts looking only after a while, and its timers end with the plugin',async t=>{
   t.mock.timers.enable({apis:['setTimeout','setInterval']})
-  let looks=0
-  const f=await fixture(t)
-  const auto=createWatchAuto({directory:f.dir,watchlist:f.watchlist,clock:()=>{looks++;return f.now},lastSession:async()=>undefined})
+  // The timers alone, seen the moment they fire: nothing here waits for a file.
+  const looks=[], stop=createWatchAuto({}).start({look:signal=>{looks.push(signal)}})
+  t.mock.timers.tick(44_999)
+  assert.equal(looks.length,0)
+  t.mock.timers.tick(1)
+  assert.equal(looks.length,1)
+  t.mock.timers.tick(15_000+60_000)
+  assert.equal(looks.length,3)
+  assert.ok(looks.every(signal=>!signal.aborted))
+  stop()
+  assert.ok(looks.every(signal=>signal.aborted),'a look under way is told to stop')
+  t.mock.timers.tick(600_000)
+  assert.equal(looks.length,3)
+  // Left to itself it looks for a check that is due. The look reads files, so it is waited for, however long they take.
+  const f=await fixture(t,{studied:[]})
   await f.turn(true)
-  const stop=auto.start({first:45_000,every:60_000})
-  const settle=async()=>{for(let i=0;i<50;i++)await new Promise(setImmediate)}
-  t.mock.timers.tick(44_000);await settle()
-  assert.equal(looks,0)
-  t.mock.timers.tick(1_000);await settle()
-  assert.ok(looks>0)
-  stop();looks=0
-  t.mock.timers.tick(600_000);await settle()
-  assert.equal(looks,0)
+  f.now=at('2026-03-02 16:15')
+  let end
+  // Stopped from inside the look, which then ends without writing anything behind the test's back.
+  const looked=new Promise(resolve=>{f.market=async()=>{end();resolve();return '2026-03-02'}})
+  end=f.auto.start()
+  t.mock.timers.tick(45_000)
+  await looked
 })

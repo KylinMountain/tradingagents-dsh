@@ -255,9 +255,9 @@ export function createWatchAuto({directory,watchlist,lastSession,traded,clock=Da
       return view()
     },
     /** Looks every minute rather than once at the hour: a computer that slept through it wakes to a look. The first waits until the app has started. */
-    start({first=45_000,every=60_000}={}) {
-      const stop=new AbortController(), look=()=>void tick(stop.signal)
-      const soon=setTimeout(look,first), timer=setInterval(look,every)
+    start({first=45_000,every=60_000,look=tick}={}) {
+      const stop=new AbortController(), due=()=>void look(stop.signal)
+      const soon=setTimeout(due,first), timer=setInterval(due,every)
       soon.unref();timer.unref()
       return ()=>{stop.abort();clearTimeout(soon);clearInterval(timer)}
     },
