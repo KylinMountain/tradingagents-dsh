@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { tableRows } from '../../src/host/cloud.mjs'
+import { tradingFactItems, tradingFactsRow } from '../../src/host/trading-facts.mjs'
 import { auditProduct, checkFigures, figuresIn } from '../../src/research/audit.mts'
+import { tradingFields, tradingTable } from '../host/trading-facts-fixture.mjs'
 
 const fin = '2025 年三季报（截至 2025-09-30，2025-10-28 披露）：营业总收入 1309.04 亿元，同比 +6.32%；归母净利润 646.27 亿元，同比 +6.25%；加权 ROE 24.64%；毛利率 91.29%。'
 const val = '估值（2026-12-18，TradingAgents-AShare Cloud）：市盈率 TTM 21.35，市净率 7.42，总市值 18234.56 亿元，换手率 0.31%，量比 0.92；近 60 个交易日市盈率 TTM 在 20.10 到 23.80 之间。'
@@ -136,4 +139,14 @@ test('older reports without claims and trader proposals are checked against thei
   [{ part: 'text', figure: '2243123 元' }])
   // Chinese text follows a link without a space: the link ends there, and the figures after it are still stated.
   assert.deepEqual(checkFigures('营收 12.5 亿元，占 22.43%。', ['详见https://news.example.com/22.43，营收12.5亿元']).unverified, ['22.43%'])
+})
+
+test('a figure on who traded the stock is found in its item, and one that is not there is flagged', () => {
+  const evidence = tradingFactItems(tradingFactsRow(tableRows({ code: 0, data: { fields: tradingFields, items: tradingTable } }), '600519.SH', '2026-12-18'), 'TradingAgents-AShare Cloud')
+  const [list, , blocks, margin] = evidence.map((item: { id: string }) => item.id)
+  const report = (...claims: [string, string[]][]) => auditProduct({ kind: 'report', text: '没有数字。', evidenceIds: [], claims: claims.map(([text, evidenceIds]) => ({ text, evidenceIds })) }, evidence)
+  assert.deepEqual(report(['2026-12-16 上榜净额 2.66 亿元，占成交额 6.65%。', [list]], ['12 月 10 日的大宗交易较收盘折价 5.00%，成交 2722 万元。', [blocks]],
+    ['融资余额 160.20 亿元，较 20 个交易日前增加 1.69%。', [margin]]), { figures: 6, unverified: [] })
+  assert.deepEqual(report(['融资余额 171.90 亿元，较 5 个交易日前下降 3.41%。', [margin]]).unverified,
+    [{ part: 'claim', index: 0, figure: '171.90 亿' }, { part: 'claim', index: 0, figure: '3.41%' }])
 })
