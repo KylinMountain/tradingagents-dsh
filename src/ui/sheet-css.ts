@@ -136,7 +136,7 @@ export const sheetCss=`
 }
 @container sheet (max-width:680px){.ta-terminal .sheet{
   .pair,.cards{grid-template-columns:minmax(0,1fr)}
-  .cover-chart{inset:30% 14px 42% 34%;opacity:.35;small{display:none}}.report-actions{margin-left:0;flex-basis:100%}
+  .cover-chart{inset:30% 14px 42% 34%;opacity:.35;small{display:none}}.report-actions{margin-left:0;flex-basis:100%;flex-wrap:wrap;button{white-space:nowrap}[role=status]{order:1;flex-basis:100%}}
   .sheet-section h3{font-size:21px}.slab{padding:14px 15px 15px}.points>li:not(:only-child){padding-left:32px}
 }}
 `
