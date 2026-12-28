@@ -32,9 +32,18 @@ test('the price is today\'s while the day has no closed bar, whichever source is
 
 test('a refusal is one plain sentence, with the time it ends and signing in only where that helps',()=>{
   const at='2026-12-29T00:00:00+08:00'
-  assert.equal(quoteRefusalText('CLOUD_QUOTES_USED_UP',at,true),'今天能看的个股行情用完了，12-29 00:00 恢复；登录后每天能看更多股票。')
-  assert.equal(quoteRefusalText('CLOUD_QUOTES_USED_UP',at),'今天能看的个股行情用完了，12-29 00:00 恢复。')
+  assert.equal(quoteRefusalText('CLOUD_QUOTES_USED_UP',{resetAt:at,signIn:true}),'今天能看的个股行情用完了，12-29 00:00 恢复；登录后每天能看更多股票。')
+  assert.equal(quoteRefusalText('CLOUD_QUOTES_USED_UP',{resetAt:at}),'今天能看的个股行情用完了，12-29 00:00 恢复。')
   assert.equal(quoteRefusalText('CLOUD_QUOTES_USED_UP'),'今天能看的个股行情用完了。')
+  // From a service with months: which of the two ended, and the way on.
+  const month={period:'month',resetAt:'2027-01-01T00:00:00+08:00'} as const
+  assert.equal(quoteRefusalText('CLOUD_QUOTES_USED_UP',{...month,scope:'device',signIn:true,signInLimits:{day:10,month:60}}),
+    '这个月能看的个股行情用完了，1 月 1 日恢复。登录后每月看 60 只、每天最多 10 只，不收费。')
+  assert.equal(quoteRefusalText('CLOUD_QUOTES_USED_UP',{...month,scope:'account',signIn:false,planRaises:true,purchasable:false}),
+    '这个月能看的个股行情用完了，1 月 1 日恢复。想继续用，可以加 QQ 群 895962111 找群主开通套餐。')
+  assert.equal(quoteRefusalText('CLOUD_QUOTES_USED_UP',{...month,signIn:false,planRaises:true,purchasable:true}),
+    '这个月能看的个股行情用完了，1 月 1 日恢复。开通套餐可以马上继续，在“设置 → 数据服务”里开通。')
+  assert.equal(quoteRefusalText('CLOUD_BLOCKED',{scope:'network',signIn:true}),'这个网络不登录时用不了数据服务，登录后可以继续。')
   assert.equal(quoteRefusalText('CLOUD_NOT_OFFERED'),'数据服务暂时没有提供个股行情。')
   assert.equal(quoteRefusalText('CLOUD_AUTH_FAILED'),'登录已失效，请重新登录。')
   assert.equal(exRightsNote([]),'')
@@ -47,7 +56,7 @@ test('the client asks the Host for one stock and keeps what a refusal says',asyn
   const client=(status:number,body:unknown)=>createQuoteClient((async(url:string)=>{asked.push(url);return new Response(JSON.stringify(body),{status})}) as unknown as typeof fetch)
   assert.equal((await client(200,{ok:true,quote}).quote(symbol))!.name,'贵州茅台')
   assert.deepEqual(asked,['/api/tradingagents/data?quote=600519.SH'])
-  await assert.rejects(client(200,{ok:false,code:'CLOUD_QUOTES_USED_UP',resetAt:'2026-12-29T00:00:00+08:00',signIn:true}).quote(symbol),{code:'CLOUD_QUOTES_USED_UP',signIn:true,passing:false})
+  await assert.rejects(client(200,{ok:false,code:'CLOUD_QUOTES_USED_UP',resetAt:'2026-12-29T00:00:00+08:00',signIn:true}).quote(symbol),{code:'CLOUD_QUOTES_USED_UP',way:'sign-in',passing:false})
   await assert.rejects(client(503,{ok:false,code:'CLOUD_UNAVAILABLE'}).quote(symbol),{code:'CLOUD_UNAVAILABLE',passing:true})
   await assert.rejects(client(200,'?').quote(symbol),{code:'CLOUD_UNAVAILABLE'})
   await assert.rejects(client(403,{}).quote(symbol),{code:'FORBIDDEN'})

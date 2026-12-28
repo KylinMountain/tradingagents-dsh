@@ -1,3 +1,4 @@
+import { refusalSentence } from './allowance.mjs'
 import { boardMemberLines, boardRanking } from './auto-evidence.mjs'
 import { validBaoSymbol } from './market-days.mjs'
 
@@ -18,6 +19,7 @@ const noSnapshot='No snapshot of a session under way just now: the market is clo
 // The Host's own words when the service refuses a stock's data; the model passes them on.
 const refusals={
   CLOUD_QUOTA_EXHAUSTED:'今天的数据额度用完了，暂时读不到个股数据。每天 0 点恢复，也可以在右上角“设置 → 数据服务”看看套餐。',
+  CLOUD_BLOCKED:'数据服务暂停了，暂时读不到个股数据。',
   CLOUD_AUTH_FAILED:'登录已失效，读不到个股数据。请到右上角“设置 → 数据服务”退出后重新登录。',
   CLOUD_DEVICE_LIMIT:'这个账户登录的电脑已经满了，读不到个股数据。请到右上角“设置 → 数据服务”用邮箱重新登录。',
   CLOUD_UNAVAILABLE:'云端数据服务暂时连不上，没取到个股数据。请稍后再试。',
@@ -147,19 +149,19 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
         return rows.length?{available:true,source,quotes:rows.map(quoteLine),note:liveNote}:missing(noSnapshot)
       }},
     {name:'ta_read_stock',phase:'stock',properties:{symbol:{type:'string',description:'The stock\'s symbol, such as 600519.SH.'}},required:['symbol'],
-      description:'Read one stock\'s own data as of today, for a question of fact about it: its recent price and volume, valuation, 主力 money flow, the estimated chip distribution (筹码), its latest results, announcements and news, and the boards it is in. Spends one unit of the owner\'s daily data quota per stock per day. Not an analysis and not a study: does not enqueue work.',
+      description:'Read one stock\'s own data as of today, for a question of fact about it: its recent price and volume, valuation, 主力 money flow, the estimated chip distribution (筹码), its latest results, announcements and news, and the boards it is in. Spends one unit of the owner\'s data quota per stock per day. Not an analysis and not a study: does not enqueue work.',
       async read({symbol},{text,turn}){
         if(!validBaoSymbol(symbol))throw Error('Invalid security')
         const matches=await Promise.resolve().then(()=>desk.resolve?.(text)).catch(()=>undefined)
         if(matches?.some(m=>!m.loose)&&!matches.some(m=>m.symbol===symbol))return {available:false,code:'UNRESOLVED_SECURITY',note:'That symbol is not the stock this message names. Use the symbol in matches, or ask which stock is meant.'}
         const read=stocksOf(turn)
         if(!read.has(symbol)&&read.size>=maxStocks)return {available:false,code:'TOO_MANY_STOCKS',
-          note:'This message has already read '+maxStocks+' stocks, the most one message may: each spends a unit of the owner\'s daily quota. Answer from those, and say the others can be asked about next.'}
+          note:'This message has already read '+maxStocks+' stocks, the most one message may: each spends a unit of the owner\'s quota. Answer from those, and say the others can be asked about next.'}
         read.add(symbol)
         const got=await Promise.resolve().then(()=>desk.stock?.(symbol,within(60_000))).catch(()=>undefined)
         const lines=stockLines(got?.items)
         if(!lines.length){
-          const say=refusals[got?.code]
+          const say=refusalSentence(got?.refusal,'暂时读不到个股数据')??refusals[got?.code]
           return say?{available:false,code:got.code,say,note:'Pass on say as it is, and answer nothing about the stock from memory.'}
             :missing('No data for '+symbol+' could be read just now. Say so, and answer nothing about the stock from memory.')
         }

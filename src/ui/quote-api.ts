@@ -1,18 +1,23 @@
 // One stock's quote: what the Host serves, and how the panel words it. Prices,
 // changes and dates of what happened; nothing about what comes next.
-import {DataRefusal} from './data-api.ts'
+import {blockedText,refusalDetail,usedUp,wayOn} from '../host/allowance.mjs'
+import {DataRefusal,type AllowanceDetail,type Pool} from './data-api.ts'
 import type {ChartBar} from './terminal-model.ts'
 import type {Spot} from './useSpot.ts'
 
 export type QuoteSubject=Readonly<{symbol:string;name:string}>
-export type QuoteAllowance=Readonly<{limit:number;remaining:number;resetAt:string}>
+/** What may still be looked at, by the pool that ends first; the month's beside it from a service that has one. */
+export type QuoteAllowance=Readonly<Pool&{month?:Pool}>
 export type QuotePoint=Readonly<{price:number;date:string}>
 export type Quote=Readonly<{symbol:string;name?:string;/** The newest closed session, and its change. */date:string;pct?:number;source:string;adjustment:string
   bars:readonly ChartBar[];moves:readonly {sessions:number;pct:number}[];high:QuotePoint;low:QuotePoint;exRights:readonly string[]
   /** Today's price when the day has no closed bar yet. */latest?:Spot;allowance?:QuoteAllowance}>
-/** The quote was refused: `resetAt` and `signIn` say what can be done about an allowance that is used up. */
-export class QuoteRefusal extends Error {readonly code:string;readonly resetAt?:string;readonly signIn:boolean
-  constructor(code:string,resetAt?:string,signIn=false){super(quoteRefusalText(code,resetAt,signIn));this.code=code;this.resetAt=resetAt;this.signIn=signIn}
+/** The quote was refused: `detail` says which allowance ended, and `way` what can be done about it. */
+export class QuoteRefusal extends Error {readonly code:string;readonly detail:AllowanceDetail;readonly way?:string
+  constructor(code:string,detail:AllowanceDetail={}){
+    super(quoteRefusalText(code,detail));this.code=code;this.detail=detail
+    this.way=code==='CLOUD_AUTH_FAILED'||code==='CLOUD_BLOCKED'&&detail.signIn?'sign-in':code==='CLOUD_QUOTES_USED_UP'?wayOn(detail):undefined
+  }
   /** Whether another try soon may do. */
   get passing(){return this.code==='CLOUD_UNAVAILABLE'||this.code==='CLOUD_RATE_LIMITED'}
 }
@@ -25,13 +30,20 @@ export const quotable=(symbol:string)=>/^\d{6}\.(?:SH|SZ)$/.test(symbol)
 
 /** 12-29 00:00, in Beijing. */
 const clock=(value:string)=>new Date(Date.parse(value)+28800000).toISOString().slice(5,16).replace('T',' ')
-export function quoteRefusalText(code:string,resetAt?:string,signIn=false):string{
-  if(code==='CLOUD_QUOTES_USED_UP')return '今天能看的个股行情用完了'+(time(resetAt)?'，'+clock(resetAt)+' 恢复':'')+(signIn?'；登录后每天能看更多股票。':'。')
+export function quoteRefusalText(code:string,detail:AllowanceDetail={}):string{
+  if(code==='CLOUD_BLOCKED')return blockedText(detail)
+  if(code==='CLOUD_QUOTES_USED_UP'&&detail.period){
+    const said=usedUp(detail,{kind:'quote'})
+    return said.what+'，'+said.back+'。'+(said.way?said.way+(wayOn(detail)==='buy'?'，在“设置 → 数据服务”里开通':'')+'。':'')
+  }
+  if(code==='CLOUD_QUOTES_USED_UP')return '今天能看的个股行情用完了'+(time(detail.resetAt)?'，'+clock(detail.resetAt)+' 恢复':'')+(detail.signIn?'；登录后每天能看更多股票。':'。')
   if(code==='CLOUD_NOT_OFFERED')return '数据服务暂时没有提供个股行情。'
   if(code==='CLOUD_RATE_LIMITED')return '看得太快了，请稍后再试。'
   if(code==='CLOUD_UNAVAILABLE')return '暂时读不到行情，请稍后再试。'
   return new DataRefusal(code).message
 }
+
+const pool=(p:Record<string,unknown>|null):Pool|undefined=>p&&num(p.limit)&&num(p.remaining)&&time(p.resetAt)?{limit:p.limit,remaining:p.remaining,resetAt:p.resetAt}:undefined
 
 /** null when the service has no session of the stock in the window; undefined when the reply cannot be read. */
 export function parseQuote(raw:unknown,symbol:string):Quote|null|undefined{
@@ -55,7 +67,7 @@ export function parseQuote(raw:unknown,symbol:string):Quote|null|undefined{
     moves:(Array.isArray(q.moves)?q.moves:[]).flatMap(value=>{const m=obj(value);return m&&num(m.sessions)&&num(m.pct)?[{sessions:m.sessions,pct:m.pct}]:[]}),
     high:{price:high.price,date:high.date},low:{price:low.price,date:low.date},exRights:(Array.isArray(q.exRights)?q.exRights:[]).filter(day),
     ...(latest?{latest}:{}),
-    ...(left&&num(left.limit)&&num(left.remaining)&&time(left.resetAt)?{allowance:{limit:left.limit,remaining:left.remaining,resetAt:left.resetAt}}:{})}
+    ...(pool(left)?{allowance:{...pool(left)!,...(pool(obj(left?.month))?{month:pool(obj(left?.month))}:{})}}:{})}
 }
 
 /** The price to show: today's while the day has no closed bar, whichever source has the later one; else the last close. */
@@ -74,7 +86,7 @@ export function createQuoteClient(request:typeof fetch=(url,options)=>fetch(url,
     catch(error){if(signal?.aborted)throw error;throw new QuoteRefusal('CLOUD_UNAVAILABLE')}
     if(response.status===401||response.status===403)throw new QuoteRefusal(response.status===401?'UNAUTHORIZED':'FORBIDDEN')
     const raw=obj(await response.json().catch(()=>null))
-    if(raw?.ok===false&&typeof raw.code==='string')throw new QuoteRefusal(raw.code,time(raw.resetAt)?raw.resetAt:undefined,raw.signIn===true)
+    if(raw?.ok===false&&typeof raw.code==='string')throw new QuoteRefusal(raw.code,refusalDetail(raw))
     const quote=response.ok?parseQuote(raw,symbol):undefined
     if(quote===undefined)throw new QuoteRefusal('CLOUD_UNAVAILABLE')
     return quote

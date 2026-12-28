@@ -91,6 +91,15 @@ test('the service is asked for one stock and no dates; each refusal has its own 
   await assert.rejects(cloud.quote(symbol),{code:'CLOUD_QUOTES_USED_UP',resetAt:reset,signIn:true})
   answer=[429,{code:'QUOTE_VIEWS_USED_UP',reset_at:reset,scope:'account',sign_in_raises:false}]
   await assert.rejects(cloud.quote(symbol),{code:'CLOUD_QUOTES_USED_UP',signIn:false})
+  // A service with months says which of the two ended; the month's figures come beside the nearer one's.
+  answer=[429,{code:'QUOTE_VIEWS_USED_UP',reset_at:'2027-01-01T00:00:00+08:00',period:'month',scope:'network',sign_in_raises:true,sign_in:{day:10,month:60},plan_raises:true,purchasable:false}]
+  await assert.rejects(cloud.quote(symbol),{period:'month',scope:'network',resetAt:'2027-01-01T00:00:00+08:00',signInLimits:{day:10,month:60},planRaises:true,purchasable:false})
+  answer=[403,{code:'BLOCKED',scope:'device',until:'2027-01-04T10:00:00+08:00',sign_in_raises:false}]
+  await assert.rejects(cloud.quote(symbol),{code:'CLOUD_BLOCKED',scope:'device',resetAt:'2027-01-04T10:00:00+08:00'})
+  answer=[429,{code:'RATE_LIMITED',scope:'network',sign_in_raises:true,reset_at:reset}]
+  await assert.rejects(cloud.quote(symbol),{code:'CLOUD_QUOTES_USED_UP',period:'day',scope:'network',signIn:true})
+  answer=[200,{code:0,data:reply(bars(3))},{...left(2,3),'X-TA-Quote-Views-Month-Limit':'10','X-TA-Quote-Views-Month-Remaining':'9','X-TA-Quote-Views-Month-Reset':'2027-01-01T00:00:00+08:00'}]
+  assert.deepEqual((await cloud.quote(symbol)).allowance,{limit:3,remaining:2,resetAt:reset,month:{limit:10,remaining:9,resetAt:'2027-01-01T00:00:00+08:00'}})
   for(const [status,body,code] of [[404,'404 page not found','CLOUD_NOT_OFFERED'],[404,{code:'NOT_ENABLED'},'CLOUD_NOT_OFFERED'],[429,{code:'RATE_LIMITED'},'CLOUD_RATE_LIMITED'],
     [401,{code:'AUTH_FAILED'},'CLOUD_AUTH_FAILED'],[403,{code:'DEVICE_LIMIT'},'CLOUD_DEVICE_LIMIT'],[503,{code:'UNAVAILABLE'},'CLOUD_UNAVAILABLE'],[200,'<html>','CLOUD_UNAVAILABLE']]){
     answer=[status,body]

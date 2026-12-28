@@ -149,6 +149,12 @@ export function barCache({directory,provider,clock=Date.now}={}) {
   return {
     configured:()=>!!folder&&!!provider?.configured(),
     source:folder?provider.source:null,
+    /** The newest session kept of a stock, {date,close}; nothing is asked for. */
+    async held(symbol) {
+      if(!folder||!validBaoSymbol(symbol))return undefined
+      const bar=(await load(symbol)).bars.at(-1)
+      return bar&&{date:bar.date,close:bar.close}
+    },
     /** Cached bars in [start,end], fetching only the missing closed days first. */
     read({symbol,start,end},signal) {
       if(!folder||!validDay(start)||!validDay(end)||start>end)return Promise.resolve(null)

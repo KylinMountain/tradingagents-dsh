@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react'
-import {canBuy,cloudText,withoutPlan,earlyPrice,expiry,period,planName,quotaLeft,teaser,yuan,type CloudState,type DataAction,type DataView} from './data-api'
+import {qqGroup} from './about'
+import {canBuy,cloudText,withoutPlan,earlyPrice,expiry,period,planName,quotaLeft,spentDetail,usedUp,wayOn,yuan,type CloudState,type DataAction,type DataView} from './data-api'
 
 type Act={available:boolean;run(action:DataAction,describe:(view:DataView)=>string):void}
 
@@ -7,7 +8,11 @@ const day=(value:string)=>new Date(value).toLocaleDateString('zh-CN',{timeZone:'
 // What one stock of the day's allowance brings, in the colours those kinds have on every other page.
 const contents:readonly [string,string][]=[['market','日线行情'],['flow','资金流向'],['val','估值'],['fin','财报'],['brd','所属板块'],['news','公告新闻']]
 
-/** A mark a stock: what a day's allowance is, drawn to scale. */
+const monthDay=(value:string)=>new Date(value).toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',month:'numeric',day:'numeric'}).replace('/',' 月 ')+' 日'
+/** A plan while there is no paying for one online: the group whose owner turns it on. Its code is at the foot of this page. */
+const AskGroup=({children}:{children:string})=><>{children} QQ 群 <a href={qqGroup.href} target="_blank" rel="noopener noreferrer">{qqGroup.number}</a> 找群主开通套餐，二维码在本页最下面。</>
+
+/** A mark a stock: what an allowance is, drawn to scale. */
 function Marks({count,left=count,columns}:{count:number;left?:number;columns:number}){
   const rows=Math.ceil(count/columns), step=10
   return <svg className="marks" viewBox={`0 0 ${columns*step-2} ${rows*step-2}`} aria-hidden="true">
@@ -16,19 +21,22 @@ function Marks({count,left=count,columns}:{count:number;left?:number;columns:num
 }
 
 function Today({cloud}:{cloud:CloudState}){
-  const quota=quotaLeft(cloud), trouble=cloudText(cloud), spent=quota?.left===0
+  const quota=quotaLeft(cloud), trouble=cloudText(cloud), spent=quota?.left===0, month=quota?.month
+  const detail=spent?spentDetail(cloud):undefined, said=detail&&usedUp(detail)
   const name=cloud.ownKey&&!withoutPlan(cloud)?'套餐额度':cloud.keyed&&!cloud.ownKey?'部署时设置的额度':cloud.account?.promo?'限时免费':'免费额度'
   return <div className="service-today">
-    <h3>{!quota?'今天的额度':spent?'今天的额度用完了':'今天还能研究'}</h3>
+    <h3>{!quota?'研究额度':said?said.what:spent?'今天的额度用完了':'今天还能研究'}</h3>
     {quota&&<>
       <p className="quota-count"><strong>{quota.left}</strong> / {quota.limit} 只股票</p>
       <div className="quota" role="meter" aria-label="今天剩余额度" aria-valuemin={0} aria-valuemax={quota.limit} aria-valuenow={quota.left}
         data-low={quota.left/quota.limit<=.2||undefined}>
         {quota.limit<=10?<Marks count={quota.limit} left={quota.left} columns={quota.limit}/>:<span className="quota-bar"><i style={{width:100*quota.left/quota.limit+'%'}}/></span>}
       </div>
+      {month&&<p className="quota-month">本月还剩 <b>{month.left}</b> / {month.limit} 只，{monthDay(month.resetAt)}恢复</p>}
     </>}
-    {trouble&&!(spent&&cloud.code==='CLOUD_QUOTA_EXHAUSTED')?<p className="service-trouble" data-cloud-state={cloud.code}>{trouble}</p>
-      :<p className="data-meta" data-cloud-state={cloud.code??cloud.state}>{name}，每天 0 点恢复</p>}
+    {said?<p className="service-trouble" data-cloud-state="CLOUD_QUOTA_EXHAUSTED">{said.back}。{wayOn(detail!)==='group'?<AskGroup>想继续用，可以加</AskGroup>:said.way&&said.way+'。'}</p>
+      :trouble&&!(spent&&cloud.code==='CLOUD_QUOTA_EXHAUSTED')?<p className="service-trouble" data-cloud-state={cloud.code}>{trouble}</p>
+      :<p className="data-meta" data-cloud-state={cloud.code??cloud.state}>{name}，每天 0 点{month?'、每月 1 日':''}恢复</p>}
     <h3 className="service-contents">每只股票包含</h3>
     <ul>{contents.map(([family,text])=><li key={family} data-family={family}>{text}</li>)}</ul>
   </div>
@@ -37,22 +45,23 @@ function Today({cloud}:{cloud:CloudState}){
 function Buy({cloud,onLeave}:{cloud:CloudState;onLeave():void}){
   const open=canBuy(cloud), offer=cloud.offer
   const link=(text:string)=><a className="buy" data-buy href={cloud.upgradeUrl} target="_blank" rel="noopener noreferrer" onClick={onLeave}>{text}</a>
-  if(!offer)return open?<div className="service-plan" data-plan><h3>每天研究更多股票</h3>{link('查看套餐和价格')}</div>:null
-  const {free,plan}=offer, early=earlyPrice(cloud)
-  const price=open?yuan:teaser
+  if(!offer)return open?<div className="service-plan" data-plan><h3>研究更多股票</h3>{link('查看套餐和价格')}</div>:null
+  const {free,signedIn,plan}=offer, early=earlyPrice(cloud)
+  // To scale, by the month when the service has monthly numbers.
+  const of=(x:{daily:number;monthly?:number})=>plan.monthly?x.monthly??0:x.daily
+  const rows:readonly [string,number][]=[['不登录',of(free)],...(signedIn&&of(signedIn)>of(free)?[['登录后',of(signedIn)] as [string,number]]:[]),[plan.name,of(plan)]]
   return <div className="service-plan" data-plan>
-    <h3>{plan.name}，每天 {plan.daily} 只股票</h3>
-    {plan.daily<=400&&<dl className="scale">
-      <dt>免费 {free.daily}</dt><dd style={{'--share':Math.min(free.daily,40)/40} as React.CSSProperties}><Marks count={free.daily} columns={Math.min(free.daily,40)}/></dd>
-      <dt>{plan.name} {plan.daily}</dt><dd><Marks count={plan.daily} columns={40}/></dd>
+    <h3>{plan.name}，{plan.monthly?'每月 '+plan.monthly+' 只股票，每天最多 '+plan.daily+' 只':'每天 '+plan.daily+' 只股票'}</h3>
+    {of(plan)<=400&&<dl className="scale">
+      {rows.map(([name,n])=>n>0&&<React.Fragment key={name}><dt>{name} {n}</dt><dd style={{'--share':Math.min(n,40)/40} as React.CSSProperties}><Marks count={n} columns={Math.min(n,40)}/></dd></React.Fragment>)}
     </dl>}
     <ul className="gains">
       {plan.daily>=30&&free.daily<30&&<li>自选股每天全部检查一遍</li>}
       {plan.computers>free.computers&&<li>{plan.computers} 台电脑共用，换机登录即恢复</li>}
     </ul>
-    <p className="price">¥<strong>{price(plan.cents)}</strong>{plan.cents<plan.listCents?<>首{period(plan.days)}，之后 ¥{price(plan.listCents)} / {period(plan.days)}</>:<>/ {period(plan.days)}</>}</p>
-    {early&&<p className="data-meta" data-early-user>早期用户首次购买只要 ¥{price(early)}</p>}
-    {open?link('开通'+plan.name):<p className="buy" data-closed>暂未开放</p>}
+    <p className="price">¥<strong>{yuan(plan.cents)}</strong>{plan.cents<plan.listCents?<>首{period(plan.days)}，之后 ¥{yuan(plan.listCents)} / {period(plan.days)}</>:<>/ {period(plan.days)}</>}</p>
+    {early&&<p className="data-meta" data-early-user>早期用户首次购买只要 ¥{yuan(early)}</p>}
+    {open?link('看全部套餐'):<p data-closed><AskGroup>还不能在线付款，可以加</AskGroup></p>}
     <p className="data-meta">资料种类与免费版相同，模型费用另算</p>
   </div>
 }
@@ -64,11 +73,11 @@ function Account({cloud,available,run}:{cloud:CloudState}&Act){
     <dl className="account">
       {cloud.email&&<><dt>账户</dt><dd>{cloud.email}</dd></>}
       {ends&&<><dt>有效期至</dt><dd data-soon={!!near||undefined}>{day(ends)}{near&&'，'+near.text}</dd></>}
-      {offer&&!free&&canBuy(cloud)&&<><dt>续费</dt><dd>¥{yuan(offer.plan.listCents)} / {period(offer.plan.days)}{ends&&!near?.ended&&'，从到期日顺延'}</dd></>}
+      {offer&&!free&&canBuy(cloud)&&offer.plan.name===cloud.account?.planName&&<><dt>续费</dt><dd>¥{yuan(offer.plan.listCents)} / {period(offer.plan.days)}{ends&&!near?.ended&&'，从到期日顺延'}</dd></>}
     </dl>
-    {free&&<p className="data-meta">登录后每天能看更多股票的行情，研究额度和不登录时一样</p>}
+    {free&&!canBuy(cloud)&&!cloud.account?.promo&&<p className="data-meta"><AskGroup>想要更多额度，可以加</AskGroup></p>}
     <div className="service-actions">
-      {canBuy(cloud)&&<a className="buy" data-buy href={cloud.upgradeUrl} target="_blank" rel="noopener noreferrer">{free?'开通'+(offer?.plan.name??'套餐'):'续费'}</a>}
+      {canBuy(cloud)&&<a className="buy" data-buy href={cloud.upgradeUrl} target="_blank" rel="noopener noreferrer">{free?'开通套餐':'续费或升级'}</a>}
       <button type="button" disabled={!available} onClick={()=>run({action:'logout'},()=>'已退出，回到免费额度')}>退出登录</button>
     </div>
   </div>
@@ -122,7 +131,7 @@ function SignIn({paid,buyUrl,draft,setDraft,close,available,busy,notice,run}:{pa
   </dialog>
 }
 
-/** The day's allowance, what more of it costs and brings, and the account that pays for it. */
+/** The day's and the month's allowance, what more of it costs and brings, and the account that pays for it. */
 export function DataService({cloud,busy,notice,clear,signIn:asked=false,signInShown,...act}:{cloud:CloudState;busy:boolean;notice:string;clear():void;signIn?:boolean;signInShown?:()=>void}&Act){
   const [signIn,setSignIn]=useState<'open'|'paid'|undefined>(asked?'open':undefined),[draft,setDraft]=useState(noDraft)
   useEffect(()=>{if(asked)signInShown?.()},[])

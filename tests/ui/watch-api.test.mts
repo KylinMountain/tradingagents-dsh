@@ -40,7 +40,7 @@ test('each stock gets one line: new, quiet, never studied, not checked, failed o
   assert.deepEqual(watchState(item({last:null})),{tone:'never',text:'还没研究过'})
   assert.deepEqual(watchState(item({running:true,check:parsed})),{tone:'running',text:'正在研究'})
   const failed=(code:string)=>watchState(item({check:{at:'x',asOf:'2026-03-06',baseRunId:'ta-1',changed:false,items:[],missing:[],code}}))
-  assert.deepEqual(failed('CLOUD_QUOTA_EXHAUSTED'),{tone:'failed',text:'今天的数据额度用完了，没能检查'})
+  assert.deepEqual(failed('CLOUD_QUOTA_EXHAUSTED'),{tone:'failed',text:'研究额度用完了，没能检查'})
   assert.deepEqual(failed('WATCH_NO_DATA'),{tone:'failed',text:'这次没取到资料'})
   assert.deepEqual(failed('CLOUD_UNAVAILABLE'),{tone:'failed',text:'数据服务暂时不可用，没能检查'})
   // A check that found something despite a partial failure still reports what it found.

@@ -76,18 +76,23 @@ test('a refused key or spent quota is reported and the cloud rests; nothing swit
   assert.deepEqual({...client.status(),at:undefined},{state:'error',code:'CLOUD_QUOTA_EXHAUSTED',resetAt:'2026-03-10T00:00:00+08:00',limit:5,remaining:0,at:undefined})
   await assert.rejects(provider.fetch({symbol:'600000.SH',start:'2026-03-01',end:'2026-03-06'}),{code:'CLOUD_QUOTA_EXHAUSTED'})
   assert.equal(f.seen.length,1,'resting: no second request')
+  // Only what counts a stock waits; the boards and the market are asked for, and their answer leaves the refusal standing.
+  mode='none'
+  assert.deepEqual(await client.get('/v1/boards',{}),[])
+  assert.deepEqual([f.seen.length,client.status().code],[2,'CLOUD_QUOTA_EXHAUSTED'])
+  mode='quota'
   now+=11*60_000;mode='auth'
   await assert.rejects(provider.fetch({symbol:'600000.SH',start:'2026-03-01',end:'2026-03-06'}),{code:'CLOUD_AUTH_FAILED'})
   now+=11*60_000;mode='down'
   await assert.rejects(provider.fetch({symbol:'600000.SH',start:'2026-03-01',end:'2026-03-06'}),{code:'CLOUD_UNAVAILABLE'})
   await assert.rejects(provider.fetch({symbol:'600000.SH',start:'2026-03-01',end:'2026-03-06'}),{code:'CLOUD_UNAVAILABLE'})
-  assert.equal(f.seen.length,4,'an outage is asked again next time')
+  assert.equal(f.seen.length,5,'an outage is asked again next time')
   mode='plan'
   await assert.rejects(provider.fetch({symbol:'600000.SH',start:'2026-03-01',end:'2026-03-06'}),{code:'CLOUD_PLAN_REQUIRED'})
   mode='none'
   assert.equal(await provider.fetch({symbol:'600000.SH',start:'2026-03-01',end:'2026-03-06'}),null)
   assert.equal(client.status().state,'ok')
-  assert.equal(f.seen.length,6)
+  assert.equal(f.seen.length,7)
   mode='down'
   // A cache over the cloud keeps what it has and stores nothing from a failure.
   const bars=barCache({directory:join(f.dir,'bars'),provider,clock:()=>now})

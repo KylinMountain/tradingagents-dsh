@@ -1,3 +1,4 @@
+import {blockedText,refusalDetail,usedUp,wayOn} from '../host/allowance.mjs'
 import {ownerHorizonIds, type OwnerHorizon} from './terminal-model.ts'
 export type ResearchMode='quick'|'standard'|'full'
 const allModes:readonly ResearchMode[]=['quick','standard','full']
@@ -5,11 +6,15 @@ const allModes:readonly ResearchMode[]=['quick','standard','full']
 /** `horizons`: what the next study looks at, the short term, the medium and long term, or both. */
 /** How the next study is run: the owner's choices, or the defaults. The Host sends it under `analysts`, the field's name from when it also listed analyst seats. */
 export type AnalystChoice={rounds:1|2;mode:ResearchMode;modes:readonly ResearchMode[];horizons:readonly OwnerHorizon[]}
-export type CloudAccount={plan?:string;planName?:string;limit?:number;remaining?:number;resetAt?:string;expiresAt?:string;
+/** What the service says about an allowance: which of the day's and the month's is nearer its end, whose it is, and what would raise it. */
+export type AllowanceDetail={period?:'day'|'month';scope?:'device'|'account'|'network';resetAt?:string;signIn?:boolean;signInLimits?:{day?:number;month?:number};planRaises?:boolean;purchasable?:boolean}
+export type Pool={limit:number;remaining:number;resetAt:string}
+export type CloudAccount=AllowanceDetail&{day?:Pool;month?:Pool;plan?:string;planName?:string;limit?:number;remaining?:number;resetAt?:string;expiresAt?:string;
   promo?:boolean;purchasable?:boolean;marketList?:boolean;earlyUser?:boolean;discountPercent?:number;email?:string}
 /** The plan the service sells now, beside what is free. Prices are in 分; `cents` is the first period's, `listCents` every later one's. */
-export type CloudOffer={free:{daily:number;computers:number};plan:{name:string;cents:number;listCents:number;days:number;daily:number;computers:number}}
-export type CloudState={enabled:boolean;keyed:boolean;ownKey?:boolean;email?:string;state:'unused'|'ok'|'error'|'off';code?:string;at?:string;resetAt?:string;limit?:number;remaining?:number;
+export type CloudOffer={free:{daily:number;monthly?:number;computers:number};signedIn?:{daily:number;monthly?:number};
+  plan:{name:string;cents:number;listCents:number;days:number;daily:number;monthly?:number;computers:number}}
+export type CloudState=AllowanceDetail&{enabled:boolean;keyed:boolean;ownKey?:boolean;email?:string;state:'unused'|'ok'|'error'|'off';code?:string;at?:string;resetAt?:string;limit?:number;remaining?:number;
   account?:CloudAccount;offer?:CloudOffer;purchasable?:boolean;upgradeUrl?:string}
 /** Where a licence found in the environment stands with the service; absent when the installation has none. */
 export type LicenseState={state:'granted'|'refused'|'unverified'|'unchecked';code?:string;expiresAt?:string}
@@ -17,7 +22,7 @@ export type LicenseState={state:'granted'|'refused'|'unverified'|'unchecked';cod
 export type UpdateState={current:string;latest?:string;off?:true}
 export type DataView={configured:boolean;analysts:AnalystChoice;cloud:CloudState;license?:LicenseState;update?:UpdateState}
 export type DataAction={action:'horizons';selected:readonly OwnerHorizon[]}|{action:'debate';rounds:1|2}|{action:'mode';mode:ResearchMode}|{action:'login_code';email:string}|{action:'login';email:string;code:string}|{action:'logout'}|{action:'cloud_key';key:string}
-const messages:Record<string,string>={EVIDENCE_UNAVAILABLE:'这只股票这一天的资料没取到。',DATA_NOT_CONFIGURED:'DSH 还没有设置数据保存位置，请联系部署的人。',INVALID_INPUT:'提交内容无效。',FORBIDDEN:'当前会话无权打开设置。',DATA_UNAVAILABLE:'暂时无法读取 DSH 的数据目录。',OWNER_REQUIRED:'当前会话无权打开设置。',UNAUTHORIZED:'当前会话无权打开设置。',INVALID_MODE:'请选择快速、标准或完整。',CLOUD_PLAN_REQUIRED:'这项功能需要升级套餐。',CLOUD_QUOTA_EXHAUSTED:'今天的数据额度用完了。',CLOUD_AUTH_FAILED:'登录已失效，请重新登录。',CLOUD_UNAVAILABLE:'云端数据服务暂时连不上，请稍后再试。',CLOUD_NOT_CONFIGURED:'云端数据服务还没开通。',CLOUD_EMAIL_INVALID:'邮箱格式不对，请检查一下。',CLOUD_CODE_INVALID:'验证码不对或已过期，请检查邮件里的 6 位数字，或重新获取。',CLOUD_CODE_LOCKED:'验证码输错太多次了，请重新获取。',CLOUD_CODE_TOO_SOON:'刚发过验证码，请 1 分钟后再试。',CLOUD_CODE_LIMIT:'今天获取验证码的次数用完了，明天再试。',CLOUD_MAIL_FAILED:'验证码邮件没发出去，请稍后再试。',CLOUD_RATE_LIMITED:'操作太频繁了，请过一会儿再试。',CLOUD_NO_PLAN:'这个邮箱现在没有可用的套餐：还没有买过，或者已经到期。',CLOUD_DEVICE_LIMIT:'这个账户登录的电脑已经满了。可以在购买页的账户里移除一台，或用邮箱登录（会自动腾出最久没用的那台）。',CLOUD_KEY_INVALID:'key 格式不对，请检查是否完整复制。'}
+const messages:Record<string,string>={EVIDENCE_UNAVAILABLE:'这只股票这一天的资料没取到。',DATA_NOT_CONFIGURED:'DSH 还没有设置数据保存位置，请联系部署的人。',INVALID_INPUT:'提交内容无效。',FORBIDDEN:'当前会话无权打开设置。',DATA_UNAVAILABLE:'暂时无法读取 DSH 的数据目录。',OWNER_REQUIRED:'当前会话无权打开设置。',UNAUTHORIZED:'当前会话无权打开设置。',INVALID_MODE:'请选择快速、标准或完整。',CLOUD_PLAN_REQUIRED:'这项功能需要升级套餐。',CLOUD_QUOTA_EXHAUSTED:'研究额度用完了。',CLOUD_BLOCKED:'数据服务暂停了。',CLOUD_NEW_ACCOUNTS:'这个网络今天新注册的账户太多了，请明天再试，或用已有的账户登录。',CLOUD_AUTH_FAILED:'登录已失效，请重新登录。',CLOUD_UNAVAILABLE:'云端数据服务暂时连不上，请稍后再试。',CLOUD_NOT_CONFIGURED:'云端数据服务还没开通。',CLOUD_EMAIL_INVALID:'邮箱格式不对，请检查一下。',CLOUD_CODE_INVALID:'验证码不对或已过期，请检查邮件里的 6 位数字，或重新获取。',CLOUD_CODE_LOCKED:'验证码输错太多次了，请重新获取。',CLOUD_CODE_TOO_SOON:'刚发过验证码，请 1 分钟后再试。',CLOUD_CODE_LIMIT:'今天获取验证码的次数用完了，明天再试。',CLOUD_MAIL_FAILED:'验证码邮件没发出去，请稍后再试。',CLOUD_RATE_LIMITED:'操作太频繁了，请过一会儿再试。',CLOUD_NO_PLAN:'这个邮箱现在没有可用的套餐：还没有买过，或者已经到期。',CLOUD_DEVICE_LIMIT:'这个账户登录的电脑已经满了。可以在购买页的账户里移除一台，或用邮箱登录（会自动腾出最久没用的那台）。',CLOUD_KEY_INVALID:'key 格式不对，请检查是否完整复制。'}
 export class DataRefusal extends Error {readonly code:string
   constructor(code:string){super(Object.hasOwn(messages,code)?messages[code]:'DSH 未确认这次操作。');this.code=code}
   get denied(){return ['UNAUTHORIZED','OWNER_REQUIRED','FORBIDDEN'].includes(this.code)}
@@ -44,7 +49,12 @@ function parseAccount(raw:unknown):CloudAccount|undefined{
   const flag=(v:unknown)=>typeof v==='boolean'?v:undefined
   const name=str(a.planName)?a.planName.replace(/[<>]/g,'').trim().slice(0,20):''
   const pct=count(a.discountPercent)
-  const out:CloudAccount={plan:str(a.plan)&&/^[a-z0-9_-]{1,40}$/.test(a.plan)?a.plan:undefined,
+  const pool=(v:unknown):Pool|undefined=>{
+    const p=obj(v), limit=count(p?.limit), remaining=count(p?.remaining), resetAt=time(p?.resetAt)
+    return limit!==undefined&&remaining!==undefined&&resetAt?{limit,remaining,resetAt}:undefined
+  }
+  const day=pool(a.day), month=pool(a.month)
+  const out:CloudAccount={...refusalDetail(a),...(day?{day}:{}),...(month?{month}:{}),plan:str(a.plan)&&/^[a-z0-9_-]{1,40}$/.test(a.plan)?a.plan:undefined,
     limit:count(a.limit),remaining:count(a.remaining),resetAt:time(a.resetAt),expiresAt:time(a.expiresAt)}
   if(name)out.planName=name
   for(const k of ['promo','purchasable','marketList','earlyUser'] as const){const v=flag(a[k]);if(v!==undefined)out[k]=v}
@@ -58,12 +68,13 @@ function parseOffer(raw:unknown):CloudOffer|undefined{
   const [freeDaily,freeComputers,cents,listCents,days,daily,computers]=
     [free?.daily,free?.computers,plan?.cents,plan?.listCents,plan?.days,plan?.daily,plan?.computers].map(v=>count(v)||0)
   if(!name||!freeDaily||!freeComputers||!cents||!listCents||!days||!daily||!computers)return undefined
-  return {free:{daily:freeDaily,computers:freeComputers},plan:{name,cents,listCents,days,daily,computers}}
+  const monthly=(v:unknown)=>{const n=count(v);return n?{monthly:n}:{}}
+  const member=obj(o?.signedIn), memberDaily=count(member?.daily)
+  return {free:{daily:freeDaily,...monthly(free?.monthly),computers:freeComputers},...(memberDaily?{signedIn:{daily:memberDaily,...monthly(member?.monthly)}}:{}),
+    plan:{name,cents,listCents,days,daily,...monthly(plan?.monthly),computers}}
 }
 /** 990 → 9.9 */
 export const yuan=(cents:number)=>String(Math.round(cents)/100)
-/** A price not announced yet, its first digit withheld: 990 → ?.9, 3990 → ?9.9 */
-export const teaser=(cents:number)=>yuan(cents).replace(/^\d/,'?')
 /** What an early user pays for the first period, when that is less than anyone's first price. The service takes the discount off the list price and charges the lower of the two; they do not add up. */
 export function earlyPrice(cloud:CloudState){
   const pct=cloud.account?.earlyUser?cloud.account.discountPercent:undefined, plan=cloud.offer?.plan
@@ -85,19 +96,29 @@ export function parseCloud(raw:unknown):CloudState{
   const state=c.state==='ok'||c.state==='error'||c.state==='unused'?c.state:'unused'
   const time=(v:unknown)=>str(v)&&Number.isFinite(Date.parse(v))?v:undefined
   const mail=email(c.email)
-  return {enabled:true,keyed:c.keyed===true,...(c.ownKey===true?{ownKey:true}:{}),...(mail?{email:mail}:{}),state,
+  return {enabled:true,keyed:c.keyed===true,...(c.ownKey===true?{ownKey:true}:{}),...(mail?{email:mail}:{}),...refusalDetail(c),state,
     code:str(c.code)&&/^CLOUD_[A-Z_]{1,40}$/.test(c.code)?c.code:undefined,
     at:time(c.at),resetAt:time(c.resetAt),limit:count(c.limit),remaining:count(c.remaining),
     account:parseAccount(c.account),offer:parseOffer(c.offer),purchasable:typeof c.purchasable==='boolean'?c.purchasable:undefined,upgradeUrl:safeUpgrade(c.upgradeUrl)}
 }
 /** Whether to link to the purchase page: only once the service has said buying is open, so a click never ends at a closed one. The purchase page's own word comes first: the account cannot be read with an expired key. */
 export const canBuy=(cloud:CloudState)=>!!cloud.upgradeUrl&&(cloud.purchasable??cloud.account?.purchasable)===true
+/** What the service said of the allowance that ended: at the last refusal, or in the account's own figures. Nothing when none ended, or when a service from before the months said no more than that. */
+export function spentDetail(cloud:CloudState):AllowanceDetail|undefined{
+  const from=cloud.code==='CLOUD_QUOTA_EXHAUSTED'?cloud:cloud.account?.remaining===0?cloud.account:undefined
+  return from?.period?{...refusalDetail(from),purchasable:canBuy(cloud)}:undefined
+}
 /** What is wrong with the data service, in one plain line for the owner; nothing when it works. */
 export function cloudText(cloud:CloudState){
   if(!cloud.enabled)return ''
   const reset=cloud.resetAt?'，'+new Date(cloud.resetAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})+' 恢复':''
   switch(cloud.code){
-    case 'CLOUD_QUOTA_EXHAUSTED':return '今天的'+(cloud.keyed?'':'免费')+'额度用完了'+reset+'。'
+    case 'CLOUD_BLOCKED':return blockedText(cloud)
+    case 'CLOUD_QUOTA_EXHAUSTED':{
+      const detail=spentDetail(cloud), said=detail&&usedUp(detail)
+      if(said)return said.what+'，'+said.back+'。'+(said.way?said.way+'。':'')
+    }
+      return '今天的'+(cloud.keyed?'':'免费')+'额度用完了'+reset+'。'
     case 'CLOUD_AUTH_FAILED':return cloud.ownKey?'登录已失效（套餐到期或 key 被撤销），请重新登录。':'云端没有接受部署时设置的 key，请联系部署的人。'
     case 'CLOUD_DEVICE_LIMIT':return '这个账户登录的电脑已经满了。用邮箱重新登录会自动腾出最久没用的那台。'
     case 'CLOUD_UNAVAILABLE':return '云端数据服务暂时连不上，稍后会自动再试。'
@@ -116,13 +137,16 @@ export const horizonInfo:Readonly<Record<OwnerHorizon,{label:string;note:string}
   short:{label:'短期',note:'几天到几周，看量价、资金和消息'},
   long:{label:'中长期',note:'几个季度以上，看财报、估值和行业'},
 }
-/** Signed in with an account that has no plan: known to the service, with the free research quota. */
+/** Signed in with an account that has no plan: known to the service, with the free allowances of one that signed in. */
 export const withoutPlan=(cloud:CloudState)=>!!cloud.ownKey&&['free','promo'].includes(cloud.account?.plan??'')
-/** What is left of today's stocks. */
-export function quotaLeft(cloud:CloudState){
-  const limit=cloud.account?.limit??cloud.limit, left=cloud.code==='CLOUD_QUOTA_EXHAUSTED'?0:cloud.account?.remaining??cloud.remaining
-  return limit&&left!==undefined?{limit,left:Math.min(left,limit)}:null
+/** What may still be studied today, never more than the month has left, and the month's own figures from a service that has them. */
+export function quotaLeft(cloud:CloudState):{limit:number;left:number;month?:{limit:number;left:number;resetAt:string}}|null{
+  const {day,month}=cloud.account??{}, spent=cloud.code==='CLOUD_QUOTA_EXHAUSTED'
+  const limit=day?.limit??cloud.account?.limit??cloud.limit, left=spent?0:day?Math.min(day.remaining,month?.remaining??Infinity):cloud.account?.remaining??cloud.remaining
+  return limit&&left!==undefined?{limit,left:Math.min(left,limit),
+    ...(month?{month:{limit:month.limit,left:spent&&cloud.period==='month'?0:month.remaining,resetAt:month.resetAt}}:{})}:null
 }
+export {usedUp,wayOn}
 export function parseAnalysts(raw:unknown):AnalystChoice{
   const a=obj(raw)
   return {rounds:a?.rounds===2?2:1,

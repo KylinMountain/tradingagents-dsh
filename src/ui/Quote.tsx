@@ -3,6 +3,7 @@ import {signedPct,studyRequest,tone} from './board-api'
 import {DeskChart} from './DeskChart'
 import {Loading} from './Loading'
 import {moverClock,moverNames,moverText,moverTone} from './mover-events'
+import {qqGroup} from './about'
 import {createQuoteClient,exRightsNote,quotable,quotePrice,QuoteRefusal,type Quote,type QuoteSubject} from './quote-api'
 import {useMovers,useWatched,watchlistChanged} from './useMovers'
 import {spotLabel,useSpot} from './useSpot'
@@ -46,7 +47,8 @@ export function StockQuote({stock,ask,signIn}:{stock:QuoteSubject;ask?:(text:str
   return <div className="quote" data-quote={symbol}>
     <p className="quote-code">{symbol}</p>
     {refused?<div role="status" className="quote-refused" data-code={refused.code}><p>{refused.message}</p>
-        {(refused.signIn||refused.code==='CLOUD_AUTH_FAILED')&&signIn&&<button type="button" data-primary onClick={signIn}>登录</button>}
+        {refused.way==='group'&&<p><a href={qqGroup.href} target="_blank" rel="noopener noreferrer">打开入群链接</a></p>}
+        {refused.way==='sign-in'&&signIn&&<button type="button" data-primary onClick={signIn}>登录</button>}
         {refused.passing&&<button type="button" onClick={()=>setEpoch(x=>x+1)}>重新读取</button>}</div>:
       quote===undefined?<Loading label="正在读取行情…" rows={6}/>:
       !quote||!now?<p className="muted" role="status">近 120 个交易日没有这只股票的成交记录。</p>:<>
@@ -70,6 +72,6 @@ export function StockQuote({stock,ask,signIn}:{stock:QuoteSubject;ask?:(text:str
     {movers.length>0&&<section className="quote-movers" aria-label="今日异动"><h3>今日异动</h3>
       <ul>{movers.map(m=><li key={m.at+m.kind} data-tone={moverTone(m)}><time dateTime={m.at}>{moverClock(m)}</time><b>{moverNames[m.kind]}</b>
         <span>{m.kind==='surge'||m.kind==='plunge'||m.kind==='volume'?moverText(m):m.price.toFixed(2)+' 元，当日 '+signedPct(m.pct)}</span></li>)}</ul></section>}
-    {left&&<p className="muted">今天还能看 {left.remaining} 只股票的行情，看过的当天再看不算。</p>}
+    {left&&<p className="muted">今天还能看 {left.remaining} 只股票的行情{left.month&&'，本月还剩 '+left.month.remaining+' 只'}，看过的当天再看不算。</p>}
   </div>
 }

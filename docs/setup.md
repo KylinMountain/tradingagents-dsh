@@ -118,16 +118,20 @@ needs them. Nothing is installed, and no Python is involved. It is the only
 automatic source. When it cannot answer, the plugin says why instead of
 switching to another source.
 
-- **Free without signing in:** each installation gets a small daily free
-  quota, counted per stock per day against a random device id that the plugin
-  makes on first run.
+- **Free without signing in:** each installation gets a small free allowance
+  for the month with a limit a day, counted per stock per day against a random
+  device id that the plugin makes on first run. The installations of one network
+  that are not signed in also share an allowance; when that one ends the plugin
+  says it is the network's. The numbers are the service's.
 - **Paid plans belong to an email account.** **设置 → 数据服务** shows what is
-  left today beside the plan on sale: its price, its stocks a day drawn to scale
-  against the free ones, and a button to the service's purchase page. The price
-  and the numbers are the purchase page's own (`GET /web/state`, read with the
-  account at most once a minute); when they cannot be read the button stands
-  without them. Until the service says buying is open there is no link, only
-  暂未开放 with the price's first digit withheld (¥?.9), and during a free period no plan is shown. Payment happens only on that page (Alipay). To
+  left today and this month beside a plan on sale: its price and its stocks a
+  month drawn to scale against the free ones. The price and the numbers are the
+  purchase page's own (`GET /web/state`, read with the account at most once a
+  minute); when they cannot be read the button stands without them. Until the
+  service says buying is open there is no purchase button: the page names the
+  users' QQ group, whose owner can turn a plan on for the account's email. The
+  plugin has it at its next request, with nothing to enter. During a free
+  period no plan is shown. Payment happens only on the purchase page (Alipay). To
   use a plan on this computer, the owner presses **登录**, types the purchase
   email, gets a six-digit code by mail and enters it. The
   service returns a key of the account bound to this computer, kept in the
@@ -137,17 +141,20 @@ switching to another source.
   quota. An operator may also set `cloudKey` on the `tradingagents-terminal`
   row; it is used only when the owner has no key on that computer.
 - **Signing in without a plan:** an email account that has bought nothing can
-  sign in too. The service then lets it look at more stocks' quotes in a day;
-  the research quota stays the free one. The page shows it as 免费 with the
-  account's email.
+  sign in too, for free. Its allowances are larger than those without signing
+  in and are the account's own, over all its computers and whatever the network.
+  The page shows it as 免费 with the account's email.
 - **Where it is:** the plugin connects to `https://ta.xiruistar.cn`
   (`defaultCloudUrl` in `src/host/cloud.mjs`) with nothing to set. An operator
   may set `cloudUrl` to another deployment or, for development, to a test
   service (HTTPS, or `http://127.0.0.1`). An address that is not accepted leaves
   the service off, and studies without an imported packet are refused with
   "云端数据服务还没开通".
-- **When it cannot answer:** a spent quota or an expired sign-in stops the study with
-  that reason and the upgrade hint. An outage stops a study that got nothing.
+- **When it cannot answer:** a used-up allowance stops the study and says whether
+  it is the day's or the month's, when it comes back, and the way on: signing in,
+  a plan, or the group. An expired sign-in, or an installation or account the
+  service has suspended, stops it with that reason. What costs nothing, such as
+  the boards and the market, goes on. An outage stops a study that got nothing.
   If only part failed, the study runs and the progress list says what is missing.
 
 **Usage statistics.** At most once a day the plugin sends `POST /v1/ping` with its
@@ -155,7 +162,11 @@ version, `desktop` or `web`, and the operating system, under the same random
 device id. The service keeps the days a device was seen and the province or
 country of its address. The address itself is dropped once its place is known,
 and after about a week otherwise. To limit new free devices, the service also
-keeps for about a week how many each address brought, without their ids.
+keeps for about a week how many each address brought, without their ids. What the
+installations of one network take without signing in is counted under a keyed hash
+of the address and the month; the address itself is kept beside it for three days,
+so that the operator can tell bulk downloading. These counts are for the limits,
+not the statistics, and turning the statistics off does not change them.
 `usageStats: false` on the `tradingagents-terminal` row, or `DO_NOT_TRACK=1` in
 the environment of DSH, turns it off; use it for test profiles.
 
@@ -395,8 +406,13 @@ when nothing reviewed it) and one line on where it stands:
 | 还没检查 | A study exists; nothing has been compared with it since. |
 | 有 N 条新资料 | The last check found N reports, announcements or news items newer than the study. They are listed under the stock. |
 | 没有新资料 | The last check found none. A kind that could not be fetched is named beside it, because something new may be hiding there. |
-| 今天的数据额度用完了… and the like | The check could not gather; the reason is the data service's. |
+| 研究额度用完了… and the like | The check could not gather; the reason is the data service's. |
 | 正在研究 | A study of the stock is queued or running. |
+
+While a session is under way each stock shows its price. The service serves so
+many stocks' live prices a day; for those it leaves out the page shows the last
+close kept on this computer, when there is one, and one line says how many were
+left out and whether signing in shows more.
 
 **检查变化** (one stock) and **检查全部变化** gather the day's evidence for the
 stock exactly as a new study would, and compare it with the last finished
@@ -495,10 +511,11 @@ it and the focus returns to the name. The owner's data route serves it as
 `GET ?quote=600519.SH`, from the service's `/v1/quote`.
 
 Looking spends none of the research quota. The service counts it by itself,
-distinct stocks a day, a second look the same day being free: fewer without
-signing in, more signed in, more again on a plan. The numbers are the
-service's, and the panel says how many are left. When none is, it says when
-they come back and, where signing in would raise the number, offers 登录. The
+distinct stocks a day inside a number for the month, a second look the same day
+being free: fewer without signing in, more signed in, more again on a plan. The
+numbers are the service's, and the panel says how many are left today and this
+month. When none is, it says which of the two ended, when it comes back, and the
+way on: 登录 where that raises the number, else a plan. The
 host keeps what was read for a minute while stocks trade and ten minutes
 otherwise, and shows the day's last reading when the service cannot be
 reached. A service from before quotes answers 404, and the panel says that it
@@ -608,7 +625,7 @@ always take part.
 ### Reading evidence on demand
 
 A study's evidence is gathered once, when it starts, as before: the same
-requests, the same cache and the same use of the day's quota. What changed is
+requests, the same cache and the same use of the allowance. What changed is
 how much of it is put in front of a seat. Handing every seat everything puts
 results in front of a short-term question and board tables in front of a
 long-term one, and what does not bear on the question gets in the way.

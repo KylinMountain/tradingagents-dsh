@@ -10,6 +10,7 @@ import { articlesPerCall, articlesPerSeat, linkOf, openArticle } from './article
 import { evidenceFor as routeEvidence, indexItem, marketFacts, marketStateHistoryWords, marketStateLine, marketStateWords, shelfKindIds, shelfKindOf, shelve } from './auto-evidence.mjs'
 import { licenseOf, statesStance } from './license.mjs'
 import { boardMemberRows, boardRows, briefRows, sponsorRows, cloudSource, indexRows, indexSeriesRows, marketDayRow, marketSeriesRows, marketStateHistoryRows, marketStateRow } from './cloud.mjs'
+import { refusalDetail } from './allowance.mjs'
 import { quotableSymbol, quoteReader } from './quote.mjs'
 
 export const researchPath = '/api/tradingagents/research'
@@ -618,6 +619,23 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
     tail=task.catch(()=>{})
     return task
   }
+  /** The session's snapshots, with what the day's allowance left out of a list of named stocks: {rows, left?: {count, signIn}}. */
+  async function spotView(scope,arg,signal){
+    const none={rows:[]}
+    if(!cloud?.configured?.()||!['indices','market','boards','members','watch'].includes(scope))return none
+    if(scope==='watch'&&(typeof arg!=='string'||arg.split(',').length>30||!arg.split(',').every(c=>/^\d{6}\.(SH|SZ)$/.test(c))))return none
+    if(scope==='members'&&(typeof arg!=='string'||!arg.trim()||arg.length>80))return none
+    const {rows,left}=scope==='watch'&&cloud.watch?await cloud.watch(arg,signal)
+      :{rows:await cloud.get('/v1/spot',{scope,...(scope==='watch'?{codes:arg}:scope==='members'?{board:arg}:{})},signal,{optional:true,quiet:true})}
+    return {...(left?{left}:{}),rows:rows.filter(r=>{
+      if(!freshSpot(r,clock()))return false
+      if(scope==='boards'||scope==='market')return Number.isFinite(r.median_pct)&&Number.isSafeInteger(r.count)&&r.count>0&&
+        Number.isFinite(r.up_pct)&&r.up_pct>=0&&r.up_pct<=100&&(scope==='market'||typeof r.board==='string')
+      return typeof r.ts_code==='string'&&symbolPattern.test(r.ts_code)&&typeof r.name==='string'&&
+        (scope!=='watch'||arg.split(',').includes(r.ts_code))&&[r.open,r.price,r.high,r.low,r.pct_chg,r.amount_yi].every(Number.isFinite)&&
+        r.low>0&&r.low<=Math.min(r.open,r.price)&&r.high>=Math.max(r.open,r.price)&&Number.isSafeInteger(r.volume)&&r.volume>0&&r.amount_yi>=0
+    })}
+  }
   return {
     // Today's intraday events, the newest first, as the service found them. Optional display data like the snapshots:
     // a service that does not offer them has none, and one that could not be asked says so, so a list on screen can stay.
@@ -643,21 +661,8 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
     },
     /** One stock's recent sessions and price today, or null; see quote.mjs. */
     quote:(symbol,signal)=>quotes(symbol,signal),
-    async spot(scope,arg,signal){
-      if(!cloud?.configured?.()||!['indices','market','boards','members','watch'].includes(scope))return []
-      if(scope==='watch'&&(typeof arg!=='string'||arg.split(',').length>30||!arg.split(',').every(c=>/^\d{6}\.(SH|SZ)$/.test(c))))return []
-      if(scope==='members'&&(typeof arg!=='string'||!arg.trim()||arg.length>80))return []
-      const params={scope,...(scope==='watch'?{codes:arg}:scope==='members'?{board:arg}:{})}
-      const rows=await cloud.get('/v1/spot',params,signal,{optional:true,quiet:true})
-      return rows.filter(r=>{
-        if(!freshSpot(r,clock()))return false
-        if(scope==='boards'||scope==='market')return Number.isFinite(r.median_pct)&&Number.isSafeInteger(r.count)&&r.count>0&&
-          Number.isFinite(r.up_pct)&&r.up_pct>=0&&r.up_pct<=100&&(scope==='market'||typeof r.board==='string')
-        return typeof r.ts_code==='string'&&symbolPattern.test(r.ts_code)&&typeof r.name==='string'&&
-          (scope!=='watch'||arg.split(',').includes(r.ts_code))&&[r.open,r.price,r.high,r.low,r.pct_chg,r.amount_yi].every(Number.isFinite)&&
-          r.low>0&&r.low<=Math.min(r.open,r.price)&&r.high>=Math.max(r.open,r.price)&&Number.isSafeInteger(r.volume)&&r.volume>0&&r.amount_yi>=0
-      })
-    },
+    spot:async(scope,arg,signal)=>(await spotView(scope,arg,signal)).rows,
+    spotView,
     async view(){void update?.check();await cloud?.signedIn?.();await Promise.all([refreshCloud(),licenseOf(config)?.check(AbortSignal.timeout(8_000))]);return view(await read())},
     /** The version running and a newer one to install, as last learned; a view never waits for a registry. */
     update(){void update?.check();return update?.status()??null},
@@ -772,6 +777,8 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
       const entry=(await read()).entries.findLast(({packet})=>packet.symbol===input.symbol&&packet.asOf===input.asOf)
       return entry?{...entry.packet,snapshotSha256:entry.metadata.sha256,chartAcceptedAt:entry.metadata.importedAt}:undefined
     },
+    /** The newest close kept on this computer; asks the service for nothing. */
+    async lastClose(symbol){return bars?.held?.(symbol)},
     /** Recent closed daily bars through asOf, read through the cache. */
     async recentChart({symbol,asOf},signal){
       if(!bars||!validBaoSymbol(symbol)||!validDate(asOf))return null
@@ -1061,7 +1068,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
     // back, and is noted on the study when only part of it failed.
     const cloud=data.cloudStatus?.()
     const failed=cloud?.state==='error'&&(cloud.code==='CLOUD_NOT_CONFIGURED'||Date.parse(cloud.at)>=gatherStart)?cloud.code:undefined
-    if(['CLOUD_QUOTA_EXHAUSTED','CLOUD_AUTH_FAILED','CLOUD_DEVICE_LIMIT','CLOUD_NOT_CONFIGURED'].includes(failed))return {refused:failed}
+    if(['CLOUD_QUOTA_EXHAUSTED','CLOUD_BLOCKED','CLOUD_AUTH_FAILED','CLOUD_DEVICE_LIMIT','CLOUD_NOT_CONFIGURED'].includes(failed))return {refused:failed,...(cloud.period||failed==='CLOUD_BLOCKED'?{refusal:cloud}:{})}
     if(!auto?.items?.length)return failed?{refused:failed}:undefined
     return {symbol:input.symbol,asOf:input.asOf,version:auto.version,items:auto.items,coverage:auto.coverage,
       collection:[...(failed?[{kind:'cloud',status:'error',code:failed}]:[]),...auto.collection],chart}
@@ -1249,7 +1256,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         watched.kinds.set(kind,items.map(({id,summary})=>({id,summary})))
       }))
       if(watched&&(!pinnedEvidence||pinnedEvidence.refused))gathering.delete(watchedAs)
-      if(pinnedEvidence?.refused)return sourceUnavailable(pinnedEvidence.refused)
+      if(pinnedEvidence?.refused)return {...sourceUnavailable(pinnedEvidence.refused),...(pinnedEvidence.refusal?{refusal:pinnedEvidence.refusal}:{})}
       if(!pinnedEvidence)return sourceUnavailable('EVIDENCE_UNAVAILABLE')
       // Pin normalized evidence and its display-only chart at queue admission.
       // The frozen packet is internal, never in an Agent tool result or HTTP reply.
@@ -1933,7 +1940,7 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
       const auto=await data.autoEvidence({symbol,asOf,chart},signal).catch(()=>undefined)
       if(auto?.items?.length)return {asOf,items:auto.items}
       const status=data.cloudStatus?.()
-      return {code:status?.state==='error'?status.code:undefined}
+      return status?.state==='error'?{code:status.code,refusal:status}:{code:undefined}
     }}
   const disposeConversation=mountConversationRoute(ctx,config,service,{authorizeModel:permittedNativeModel,body,respond,market:marketForConversation,desk:deskForConversation})
   // The watched stocks live beside the data catalog and read studies through the service.
@@ -1941,7 +1948,7 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
     ?join(config.receiptDirectory,'data'):undefined)
   const watchlist=createWatchlist({directory:watchBase,resolve:query=>service.resolve(query),history:()=>service.historyForConversation(),
     read:runId=>service.read(runId),chart:(input,signal)=>data.recentChart(input,signal),
-    evidence:(input,signal)=>data.autoEvidence(input,signal),cloudStatus:()=>data.cloudStatus?.()})
+    evidence:(input,signal)=>data.autoEvidence(input,signal),cloudStatus:()=>data.cloudStatus?.(),lastClose:symbol=>data.lastClose(symbol)})
   const disposeData=ctx.webServer.register({kind:'exact',path:dataPath,auth:'required',async handler(req,res,peer){
     if(peer?.principal?.kind!=='owner')return respond(res,403,{ok:false,code:'OWNER_REQUIRED'})
     try{
@@ -1956,8 +1963,7 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
         }
         if(params.has('spot')){
           const scope=params.get('spot')
-          const rows=await data.spot(scope,params.get('arg'),AbortSignal.timeout(16000)).catch(()=>[])
-          return respond(res,200,{ok:true,rows})
+          return respond(res,200,{ok:true,...await data.spotView(scope,params.get('arg'),AbortSignal.timeout(16000)).catch(()=>({rows:[]}))})
         }
         // One stock's quote. A refusal that is an ordinary answer (used up, not offered) is told as one, not as an error of this Host.
         if(params.size===1&&params.has('quote')){
@@ -1966,7 +1972,7 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
           try{return respond(res,200,{ok:true,quote:await data.quote(symbol,AbortSignal.timeout(20_000))})}
           catch(error){
             const code=/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'CLOUD_UNAVAILABLE'
-            return respond(res,code==='CLOUD_UNAVAILABLE'?503:200,{ok:false,code,...(error?.resetAt?{resetAt:error.resetAt}:{}),...(error?.signIn===true?{signIn:true}:{})})
+            return respond(res,code==='CLOUD_UNAVAILABLE'?503:200,{ok:false,code,...refusalDetail(error)})
           }
         }
         if(params.size===1&&params.get('briefs')==='1'){
