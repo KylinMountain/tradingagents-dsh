@@ -87,6 +87,23 @@ test('ta_read_boards ranks every board, lists one board\'s members, and says whe
   }
 })
 
+test('ta_read_boards gives a board\'s own recent sessions with its members, and the members alone without them',async()=>{
+  const day=(i,more={})=>({date:'2026-12-'+String(i).padStart(2,'0'),index:100+i,pct:i/10,upPct:55.4,count:50,amount:412.3,...more})
+  const series={board:'白酒',date:'2026-12-25',asOf:'2026-09-21',ret5:1.5,ret20:-3,days:[...Array.from({length:25},(_,i)=>day(i+1)),day(28,{live:'10:32'})]}
+  const base={boards:async()=>boards,boardMembers:async()=>members}
+  const got=await tool({...base,boardSeries:async()=>series},'ta_read_boards').read({board:'白酒'},turn)
+  assert.equal(got.leading.length,2)
+  assert.equal(got.trend.moves,'2026-12-25 收盘，等权平均走势：近 5 日 +1.50%，近 20 日 -3.00%')
+  assert.equal(got.trend.membersAsOf,'2026-09-21')
+  assert.match(got.trend.note,/mean of the members' moves.*medians given elsewhere/)
+  // Closed sessions only, like the rest of what this tool says.
+  assert.deepEqual([got.trend.sessions.length,got.trend.sessions[0]],[20,'2026-12-25：成分股等权平均 +2.50%，上涨 55%，成交 412 亿元'])
+  for(const none of [async()=>null,async()=>{throw Error('down')},undefined]){
+    const alone=await tool({...base,boardSeries:none},'ta_read_boards').read({board:'白酒'},turn)
+    assert.deepEqual([alone.available,alone.leading.length,'trend' in alone],[true,2,false])
+  }
+})
+
 test('ta_read_news gives the newest briefings with their times, cut to size',async()=>{
   const rows=Array.from({length:5},(_,i)=>({slot:'2026-12-2'+(8-i)+' 08:30',kind:'早报',title:'题'+i,content:'文'.repeat(i?10:5000)}))
   const got=await tool({briefs:async()=>rows},'ta_read_news').read({},turn)

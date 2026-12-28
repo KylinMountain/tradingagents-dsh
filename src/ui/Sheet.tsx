@@ -20,8 +20,8 @@ export function Prose({text}:{text:string}){
 }
 
 /** A titled part of a sheet. The caption repeats the title for the look of it, so it is not read out. */
-export function SheetSection({title,caption,note,mark,children}:{title:string;caption?:string;note?:string;mark?:React.ReactNode;children:React.ReactNode}){
-  return <section className="sheet-section">
+export function SheetSection({title,caption,note,mark,anchor,children}:{title:string;caption?:string;note?:string;mark?:React.ReactNode;anchor?:string;children:React.ReactNode}){
+  return <section className="sheet-section" data-anchor={anchor}>
     <header><h3>{title}</h3>{caption&&<small lang="en" aria-hidden="true">{caption}</small>}{mark}{note&&<p>{note}</p>}</header>
     {children}
   </section>

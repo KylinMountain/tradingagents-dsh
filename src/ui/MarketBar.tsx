@@ -41,9 +41,10 @@ export function MarketBar({openMovers}:{openMovers?:()=>void}={}){
       {!open&&<ul className="index-strip" aria-label="主要指数">{view.indices.map(quote=>
         <li key={quote.name} data-tone={quoteTone(quote)} title={quote.name+older(quote.date)+' '+quote.close.toFixed(2)}>
           <span>{shortIndexName(quote.name)}</span><b>{quote.close.toFixed(2)}</b>{quoteChange(quote)&&<i>{quoteChange(quote)}</i>}</li>)}</ul>}
+      {/* The toggle belongs to the indices and sits with them; the mark of the session's events leads to their list. */}
+      <button type="button" className="link-button" aria-expanded={open} onClick={()=>{keepOpen(!open);setOpen(!open)}}>{open?'收起指数':'展开指数'}</button>
       {mark.total>0&&<button type="button" className="movers-mark" data-fresh={mark.fresh>0||undefined} onClick={openMovers}
-        title={(cut?'今日盘中异动，全市场最新的 '+mark.total+' 条':'今日盘中异动 '+mark.total+' 条')+(mark.mine?'，其中自选股 '+mark.mine+' 条':'')}>异动 {mark.total}{cut&&'+'}{mark.mine>0&&<b>自选 {mark.mine}</b>}</button>}
-      <button type="button" className="link-button" aria-expanded={open} onClick={()=>{keepOpen(!open);setOpen(!open)}}>{open?'收起':'展开'}</button>
+        title={(cut?'今日盘中异动，全市场最新的 '+mark.total+' 条':'今日盘中异动 '+mark.total+' 条')+(mark.mine?'，其中自选股 '+mark.mine+' 条':'')}>异动 {mark.total}{cut&&'+'}{mark.mine>0&&<b>自选 {mark.mine}</b>}<i aria-hidden="true">›</i></button>}
     </div>
     {/* A watched stock moved since the owner last looked: said once, on every page, until it is opened or put away. */}
     {mark.newest&&<p className="movers-alert" role="status" data-tone={moverTone(mark.newest)}>

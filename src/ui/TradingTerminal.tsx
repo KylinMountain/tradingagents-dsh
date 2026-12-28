@@ -116,6 +116,18 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
   const shell=useRef<HTMLDivElement>(null)
   const railOpener=useRef<HTMLButtonElement|null>(null), quoteOpener=useRef<HTMLButtonElement|null>(null)
   const composer=useRef<HTMLTextAreaElement>(null), composing=useRef(false)
+  // The mark above the pages leads to the list of the session's events itself, not only to the page that holds it:
+  // the page may be open already, or may still be drawing, so the list is looked for until it is there.
+  const toMovers=()=>{
+    setView('market')
+    let tries=0
+    const find=()=>{
+      const list=shell.current?.querySelector('[data-anchor="movers"]')
+      if(list)list.scrollIntoView({block:'start'})
+      else if(++tries<40)setTimeout(find,50)
+    }
+    setTimeout(find,0)
+  }
   const transcript=useRef<HTMLDivElement>(null), body=useRef<HTMLDivElement>(null)
   const sticky=useRef(true), lastScroll=useRef<ReturnType<typeof scrollPosition>|null>(null)
   const expanded=useRef<{anchor:HTMLElement;offset:number}|null>(null)
@@ -274,7 +286,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
       <button type="button" className="settings" data-view="settings" aria-current={shown==='settings'?'page':undefined}
         onClick={()=>setView('settings')}>设置</button>
     </header>
-    {host&&!forbidden&&shown!=='settings'&&<MarketBar openMovers={()=>setView('market')}/>}
+    {host&&!forbidden&&shown!=='settings'&&<MarketBar openMovers={toMovers}/>}
     </div>
     {sponsoring&&<Sponsor close={()=>setSponsoring(false)}/>}
     {shown==='settings'&&<DataManager signIn={signingIn} signInShown={()=>setSigningIn(false)}/>}

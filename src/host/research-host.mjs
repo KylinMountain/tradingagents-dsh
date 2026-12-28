@@ -9,7 +9,7 @@ import { dayOf, shiftDay, standardClose, validBaoSymbol } from './market-days.mj
 import { articlesPerCall, articlesPerSeat, linkOf, openArticle } from './article.mjs'
 import { evidenceFor as routeEvidence, indexItem, marketFacts, marketStateHistoryWords, marketStateLine, marketStateWords, shelfKindIds, shelfKindOf, shelve } from './auto-evidence.mjs'
 import { licenseOf, statesStance } from './license.mjs'
-import { boardMemberRows, boardRows, briefRows, sponsorRows, cloudSource, indexRows, indexSeriesRows, marketDayRow, marketSeriesRows, marketStateHistoryRows, marketStateRow } from './cloud.mjs'
+import { boardMemberRows, boardRows, boardSeriesRows, briefRows, sponsorRows, cloudSource, indexRows, indexSeriesRows, marketDayRow, marketSeriesRows, marketStateHistoryRows, marketStateRow } from './cloud.mjs'
 import { refusalDetail, refusalOf } from './allowance.mjs'
 import { quotableSymbol, quoteReader } from './quote.mjs'
 
@@ -524,7 +524,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
   }
   let briefCache, boardCache, marketCache, sponsorCache
   const quotes=quoteReader({cloud,clock})
-  const memberCache=new Map()
+  const memberCache=new Map(), seriesCache=new Map()
   // Bull/bear rounds for the next study: owner's choice, then the operator's
   // debateRounds, then one round (two turns), the quicker default.
   const validRounds=v=>v===1||v===2
@@ -752,6 +752,24 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
       const view=boardMemberRows(await cloud.get('/v1/board_members',{board:name,end_date:shanghaiToday().replaceAll('-','')},signal,{optional:true}))
       if(memberCache.size>=40)memberCache.delete(memberCache.keys().next().value)
       memberCache.set(name,{at:clock(),view})
+      return view
+    },
+    /**
+     * One board session by session, read at most every five minutes, and
+     * every minute while its last row is a session under way. null when the
+     * service has no such series, one from before it included: the page then
+     * shows the board without it.
+     */
+    async boardSeries(name,signal){
+      if(!cloud?.configured?.())return null
+      const cached=seriesCache.get(name)
+      if(cached&&clock()<cached.until)return cached.view
+      const today=shanghaiToday()
+      let view
+      try{view=boardSeriesRows(await cloud.get('/v1/board_series',{board:name,end_date:today.replaceAll('-','')},signal,{optional:true,quiet:true}),today)}
+      catch(error){if(error?.code!=='CLOUD_NOT_OFFERED')throw error;view=null}
+      if(seriesCache.size>=40)seriesCache.delete(seriesCache.keys().next().value)
+      seriesCache.set(name,{until:clock()+(view?.days.at(-1).live?55_000:300_000),view})
       return view
     },
     /** Bull/bear debate rounds for the next study. */
@@ -1909,6 +1927,7 @@ async function body(req,max=8192) {
 // What else the conversation may read: the readers the pages use, so it answers from what the owner sees.
 export const conversationDesk=(data,watchlist)=>({source:cloudSource,
   boards:signal=>data.boards(signal),boardMembers:(name,signal)=>data.boardMembers(name,signal),
+  boardSeries:(name,signal)=>data.boardSeries(name,signal),
   briefs:signal=>data.briefs(signal),spot:(scope,arg,signal)=>data.spot(scope,arg,signal),watch:(codes,signal)=>data.spotView('watch',codes,signal),movers:(signal,symbols)=>data.movers(signal,symbols),
   watchlist,
   // A stock as a study would be given it today, through the same cache: a study of it that day asks the service for no more.
@@ -2002,6 +2021,13 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
             return respond(res,200,name===null?{ok:true,boards:await data.boards(AbortSignal.timeout(30_000))}
               :{ok:true,board:await data.boardMembers(name,AbortSignal.timeout(30_000))})
           }catch(error){return respond(res,503,{ok:false,code:/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'CLOUD_UNAVAILABLE'})}
+        }
+        // One board session by session, for the chart over its members: an extra, and null when the service has none.
+        if(params.size===1&&params.has('boardSeries')){
+          const name=params.get('boardSeries')
+          if(!/^[^\u0000-\u001f]{1,40}$/.test(name))return respond(res,422,{ok:false,code:'INVALID_INPUT'})
+          try{return respond(res,200,{ok:true,series:await data.boardSeries(name,AbortSignal.timeout(30_000))})}
+          catch(error){return respond(res,503,{ok:false,code:/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'CLOUD_UNAVAILABLE'})}
         }
         if(params.size===1&&params.get('watchlist')==='1'){
           const result=await watchlist.view()
