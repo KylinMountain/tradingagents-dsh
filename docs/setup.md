@@ -308,7 +308,8 @@ without being in it. Where a bonus issue came between the two periods the
 changes allow for it, and the item says so. They say what moved and attach no
 reading to it. The endpoint counts toward the stock a study already pays for,
 so it spends no further unit. A service from before the endpoint leaves the
-kind out, and the study does not count that as a gap.
+kind out, and the study does not count that as a gap. Evidence a past date
+was given before this kind existed stays as it is, without the holders.
 
 The price summary and the money flow item each add up a stretch of sessions.
 Beside them a study carries the same sessions one by one, for a question that
