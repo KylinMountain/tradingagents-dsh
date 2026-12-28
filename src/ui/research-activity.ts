@@ -7,7 +7,7 @@ export type ActivityLine = Readonly<{
   tools?:readonly {name:string; input:string; done:boolean}[];
 }>
 
-const kindNames:Record<string,string>={spot:'盘中快照',market:'日线行情',valuation:'估值',moneyflow:'资金流向',chips:'筹码分布',context:'市场与板块',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
+const kindNames:Record<string,string>={spot:'盘中快照',market:'日线行情',valuation:'估值',moneyflow:'资金流向',trading:'龙虎榜、大宗交易和两融',chips:'筹码分布',context:'市场与板块',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
 export const stanceNames:Record<string,string>={bullish:'偏多',neutral:'中性',bearish:'偏空'}
 /** What a study's own states and outcomes are called. */
 const statusNames:Record<string,string>= {

@@ -3,6 +3,8 @@ import {answerPieces,chips,flowAmounts,flowDays,flowItem,itemsOf,results,risers,
 import {evidenceLabel} from './report-view'
 import {boardRows,cardItems,indexRows,indexSpans,marketFacts,newsOrder,newsShown} from './study-stream'
 import type {OpenDetail} from './Research'
+import {tradingFacts} from './trading-facts'
+import {TradingFactsView} from './TradingFactsView'
 import type {TerminalEvidence,TerminalRun} from './terminal-model'
 
 /** Each kind of evidence drawn from the Host's own wording. An item worded another way is shown as its text. */
@@ -37,7 +39,13 @@ function Balance({rows}:{rows:readonly {name:string;text:string;value:number;not
 }
 
 const daysShown=10
-export function FlowView({run}:View){
+/** The money flow, and under it who traded the stock as the exchanges publish it. */
+export function FlowView(view:View){
+  // An analyst that read the seats alone has nothing to draw from: they are named, as text.
+  if(!flowItem(view.run)&&!Object.keys(tradingFacts(view.run)).length)return <Items {...view} items={itemsOf(view.run,'flow')}/>
+  return <><MoneyFlow {...view}/><TradingFactsView {...view}/></>
+}
+function MoneyFlow({run}:View){
   const item=flowItem(run), amounts=flowAmounts(item), days=flowDays(item).slice(0,daysShown)
   if(!item)return null
   if(days.length)return <><p className="muted">主力逐日净流入，最近 {days.length} 个交易日</p><Balance rows={days}/></>

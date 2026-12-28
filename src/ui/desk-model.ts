@@ -59,7 +59,7 @@ export function answerPieces(text:string,evidence:readonly TerminalEvidence[]):P
 }
 export const citedFamilies=(pieces:readonly Piece[])=>inOrder(new Set(pieces.flatMap(piece=>(piece.evidenceIds??[]).flatMap(id=>familyOf(id)??[]))))
 
-const categories:Readonly<Record<string,Family>>={market:'market',valuation:'val',moneyflow:'flow',chips:'market',context:'brd',fundamentals:'fin',announcements:'news',news:'news'}
+const categories:Readonly<Record<string,Family>>={market:'market',valuation:'val',moneyflow:'flow',trading:'flow',chips:'market',context:'brd',fundamentals:'fin',announcements:'news',news:'news'}
 /** While a study runs: the kind that came in last during gathering, then what the seats at work have before them. */
 export function workingFamilies(run:TerminalRun,flow:TeamFlow):readonly Family[]{
   const live=flow.columns.flatMap(column=>column.nodes).filter(node=>node.state==='live')
@@ -133,10 +133,10 @@ export function dayMoves(run:Pick<TerminalRun,'evidence'>):Move[]{
 
 export type Amount=Readonly<{name:string;text:string;value:number}>
 const dayTable=(item:TerminalEvidence)=>item.id.startsWith('flow-days-')
-/** The money flow item that adds the sessions up; the day-by-day table only where that is all there is. */
+/** The money flow item that adds the sessions up; the day-by-day table only where that is all there is. The facts on who traded the stock are neither. */
 export function flowItem(run:Pick<TerminalRun,'evidence'>):TerminalEvidence|undefined{
   const items=itemsOf(run,'flow')
-  return items.find(item=>!dayTable(item))??items[0]
+  return items.find(item=>/^flow-\d/.test(item.id))??items.find(dayTable)
 }
 const amount=String.raw`([+-]\d+(?:\.\d+)?) (亿元|万元)`
 /** Net money by order size, in 亿元, as the flow item states it. Empty when it is worded another way. */
