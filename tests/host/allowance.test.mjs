@@ -176,3 +176,30 @@ test('a study and a check stop at a refusal that still stands, though the servic
   const data={packet:async()=>null,autoEvidence:async()=>whole,cloudStatus:()=>standing}
   assert.equal((await createResearchService({},{},{data}).pin({requestId:'test-standing-0002',symbol:'600519.SH',asOf:'2026-01-05',question:'怎么看？'})).ok,true)
 })
+
+test('a stock gathered whole today is not refused because another one just was',async t=>{
+  let served=true, time=now
+  const f=await service(t,url=>served&&url.pathname!=='/v1/anns'?kindsServed(url.pathname):served?[404,{code:'NOT_ENABLED'}]:[429,body()])
+  const evidence=autoEvidence({directory:f.dir,source:cloudEvidence(f.cloud),clock:()=>time})
+  const whole=await evidence.collect(ask)
+  assert.equal(whole.refused,undefined)
+  time+=61*60_000;f.pass(61*60_000);served=false
+  assert.equal((await evidence.collect({...ask,symbol:'000858.SZ'})).refused,'CLOUD_QUOTA_EXHAUSTED')
+  // Over an hour old it is fetched again, and the client is resting: the service is never asked, and would have served it.
+  const asked=f.seen.length, again=await evidence.collect(ask)
+  assert.deepEqual([again.refused,again.version,f.seen.length],[undefined,whole.version,asked])
+})
+
+test('the conversation says that the allowance ended beside the bars it still has',async()=>{
+  const status={state:'error',code:'CLOUD_QUOTA_EXHAUSTED',at:'2026-01-01T00:00:00.000Z',...refusalDetail(body(month))}
+  const items=[{id:'market-2026-12-25',summary:'日线'},{id:'gap-2026-12-28',summary:'本次没有估值（来源暂时取不到）'}]
+  const read=(refused,cloudStatus)=>conversationReads(conversationDesk({recentChart:async()=>null,autoEvidence:async()=>({items,...(refused?{refused}:{})}),cloudStatus:()=>cloudStatus},async()=>null))
+    .find(tool=>tool.name==='ta_read_stock').read({symbol:'600519.SH'},{text:'茅台',turn:'t'})
+  const said=await read('CLOUD_QUOTA_EXHAUSTED',status)
+  assert.deepEqual([said.available,said.code,said.evidence.map(line=>line.id)],[true,'CLOUD_QUOTA_EXHAUSTED',['market-2026-12-25']])
+  assert.match(said.say,/^这个月的研究额度用完了，只读到这台电脑上已有的资料。1 月 1 日恢复。登录后每月研究 20 只/)
+  assert.match(said.note,/pass on say as it is/)
+  assert.match((await read('CLOUD_AUTH_FAILED',{state:'ok'})).say,/登录已失效/)
+  const plain=await read(undefined,status)
+  assert.deepEqual([plain.say,plain.evidence.length],[undefined,2],'whole evidence carries no refusal, whatever was refused elsewhere')
+})

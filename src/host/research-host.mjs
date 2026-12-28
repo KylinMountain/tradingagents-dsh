@@ -1917,8 +1917,9 @@ export const conversationDesk=(data,watchlist)=>({source:cloudSource,
     let chart=null
     try{chart=await data.recentChart({symbol,asOf},signal)??null}catch{/* the bars are part of what may be missing */}
     const auto=await data.autoEvidence({symbol,asOf,chart},signal).catch(()=>undefined)
-    if(auto?.items?.length)return {asOf,items:auto.items}
     const status=data.cloudStatus?.()
+    // Refused, there may still be the bars kept here: they go with the refusal, or the rest would seem to be missing by chance.
+    if(auto?.items?.length)return {asOf,items:auto.items,...(auto.refused?{code:auto.refused,...(status?.code===auto.refused?{refusal:status}:{})}:{})}
     return status?.state==='error'?{code:status.code,refusal:status}:{code:undefined}
   }})
 

@@ -543,8 +543,12 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       if(!cached||cached.version!==1||refusalIn(cached)||!(fresh||complete&&asOf<today)){
         if(!source.configured())cached={kinds:{}}
         else{
+          const held=cached
           cached={version:1,symbol,asOf,fetchedAt:new Date(clock()).toISOString(),kinds:await fetchKinds({symbol,asOf},signal,(kind,state)=>onItems?.(kind,itemsFor(kind,state,asOf)))}
           await keep(path,cached)
+          // Refused, perhaps only because another stock just was and the client is resting: what was gathered whole for
+          // this same day stands. A kind the service does not offer is no gap in it.
+          if(refusalIn(cached)&&held?.version===1&&offered.every(kind=>held.kinds?.[kind]?.ok||['CLOUD_NOT_OFFERED','CLOUD_PLAN_REQUIRED'].includes(held.kinds?.[kind]?.code)))cached=held
         }
       }
       // A market row kept without the main indices (the request for them failed, or the row is from

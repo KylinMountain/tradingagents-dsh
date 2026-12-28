@@ -173,8 +173,10 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
           return say?{available:false,code:got.code,say,note:'Pass on say as it is, and answer nothing about the stock from memory.'}
             :missing('No data for '+symbol+' could be read just now. Say so, and answer nothing about the stock from memory.')
         }
-        return {available:true,symbol,asOf:got.asOf,evidence:lines,
-          note:'Closed sessions through '+got.asOf+'. Answer the question of fact from these lines only and say what they are of. This is no study: for an analysis or a judgement of the stock, a study is what the user needs.'}
+        // With a refusal the note on gaps goes: it says of the rest that it cannot be reached for now, and say tells why.
+        const say=got.code?refusalSentence(got.refusal,'只读到这台电脑上已有的资料')??refusals[got.code]:undefined
+        return {available:true,symbol,asOf:got.asOf,evidence:say?lines.filter(line=>!line.id.startsWith('gap-')):lines,...(say?{code:got.code,say}:{}),
+          note:(say?'The service refused the rest of this stock\'s data: pass on say as it is, and do not say the rest is missing or unavailable for another reason. ':'')+'Closed sessions through '+got.asOf+'. Answer the question of fact from these lines only and say what they are of. This is no study: for an analysis or a judgement of the stock, a study is what the user needs.'}
       }},
     {name:'ta_read_watchlist',phase:'watchlist',properties:{},
       description:'Read the owner\'s watchlist (自选股): each stock, when it was added, and its latest finished study if any. Does not enqueue work.',
