@@ -3,6 +3,7 @@ import { constants as fsFlags } from 'node:fs'
 import { link, mkdir, open, unlink, readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { createWatchlist, watchActions } from './watchlist.mjs'
+import { earningsCalendar } from './earnings.mjs'
 import { mountConversationRoute } from './conversation.mjs'
 import { seatStream, seatStreamPath } from './seat-stream.mjs'
 import { dayOf, shiftDay, standardClose, validBaoSymbol } from './market-days.mjs'
@@ -1964,7 +1965,8 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
       ...(state?{state:marketStateLine(state)}:{}),
       ...(history?{stateHistory:history}:{})}
   }
-  const deskForConversation=conversationDesk(data,()=>watchlist.view())
+  const earnings=earningsCalendar({cloud})
+  const deskForConversation=conversationDesk(data,async()=>earnings.onto(await watchlist.view()))
   const disposeConversation=mountConversationRoute(ctx,config,service,{authorizeModel:permittedNativeModel,body,respond,market:marketForConversation,desk:deskForConversation})
   // The watched stocks live beside the data catalog and read studies through the service.
   const watchBase=config?.dataDirectory??(typeof config?.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)
@@ -2030,7 +2032,7 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
           catch(error){return respond(res,503,{ok:false,code:/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'CLOUD_UNAVAILABLE'})}
         }
         if(params.size===1&&params.get('watchlist')==='1'){
-          const result=await watchlist.view()
+          const result=await earnings.onto(await watchlist.view())
           return respond(res,result.ok?200:422,result)
         }
         if(params.size){
@@ -2046,7 +2048,7 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
       if(req.method==='POST'){
         const input=await body(req,maxPacket+256)
         // A check gathers one stock's evidence for today, as a new study would.
-        const result=watchActions.includes(input?.action)?await watchlist.change(input,AbortSignal.timeout(90_000)):await data.change(input)
+        const result=watchActions.includes(input?.action)?await earnings.onto(await watchlist.change(input,AbortSignal.timeout(90_000))):await data.change(input)
         return respond(res,result.ok?200:422,result)
       }
       return respond(res,405,{ok:false,code:'METHOD_NOT_ALLOWED'})

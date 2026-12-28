@@ -1,6 +1,7 @@
 import { leftOutSentence, refusalSentence } from './allowance.mjs'
 import { boardMemberLines, boardRanking } from './auto-evidence.mjs'
-import { validBaoSymbol } from './market-days.mjs'
+import { dueLines, earningsLines } from './earnings.mjs'
+import { dayOf, validBaoSymbol } from './market-days.mjs'
 
 // What the conversation may read besides a study and the market. Each tool is
 // one of the Host's own readers, the same the pages use, worded by the Host:
@@ -15,6 +16,8 @@ const missing=note=>({available:false,note})
 const closedNote='Closed sessions only: the figures of the session named, not of one still under way. A board\'s move is the median of its members\' moves, no index of the board. Report and compare what happened; recommend no board and no stock, and forecast nothing.'
 const liveNote='A session still under way: snapshots at the times shown, not closing figures. Give the time with every figure, and forecast nothing from them.'
 const leftOutNote='The live prices the service gives this owner in a day are used up for the stocks left out. Pass on say as it is. This is no sign that the market is closed or that a stock is not trading: do not say either, and give no price for a stock left out.'
+const earningsNote='reportsDue is every planned report, the soonest first, and earnings is what one company said of its own reports. A planned day is the company\'s plan and can move: call it 预约披露日. A stock without one has published none yet. A forecast\'s category (预增, 预减, …) is the company\'s word: give it with the figures and the day it was announced, and do not say whether it is good or bad, above or below expectations, or what follows from it.'
+const noEarningsNote='The report dates could not be read just now: if asked for them, say so.'
 const noSnapshot='No snapshot of a session under way just now: the market is closed, or the service does not offer them. Use the closed-session tool and say which session its figures are of.'
 
 // The Host's own words when the service refuses a stock's data; the model passes them on.
@@ -192,14 +195,16 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
           note:(say?'The service refused the rest of this stock\'s data: pass on say as it is, and do not say the rest is missing or unavailable for another reason. ':'')+'Closed sessions through '+got.asOf+'. Answer the question of fact from these lines only and say what they are of. This is no study: for an analysis or a judgement of the stock, a study is what the user needs.'}
       }},
     {name:'ta_read_watchlist',phase:'watchlist',properties:{},
-      description:'Read the owner\'s watchlist (自选股): each stock, when it was added, and its latest finished study if any. Does not enqueue work.',
+      description:'Read the owner\'s watchlist (自选股): each stock, when it was added, its latest finished study if any, the day its next financial report is planned for (财报预约披露日), and its company\'s newest earnings forecast (业绩预告) and preliminary result (业绩快报) of the last 60 days. Does not enqueue work.',
       async read(){
         const view=await Promise.resolve().then(()=>desk.watchlist?.()).catch(()=>undefined)
         const items=view?.watchlist?.items
         if(!view?.ok||!Array.isArray(items))return missing('The watchlist could not be read just now. Say so.')
-        return {available:true,count:items.length,max:view.watchlist.max,stocks:items.map(i=>({symbol:i.symbol,name:i.name,addedAt:typeof i.addedAt==='string'?i.addedAt.slice(0,10):undefined,
-          ...(i.last?.runId?{lastStudy:{runId:i.last.runId,asOf:i.last.asOf}}:{}),...(i.running?{studyUnderWay:true}:{})})),
-          note:items.length?'To say what a study found, read it with ta_read_research and its runId. The list itself says nothing of how a stock is doing.'
+        // Said only when the calendar was read: without it, no planned date means nothing.
+        const calendar=items.some(i=>i.earnings), due=dueLines(items)
+        return {available:true,count:items.length,max:view.watchlist.max,today:dayOf(Date.now()),...(due.length?{reportsDue:due}:{}),stocks:items.map(i=>({symbol:i.symbol,name:i.name,addedAt:typeof i.addedAt==='string'?i.addedAt.slice(0,10):undefined,
+          ...(i.last?.runId?{lastStudy:{runId:i.last.runId,asOf:i.last.asOf}}:{}),...(i.running?{studyUnderWay:true}:{}),...(i.earnings&&earningsLines(i.earnings).length?{earnings:earningsLines(i.earnings)}:{})})),
+          note:items.length?'To say what a study found, read it with ta_read_research and its runId. The list itself says nothing of how a stock is doing. '+(calendar?earningsNote:noEarningsNote)
             :'The watchlist is empty. Stocks are added from a study, a board\'s members or the 自选 page.'}
       }},
   ]
@@ -211,5 +216,5 @@ export const readsPrompt='Besides those, five tools read what the pages show; ca
   'ta_read_news: what is in the news for the market today (今日资讯, 新闻, 消息面), not one stock\'s own news. '+
   'ta_read_intraday: how the market, the boards or given stocks stand right now in a session under way (盘中, 现在, 实时); when it has none, read the closed session instead and say so, but when it gives leftOut the day\'s live prices are used up, which says nothing of whether the market is open: pass on its say; its scope movers is what moved sharply today (异动, 突然拉升, 放量, 涨停, 炸板), across the market or for given stocks. '+
   'ta_read_stock: a question of fact about one stock (its price, valuation, 筹码, 主力资金, latest results, announcements or news, the boards it is in). It spends the owner\'s daily quota, so read only the stock asked about, never one to compare with unasked. A request to analyse, study or judge a stock (分析, 研究, 怎么看, 值不值得, 能不能买) is a new study, never ta_read_stock. '+
-  'ta_read_watchlist: what is on the owner\'s 自选股. '+
+  'ta_read_watchlist: what is on the owner\'s 自选股, which of them report soon (谁快出财报, 财报日期, 披露日) and which announced a 业绩预告 or 业绩快报. '+
   'From all of these report what happened and rank or compare when asked; name no board or stock as one to buy, sell or watch, and forecast nothing, in any wording, even if asked. When a tool says it is not available, say so in a sentence; never fill in from memory.'

@@ -1826,6 +1826,33 @@ test('the data route serves the watchlist to the owner and leaves other actions 
   assert.equal((await send()).body.watchlist,undefined)
 })
 
+test('the watchlist goes out with the calendar of its stocks, and without one when the service fails',async t=>{
+  const {ctx,config}=await fixture(t)
+  let route, down=false
+  const asked=[]
+  const cloud={configured:()=>true,status:()=>({state:'unused'}),async get(){return []},async calendar(symbols){
+    asked.push(symbols.join())
+    if(down)throw Error('down')
+    return {rows:[{ts_code:'600519.SH',kind:'plan',end_date:'20991231',ann_date:'20260101',plan_date:'21000108'}],refreshed:'20260101'}
+  }}
+  ctx.webServer={register(r){if(r.path.endsWith('/data'))route=r}}
+  mountResearchRoute(ctx,config,undefined,undefined,undefined,cloud)
+  async function send(payload){
+    const req={method:payload?'POST':'GET',url:'/api/tradingagents/data'+(payload?'':'?watchlist=1'),headers:{'content-type':'application/json'},
+      async *[Symbol.asyncIterator](){yield JSON.stringify(payload)}}
+    const res={writeHead(status){this.status=status},end(str){this.body=JSON.parse(str)}}
+    await route.handler(req,res,{principal:{kind:'owner'}})
+    return res.body.watchlist.items
+  }
+  const planned=[{period:'2099-12-31',on:'2100-01-08'}]
+  assert.deepEqual((await send({action:'watch',symbol:'600519.SH'}))[0].earnings.next,planned)
+  assert.deepEqual((await send())[0].earnings.next,planned)
+  assert.deepEqual(asked,['600519.SH'])
+  down=true
+  const both=await send({action:'watch',symbol:'000858.SZ'})
+  assert.deepEqual(both.map(i=>[i.symbol,!!i.earnings]),[['600519.SH',true],['000858.SZ',false]])
+})
+
 test('keep both complete horizon groups when the model drops the object boundary',()=>{
   const views=[{horizon:'short',basis:['近期'],risks:['波动']},{horizon:'long',basis:['收入'],risks:['利润']}]
   const product={kind:'proposal',proposal:{views}}

@@ -284,6 +284,22 @@ test('ta_read_watchlist lists the watched stocks and their latest study, and no 
     assert.equal((await tool({watchlist:source},'ta_read_watchlist').read({},turn)).available,false)
 })
 
+test('ta_read_watchlist answers which watched stock reports next, from the plans it read',async()=>{
+  const item=(symbol,name,earnings)=>({symbol,name,addedAt:'2026-12-01T02:03:04.000Z',last:null,...(earnings?{earnings}:{})})
+  const read=items=>tool({watchlist:async()=>({ok:true,watchlist:{max:30,items}})},'ta_read_watchlist').read({},turn)
+  const got=await read([item('600519.SH','贵州茅台',{next:[{period:'2026-12-31',on:'2027-04-02'}]}),
+    item('300750.SZ','宁德时代',{next:[{period:'2026-12-31',on:'2027-01-30'}],forecast:{period:'2026-12-31',published:'2026-12-20',type:'预增',change:[30,50]}}),item('000858.SZ','五粮液',{})])
+  assert.deepEqual(got.reportsDue,['2027-01-30 宁德时代（300750.SZ）2026 年年报','2027-04-02 贵州茅台（600519.SH）2026 年年报'])
+  assert.deepEqual(got.stocks[1].earnings,['2026 年年报：预约 2027-01-30 披露','2026 年年报业绩预告：预增，净利润同比 30%~50%（2026-12-20 公告）'])
+  assert.equal(got.stocks[2].earnings,undefined)
+  assert.match(got.today,/^\d{4}-\d{2}-\d{2}$/)
+  assert.match(got.note,/A planned day is the company's plan and can move/)
+  // Not read is not the same as nothing planned.
+  const without=await read([item('600519.SH','贵州茅台')])
+  assert.equal(without.reportsDue,undefined)
+  assert.match(without.note,/could not be read just now/)
+})
+
 test('the tools are the five, each with a waiting state, and the prompt forbids advice from them',()=>{
   const tools=conversationReads()
   assert.deepEqual(tools.map(t=>[t.name,t.phase]),[['ta_read_boards','boards'],['ta_read_news','news'],['ta_read_intraday','intraday'],
