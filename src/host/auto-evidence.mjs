@@ -18,10 +18,14 @@ import { tradingFactItems } from './trading-facts.mjs'
 // facts on who traded the stock (flow-list-, flow-seats-, flow-block-, flow-margin-).
 const kinds=['valuation','moneyflow','trading','chips','context','fundamentals','announcements','news']
 const kindNames={market:'日线行情',valuation:'估值',moneyflow:'资金流向',trading:'龙虎榜、大宗交易和两融',chips:'筹码分布',context:'市场与板块',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
-// A kind that came after the others. A service from before it, and evidence kept from before it, simply has none:
-// that is no gap in a study, and a past date's evidence stands as it was kept.
+// A kind that came after the others, and that many a stock has none of. The evidence is whole without it: what was
+// gathered stands when it could not be read, and is not fetched again for its sake. That a service from before it,
+// evidence kept from before it, or the stock itself has none is no gap in a study.
 const laterKinds=new Set(['trading'])
-const absent=(kind,state)=>laterKinds.has(kind)&&(!state||state.code==='CLOUD_NOT_OFFERED')
+const stands=(kind,state)=>state?.ok||laterKinds.has(kind)&&!refusalCodes.has(state?.code)
+const absent=(kind,state)=>laterKinds.has(kind)&&(!state||state.ok||state.code==='CLOUD_NOT_OFFERED')
+// How long after it failed it is asked for again: the service goes on with a slow read by itself for under two minutes.
+const retryMs=2*60_000
 const freshMs=60*60_000
 // Evidence with a gap that is a refusal is this moment's: it is never kept, nor used again where an earlier version kept it.
 const refusalIn=row=>Object.values(row?.kinds??{}).find(state=>refusalCodes.has(state?.code))?.code
@@ -517,16 +521,42 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       announcements:()=>source.notices({symbol,asOf,days:noticeDays},signal),
       news:()=>source.news({symbol,asOf},signal),
     }
-    for(const kind of offered){
-      try{
-        const value=await jobs[kind]()
-        // A source may say which provider answered (cloud or public fallback).
-        const rows=Array.isArray(value)?value:value?.rows
-        out[kind]={ok:true,rows:Array.isArray(rows)?rows:[],source:typeof value?.source==='string'?value.source:source.source}
-      }catch(error){out[kind]={ok:false,rows:[],...(/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?{code:error.code}:{})}}
+    // Asked for beside the others, so that a slow answer holds nobody up; after the first of them, whose refusal is then known.
+    let beside
+    for(const kind of offered.filter(kind=>kind!=='trading')){
+      out[kind]=await answerOf(jobs[kind])
       onStep?.(kind,out[kind])
+      if(offered.includes('trading'))beside??=answerOf(jobs.trading)
+    }
+    if(beside){
+      out.trading=await beside
+      onStep?.('trading',out.trading)
     }
     return out
+  }
+  async function answerOf(job) {
+    try{
+      const value=await job()
+      // A source may say which provider answered (cloud or public fallback).
+      const rows=Array.isArray(value)?value:value?.rows
+      return {ok:true,rows:Array.isArray(rows)?rows:[],source:typeof value?.source==='string'?value.source:source.source}
+    }catch(error){return {ok:false,rows:[],...(/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?{code:error.code}:{})}}
+  }
+  const tradingAsked=new Map()
+  /**
+   * The trading facts that could not be read with the rest, asked for alone: on the day the rest was gathered, when the
+   * stock is paid for, and never as a second day's unit. A failure, a refusal too, leaves everything as it was.
+   */
+  async function withTrading(path,cached,{symbol,asOf},signal) {
+    const state=cached.kinds?.trading, now=clock(), before=Math.max(Date.parse(cached.fetchedAt),tradingAsked.get(path)??0)
+    if(!offered.includes('trading')||!state||state.ok||['CLOUD_NOT_OFFERED','CLOUD_PLAN_REQUIRED'].includes(state.code)||refusalIn(cached)||
+      !source.configured()||dayOf(Date.parse(cached.fetchedAt))!==dayOf(now)||now-before<retryMs)return cached
+    tradingAsked.set(path,now)
+    const trading=await answerOf(()=>source.tradingFacts({symbol,asOf},signal))
+    if(!trading.ok)return cached
+    const next={...cached,kinds:{...cached.kinds,trading}}
+    await keep(path,next)
+    return next
   }
   let listing,refreshing
   return {
@@ -546,7 +576,7 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       const path=join(root,symbol,asOf+'.json')
       const today=dayOf(clock())
       let cached=await readCache(path)
-      const complete=cached&&offered.every(kind=>cached.kinds?.[kind]?.ok||absent(kind,cached.kinds?.[kind]))
+      const complete=cached&&offered.every(kind=>stands(kind,cached.kinds?.[kind]))
       const fresh=cached&&clock()-Date.parse(cached.fetchedAt)<freshMs
       if(!cached||cached.version!==1||refusalIn(cached)||!(fresh||complete&&asOf<today)){
         if(!source.configured())cached={kinds:{}}
@@ -556,9 +586,10 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
           await keep(path,cached)
           // Refused, perhaps only because another stock just was and the client is resting: what was gathered whole for
           // this same day stands. A kind the service does not offer is no gap in it.
-          if(refusalIn(cached)&&held?.version===1&&offered.every(kind=>held.kinds?.[kind]?.ok||absent(kind,held.kinds?.[kind])||['CLOUD_NOT_OFFERED','CLOUD_PLAN_REQUIRED'].includes(held.kinds?.[kind]?.code)))cached=held
+          if(refusalIn(cached)&&held?.version===1&&offered.every(kind=>stands(kind,held.kinds?.[kind])||['CLOUD_NOT_OFFERED','CLOUD_PLAN_REQUIRED'].includes(held.kinds?.[kind]?.code)))cached=held
         }
       }
+      cached=await withTrading(path,cached,{symbol,asOf},signal)
       // A market row kept without the main indices (the request for them failed, or the row is from
       // before they were served) is not fetched again once its day is past, so the indices alone are
       // asked for, at most once in the time evidence stays fresh. They cost no unit.
@@ -601,7 +632,7 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       for(const [kind,list] of [['valuation',valuation],['moneyflow',flow],['trading',trading],['chips',chips],['context',context],['fundamentals',results],['announcements',notices],['news',news]]){
         if(!offered.includes(kind))continue
         const state=cached.kinds?.[kind]
-        if(absent(kind,state))continue
+        if(!list.length&&absent(kind,state))continue
         items.push(...list)
         onItems?.(kind,list)
         coverage[kind]=list.length?'available':'missing'

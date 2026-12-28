@@ -49,10 +49,10 @@ export function tradingFactsRow(rows,symbol,asOf){
   const balances=of('margin').flatMap(({r,date})=>num(r.fin_balance)===undefined?[]:[known({date,balance:num(r.fin_balance),buy:num(r.fin_buy),repay:num(r.fin_repay),
     lent:num(r.sec_balance),total:num(r.total_balance),change5:num(r.fin_change_5d),changePct5:num(r.fin_change_pct_5d),change20:num(r.fin_change_20d),changePct20:num(r.fin_change_pct_20d)})])
   if(!listed.length&&!trades.length&&!balances.length)return null
-  const kind=(window,rows)=>window&&{from:window.from,to:window.to,sessions:window.sessions,rows}
+  const kind=(window,rows,more)=>window&&{from:window.from,to:window.to,sessions:window.sessions,...more,rows}
   return known({date:own.map(({date})=>date).sort().at(-1),list:kind(list,listed),block:kind(block,trades),
     // Without a balance and without the service's word on it, nothing is known of the stock's margin trading.
-    margin:balances.length||margin?.isMargin===0?kind(margin,balances):undefined})
+    margin:balances.length||margin?.isMargin===0?kind(margin,balances,margin?.isMargin===0?{off:true}:{}):undefined})
 }
 
 const pct=value=>(value>=0?'+':'')+value.toFixed(2)+'%'
@@ -61,7 +61,10 @@ const yuan=value=>{
   return sign+(size>=1e8?(size/1e8).toFixed(2)+' 亿元':size>=1e6?(size/1e4).toFixed(0)+' 万元':size>=1e4?(size/1e4).toFixed(2)+' 万元':size.toFixed(0)+' 元')
 }
 const signed=value=>(value>=0?'+':'')+yuan(value)
-const maxSummary=1200, seriesStep=5
+const seriesStep=5
+// An item of evidence may be 1,200 characters. These are four of the forty or so a study has room for, and a stock on the
+// list every other day would push its boards and news out: they keep to this much, and the boards to theirs.
+const maxSummary=480
 /** The facts that fit an item, the first ones kept. A figure is never cut: what does not fit goes whole, and `rest` says how many went. */
 function fitted(head,fixed,rows,rest=()=>''){
   for(let shown=rows.length;shown>=0;shown--){
@@ -85,21 +88,33 @@ export function tradingFactItems(row,source){
   if(list){
     const days=new Set(list.rows.map(r=>r.date)).size, newest=list.rows.find(r=>r.seats?.length)
     add('list',list.rows[0]?.date??list.to,fitted(head('龙虎榜',list),[list.rows.length?'上榜 '+days+' 天':'没有上榜'],list.rows.map(r=>r.date+' 「'+(r.reason||'未注明原因')+'」'
-      +[has(r.close)&&'收盘 '+r.close.toFixed(2)+(has(r.pct)?'（'+pct(r.pct)+'）':''),has(r.buy,r.sell)&&'上榜席位合计买入 '+yuan(r.buy)+'、卖出 '+yuan(r.sell),
+      +[has(r.close)&&'收盘 '+r.close.toFixed(2)+(has(r.pct)?'（'+pct(r.pct)+'）':''),has(r.buy,r.sell)&&'席位合计买入 '+yuan(r.buy)+'、卖出 '+yuan(r.sell),
         has(r.net)&&'净额 '+signed(r.net)+(has(r.netRate)?'（占成交额 '+pct(r.netRate)+'）':''),
         has(r.instBuy,r.instSell)&&'买入前五中机构专用 '+r.instBuy+' 席、卖出前五中机构专用 '+r.instSell+' 席'].filter(Boolean).map(fact=>'，'+fact).join('')),
-      left=>'更早的 '+left+' 条略'))
-    if(newest)add('seats',newest.date,fitted('龙虎榜席位（'+newest.date+'，「'+newest.reason+'」'+from+'）',[],newest.seats.map(s=>(s.side==='buy'?'买':'卖')+'方第 '+s.rank+' '+s.name
-      +[has(s.buy)&&'买入 '+yuan(s.buy),has(s.sell)&&'卖出 '+yuan(s.sell),has(s.net)&&'净额 '+signed(s.net)].filter(Boolean).map(fact=>'，'+fact).join(''))))
+      left=>'其余 '+left+' 条略'))
+    if(newest){
+      // As many of each side as there is room for, so that neither is told without the other.
+      const upTo=most=>'龙虎榜席位（'+newest.date+'，「'+newest.reason+'」，买卖双方各前 '+most+' 名'+from+'）：'+newest.seats.filter(s=>s.rank<=most).map(s=>(s.side==='buy'?'买':'卖')+'方第 '+s.rank+' '+s.name
+        +[has(s.buy)&&'买入 '+yuan(s.buy),has(s.sell)&&'卖出 '+yuan(s.sell)].filter(Boolean).map(fact=>'，'+fact).join('')).join('；')+'。'
+      let most=Math.max(...newest.seats.map(s=>s.rank))
+      while(most>1&&upTo(most).length>maxSummary)most--
+      add('seats',newest.date,upTo(most))
+    }
   }
   if(block){
-    const against=t=>!has(t.premium,t.close)?'':'，当日收盘 '+t.close.toFixed(2)+'，'+(t.premium===0?'与收盘持平':(t.premium<0?'折价 ':'溢价 ')+Math.abs(t.premium).toFixed(2)+'%')
+    // By the prices themselves: a cent under a close of a thousand yuan is under it, though it rounds to nothing in percent.
+    const side=t=>has(t.close)?Math.sign(Math.round((t.price-t.close)*100)):undefined
+    const against=t=>{
+      if(!has(t.close,t.premium))return ''
+      const share=Math.abs(t.premium).toFixed(2)
+      return '，当日收盘 '+t.close.toFixed(2)+'，'+(side(t)===0?'与收盘持平':(side(t)<0?'折价':'溢价')+(share==='0.00'?'不足 0.01%':' '+share+'%'))
+    }
     const total=block.rows.every(t=>has(t.amount))&&block.rows.reduce((sum,t)=>sum+t.amount,0)
-    const count=(word,test)=>{const n=block.rows.filter(t=>has(t.premium)&&test(t.premium)).length;return n&&word+' '+n+' 笔'}
+    const count=(word,sign)=>{const n=block.rows.filter(t=>has(t.premium)&&side(t)===sign).length;return n&&word+' '+n+' 笔'}
     add('block',block.rows[0]?.date??block.to,fitted(head('大宗交易',block),block.rows.length?['共 '+block.rows.length+' 笔'+(total?'，合计 '+yuan(total):''),
-      [count('折价',v=>v<0),count('溢价',v=>v>0),count('与收盘持平',v=>v===0)].filter(Boolean).join('、')]:['没有大宗交易'],
+      [count('折价',-1),count('溢价',1),count('与收盘持平',0)].filter(Boolean).join('、')]:['没有大宗交易'],
     block.rows.map(t=>t.date+' 成交价 '+t.price.toFixed(2)+against(t)+(has(t.amount)?'，成交 '+yuan(t.amount):'')+(has(t.vol)?'（'+(t.vol/1e4).toFixed(2)+' 万股）':'')
-      +(t.buyer?'，买方 '+t.buyer:'')+(t.seller?'，卖方 '+t.seller:'')),left=>'更早的 '+left+' 笔略'))
+      +(t.buyer?'，买方 '+t.buyer:'')+(t.seller?'，卖方 '+t.seller:'')),left=>'其余 '+left+' 笔略'))
   }
   if(margin){
     const [now]=margin.rows
@@ -107,6 +122,7 @@ export function tradingFactItems(row,source){
     // One session in five, counted back from the newest: enough to see how the balance went.
     const series=margin.rows.filter((_,i)=>i%seriesStep===0).reverse()
     add('margin',now?.date??margin.to,head('融资融券',margin)+'：'+(now?[
+      margin.off&&'截至 '+margin.to+' 已不是融资融券标的，以下为此前最后的余额',
       ['融资余额 '+yuan(now.balance)+'（'+now.date+'）',moved(5,now.change5,now.changePct5),moved(20,now.change20,now.changePct20)].filter(Boolean).join('，'),
       has(now.buy,now.repay)&&'当日融资买入 '+yuan(now.buy)+'、偿还 '+yuan(now.repay),
       has(now.lent)&&'融券余额 '+yuan(now.lent)+(has(now.total)?'，融资融券余额合计 '+yuan(now.total):''),

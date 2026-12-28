@@ -638,7 +638,9 @@ export function sponsorRows(rows){
   }).slice(0,500)
 }
 
-export function cloudEvidence(client) {
+// How long an extra kind of evidence is waited for: it is not worth holding a study up.
+const extraWaitMs=8_000
+export function cloudEvidence(client,{waitMs=extraWaitMs}={}) {
   const tag=rows=>({rows,source:cloudSource})
   /**
    * The main indices at their newest session on or before the research date
@@ -720,9 +722,13 @@ export function cloudEvidence(client) {
         return [{date,small:net('sm'),medium:net('md'),large:net('lg'),extraLarge:net('elg'),net:num(r.net_mf_amount)}]
       }).sort((a,b)=>b.date.localeCompare(a.date)))
     },
-    /** Who traded the stock as the exchanges publish it, as one row: see tradingFactsRow. A service from before it answers 404, "not offered". */
+    /**
+     * Who traded the stock as the exchanges publish it, as one row: see tradingFactsRow. A service from before it answers
+     * 404, "not offered". An extra: not waited for as long as the rest, and a failure here is the caller's alone and says
+     * nothing about the service. While a refusal stands it is not asked for, like all that counts a stock.
+     */
     async tradingFacts({symbol,asOf},signal) {
-      const row=tradingFactsRow(await client.get('/v1/trading_facts',{ts_code:symbol,end_date:compact(asOf)},signal,{optional:true}),symbol,asOf)
+      const row=tradingFactsRow(await client.get('/v1/trading_facts',{ts_code:symbol,end_date:compact(asOf)},AbortSignal.any([...(signal?[signal]:[]),AbortSignal.timeout(waitMs)]),{optional:true,quiet:true}),symbol,asOf)
       return tag(row?[row]:[])
     },
     /**

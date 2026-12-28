@@ -286,15 +286,20 @@ rather than presenting them as a second signal.
 
 The trading facts come from `/v1/trading_facts` and go with the money flow.
 Each item states the sessions it looked at, and says so when there was
-nothing in them or when the stock cannot be bought on margin. A reason about
+nothing in them or when the stock cannot be bought on margin. A stock with
+none of the three gets no item and no note of a gap. Each keeps to about 480
+characters, so that a busy stock leaves the others their room, and says how
+many listings or trades it had to leave out. A reason about
 three sessions has the amounts of all three. The list comes out in the
-evening, block trades later that evening and margin balances the next
-morning, so an item may end a session before the research date. Who a seat
+evening, block trades later that evening and margin balances on the morning
+of the next session, so an item may end a session before the research date. Who a seat
 stands for and why it traded are not published, and the items do not guess.
 The endpoint counts toward the stock a study already pays for, so it spends
 no further unit. A service from before the endpoint leaves the kind out, and
 the study does not count that as a gap. Evidence a past date was given before
-this kind existed stays as it is.
+this kind existed stays as it is. When only these could not be read, or took
+longer than eight seconds, the study goes on without them; they are asked for
+again by themselves later that day, and the rest is not fetched again.
 
 The chip item is an estimate and says so. Each session's turnover is the
 share of the float that changed hands; those shares are taken to have been

@@ -5,8 +5,10 @@ export const tradingFields=['ts_code','kind','trade_date','of','start_date','ses
 const symbol='600519.SH'
 const row=(kind,day,cells)=>tradingFields.map(name=>({ts_code:symbol,kind,trade_date:day,...cells})[name]??null)
 export const window=(of,start,end,sessions,margin)=>row('window',end,{of,start_date:start,sessions,is_margin:margin})
+/** A kind of which the service holds none of the sessions. */
+export const unread=of=>window(of,null,null,0)
 const rise='日涨幅偏离值达到7%的前5只证券', three='连续三个交易日内，涨幅偏离值累计达到20%的证券'
-const listed=(day,reason,by=1)=>row('list',day,{reason,close:1452.3,pct_change:8.12,buy:584900000*by,sell:319100000*by,net:265800000*by,net_rate:6.65,inst_buy:2,inst_sell:1})
+export const listed=(day,reason,by=1)=>row('list',day,{reason,close:1452.3,pct_change:8.12,buy:584900000*by,sell:319100000*by,net:265800000*by,net_rate:6.65,inst_buy:2,inst_sell:1})
 const seat=(day,reason,by)=>([side,rank,name,buy,sell])=>row('seat',day,{reason,side,rank,seat:name,buy:buy*by,sell:sell*by,net:(buy-sell)*by})
 const seats=[['buy',1,'机构专用',186000000,12000000],['buy',2,'中信证券上海分公司',124000000,3100000],['buy',3,'机构专用',98000000,0],['buy',4,'国信证券深圳甲营业部',61000000,57000000],['buy',5,'沪股通专用',52000000,40000000],
   ['sell',1,'华泰证券深圳乙营业部',2000000,91000000],['sell',2,'机构专用',0,83000000],['sell',3,'国信证券深圳甲营业部',61000000,57000000],['sell',4,'沪股通专用',52000000,40000000],['sell',5,'招商证券杭州丙营业部',900000,36000000]]

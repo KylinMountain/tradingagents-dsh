@@ -51,10 +51,10 @@ export function boardTrendLines(view){
 /**
  * What a question of fact about one stock is answered from: the lines a study
  * would be given, less the day-by-day tables and the whole market, and the
- * newest few of what comes in numbers. About 16,000 bytes at most.
+ * newest few of what comes in numbers. About 17,500 bytes at most.
  */
 const stockKinds={market:1,val:1,flow:5,chip:1,fin:2,notice:5,news:6,brd:3,gap:1}
-export function stockLines(items,room=16_000){
+export function stockLines(items,room=17_500){
   const taken={}, out=[]
   let used=0
   for(const item of Array.isArray(items)?items:[]){
