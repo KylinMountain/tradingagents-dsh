@@ -78,11 +78,11 @@ export function Watchlist({open,ask,quote}:{open:(runId:string)=>void;ask?:(text
     </div>}
     {note&&<p role="status" className="watch-note">{note}</p>}
     {!list?!note&&<Loading label="正在读取自选股…"/>:!items.length?<p className="muted">还没有自选股。</p>:<>
+      <AutoSwitch stocks={items.filter(item=>item.last).length}/>
       <div className="watch-bar">
         <button type="button" disabled={working} onClick={()=>void checkAll(items)}>检查全部变化</button>
         <span className="muted" role="status">{progress?'正在检查 '+Math.min(progress.done+1,progress.total)+' / '+progress.total+'…':items.length+' / '+list.max+' 只'}</span>
       </div>
-      <AutoSwitch stocks={items.filter(item=>item.last).length}/>
       {left&&<p className="muted" data-left-out={left.count}>{leftOutText(left)}</p>}
       {items.map(item=>{
         const state=watchState(item), check=item.check

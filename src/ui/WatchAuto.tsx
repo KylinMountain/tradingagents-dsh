@@ -25,7 +25,7 @@ export function AutoAlert({open}:{open:()=>void}){
   const {auto,seen}=useWatchAuto(), alert=autoAlert(auto,seen)
   if(!alert)return null
   return <div className="auto-alert"><p className="movers-alert" role="status" data-auto-alert={alert.mark}>
-    <span className="eyebrow">自选股</span>
+    <span className="eyebrow">自动检查</span>
     <button type="button" className="movers-alert-text" onClick={open}><time dateTime={alert.at}>{checkedAt(alert.at)}</time>
       <span>{alert.text}</span><i aria-hidden="true">查看 ›</i></button>
     <button type="button" className="link-button" onClick={()=>markAutoSeen(alert.mark)}>知道了</button>
