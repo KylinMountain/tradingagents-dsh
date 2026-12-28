@@ -105,7 +105,7 @@ export function Market({ask,quote}:{ask?:(text:string)=>void;quote?:OpenQuote}={
             <div role="img" aria-label={bar.map(part=>part.label+' '+part.count+' 只').join('，')}>{bar.map(part=>
               <i key={part.label} data-tone={part.tone} style={{flexGrow:part.share}}/>)}</div>
             <ul>{bar.map(part=><li key={part.label} data-tone={part.tone}><b>{part.count}</b> {part.label} <small>{part.share.toFixed(1)}%</small></li>)}</ul>
-            {now?<p className="stat-note">{liveLabel(now.live as string)} 快照</p>
+            {now?<p className="stat-note">{liveLabel(now.live as string)}</p>
               :closedCover&&<p className="stat-note">{view?.date.slice(5)} 收盘，今天的快照还没到</p>}
           </div>}
           <ColumnChart title="逐日上涨与下跌家数" list={counts} top={columnTop(counts)} below tones={['up','down']} scale={whole}
@@ -122,7 +122,7 @@ export function Market({ask,quote}:{ask?:(text:string)=>void;quote?:OpenQuote}={
               ...(broken===undefined?[]:[{label:'炸板',value:String(broken)}])]}}/>
           <ColumnChart title="逐日两市成交额" list={amounts} top={columnTop(amounts)} scale={yi}
             mean={amountMean===undefined?undefined:{value:amountMean,label:'已收盘 '+amounts.filter(column=>!column.live).length+' 日均值 '+yi(amountMean)}}
-            read={column=>[{label:column.live?'盘中累计':'成交额',value:yi(column.up??0)}]}/>
+            read={column=>[{label:column.live?'截至快照':'成交额',value:yi(column.up??0)}]}/>
           {closedNote&&mood.length>0&&<p className="muted">{closedNote}</p>}
           <Stats stats={mood}/>
         </SheetSection>}
