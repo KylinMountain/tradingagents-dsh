@@ -9,8 +9,8 @@ const listeners=new Set<()=>void>()
 const tell=()=>listeners.forEach(listener=>listener())
 const keep=(key:string,value:string)=>{try{localStorage.setItem(key,value)}catch{/* kept for this visit only */}}
 const kept=(key:string)=>{try{return localStorage.getItem(key)??''}catch{return ''}}
-const seenKey='tradingagents.watch-auto.seen', notifiedKey='tradingagents.watch-auto.notified'
-let seen=kept(seenKey), notified=kept(notifiedKey)
+const notifiedKey='tradingagents.watch-auto.notified'
+let notified=kept(notifiedKey)
 
 async function read() {
   const mine=++asked
@@ -25,11 +25,15 @@ export async function turnAuto(enabled:boolean) {
   asked++
   held=await client.turn(enabled);tell()
 }
-export function markAutoSeen(mark:string) {
-  if(mark===seen)return
-  seen=mark;keep(seenKey,mark);tell()
+/** The Host keeps what has been seen, so it is seen in every window. Until it has said so the line is only out of sight, and comes back if it could not. */
+export async function markAutoSeen(at:string) {
+  if(held?.news?.at===at){const {news:_,...rest}=held;held=rest;tell()}
+  const mine=++asked
+  const next=await client.seen(at).catch(()=>undefined)
+  // Not asked again at once: the next regular read says where it stands.
+  if(next&&mine===asked){held=next;tell()}
 }
-export function useWatchAuto():{auto?:WatchAuto;seen:string} {
+export function useWatchAuto():WatchAuto|undefined {
   const [,turn]=useState(0)
   useEffect(()=>{
     const listener=()=>turn(n=>n+1)
@@ -37,20 +41,20 @@ export function useWatchAuto():{auto?:WatchAuto;seen:string} {
     void read()
     return ()=>{listeners.delete(listener)}
   },[])
-  return {auto:held,seen}
+  return held
 }
 
 function notify(open:()=>void) {
   // Another window may have told of it already.
-  const note=autoNotification(held,kept(seenKey)||seen,kept(notifiedKey)||notified)
+  const note=autoNotification(held,kept(notifiedKey)||notified)
   if(!note||!('Notification' in window)||Notification.permission!=='granted')return
-  notified=note.day;keep(notifiedKey,note.day)
+  notified=note.at;keep(notifiedKey,note.at)
   try{
     const shown=new Notification(note.title,{body:note.body,tag:'tradingagents-watch-auto'})
     shown.onclick=()=>{window.focus();open();shown.close()}
   }catch{/* the line above the pages says it */}
 }
-/** Reads the check's state for as long as DSH is open and raises the day's one notification. open: leads to the watchlist. */
+/** Reads the check's state for as long as DSH is open and raises one notification for a check that found something. open: leads to the watchlist. */
 export function watchAutoNews(open:()=>void,{first=20_000,every=2*60_000}={}) {
   const listener=()=>notify(open)
   listeners.add(listener)

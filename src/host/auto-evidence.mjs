@@ -19,6 +19,10 @@ const kindNames={market:'日线行情',valuation:'估值',moneyflow:'资金流�
 const freshMs=60*60_000
 // Evidence with a gap that is a refusal is this moment's: it is never kept, nor used again where an earlier version kept it.
 const refusalIn=row=>Object.values(row?.kinds??{}).find(state=>refusalCodes.has(state?.code))?.code
+// So is a gap from a service that could not be reached: the kind is asked for again at the next gathering. One the
+// service does not offer, or not on this plan, is no such gap.
+export const passingCodes=new Set(['CLOUD_UNAVAILABLE','CLOUD_RATE_LIMITED'])
+const cutOffIn=row=>Object.entries(row?.kinds??{}).flatMap(([kind,state])=>passingCodes.has(state?.code)?[kind]:[])
 const listMaxAgeMs=7*24*60*60_000
 const noticeDays=90, newsDays=30
 const maxResults=4, maxNotices=10, maxNews=8
@@ -498,7 +502,7 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
   // A source that has no market context, or works out no chips, is not asked for them, and none is missed.
   const extras={context:'context',chips:'chips'}
   const offered=kinds.filter(kind=>!Object.hasOwn(extras,kind)||typeof source?.[extras[kind]]==='function')
-  async function fetchKinds({symbol,asOf},signal,onStep) {
+  async function fetchKinds({symbol,asOf},signal,onStep,wanted=offered) {
     const out={}
     const jobs={
       valuation:()=>source.valuation({symbol,asOf},signal),
@@ -509,7 +513,7 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       announcements:()=>source.notices({symbol,asOf,days:noticeDays},signal),
       news:()=>source.news({symbol,asOf},signal),
     }
-    for(const kind of offered){
+    for(const kind of wanted){
       try{
         const value=await jobs[kind]()
         // A source may say which provider answered (cloud or public fallback).
@@ -531,25 +535,37 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
      * to watch; what is returned is the study's evidence, and may hold fewer
      * boards when the packet has no room for them all.
      * `refused` is the code when the service declined some of it: what is here is then not what the stock has.
+     * `cutOff` names the kinds the service could not be reached for; asking again may bring them.
      * `everyNews` is for a check of what is new: the news a study would leave out as less relevant is given too.
+     * `after` (a time in ms) is for a check that must see what has come out by then: evidence kept from before it is gathered again.
      */
-    async collect({symbol,asOf,chart,everyNews=false},signal,onItems) {
+    async collect({symbol,asOf,chart,everyNews=false,after},signal,onItems) {
       if(!usable||!validBaoSymbol(symbol)||!validDay(asOf))return undefined
       const path=join(root,symbol,asOf+'.json')
       const today=dayOf(clock())
       let cached=await readCache(path)
       const complete=cached&&offered.every(kind=>cached.kinds?.[kind]?.ok)
       const fresh=cached&&clock()-Date.parse(cached.fetchedAt)<freshMs
-      if(!cached||cached.version!==1||refusalIn(cached)||!(fresh||complete&&asOf<today)){
+      const early=!!cached&&after!==undefined&&!(Date.parse(cached.fetchedAt)>=after)
+      const onStep=(kind,state)=>onItems?.(kind,itemsFor(kind,state,asOf))
+      let declined
+      if(!cached||cached.version!==1||refusalIn(cached)||early||!(fresh||complete&&asOf<today)){
         if(!source.configured())cached={kinds:{}}
         else{
           const held=cached
-          cached={version:1,symbol,asOf,fetchedAt:new Date(clock()).toISOString(),kinds:await fetchKinds({symbol,asOf},signal,(kind,state)=>onItems?.(kind,itemsFor(kind,state,asOf)))}
+          cached={version:1,symbol,asOf,fetchedAt:new Date(clock()).toISOString(),kinds:await fetchKinds({symbol,asOf},signal,onStep)}
           await keep(path,cached)
           // Refused, perhaps only because another stock just was and the client is resting: what was gathered whole for
           // this same day stands. A kind the service does not offer is no gap in it.
-          if(refusalIn(cached)&&held?.version===1&&offered.every(kind=>held.kinds?.[kind]?.ok||['CLOUD_NOT_OFFERED','CLOUD_PLAN_REQUIRED'].includes(held.kinds?.[kind]?.code)))cached=held
+          if(refusalIn(cached)&&held?.version===1&&offered.every(kind=>held.kinds?.[kind]?.ok||['CLOUD_NOT_OFFERED','CLOUD_PLAN_REQUIRED'].includes(held.kinds?.[kind]?.code))){
+            // What stands is from before the time asked for, so the refusal is still said.
+            if(early)declined=refusalIn(cached)
+            cached=held
+          }
         }
+      }else if(cutOffIn(cached).length&&source.configured()){
+        cached={...cached,kinds:{...cached.kinds,...await fetchKinds({symbol,asOf},signal,onStep,cutOffIn(cached))}}
+        await keep(path,cached)
       }
       // A market row kept without the main indices (the request for them failed, or the row is from
       // before they were served) is not fetched again once its day is past, so the indices alone are
@@ -604,7 +620,8 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       if(!items.length)return undefined
       const unique=[...new Map(items.map(item=>[item.id,item])).values()]
       if(gaps.length)unique.push({id:'gap-'+asOf,summary:'自动取证说明：本次没有'+gaps.join('、')+'。分析时不要假定这些资料存在，并在结论里说明缺了什么。'})
-      return {symbol,asOf,version:'auto-'+hash(unique).slice(0,32),items:unique,coverage,collection,...(exRights?{exRights}:{}),...(refusalIn(cached)?{refused:refusalIn(cached)}:{})}
+      return {symbol,asOf,version:'auto-'+hash(unique).slice(0,32),items:unique,coverage,collection,...(exRights?{exRights}:{}),...(refusalIn(cached)??declined?{refused:refusalIn(cached)??declined}:{}),
+        ...(cutOffIn(cached).length?{cutOff:cutOffIn(cached)}:{})}
     },
     /** Cached stock names for matching questions; refreshed in the background when old. */
     async stockRows() {

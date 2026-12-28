@@ -1824,6 +1824,7 @@ test('the data route serves the watchlist to the owner and leaves other actions 
   assert.equal((await send({action:'watch_auto',enabled:true},{principal:{kind:'guest'}})).status,403)
   assert.equal((await send({action:'watch_auto',enabled:true})).body.auto.enabled,true)
   assert.equal((await send({action:'watch_auto',enabled:'yes'})).status,422)
+  assert.equal((await send({action:'watch_auto_seen',at:'2026-01-01T00:00:00.000Z'})).status,200)
   // Only the owner; and the catalog's own actions still reach the catalog.
   assert.equal((await send({action:'watch',symbol:'600519.SH'},{principal:{kind:'guest'}})).status,403)
   assert.equal((await send(undefined,{query:'?watchlist=1',principal:{kind:'guest'}})).status,403)

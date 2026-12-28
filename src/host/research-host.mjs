@@ -2054,7 +2054,7 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
         const input=await body(req,maxPacket+256)
         // A check gathers one stock's evidence for today, as a new study would.
         const result=watchActions.includes(input?.action)?await watchlist.change(input,AbortSignal.timeout(90_000))
-          :input?.action==='watch_auto'?await watchAuto.change(input):await data.change(input)
+          :['watch_auto','watch_auto_seen'].includes(input?.action)?await watchAuto.change(input):await data.change(input)
         return respond(res,result.ok?200:422,result)
       }
       return respond(res,405,{ok:false,code:'METHOD_NOT_ALLOWED'})

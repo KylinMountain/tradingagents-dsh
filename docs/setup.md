@@ -232,7 +232,8 @@ fetched or has nothing in that window, the study still runs: an evidence item
 tells every role what is missing, the card shows it, and the progress list
 shows each kind as it was gathered. If nothing at all can be gathered, no
 study starts. A cached result for a past date is reused once every kind was
-fetched; otherwise it is fetched again after an hour. What the service refused
+fetched; otherwise it is fetched again after an hour. A kind the service could
+not be reached for is asked for again the next time, that kind alone. What the service refused
 (a used-up allowance, a block, a sign-in that no longer holds) is never kept, so
 after signing in, or once a plan is on, the same stock is asked for again.
 
@@ -447,23 +448,37 @@ the watchlist page or in the settings, and begins with the next close.
   close (it begins to sync it at 16:00). The service's newest closed session
   decides whether the day was a trading day; asking for it costs nothing. While
   the close is not there, or the service cannot be reached, it tries again after
-  10, 20, 30, 60, 60 and 60 minutes, then lets the day go.
+  10, 20, 30, 60, 60 and 60 minutes, then lets the day go, and the page says
+  that the day was not checked. On a weekday holiday it says the same, since the
+  close is all the service tells of a day.
 - DSH must be running. If it was not, the check is made at the next start, for
   the latest closed session only, and never twice for one.
 - Each stock takes one unit, as with 检查变化. When the service refuses for the
   allowance, it stops until the next trading day and the page says how far it
-  got. A run broken off goes on with the stocks not yet checked.
-- A line above every page says how many stocks have something no earlier check
-  had, until it is opened or put away. The system's notification says the same
-  once a day, with names and counts; a browser asks for permission when the
-  check is turned on.
+  got. A run broken off goes on with the stocks not yet checked, and so does one
+  for which results, announcements or news could not be fetched; a kind the
+  service does not offer is not waited for.
+- Evidence gathered before 16:15 that day is gathered again, so what came out in
+  between is seen. A stock counts once a day, so this takes no second unit.
+- A line above every page says how many stocks have new documents: financial
+  results, announcements or news that no earlier check of the same study listed.
+  A price move alone does not raise it; a watched stock's moves during the
+  session have their own line. It stays through later checks until the list is
+  opened or it is put away, and goes when the stock is studied again or removed.
+  The system's notification says the same once for a check that found something,
+  with names and counts; a browser asks for permission when the check is turned on.
+- Turned off, it stops after the stock in hand, also when it was turned off in
+  another DSH on the same directory. Turned on again, it begins with the next close.
 - The time is kept in the plugin's Host, not in DSH's 自动化任务: those hand an
-  instruction to an agent, which would call a model. The last run is kept in
-  `watch-auto.json` beside `watchlist.json`.
+  instruction to an agent, which would call a model. Beside
+  `watchlist.json`, `watch-auto.json` holds the switch, `watch-auto-run.json` how
+  far the checks have got and `watch-auto-seen.json` what the owner has seen.
 
 The list is served on the data route to the owner only: `GET ?watchlist=1`,
 and `POST` with `{"action":"watch","symbol"|"query"}`,
-`{"action":"unwatch","symbol"}` or `{"action":"watch_check","symbol"}`.
+`{"action":"unwatch","symbol"}` or `{"action":"watch_check","symbol"}`. The check after the close is
+`GET ?watchAuto=1`, `{"action":"watch_auto","enabled"}` and
+`{"action":"watch_auto_seen","at"}`.
 
 ### The market strip
 

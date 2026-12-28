@@ -12,7 +12,7 @@ import { dayOf, validBaoSymbol, validDay } from './market-days.mjs'
 // starts no study and draws no conclusion; the owner decides what to update.
 export const maxWatched=30
 // The kinds a check watches for, as the evidence gatherer names them.
-const watchedKinds=['fundamentals','announcements','news']
+export const watchedKinds=['fundamentals','announcements','news']
 const kindOf=id=>/^(fin|notice|news)-/.exec(id)?.[1]
 const clip=(text,max)=>text.length>max?text.slice(0,max-1)+'…':text
 const stances=['bullish','neutral','bearish']
@@ -146,27 +146,30 @@ export function createWatchlist({directory,clock=Date.now,...deps}={}) {
     if(kept.length!==db.items.length)await save({...db,items:kept})
     return view()
   }
-  async function check(symbol,signal) {
+  /** after: for the check that makes itself, which must see what has come out by then. Its result says so, for only a check by hand was read by the owner. */
+  async function check(symbol,signal,after) {
     const unknown={ok:false,code:'WATCH_UNKNOWN_STOCK'}
     if(!(await queued(load)).items.some(item=>item.symbol===symbol))return unknown
     const asOf=dayOf(clock()), startedAt=clock()
     const base=await studyOf((await studies()).done.get(symbol)).catch(()=>undefined)
     let chart=null, auto
     try{chart=await deps.chart?.({symbol,asOf},signal)??null}catch{/* the bars are part of what may be missing */}
-    try{auto=await deps.evidence?.({symbol,asOf,chart,everyNews:true},signal)}catch{auto=undefined}
+    try{auto=await deps.evidence?.({symbol,asOf,chart,everyNews:true,...(after===undefined?{}:{after})},signal)}catch{auto=undefined}
     // Broken off because the Host stops, not because the time was up: that says nothing of the stock.
     if(signal?.aborted&&signal.reason?.name!=='TimeoutError')signal.throwIfAborted()
     const cloud=deps.cloudStatus?.()
     const failed=cloud?.state==='error'&&refusals.includes(cloud.code)&&
       (cloud.code==='CLOUD_NOT_CONFIGURED'||Date.parse(cloud.at)>=startedAt)?cloud.code:refusalOf(auto,cloud)
     const at=new Date(clock()).toISOString()
-    const head={at,asOf,baseRunId:base?.runId??null,...(base?{baseAsOf:base.asOf}:{})}
+    const head={at,asOf,baseRunId:base?.runId??null,...(base?{baseAsOf:base.asOf}:{}),...(after===undefined?{}:{auto:true})}
     let result
     if(!auto?.items?.length)result={...head,code:failed??'WATCH_NO_DATA'}
     else{
       // A kind that could not be fetched may hide something new; the check says so.
       const missing=(auto.collection??[]).filter(step=>watchedKinds.includes(step.kind)&&step.status==='unavailable').map(step=>step.kind)
-      result={...head,...changesSince(base,auto.items,chart?.bars,auto.exRights),...(missing.length?{missing}:{}),...(failed?{code:failed}:{})}
+      // Those of them another try may bring; a kind the service does not offer is not one.
+      const cutOff=(auto.cutOff??[]).filter(kind=>watchedKinds.includes(kind))
+      result={...head,...changesSince(base,auto.items,chart?.bars,auto.exRights),...(missing.length?{missing}:{}),...(cutOff.length?{cutOff}:{}),...(failed?{code:failed}:{})}
     }
     return queued(async()=>{
       const db=await load(), item=db.items.find(item=>item.symbol===symbol)
@@ -180,13 +183,13 @@ export function createWatchlist({directory,clock=Date.now,...deps}={}) {
   return {
     configured:()=>usable,
     view:()=>queued(view),
-    /** {action:'watch',symbol|query} | {action:'unwatch',symbol} | {action:'watch_check',symbol} */
-    change(value,signal){
+    /** {action:'watch',symbol|query} | {action:'unwatch',symbol} | {action:'watch_check',symbol}; after is the Host's own, for the check after the close. */
+    change(value,signal,{after}={}){
       const keys=value&&typeof value==='object'?Object.keys(value).sort().join():''
       if(!usable)return Promise.resolve({ok:false,code:'DATA_NOT_CONFIGURED'})
       if(value?.action==='watch'&&(keys==='action,symbol'||keys==='action,query'))return queued(()=>add(value))
       if(value?.action==='unwatch'&&keys==='action,symbol'&&validBaoSymbol(value.symbol))return queued(()=>remove(value.symbol))
-      if(value?.action==='watch_check'&&keys==='action,symbol'&&validBaoSymbol(value.symbol))return inTurn(()=>check(value.symbol,signal))
+      if(value?.action==='watch_check'&&keys==='action,symbol'&&validBaoSymbol(value.symbol))return inTurn(()=>check(value.symbol,signal,after))
       return Promise.resolve({ok:false,code:'INVALID_INPUT'})
     },
   }
