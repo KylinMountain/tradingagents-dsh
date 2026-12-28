@@ -66,6 +66,9 @@ const gathered:Record<string,string>={fundamentals:'财报',announcements:'公�
 export const findingLabel=(kind:string)=>Object.hasOwn(kindLabels,kind)?kindLabels[kind]:kind
 const signed=(value:number)=>(value>=0?'+':'')+value.toFixed(2)+'%'
 
+/** Why a check could not be made. */
+export const checkFailure=(code:string)=>Object.hasOwn(failures,code)?failures[code]:'数据服务暂时不可用，没能检查'
+
 export type WatchTone='new'|'quiet'|'never'|'unchecked'|'failed'|'running'
 /** One line on where a watched stock stands, and how much attention it wants. */
 export function watchState(item:WatchItem):{tone:WatchTone;text:string} {
@@ -74,7 +77,7 @@ export function watchState(item:WatchItem):{tone:WatchTone;text:string} {
   // A check that gathered nothing says why, and so does one the service refused, though the bars kept here gave a move;
   // one that gathered part still reports what it found.
   if(check?.code&&(refusalCodes.has(check.code)||!check.items.length&&!check.price))
-    return {tone:'failed',text:Object.hasOwn(failures,check.code)?failures[check.code]:'数据服务暂时不可用，没能检查'}
+    return {tone:'failed',text:checkFailure(check.code)}
   if(!item.last)return {tone:'never',text:'还没研究过'}
   if(!check)return {tone:'unchecked',text:'还没检查'}
   return check.items.length?{tone:'new',text:'有 '+check.items.length+' 条新资料'}:{tone:'quiet',text:'没有新资料'}

@@ -2,6 +2,7 @@ import React,{useEffect,useRef,useState} from 'react'
 import {createDataClient,DataRefusal,horizonInfo,licenseText,type DataAction,type DataView,type ResearchMode} from './data-api'
 import {dataCss} from './data-css'
 import {DataService} from './DataService'
+import {AutoSwitch} from './WatchAuto'
 import {RoleIcon} from './role-icons'
 import {ownerHorizonIds} from './terminal-model'
 import {aboutLinks,qqGroup} from './about'
@@ -108,6 +109,10 @@ export function DataManager({signIn=false,signInShown}:{signIn?:boolean;signInSh
           </label>)}
         </div>
       </Setting>
+    </section>}
+    {view?.configured&&<section className="data-card">
+      <h2>自选股</h2>
+      <Setting name="收盘后自动检查"><AutoSwitch named/></Setting>
     </section>}
     {view?.update&&<section className="data-card" data-version={view.update.current}>
       <h2>版本</h2>

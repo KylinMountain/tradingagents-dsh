@@ -1819,6 +1819,11 @@ test('the data route serves the watchlist to the owner and leaves other actions 
   const refused=await send({action:'watch',symbol:'nope'})
   assert.deepEqual([refused.status,refused.body.code],[422,'WATCH_UNKNOWN_STOCK'])
   assert.deepEqual((await send({action:'unwatch',symbol:'600519.SH'})).body.watchlist.items,[])
+  // The check after the close is off until it is turned on, and only the owner turns it.
+  assert.deepEqual((await send(undefined,{query:'?watchAuto=1'})).body,{ok:true,auto:{enabled:false,stocks:0,running:false}})
+  assert.equal((await send({action:'watch_auto',enabled:true},{principal:{kind:'guest'}})).status,403)
+  assert.equal((await send({action:'watch_auto',enabled:true})).body.auto.enabled,true)
+  assert.equal((await send({action:'watch_auto',enabled:'yes'})).status,422)
   // Only the owner; and the catalog's own actions still reach the catalog.
   assert.equal((await send({action:'watch',symbol:'600519.SH'},{principal:{kind:'guest'}})).status,403)
   assert.equal((await send(undefined,{query:'?watchlist=1',principal:{kind:'guest'}})).status,403)

@@ -439,6 +439,28 @@ study:
 - A check belongs to the study it was compared with. When a newer study of
   the stock finishes, the old check is dropped.
 
+**收盘后自动检查** makes the same check by itself once each trading day, for
+every watched stock that has a study. It is off until the owner turns it on, on
+the watchlist page or in the settings, and begins with the next close.
+
+- It starts at 16:15 Beijing time, when the service normally has the day's
+  close (it begins to sync it at 16:00). The service's newest closed session
+  decides whether the day was a trading day; asking for it costs nothing. While
+  the close is not there, or the service cannot be reached, it tries again after
+  10, 20, 30, 60, 60 and 60 minutes, then lets the day go.
+- DSH must be running. If it was not, the check is made at the next start, for
+  the latest closed session only, and never twice for one.
+- Each stock takes one unit, as with 检查变化. When the service refuses for the
+  allowance, it stops until the next trading day and the page says how far it
+  got. A run broken off goes on with the stocks not yet checked.
+- A line above every page says how many stocks have something no earlier check
+  had, until it is opened or put away. The system's notification says the same
+  once a day, with names and counts; a browser asks for permission when the
+  check is turned on.
+- The time is kept in the plugin's Host, not in DSH's 自动化任务: those hand an
+  instruction to an agent, which would call a model. The last run is kept in
+  `watch-auto.json` beside `watchlist.json`.
+
 The list is served on the data route to the owner only: `GET ?watchlist=1`,
 and `POST` with `{"action":"watch","symbol"|"query"}`,
 `{"action":"unwatch","symbol"}` or `{"action":"watch_check","symbol"}`.

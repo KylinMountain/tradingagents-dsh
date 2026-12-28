@@ -2,6 +2,8 @@ import React, {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'reac
 import {DataManager} from './DataManager'
 import {Sponsor,SponsorButton} from './Sponsor'
 import {MarketBar} from './MarketBar'
+import {AutoAlert} from './WatchAuto'
+import {useWatchlistWanted} from './useWatchAuto'
 import {UpdateNotice} from './UpdateNotice'
 import {terminalCss} from './terminal-css'
 import {themeCss} from './theme-css'
@@ -109,6 +111,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
   const [signingIn,setSigningIn]=useState(false)
   const [narrow,setNarrow]=useState(false)
   const [sponsoring,setSponsoring]=useState(false)
+  useWatchlistWanted(()=>setView('watchlist'))
   const [theme,setTheme]=useState<string|undefined>()
   const [firstVisible,setFirstVisible]=useState<string>()
   const [completed,setCompleted]=useState<Turn>()
@@ -287,6 +290,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
         onClick={()=>setView('settings')}>设置</button>
     </header>
     {host&&!forbidden&&shown!=='settings'&&<MarketBar openMovers={toMovers}/>}
+    {host&&!forbidden&&shown!=='settings'&&shown!=='watchlist'&&<AutoAlert open={()=>setView('watchlist')}/>}
     </div>
     {sponsoring&&<Sponsor close={()=>setSponsoring(false)}/>}
     {shown==='settings'&&<DataManager signIn={signingIn} signInShown={()=>setSigningIn(false)}/>}

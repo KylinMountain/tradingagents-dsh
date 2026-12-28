@@ -60,6 +60,9 @@ export function createWatchlist({directory,clock=Date.now,...deps}={}) {
   const path=usable?join(directory,'watchlist.json'):undefined
   let tail=Promise.resolve()
   const queued=work=>{const next=tail.then(work,work);tail=next.catch(()=>{});return next}
+  // One check at a time, beside the list's own queue: gathering takes seconds, and the page is not kept waiting for it.
+  let checks=Promise.resolve()
+  const inTurn=work=>{const next=checks.then(work,work);checks=next.catch(()=>{});return next}
   async function load() {
     if(!path)return {version:1,items:[]}
     try{
@@ -144,28 +147,35 @@ export function createWatchlist({directory,clock=Date.now,...deps}={}) {
     return view()
   }
   async function check(symbol,signal) {
-    const db=await load()
-    const item=db.items.find(item=>item.symbol===symbol)
-    if(!item)return {ok:false,code:'WATCH_UNKNOWN_STOCK'}
+    const unknown={ok:false,code:'WATCH_UNKNOWN_STOCK'}
+    if(!(await queued(load)).items.some(item=>item.symbol===symbol))return unknown
     const asOf=dayOf(clock()), startedAt=clock()
     const base=await studyOf((await studies()).done.get(symbol)).catch(()=>undefined)
     let chart=null, auto
     try{chart=await deps.chart?.({symbol,asOf},signal)??null}catch{/* the bars are part of what may be missing */}
     try{auto=await deps.evidence?.({symbol,asOf,chart,everyNews:true},signal)}catch{auto=undefined}
+    // Broken off because the Host stops, not because the time was up: that says nothing of the stock.
+    if(signal?.aborted&&signal.reason?.name!=='TimeoutError')signal.throwIfAborted()
     const cloud=deps.cloudStatus?.()
     const failed=cloud?.state==='error'&&refusals.includes(cloud.code)&&
       (cloud.code==='CLOUD_NOT_CONFIGURED'||Date.parse(cloud.at)>=startedAt)?cloud.code:refusalOf(auto,cloud)
     const at=new Date(clock()).toISOString()
     const head={at,asOf,baseRunId:base?.runId??null,...(base?{baseAsOf:base.asOf}:{})}
-    if(!auto?.items?.length)item.check={...head,code:failed??'WATCH_NO_DATA'}
+    let result
+    if(!auto?.items?.length)result={...head,code:failed??'WATCH_NO_DATA'}
     else{
       // A kind that could not be fetched may hide something new; the check says so.
       const missing=(auto.collection??[]).filter(step=>watchedKinds.includes(step.kind)&&step.status==='unavailable').map(step=>step.kind)
-      item.check={...head,...changesSince(base,auto.items,chart?.bars,auto.exRights),...(missing.length?{missing}:{}),...(failed?{code:failed}:{})}
+      result={...head,...changesSince(base,auto.items,chart?.bars,auto.exRights),...(missing.length?{missing}:{}),...(failed?{code:failed}:{})}
     }
-    if(base){const {evidenceIds:_,...last}=base;item.last=last}
-    await save(db)
-    return view()
+    return queued(async()=>{
+      const db=await load(), item=db.items.find(item=>item.symbol===symbol)
+      if(!item)return unknown
+      item.check=result
+      if(base){const {evidenceIds:_,...last}=base;item.last=last}
+      await save(db)
+      return view()
+    })
   }
   return {
     configured:()=>usable,
@@ -176,7 +186,7 @@ export function createWatchlist({directory,clock=Date.now,...deps}={}) {
       if(!usable)return Promise.resolve({ok:false,code:'DATA_NOT_CONFIGURED'})
       if(value?.action==='watch'&&(keys==='action,symbol'||keys==='action,query'))return queued(()=>add(value))
       if(value?.action==='unwatch'&&keys==='action,symbol'&&validBaoSymbol(value.symbol))return queued(()=>remove(value.symbol))
-      if(value?.action==='watch_check'&&keys==='action,symbol'&&validBaoSymbol(value.symbol))return queued(()=>check(value.symbol,signal))
+      if(value?.action==='watch_check'&&keys==='action,symbol'&&validBaoSymbol(value.symbol))return inTurn(()=>check(value.symbol,signal))
       return Promise.resolve({ok:false,code:'INVALID_INPUT'})
     },
   }
