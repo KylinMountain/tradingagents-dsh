@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { EventEmitter } from 'node:events'
 import { createHash } from 'node:crypto'
+import { createFullFlowSeats } from '../../src/host/full-flow-seats.mjs'
+import { fakePresets, defaultPresets, extraPresets } from './fake-presets.mjs'
 import { createLicense, holdLicense } from '../../src/host/license.mjs'
 import { horizonIds, horizonsAsked, ownerHorizonIds, studyHorizons, createDataStore, createResearchService, mountResearchRoute, parseProduct } from '../../src/host/research-host.mjs'
 
@@ -906,7 +908,7 @@ test('a seat with no usable reply is asked once more in a fresh child, then the 
   assert.ok(actions.filter(a=>a==='release').length===2)
 })
 
-async function hostDriven(t,reply,{efforts,mode,rounds,stance,items,evidenceReading,license,horizons}={}){
+async function hostDriven(t,reply,{efforts,mode,rounds,stance,items,evidenceReading,license,horizons,registry}={}){
   const domain=await import('../../src/research/run-products.mts')
   const {ctx,config,order}=await fixture(t,{mode,stance,items,horizons})
   if(rounds)config.debateRounds=rounds
@@ -959,7 +961,18 @@ async function hostDriven(t,reply,{efforts,mode,rounds,stance,items,evidenceRead
   }
   const row={...config,driver:'host'}
   if(license)holdLicense(row,license)
-  const service=createResearchService(ctx,row,{domain})
+  let fullFlowSeats
+  if(registry){
+    const start=ctx.subagents.startActivation,get=ctx.get
+    ctx.get=name=>name==='agentPresets'?registry:get(name)
+    fullFlowSeats=createFullFlowSeats(ctx,domain.fullFlowPresets)
+    // DSH refuses a child whose preset is not registered.
+    ctx.subagents.startActivation=async spec=>{
+      if(!registry.ids().includes(spec.agentPreset))throw Error('Unknown agent preset: '+spec.agentPreset)
+      return start(spec)
+    }
+  }
+  const service=createResearchService(ctx,row,{domain,fullFlowSeats})
   return {ctx,service,config,order,started,options,prompts,tasks,get maxInFlight(){return maxInFlight}}
 }
 async function settle(service,runId,done){
@@ -994,6 +1007,22 @@ test('a host-driven study needs no coordinator prompt and runs every seat to a r
   // The report is on the receipt a moment before the driver itself has ended.
   for(let i=0;i<200&&await f.service.rootActive(receipt.runId);i++)await new Promise(r=>setTimeout(r,10))
   assert.equal(await f.service.rootActive(receipt.runId),false)
+})
+
+test('the full flow brings its own seats: they are registered by the time one is started, and a default study brings none',async t=>{
+  const full=fakePresets()
+  const f=await hostDriven(t,undefined,{registry:full})
+  const {receipt}=await f.service.start(request)
+  await settle(f.service,receipt.runId,v=>v.status==='completed')
+  assert.ok(['trader','aggressive_analyst','conservative_analyst','neutral_analyst','risk_judge'].every(role=>f.started.some(a=>a.role===role)))
+  assert.deepEqual(full.ids(),[...defaultPresets,...extraPresets])
+  for(const mode of ['standard','quick']){
+    const plain=fakePresets()
+    const g=await hostDriven(t,undefined,{registry:plain,mode,stance:false})
+    const run=await g.service.start(request)
+    await settle(g.service,run.receipt.runId,v=>v.status==='completed')
+    assert.deepEqual(plain.ids(),defaultPresets)
+  }
 })
 
 test('a host-driven study whose seat fails twice ends without a report and starts nothing more',async t=>{
