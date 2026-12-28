@@ -1,4 +1,5 @@
 import React,{useEffect,useState} from 'react'
+import {PageAlert} from './PageAlert'
 import {autoAlert,autoCost,autoTrouble,checkedAt} from './watch-auto'
 import {markAutoSeen,turnAuto,useWatchAuto} from './useWatchAuto'
 
@@ -24,12 +25,7 @@ export function AutoSwitch({named=false,stocks}:{named?:boolean;stocks?:number})
 export function AutoAlert({open}:{open:()=>void}){
   const auto=useWatchAuto(), text=autoAlert(auto), at=auto?.news?.at
   if(!text||!at)return null
-  return <div className="auto-alert"><p className="movers-alert" role="status" data-auto-alert={at}>
-    <span className="eyebrow">自动检查</span>
-    <button type="button" className="movers-alert-text" onClick={open}><time dateTime={at}>{checkedAt(at)}</time>
-      <span>{text}</span><i aria-hidden="true">查看 ›</i></button>
-    <button type="button" className="link-button" onClick={()=>void markAutoSeen(at)}>知道了</button>
-  </p></div>
+  return <PageAlert label="自动检查" at={at} time={checkedAt(at)} text={text} open={open} seen={()=>void markAutoSeen(at)}/>
 }
 
 /** On the watchlist itself the news is on screen: it counts as seen, and the list is read again as the check goes on. */
