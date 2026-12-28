@@ -1,5 +1,6 @@
 import React, {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {DataManager} from './DataManager'
+import {Sponsor,SponsorButton} from './Sponsor'
 import {MarketBar} from './MarketBar'
 import {UpdateNotice} from './UpdateNotice'
 import {terminalCss} from './terminal-css'
@@ -101,6 +102,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
   const [view,setView]=useState<View>('chat')
   const [rail,setRail]=useState<Detail|null>(null)
   const [narrow,setNarrow]=useState(false)
+  const [sponsoring,setSponsoring]=useState(false)
   const [theme,setTheme]=useState<string|undefined>()
   const [firstVisible,setFirstVisible]=useState<string>()
   const [completed,setCompleted]=useState<Turn>()
@@ -238,6 +240,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
       {host&&!forbidden&&<UpdateNotice open={()=>setView('settings')}/>}
       <button type="button" className="settings" data-view="settings" aria-current={shown==='settings'?'page':undefined}
         onClick={()=>setView('settings')}>设置</button>
+      <SponsorButton open={()=>setSponsoring(true)}/>
       <a className="github-star" href="https://github.com/KylinMountain/tradingagents-dsh" target="_blank" rel="noopener noreferrer"
         title="在 GitHub 上给 TradingAgents-DSH 点 Star" aria-label="在 GitHub 上给 TradingAgents-DSH 点 Star">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
@@ -247,6 +250,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     </header>
     {host&&!forbidden&&shown!=='settings'&&<MarketBar openMovers={()=>setView('market')}/>}
     </div>
+    {sponsoring&&<Sponsor close={()=>setSponsoring(false)}/>}
     {shown==='settings'&&<DataManager/>}
     {host&&shown==='desk'&&<div className="workspace desk-space" data-rail={!!rail}>
       <Desk host={host} rows={rows} preview={preview} seats={seats} ready={ready} question={question} setQuestion={setQuestion} send={send}
