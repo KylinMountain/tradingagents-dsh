@@ -30,11 +30,11 @@ function useLaidDown(kinds:readonly CardKind[],running:boolean):readonly CardKin
 }
 
 function Note({reading,run,open}:{reading:Reading;run:TerminalRun;open:OpenDetail}){
-  const {role,text,phase,horizon}=reading
+  const {role,text,evidenceIds,phase,horizon}=reading
   return <article className="note" data-draft={!!phase||undefined}>
     <p className="note-by"><RoleIcon role={role}/><strong>{roleName(role)}</strong>{horizon&&<em>{horizonNames[horizon]}</em>}{phase&&<span>{phase==='reading'?'正在读…':phaseNames[phase]+' · 草稿'}</span>}</p>
     {/* A draft comes word by word and unchecked: its figures are not marked, and it is not read aloud. */}
-    {phase?text&&<p className="draft" aria-hidden="true">{seatLine(text,110)}<i/></p>:<p><FigureText run={run} open={open} text={text}/></p>}
+    {phase?text&&<p className="draft" aria-hidden="true">{seatLine(text,110)}<i/></p>:<p><FigureText run={run} open={open} text={text} cited={evidenceIds}/></p>}
   </article>
 }
 
@@ -60,12 +60,13 @@ export function EvidenceCard({kind,run,open,readings,waiting=false,asked=false}:
 
 function Speech({seat,run,open}:{seat:Turnout;run:TerminalRun;open:OpenDetail}){
   const {role,product,draft,stopped}=seat
-  const points=product?.claims?.map(claim=>claim.text)??[...(product?.basis??[]),...(product?.risks??[])]
+  const points:readonly {text:string;cited?:readonly string[]}[]=product?.claims?.map(({text,evidenceIds})=>({text,cited:evidenceIds}))??[...(product?.basis??[]),...(product?.risks??[])].map(text=>({text}))
+  const cited=[...new Set([...(product?.evidenceIds??[]),...(product?.claims??[]).flatMap(claim=>claim.evidenceIds)])]
   return <article className="speech" data-role={role} data-draft={!product&&!stopped||undefined} data-stopped={stopped}>
     <header><RoleIcon role={role}/><strong>{roleName(role)}</strong>{!product&&<span>{stopped?'没能交稿，研究停在这里':draft?'正在写 · 草稿':'正在读…'}</span>}
       {product&&run.runId&&<button type="button" className="source" onClick={event=>open({kind:'run',runId:run.runId,stage:product.stage,role},event.currentTarget)}>全文 ›</button>}</header>
-    {product?<><p><FigureText run={run} open={open} text={product.text}/></p>
-      {points.length>0&&<ul>{points.slice(0,4).map((text,i)=><li key={i}><FigureText run={run} open={open} text={text}/></li>)}</ul>}</>:
+    {product?<><p><FigureText run={run} open={open} text={product.text} cited={cited}/></p>
+      {points.length>0&&<ul>{points.slice(0,4).map((point,i)=><li key={i}><FigureText run={run} open={open} {...point}/></li>)}</ul>}</>:
       draft&&<p className="draft" aria-hidden="true">{seatLine(draft,220)}<i/></p>}
   </article>
 }

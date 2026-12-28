@@ -41,13 +41,16 @@ export function deskStudy(rows:readonly Turn[]):ConversationTurn|undefined{
 export const studyAnswer=(run:TerminalRun|undefined)=>run?.report?(run.report.proposal??run.report.synthesis)?.text:undefined
 
 export type Piece=Readonly<{text:string;evidenceIds?:readonly string[];family?:Family}>
-/** An answer cut at the figures the study's evidence states, each with the items that state it. */
-export function answerPieces(text:string,evidence:readonly TerminalEvidence[]):Piece[]{
+/**
+ * An answer cut at the figures the study's evidence states, each with the items that state it. `cited` are the items a
+ * text says it rests on: its figures are then theirs, number and unit, and an equal number elsewhere is none of its own.
+ */
+export function answerPieces(text:string,evidence:readonly TerminalEvidence[],cited:readonly string[]=[]):Piece[]{
   const pieces:Piece[]=[]
   let from=0
   // A board's item repeats the stock's and the market's own moves: where another item states a figure, it is that item's.
-  const boardsLast=[...evidence].sort((a,b)=>Number(a.id.startsWith('brd-'))-Number(b.id.startsWith('brd-')))
-  for(const {at,end,evidenceIds} of whereStated(text,boardsLast)){
+  const boardsLast=(cited.length?evidence.filter(item=>cited.includes(item.id)):[...evidence]).sort((a,b)=>Number(a.id.startsWith('brd-'))-Number(b.id.startsWith('brd-')))
+  for(const {at,end,evidenceIds} of whereStated(text,boardsLast,cited.length>0)){
     if(!evidenceIds.length)continue
     if(at>from)pieces.push({text:text.slice(from,at)})
     // "12.96 亿元" is read as one amount.
