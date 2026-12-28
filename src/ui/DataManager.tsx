@@ -120,7 +120,9 @@ export function DataManager(){
     <section className="data-card about" data-about>
       <h2>关于</h2>
       {aboutLinks.map(link=><Setting key={link.name} name={link.name} note={link.note}>
-        <p className="about-links">{link.links.map(l=><a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer">{l.text}</a>)}</p>
+        <p className="about-links">{link.links.map(l=>l.href.startsWith('mailto:')
+          ?<a key={l.href} href={l.href} title="写邮件">{l.text}</a>
+          :<a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer">{l.text}</a>)}</p>
       </Setting>)}
       <Setting name="QQ 交流群" note={'群号 '+qqGroup.number} data-group>
         <div className="group-code">
