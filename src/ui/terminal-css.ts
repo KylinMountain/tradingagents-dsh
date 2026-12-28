@@ -105,9 +105,10 @@ export const terminalCss = `
   .index-strip li>span:first-child{color:var(--muted)}
   @container (max-width:1320px){.index-strip b{display:none}}
   .market-bar .link-button{flex:none;margin-left:auto}
-  .movers-mark{flex:none;margin-left:auto;display:flex;align-items:baseline;gap:6px;border:0;background:transparent;color:var(--muted);font-size:12px;padding:0 2px;white-space:nowrap}
+  .movers-mark{flex:none;margin-left:auto;cursor:pointer;display:flex;align-items:baseline;gap:6px;border:0;background:transparent;color:var(--muted);font-size:12px;padding:0 2px;white-space:nowrap}
   .movers-mark b{font-weight:600;color:var(--ink)}.movers-mark[data-fresh]::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent);align-self:center}
-  .movers-mark+.link-button{margin-left:0}.movers-mark:hover{color:var(--accent)}
+  .market-bar-row>.link-button+.movers-mark{margin-left:0}.movers-mark:hover{color:var(--accent)}.movers-mark i{font-style:normal}
+  [data-anchor]{scroll-margin-top:12px}
   .movers-alert{display:flex;align-items:baseline;gap:10px;margin:6px 0 0;padding:5px 10px;border-radius:7px;background:var(--picked);font-size:13px;min-width:0}
   .movers-alert-text{display:flex;align-items:baseline;gap:8px;min-width:0;flex:1;border:0;background:transparent;padding:0;font-size:13px;color:var(--ink);text-align:left}
   .movers-alert-text time,.movers-alert-text small{color:var(--muted);font-size:12px;flex:none}.movers-alert-text strong{flex:none;font-weight:600}
