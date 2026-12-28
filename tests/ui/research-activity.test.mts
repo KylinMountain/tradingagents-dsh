@@ -24,6 +24,17 @@ test('research steps read as plain lines with the handed-in excerpt',()=>{
   assert.equal(lines[3].excerpt,undefined)
 })
 
+test('a seat that gave nothing usable, and the study it stopped, say why when the host names a fault',()=>{
+  const said=(code?:string)=>activityLines(run({timeline:[
+    {id:'1',kind:'role_retried',at,role:'market_analyst',stage:'analyst',code},
+    {id:'2',kind:'native_ended_without_report',at,code}]}),label).map(l=>l.text)
+  assert.deepEqual(said('MODEL_RATE_LIMIT'),['市场走势 没给出可用结果（模型限流或额度用完），重新作答','研究中途结束，没有报告：模型限流或额度用完'])
+  assert.deepEqual(said('OUTPUT_LIMIT'),['市场走势 没给出可用结果（回答超出了模型的输出上限），重新作答','研究中途结束，没有报告：回答超出了模型的输出上限'])
+  // A code this page has no words for is still a failed model call; any other code, or none, adds nothing.
+  assert.equal(said('MODEL_OVERLOADED')[1],'研究中途结束，没有报告：模型调用失败（OVERLOADED）')
+  assert.deepEqual([said('SEAT_STOPPED'),said()],Array(2).fill(['市场走势 没给出可用结果，重新作答','研究中途结束，没有报告']))
+})
+
 test('the working role shows elapsed time and its tool calls',()=>{
   const now=Date.parse(at)+125_000
   const lines=activityLines(run({live:{role:'bull_researcher',since:at,tools:[{name:'team_task_get',input:'{"taskId":"t1"}',done:false}]}}),label,now)

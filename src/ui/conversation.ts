@@ -1,5 +1,6 @@
 import type {ReplyPhase, ReplyStreamEnd, ReplyUpdate} from './reply-stream.ts'
 import type {SeatLive} from './seat-stream.ts'
+import {faultNote} from './research-activity.ts'
 
 /** The DSH conversation, not the browser, decides whether a message starts research. */
 const statuses = [
@@ -12,6 +13,8 @@ export type ConversationTurn = Message & Readonly<{
   reply?:string
   runId?:string
   resumeVersion?:number
+  /** Why a study that can go on stopped, as the host's code for it. */
+  fault?:string
   position?:number
   symbol?:string
   asOf?:string
@@ -44,14 +47,15 @@ export function localTurn(turn:Turn):turn is LocalTurn {
 const string=(value:unknown):value is string=>typeof value==='string'&&value.trim().length>0
 export function parseTurn(value:unknown):ConversationTurn {
   if(!value||typeof value!=='object')throw Error('消息格式不正确')
-  const {requestId,text,status,reply,runId,resumeVersion,position,symbol,asOf,code,createdAt}=value as Record<string,unknown>
+  const {requestId,text,status,reply,runId,resumeVersion,fault,position,symbol,asOf,code,createdAt}=value as Record<string,unknown>
   if(!string(requestId)||requestId.length>250||!string(text)||!statuses.some(s=>s===status)||
      (runId!=null&&(!string(runId)||runId.length>250))||
      (status==='answered'&&!string(reply)))throw Error('消息或回复不完整')
   return {
     requestId,text,status:status as TurnStatus,reply:string(reply)?reply:undefined,
     runId:string(runId)?runId:undefined,code:string(code)?code:undefined,
-    ...(status==='failed'&&string(runId)&&typeof resumeVersion==='number'&&Number.isSafeInteger(resumeVersion)&&resumeVersion>0&&{resumeVersion}),
+    ...(status==='failed'&&string(runId)&&typeof resumeVersion==='number'&&Number.isSafeInteger(resumeVersion)&&resumeVersion>0&&{resumeVersion,
+      ...(typeof fault==='string'&&/^[A-Z_]{1,60}$/.test(fault)&&{fault})}),
     position:typeof position==='number'&&Number.isSafeInteger(position)&&position>0?position:undefined,
     symbol:string(symbol)&&/^\d{6}\.(SH|SZ|BJ)$/.test(symbol)?symbol:undefined,
     asOf:string(asOf)&&/^\d{4}-\d\d-\d\d$/.test(asOf)?asOf:undefined,
@@ -118,7 +122,7 @@ export function turnLabel(turn:Turn,phase?:ReplyPhase):string {
     case 'running':return '研究进行中'
     case 'completed':return '本轮研究已结束。'
     case 'reconciliation_needed':return '正在确认进度，不会重复发起研究。'+(abandonable(turn)?'如果不再需要，可以放弃这次研究。':'')
-    case 'failed':return turn.reply?'':turn.resumeVersion?'这一步的结果未通过校验。已保留原始资料和已完成的研究。':turn.code==='CONVERSATION_ENDED_NO_CONFIRMED_REPLY'?'这条消息已结束，没有可确认的回复。':turn.code==='NATIVE_RESEARCH_ENDED_WITHOUT_REPORT'?
+    case 'failed':return turn.reply?'':turn.resumeVersion?(faultNote(turn.fault)?faultNote(turn.fault)+'，研究停在这一步。':'这一步的结果未通过校验。')+'已保留原始资料和已完成的研究。':turn.code==='CONVERSATION_ENDED_NO_CONFIRMED_REPLY'?'这条消息已结束，没有可确认的回复。':turn.code==='NATIVE_RESEARCH_ENDED_WITHOUT_REPORT'?
       '研究已结束，但没有发布完整报告。':turn.code==='AUTHORIZED_MODEL_UNAVAILABLE'?
       '请先在 DSH 中确认可用的模型，再发这条消息。':turn.code==='ABANDONED_BY_OWNER'?'已放弃这次研究，不会再发起。':
       turn.code==='NATIVE_START_FAILED'||turn.code==='START_NOT_ADMITTED'?'研究没能启动，可以重新提问。':turn.runId?'研究未完成。':'这条消息未能处理，请稍后再试。'

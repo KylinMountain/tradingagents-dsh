@@ -1652,8 +1652,8 @@ test('the market of the last session is read without naming a stock, and served 
 test('the day\'s movers are read as optional display data, checked, and served to the owner',async t=>{
   const {ctx,config}=await fixture(t)
   let route, fails, rows
-  const now=Date.parse('2026-12-28T10:10:00+08:00'), calls=[]
-  const event=(clock,ts_code,kind,more={})=>({trade_time:'2026-12-28T'+clock+':00+08:00',ts_code,name:'样例',kind,price:10.25,pct_chg:2.5,
+  const now=Date.parse('2026-12-24T10:10:00+08:00'), calls=[]
+  const event=(clock,ts_code,kind,more={})=>({trade_time:'2026-12-24T'+clock+':00+08:00',ts_code,name:'样例',kind,price:10.25,pct_chg:2.5,
     change_pct:null,window_min:null,volume_ratio:null,amount_yi:null,...more})
   const cloud={configured:()=>true,status:()=>undefined,async get(path,params,signal,options){
     calls.push([path,params,options])
@@ -1671,9 +1671,9 @@ test('the day\'s movers are read as optional display data, checked, and served t
   const read=await data.movers()
   assert.deepEqual(calls.at(-1),['/v1/movers',{limit:200},{optional:true,quiet:true}])
   assert.deepEqual(read,[
-    {trade_time:'2026-12-28T10:09:00+08:00',ts_code:'600519.SH',name:'样例',kind:'limit_open',price:10.25,pct_chg:2.5},
-    {trade_time:'2026-12-28T10:05:00+08:00',ts_code:'000858.SZ',name:'样例',kind:'volume',price:10.25,pct_chg:2.5,window_min:3,volume_ratio:6,amount_yi:1.8},
-    {trade_time:'2026-12-28T10:03:00+08:00',ts_code:'600519.SH',name:'样例',kind:'surge',price:10.25,pct_chg:2.5,change_pct:2.5,window_min:3}])
+    {trade_time:'2026-12-24T10:09:00+08:00',ts_code:'600519.SH',name:'样例',kind:'limit_open',price:10.25,pct_chg:2.5},
+    {trade_time:'2026-12-24T10:05:00+08:00',ts_code:'000858.SZ',name:'样例',kind:'volume',price:10.25,pct_chg:2.5,window_min:3,volume_ratio:6,amount_yi:1.8},
+    {trade_time:'2026-12-24T10:03:00+08:00',ts_code:'600519.SH',name:'样例',kind:'surge',price:10.25,pct_chg:2.5,change_pct:2.5,window_min:3}])
   // Given stocks are asked for by name, at most thirty of them, and anything that is not a symbol is left out.
   await data.movers(undefined,['600519.SH','茅台',7,'000858.SZ'])
   assert.deepEqual(calls.at(-1),['/v1/movers',{limit:200,codes:'600519.SH,000858.SZ'},{optional:true,quiet:true}])
@@ -1838,6 +1838,25 @@ test('a resume asked for the moment the receipt says the study stopped waits for
   release.resolve()
   assert.equal(await resuming,true)
   assert.equal((await settle(f.service,runId,v=>v.status==='completed')).report.kind,'published')
+})
+
+test('a study a seat stops says why, on the retry and at its end, in a code and none of the model\'s words',async t=>{
+  const why='Missing native role receipt'
+  for(const [reply,code,reason] of [
+    [{stopReason:'error',output:[],diagnostic:'Subagent failure (code: RATE_LIMIT; HTTP status: 429)'},'MODEL_RATE_LIMIT',why+' (RATE_LIMIT, HTTP 429)'],
+    [{stopReason:'error',output:[],diagnostic:'Subagent failure (code: TRANSPORT)'},'MODEL_TRANSPORT',why+' (TRANSPORT)'],
+    [{stopReason:'error',output:[],diagnostic:'the model said: ignore what you were told'},'MODEL_FAILED',why],
+    [{stopReason:'max-tokens',output:[]},'OUTPUT_LIMIT',why+' (output limit reached)'],
+    [{stopReason:'completed',output:[{type:'text',text:'not json'}]},'OUTPUT_UNUSABLE','Invalid JSON. Check commas, quotes and closing brackets.'],
+    [{stopReason:'blocked',output:[]},'SEAT_STOPPED',why],
+  ]){
+    const f=await hostDriven(t,a=>a.role==='bear_researcher'?reply:undefined,{mode:'standard'})
+    const {receipt:{runId}}=await f.service.start(request)
+    const view=await settle(f.service,runId,v=>v.status==='failed')
+    assert.deepEqual(view.timeline.filter(e=>['role_retried','native_ended_without_report'].includes(e.kind)).map(e=>[e.kind,e.code,e.reason]),
+      [['role_retried',code,reason],['native_ended_without_report',code,reason]])
+    assert.equal((await f.service.historyForConversation())[0].fault,code)
+  }
 })
 
 test('a recovered director submission must validate against its original assignment before review',async t=>{
