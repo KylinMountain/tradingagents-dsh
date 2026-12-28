@@ -1973,7 +1973,9 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
   const watchlist=createWatchlist({directory:watchBase,resolve:query=>service.resolve(query),history:()=>service.historyForConversation(),
     read:runId=>service.read(runId),chart:(input,signal)=>data.recentChart(input,signal),
     evidence:(input,signal)=>data.autoEvidence(input,signal),cloudStatus:()=>data.cloudStatus?.(),lastClose:symbol=>data.lastClose(symbol)})
-  const watchAuto=createWatchAuto({directory:watchBase,watchlist,lastSession:async signal=>(await data.market(signal))?.date})
+  const watchAuto=createWatchAuto({directory:watchBase,watchlist,lastSession:async signal=>(await data.market(signal))?.date,
+    // The day's movers come from sweeps of a session under way and stay readable until midnight; a holiday has none.
+    traded:async signal=>(await data.movers(signal)).length>0})
   const stopWatchAuto=watchAuto.start()
   const disposeData=ctx.webServer.register({kind:'exact',path:dataPath,auth:'required',async handler(req,res,peer){
     if(peer?.principal?.kind!=='owner')return respond(res,403,{ok:false,code:'OWNER_REQUIRED'})

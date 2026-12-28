@@ -22,8 +22,9 @@ const missesAllowed=2
 const knownPerStock=500
 // The service declines this installation or account, or there is none: asking on is no use today.
 const stops=code=>refusalCodes.has(code)||code==='CLOUD_NOT_CONFIGURED'
-// Today's close never came; what the panel is told then.
-const noClose='WATCH_NO_CLOSE'
+// Today's close never came: of a day known to have been a session, which the panel says, and of one with no sign of
+// trading, a holiday as far as anybody knows, of which it says nothing.
+const noClose='WATCH_NO_CLOSE', noSession='WATCH_NO_SESSION'
 
 const checkAt=day=>Date.parse(day+'T'+checkTime+':00+08:00')
 /** The newest weekday whose check time has passed. Whether it was a session, the service's own newest close says. */
@@ -43,7 +44,7 @@ function stateOf(raw) {
   const run=validDay(raw?.run?.day)&&instant(raw.run.at)?raw.run:undefined
   const known=raw?.known&&typeof raw.known==='object'?raw.known:{}
   const day=value=>validDay(value)?value:''
-  return {version:1,since:raw?.since,settled:day(raw?.settled),ran:day(raw?.ran),due:day(raw?.due),tries:count(raw?.tries),nextTry:count(raw?.nextTry),
+  return {version:1,since:raw?.since,settled:day(raw?.settled),ran:day(raw?.ran),due:day(raw?.due),traded:day(raw?.traded),tries:count(raw?.tries),nextTry:count(raw?.nextTry),
     ...(run?{run:{day:run.day,at:run.at,total:count(run.total),done:run.done===true,
       checked:list(run.checked,validBaoSymbol),missed:list(run.missed,validBaoSymbol),...(typeof run.code==='string'?{code:run.code}:{})}}:{}),
     news:list(raw?.news,isNews),
@@ -56,8 +57,9 @@ function stateOf(raw) {
  * has got (watch-auto-run.json): with two DSHs on one directory, neither can turn the other's switch back on.
  * @param watchlist  the owner's list: view(), and change({action:'watch_check',symbol},signal,{after}), which is the button
  * @param lastSession(signal)  -> the newest session whose close the service has, 'YYYY-MM-DD'; costs no allowance
+ * @param traded(signal)  -> whether the service has a live reading of today, so that today is a session; costs no allowance
  */
-export function createWatchAuto({directory,watchlist,lastSession,clock=Date.now}={}) {
+export function createWatchAuto({directory,watchlist,lastSession,traded,clock=Date.now}={}) {
   const usable=typeof directory==='string'&&isAbsolute(directory)
   let tail=Promise.resolve()
   const queued=work=>{const next=tail.then(work,work);tail=next.catch(()=>{});return next}
@@ -123,13 +125,15 @@ export function createWatchAuto({directory,watchlist,lastSession,clock=Date.now}
         state.run=blank(due)
         return settle(state,stops(code)?code:'CLOUD_UNAVAILABLE')
       }
-      // Today's close is not in yet, or today is a holiday; which, only waiting tells.
+      // Today's close is not in yet, or today is a holiday: a live reading of today tells a session. Asked at each try
+      // until there is one, for one that could not be read says nothing of the day.
       const waiting=day<due&&due===dayOf(clock())
-      if(waiting&&await later(state))return
+      if(waiting&&state.traded!==due&&await Promise.resolve(traded?.(signal)).catch(()=>false))state.traded=due
+      if(signal.aborted||waiting&&await later(state))return
       // Only the newest closed session is caught up with, only once, and none from before this was turned on.
       if(day>due||checkAt(day)<from||state.ran>=day){
         if(waiting)state.run=blank(due)
-        return settle(state,waiting?noClose:undefined)
+        return settle(state,!waiting?undefined:state.traded===due?noClose:noSession)
       }
     }
     await pass(state,day,signal)

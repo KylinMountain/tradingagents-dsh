@@ -34,6 +34,13 @@ async function fixture(t,{watched=symbols,studied=symbols,holidays=[],on='2026-0
     const {pathname:path,searchParams:query}=new URL(url), symbol=query.get('ts_code')
     const answer=(status,body)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json'}})
     const table=rows=>rows.length?answer(200,{code:0,data:{fields:Object.keys(rows[0]),items:rows.map(Object.values)}}):answer(404,{code:'NO_DATA'})
+    // The day's list begins with its session and stays until midnight.
+    if(path==='/v1/movers'){
+      const day=isoDay(f.now)
+      f.moversRead=(f.moversRead??0)+1
+      if(f.moversDown?.())return answer(503,{code:'UPSTREAM_DOWN'})
+      return session(day)&&f.now>=at(day+' 09:31')?table([{trade_time:day+'T10:03:00+08:00',ts_code:'600001.SH',name:'甲股份',kind:'limit_up',price:10,pct_chg:10}]):answer(404,{code:'NO_DATA'})
+    }
     if(!symbol)return answer(404,{code:'NOT_ENABLED'})
     if(last!==symbol+f.now){last=symbol+f.now;f.asked.push(symbol)}
     f.paths.push(symbol+' '+path)
@@ -61,7 +68,8 @@ async function fixture(t,{watched=symbols,studied=symbols,holidays=[],on='2026-0
       history:async()=>f.studied.map(symbol=>({runId:'ta-'+symbol+(f.again??''),symbol,status:'completed'})),
       read:async()=>({asOf:'2026-02-27',evidence:[]}),
       chart:(input,signal)=>data.recentChart(input,signal),evidence:(input,signal)=>data.autoEvidence(input,signal),cloudStatus:()=>data.cloudStatus()})
-    const auto=createWatchAuto({directory:dir,clock,watchlist,lastSession:async signal=>{f.sessions++;return f.market?f.market(signal):newest(f.now)}})
+    const auto=createWatchAuto({directory:dir,clock,watchlist,lastSession:async signal=>{f.sessions++;return f.market?f.market(signal):newest(f.now)},
+      traded:async signal=>(await data.movers(signal)).length>0})
     return {watchlist,auto,evidence:data.autoEvidence}
   }
   Object.assign(f,f.make())
@@ -141,6 +149,7 @@ test('a weekend and a holiday are not checked',async t=>{
   await f.evening('2026-03-09')
   assert.equal(f.asked.length,3)
   assert.equal(f.sessions,1+retryMinutes.length+1)
+  assert.deepEqual([(await f.run()).day,(await f.run()).code],['2026-03-09','WATCH_NO_SESSION'],'a day with no sign of trading is recorded as one')
   await f.at('2026-03-10 16:15')
   assert.equal(f.asked.length,6)
 })
@@ -447,7 +456,7 @@ test('refused while it gathers a stock again, it says so rather than pass off th
   assert.deepEqual([f.paths,(await f.run()).checked,(await f.run()).code],[[],0,'CLOUD_QUOTA_EXHAUSTED'])
 })
 
-test('a day whose close never came is recorded as not checked',async t=>{
+test('a session whose close never came is recorded as not checked',async t=>{
   const f=await fixture(t)
   await f.turn(true)
   await f.at('2026-03-02 16:15')
@@ -455,10 +464,38 @@ test('a day whose close never came is recorded as not checked',async t=>{
   await f.evening('2026-03-03')
   assert.deepEqual([(await f.run()).day,(await f.run()).done,(await f.run()).code],['2026-03-03',true,'WATCH_NO_CLOSE'])
   assert.equal(f.asked.length,3)
+  assert.equal(f.moversRead,1,'a day once known to be a session is not asked about again')
   // The close came in the night after all; the next day is a day like any other.
   f.market=undefined
   await f.at('2026-03-04 16:15')
   assert.deepEqual([(await f.run()).day,(await f.run()).code],['2026-03-04',undefined])
+})
+
+test('an app opened in the evening tells a holiday from a session whose close is missing',async t=>{
+  const evening=async over=>{
+    const f=await fixture(t,over)
+    await f.turn(true)
+    await f.at('2026-03-02 16:15')
+    f.market=()=>'2026-03-02'
+    f.restart()
+    for(let minute=0;minute<5*60-5;minute+=5){f.now=at('2026-03-03 19:00')+minute*60_000;await f.auto.tick()}
+    return f
+  }
+  const holiday=await evening({holidays:['2026-03-03']})
+  assert.deepEqual([(await holiday.run()).day,(await holiday.run()).code,await holiday.news()],['2026-03-03','WATCH_NO_SESSION',[]])
+  assert.equal((await (await evening()).run()).code,'WATCH_NO_CLOSE')
+})
+
+test('a sign of trading that could not be read once is asked for again; never read, nothing is claimed',async t=>{
+  for(const [down,code] of [[reads=>reads<3,'WATCH_NO_CLOSE'],[()=>true,'WATCH_NO_SESSION']]){
+    const f=await fixture(t)
+    await f.turn(true)
+    await f.at('2026-03-02 16:15')
+    f.market=()=>'2026-03-02'
+    f.moversDown=()=>down(f.moversRead)
+    await f.evening('2026-03-03')
+    assert.equal((await f.run()).code,code)
+  }
 })
 
 test('a finding survives the plugin ending between the row and the run being kept',async t=>{

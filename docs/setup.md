@@ -448,9 +448,10 @@ the watchlist page or in the settings, and begins with the next close.
   close (it begins to sync it at 16:00). The service's newest closed session
   decides whether the day was a trading day; asking for it costs nothing. While
   the close is not there, or the service cannot be reached, it tries again after
-  10, 20, 30, 60, 60 and 60 minutes, then lets the day go, and the page says
-  that the day was not checked. On a weekday holiday it says the same, since the
-  close is all the service tells of a day.
+  10, 20, 30, 60, 60 and 60 minutes, then lets the day go. The page then says
+  that the day was not checked, but only of a day known to have been a session:
+  the service has intraday movers of it, which it keeps until midnight and which
+  cost nothing to read. Of a day without any, such as a holiday, it says nothing.
 - DSH must be running. If it was not, the check is made at the next start, for
   the latest closed session only, and never twice for one.
 - Each stock takes one unit, as with 检查变化. When the service refuses for the

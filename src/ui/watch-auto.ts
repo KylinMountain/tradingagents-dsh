@@ -55,8 +55,7 @@ export function checkedAt(at:string,now=Date.now()):string {
 /** Why the last check by itself stopped short, in the words a stock's own row has for it; nothing when it did not. */
 export function autoTrouble(auto:WatchAuto|undefined,now=Date.now()):string|null {
   const run=auto?.run
-  if(!auto?.enabled||!run?.done||!run.code)return null
-  // A close that never came, or a holiday: which, nobody has said.
+  if(!auto?.enabled||!run?.done||!run.code||run.code==='WATCH_NO_SESSION')return null
   if(run.code==='WATCH_NO_CLOSE')return run.day.slice(5)+' 没有收盘数据，没有自动检查'
   return checkedAt(run.at,now)+(run.checked?' 自动检查了 '+run.checked+' / '+run.total+' 只':' 没能自动检查')+'，'+checkFailure(run.code).replace(/，没能检查$/,'')
 }

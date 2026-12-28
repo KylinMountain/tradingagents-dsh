@@ -40,6 +40,7 @@ test('the switch says when it checks and what that takes; a check that stopped s
   assert.equal(autoTrouble(auto({},{checked:2,code:'CLOUD_QUOTA_EXHAUSTED'}),now),'今天 16:16 自动检查了 2 / 8 只，研究额度用完了')
   assert.equal(autoTrouble(auto({},{checked:0,total:0,code:'CLOUD_UNAVAILABLE'}),now+86_400_000),'12-29 16:16 没能自动检查，数据服务暂时不可用')
   assert.equal(autoTrouble(auto({},{day:'2026-12-29',checked:0,total:0,code:'WATCH_NO_CLOSE'}),now),'12-29 没有收盘数据，没有自动检查')
+  assert.equal(autoTrouble(auto({},{checked:0,total:0,code:'WATCH_NO_SESSION'}),now),null,'a holiday is no trouble')
   assert.equal(autoTrouble(auto({},{done:false,code:'CLOUD_UNAVAILABLE'}),now),null)
   assert.equal(autoTrouble(auto({enabled:false},{code:'CLOUD_QUOTA_EXHAUSTED'}),now),null)
   // Beijing's day, wherever the computer is.
