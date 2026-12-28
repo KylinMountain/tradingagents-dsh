@@ -34,8 +34,8 @@ test('a session reads as its own figures, and the note says what the members and
   assert.deepEqual(dayReading(live.days[3]).map(s=>s.label+' '+s.value).at(-1),'截至快照成交 88 亿')
   assert.deepEqual(dayReading({date:'2026-12-18',index:99,pct:0,count:3,amount:2.34}).map(s=>s.value),['99.00','0.00%','2.3 亿'])
   const note=trendNote(series as BoardSeries)
-  assert.match(note,/^按当前成分股回算，成分截至 2026-09-21，共 120 只。走势线从 12-17 的 100 起，每天按成分股涨跌的中位数连乘。5、20、60 日/)
-  assert.match(trendNote({...series,kind:'industry',asOf:undefined,members:undefined,ret5:undefined,ret20:undefined,ret60:undefined} as BoardSeries),/^按当前成分股回算，成分按当前分类。走势线[^。]+。$/)
+  assert.equal(note,'走势按当前成分股回算，成分截至 2026-09-21，共 120 只；每天取成分股涨跌的等权平均，从 100 起连乘。列表和热力图里的板块涨跌是成分股的中位数，和这里会有出入。')
+  assert.match(trendNote({...series,kind:'industry',asOf:undefined,members:undefined} as BoardSeries),/^走势按当前成分股回算，成分按当前分类；每天/)
 })
 
 test('the line keeps to the upper part of the box and the turnover to the lower, on one axis',()=>{

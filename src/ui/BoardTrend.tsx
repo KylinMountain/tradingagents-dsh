@@ -7,7 +7,7 @@ const refreshEvery=60_000
 const short=(date:string)=>date.slice(5)
 
 /**
- * A board's own trend, over its member list: what its median member did, day
+ * A board's own trend, over its member list: the mean change of its members, day
  * by day, as one line, with the members' turnover under it. A service that
  * has no such series leaves the page as it is without one.
  */

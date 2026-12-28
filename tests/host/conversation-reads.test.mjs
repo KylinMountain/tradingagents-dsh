@@ -93,10 +93,11 @@ test('ta_read_boards gives a board\'s own recent sessions with its members, and 
   const base={boards:async()=>boards,boardMembers:async()=>members}
   const got=await tool({...base,boardSeries:async()=>series},'ta_read_boards').read({board:'白酒'},turn)
   assert.equal(got.leading.length,2)
-  assert.equal(got.trend.moves,'2026-12-25 收盘：近 5 日 +1.50%，近 20 日 -3.00%')
+  assert.equal(got.trend.moves,'2026-12-25 收盘，等权平均走势：近 5 日 +1.50%，近 20 日 -3.00%')
   assert.equal(got.trend.membersAsOf,'2026-09-21')
+  assert.match(got.trend.note,/mean of the members' moves.*medians given elsewhere/)
   // Closed sessions only, like the rest of what this tool says.
-  assert.deepEqual([got.trend.sessions.length,got.trend.sessions[0]],[20,'2026-12-25：涨跌中位数 +2.50%，上涨 55%，成交 412 亿元'])
+  assert.deepEqual([got.trend.sessions.length,got.trend.sessions[0]],[20,'2026-12-25：成分股等权平均 +2.50%，上涨 55%，成交 412 亿元'])
   for(const none of [async()=>null,async()=>{throw Error('down')},undefined]){
     const alone=await tool({...base,boardSeries:none},'ta_read_boards').read({board:'白酒'},turn)
     assert.deepEqual([alone.available,alone.leading.length,'trend' in alone],[true,2,false])

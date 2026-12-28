@@ -1,13 +1,13 @@
-// One board session by session: the index chained from its members' median
+// One board session by session: the index chained from its members' mean
 // change of the day, what it is drawn from, and the figures beside it. The
 // service works the series out; here it is read, worded and laid out.
 import {DataRefusal} from './data-api.ts'
 import {linePath,roundTop,sharedRange} from './market-charts.ts'
 import {liveLabel,signed,toneOf,yi,type Stat} from './market-api.ts'
 
-/** One session: index is 100 at the first, pct the median member's change, upPct the share that rose, count those that traded, amount in 亿元. live is the time of a snapshot of a session under way. */
+/** One session: index is 100 at the first, pct the members' mean change, upPct the share that rose, count those that traded, amount in 亿元. live is the time of a snapshot of a session under way. */
 export type BoardDay={date:string;index:number;pct:number;upPct?:number;count:number;amount?:number;live?:string}
-/** date is the last closed session, which ret5, ret20 and ret60 are of: the medians of the members' own changes, as the board list has them. */
+/** date is the last closed session, which ret5, ret20 and ret60 are of: the index's own change over those many sessions. */
 export type BoardSeries={board:string;date:string;kind:'concept'|'industry';asOf?:string;members?:number;ret5?:number;ret20?:number;ret60?:number;days:readonly BoardDay[]}
 
 const obj=(v:unknown):Record<string,unknown>|null=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null
@@ -47,13 +47,9 @@ export function dayReading(d:BoardDay):readonly Stat[]{
     ...(d.upPct===undefined?[]:[{label:'上涨',value:d.upPct.toFixed(0)+'%'}]),
     ...(d.amount===undefined?[]:[{label:d.live?'截至快照成交':'成交',value:d.amount<10?d.amount.toFixed(1)+' 亿':yi(d.amount)}])]
 }
-/** What the line, the members and the figures are, each said once. */
-export function trendNote(view:BoardSeries):string{
-  const windows=[['5',view.ret5],['20',view.ret20],['60',view.ret60]].filter(([,value])=>value!==undefined).map(([label])=>label)
-  return '按当前成分股回算，'+(view.asOf?'成分截至 '+view.asOf:'成分按当前分类')+(view.members?'，共 '+view.members+' 只':'')+'。'
-    +'走势线从 '+short(view.days[0].date)+' 的 100 起，每天按成分股涨跌的中位数连乘。'
-    +(windows.length?windows.join('、')+' 日的涨跌是成分股各自区间涨跌的中位数，不等于走势线上同一段的涨跌。':'')
-}
+/** What the members and the line are, and how the list's figures differ, each said once. */
+export const trendNote=(view:BoardSeries)=>'走势按当前成分股回算，'+(view.asOf?'成分截至 '+view.asOf:'成分按当前分类')+(view.members?'，共 '+view.members+' 只':'')
+  +'；每天取成分股涨跌的等权平均，从 100 起连乘。列表和热力图里的板块涨跌是成分股的中位数，和这里会有出入。'
 
 /** The chart in a box as wide as it has sessions and 100 high: the line above, the turnover below, each session a column of one. */
 export const plot={top:3,line:66,bars:78}

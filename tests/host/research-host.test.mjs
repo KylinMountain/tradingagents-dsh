@@ -1540,7 +1540,7 @@ test('the data route serves one board session by session, and none from a servic
   let route, now=Date.parse('2026-12-22T02:00:00Z'), fails, live=false
   const calls=[]
   const row=(trade_date,brd_index,trade_time=null)=>({trade_date,board_kind:'concept',board:'固态电池',board_as_of:'20260921',brd_members:120,brd_count:118,brd_up_pct:60,
-    brd_median_pct_chg:1,brd_amount:400,brd_index,trade_time})
+    brd_ew_pct_chg:1,brd_amount:400,brd_index,trade_time})
   const cloud={configured:()=>true,status:()=>undefined,async get(path,params,signal,options){
     calls.push([path,params,options])
     if(fails)throw Object.assign(Error('x'),{code:fails})

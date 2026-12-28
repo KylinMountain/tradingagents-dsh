@@ -39,10 +39,10 @@ export function boardTrendLines(view){
   const closed=(view?.days??[]).filter(d=>!d.live)
   if(!closed.length)return undefined
   const over=[['近 5 日',view.ret5],['近 20 日',view.ret20],['近 60 日',view.ret60]].filter(([,value])=>Number.isFinite(value))
-  return {membersAsOf:view.asOf,...(over.length?{moves:view.date+' 收盘：'+over.map(([label,value])=>label+' '+pct(value)).join('，')}:{}),
-    sessions:closed.slice(-20).reverse().map(d=>d.date+'：涨跌中位数 '+pct(d.pct)+
+  return {membersAsOf:view.asOf,...(over.length?{moves:view.date+' 收盘，等权平均走势：'+over.map(([label,value])=>label+' '+pct(value)).join('，')}:{}),
+    sessions:closed.slice(-20).reverse().map(d=>d.date+'：成分股等权平均 '+pct(d.pct)+
       (Number.isFinite(d.upPct)?'，上涨 '+d.upPct.toFixed(0)+'%':'')+(Number.isFinite(d.amount)?'，成交 '+d.amount.toFixed(d.amount<10?1:0)+' 亿元':'')),
-    note:'The members are those of membersAsOf for every session: no history of the membership is kept. Each move over a window is the median of the members\' own moves over it.'}
+    note:'These are the mean of the members\' moves, all weighted alike, and an index chained from it; the medians given elsewhere for the board differ, so say which you quote. The members are those of membersAsOf for every session: no history of the membership is kept.'}
 }
 
 /**
@@ -97,7 +97,7 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
   }
   return [
     {name:'ta_read_boards',phase:'boards',properties:{board:{type:'string',description:'Omit for the ranking of every board. A board\'s name, as the ranking gives it, for that board\'s members and its recent sessions.'}},
-      description:'Read the boards (概念 or 行业, whichever the service holds) at the last closed session: with no arguments, the boards that lead and trail today, over 5 sessions and over the window, with their 主力 net flow and turnover; with board, that one board\'s member stocks and its own moves over the last 20 sessions. Does not enqueue work.',
+      description:'Read the boards (概念 or 行业, whichever the service holds) at the last closed session: with no arguments, the boards that lead and trail today, over 5 sessions and over the window, with their 主力 net flow and turnover; with board, that one board\'s member stocks and its own daily moves over the last 20 sessions, as the equal-weight mean of its members. Does not enqueue work.',
       async read({board}){
         const list=await Promise.resolve().then(()=>desk.boards?.(within(30_000))).catch(()=>undefined)
         const ranking=boardRanking(list)
