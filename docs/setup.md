@@ -232,7 +232,9 @@ fetched or has nothing in that window, the study still runs: an evidence item
 tells every role what is missing, the card shows it, and the progress list
 shows each kind as it was gathered. If nothing at all can be gathered, no
 study starts. A cached result for a past date is reused once every kind was
-fetched; otherwise it is fetched again after an hour.
+fetched; otherwise it is fetched again after an hour. What the service refused
+(a used-up allowance, a block, a sign-in that no longer holds) is never kept, so
+after signing in, or once a plan is on, the same stock is asked for again.
 
 The market and board items come from `/v1/market_context`, which answers
 with one row per board. A board is a concept when the cloud

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { movePct } from './auto-evidence.mjs'
+import { refusalOf } from './allowance.mjs'
 import { dayOf, validBaoSymbol, validDay } from './market-days.mjs'
 
 // The owner's watched stocks, and for each one what has been published since
@@ -153,7 +154,7 @@ export function createWatchlist({directory,clock=Date.now,...deps}={}) {
     try{auto=await deps.evidence?.({symbol,asOf,chart,everyNews:true},signal)}catch{auto=undefined}
     const cloud=deps.cloudStatus?.()
     const failed=cloud?.state==='error'&&refusals.includes(cloud.code)&&
-      (cloud.code==='CLOUD_NOT_CONFIGURED'||Date.parse(cloud.at)>=startedAt)?cloud.code:undefined
+      (cloud.code==='CLOUD_NOT_CONFIGURED'||Date.parse(cloud.at)>=startedAt)?cloud.code:refusalOf(auto,cloud)
     const at=new Date(clock()).toISOString()
     const head={at,asOf,baseRunId:base?.runId??null,...(base?{baseAsOf:base.asOf}:{})}
     if(!auto?.items?.length)item.check={...head,code:failed??'WATCH_NO_DATA'}

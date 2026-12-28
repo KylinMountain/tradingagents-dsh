@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { blockedText, refusalDetail, refusalSentence, usedUp, wayOn } from '../../src/host/allowance.mjs'
 import { barCache } from '../../src/host/bar-cache.mjs'
-import { cloudClient } from '../../src/host/cloud.mjs'
-import { createDataStore } from '../../src/host/research-host.mjs'
+import { autoEvidence } from '../../src/host/auto-evidence.mjs'
+import { cloudClient, cloudEvidence } from '../../src/host/cloud.mjs'
+import { createDataStore, createResearchService } from '../../src/host/research-host.mjs'
+import { createWatchlist } from '../../src/host/watchlist.mjs'
 
 const now=Date.parse('2026-12-28T10:00:00+08:00')
 const body=(over={})=>({code:'QUOTA_EXHAUSTED',reset_at:'2026-12-29T00:00:00+08:00',period:'day',scope:'device',limit:2,sign_in_raises:true,sign_in:{day:3,month:20},plan_raises:true,purchasable:false,...over})
@@ -103,4 +105,69 @@ test('stocks the day has no live price left for are counted, not failed; the clo
   assert.equal(await bars.held('000001.SZ'),undefined)
   await bars.read({symbol:'000001.SZ',start:'2026-12-20',end:'2026-12-25'})
   assert.deepEqual(await bars.held('000001.SZ'),{date:'2026-12-25',close:1.8})
+})
+
+const table=(fields,...items)=>[200,{code:0,data:{fields,items}}]
+const kindsServed=path=>({
+  '/v1/daily_basic':table(['ts_code','trade_date','pe_ttm','pb'],['600519.SH','20261225',22.3,7.1]),
+  '/v1/moneyflow':table(['ts_code','trade_date','net_mf_amount','buy_lg_amount','sell_lg_amount','buy_elg_amount','sell_elg_amount'],['600519.SH','20261225',10,5,1,5,1]),
+  '/v1/fina_indicator':table(['ts_code','ann_date','end_date','eps'],['600519.SH','20261030','20260930',1.2]),
+  '/v1/anns':table(['ts_code','ann_date','title'],['600519.SH','20261224','公告一']),
+  '/v1/news':table(['datetime','title','content'],['2026-12-24 09:00:00','新闻一','']),
+})[path]??[404,{code:'NO_DATA'}]
+const ask={symbol:'600519.SH',asOf:'2026-12-28',chart:{source:'S',adjustment:'qfq',bars:[1,2,3].map(i=>({date:'2026-12-2'+(2+i),open:1,high:1,low:1,close:1,volume:1}))}}
+const got=out=>Object.fromEntries(out.collection.map(step=>[step.kind,step.status]))
+
+test('what was refused is not kept: after signing in, or a plan turned on by hand, the same stock is asked for again',async t=>{
+  let served=false
+  const f=await service(t,url=>url.pathname==='/v1/login/verify'?[200,{code:0,data:{plan:'free',key:'ta_live_0123456789abcdef'}}]:served?kindsServed(url.pathname):[429,body()])
+  const clock=()=>now, evidence=autoEvidence({directory:f.dir,source:cloudEvidence(f.cloud),clock})
+  const refused=await evidence.collect(ask)
+  assert.deepEqual([refused.refused,got(refused).valuation,got(refused).fundamentals],['CLOUD_QUOTA_EXHAUSTED','unavailable','unavailable'])
+  // Asked again at once the refusal stands and is said again, although the client asks nothing within the minute.
+  const before=f.seen.length
+  assert.deepEqual([(await evidence.collect(ask)).refused,f.seen.length],['CLOUD_QUOTA_EXHAUSTED',before])
+  served=true
+  await f.cloud.login('me@example.com','123456')
+  const whole=got(await evidence.collect(ask))
+  assert.deepEqual([whole.valuation,whole.moneyflow,whole.fundamentals,whole.announcements,whole.news],['ok','ok','ok','ok','ok'])
+  // Evidence that came whole is kept: nothing is asked again, spent allowance or not.
+  served=false
+  const after=f.seen.length, kept=await evidence.collect(ask)
+  assert.deepEqual([kept.refused,got(kept).valuation,f.seen.length],[undefined,'ok',after])
+  // The plan turned on by hand: no sign-in tells of it, a minute does.
+  const other={...ask,symbol:'000858.SZ'}
+  assert.equal((await evidence.collect(other)).refused,'CLOUD_QUOTA_EXHAUSTED')
+  served=true;f.pass(61_000)
+  assert.equal(got(await evidence.collect(other)).fundamentals,'ok')
+})
+
+test('a refusal an earlier version kept is not used again',async t=>{
+  for(const code of ['CLOUD_QUOTA_EXHAUSTED','CLOUD_BLOCKED','CLOUD_AUTH_FAILED','CLOUD_DEVICE_LIMIT']){
+    const f=await service(t,url=>kindsServed(url.pathname))
+    const kinds=Object.fromEntries(['valuation','moneyflow','chips','context','fundamentals','announcements','news'].map(kind=>[kind,{ok:false,rows:[],code}]))
+    await mkdir(join(f.dir,'evidence',ask.symbol),{recursive:true})
+    await writeFile(join(f.dir,'evidence',ask.symbol,ask.asOf+'.json'),JSON.stringify({version:1,symbol:ask.symbol,asOf:ask.asOf,fetchedAt:new Date(now-60_000).toISOString(),kinds}))
+    const out=await autoEvidence({directory:f.dir,source:cloudEvidence(f.cloud),clock:()=>now}).collect(ask)
+    assert.deepEqual([out.refused,got(out).fundamentals],[undefined,'ok'],code)
+  }
+})
+
+test('a study and a check stop at a refusal that still stands, though the service was not asked again',async t=>{
+  // The status is from before this gathering: the client was resting.
+  const standing={state:'error',code:'CLOUD_QUOTA_EXHAUSTED',at:'2026-01-01T00:00:00.000Z',...refusalDetail(body())}
+  const partial={symbol:'600519.SH',version:'auto-'+'1'.repeat(32),items:[{id:'market-2026-12-25',summary:'日线'}],coverage:{},collection:[{kind:'news',status:'unavailable',count:0}],refused:'CLOUD_QUOTA_EXHAUSTED'}
+  for(const auto of [partial,undefined]){
+    const data={packet:async()=>null,autoEvidence:async()=>auto,cloudStatus:()=>standing}
+    const pinned=await createResearchService({},{},{data}).pin({requestId:'test-standing-0001',symbol:'600519.SH',asOf:'2026-01-05',question:'怎么看？'})
+    assert.deepEqual([pinned.ok,pinned.code,pinned.refusal?.period],[false,'CLOUD_QUOTA_EXHAUSTED','day'])
+    const dir=await mkdtemp(join(tmpdir(),'ta-standing-'));t.after(()=>rm(dir,{recursive:true,force:true}))
+    const list=createWatchlist({directory:dir,clock:()=>now,history:async()=>[],evidence:async()=>auto,cloudStatus:()=>standing})
+    await list.change({action:'watch',symbol:'600519.SH'})
+    assert.equal((await list.change({action:'watch_check',symbol:'600519.SH'})).watchlist.items[0].check.code,'CLOUD_QUOTA_EXHAUSTED')
+  }
+  // Evidence that is whole goes on, whatever was refused elsewhere before.
+  const {refused:_,...whole}=partial
+  const data={packet:async()=>null,autoEvidence:async()=>whole,cloudStatus:()=>standing}
+  assert.equal((await createResearchService({},{},{data}).pin({requestId:'test-standing-0002',symbol:'600519.SH',asOf:'2026-01-05',question:'怎么看？'})).ok,true)
 })

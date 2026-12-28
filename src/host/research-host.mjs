@@ -10,7 +10,7 @@ import { articlesPerCall, articlesPerSeat, linkOf, openArticle } from './article
 import { evidenceFor as routeEvidence, indexItem, marketFacts, marketStateHistoryWords, marketStateLine, marketStateWords, shelfKindIds, shelfKindOf, shelve } from './auto-evidence.mjs'
 import { licenseOf, statesStance } from './license.mjs'
 import { boardMemberRows, boardRows, briefRows, sponsorRows, cloudSource, indexRows, indexSeriesRows, marketDayRow, marketSeriesRows, marketStateHistoryRows, marketStateRow } from './cloud.mjs'
-import { refusalDetail } from './allowance.mjs'
+import { refusalDetail, refusalOf } from './allowance.mjs'
 import { quotableSymbol, quoteReader } from './quote.mjs'
 
 export const researchPath = '/api/tradingagents/research'
@@ -1068,7 +1068,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
     // stops the study with that reason; an outage stops it when nothing came
     // back, and is noted on the study when only part of it failed.
     const cloud=data.cloudStatus?.()
-    const failed=cloud?.state==='error'&&(cloud.code==='CLOUD_NOT_CONFIGURED'||Date.parse(cloud.at)>=gatherStart)?cloud.code:undefined
+    const failed=cloud?.state==='error'&&(cloud.code==='CLOUD_NOT_CONFIGURED'||Date.parse(cloud.at)>=gatherStart)?cloud.code:refusalOf(auto,cloud)
     if(['CLOUD_QUOTA_EXHAUSTED','CLOUD_BLOCKED','CLOUD_AUTH_FAILED','CLOUD_DEVICE_LIMIT','CLOUD_NOT_CONFIGURED'].includes(failed))return {refused:failed,...(cloud.period||failed==='CLOUD_BLOCKED'?{refusal:cloud}:{})}
     if(!auto?.items?.length)return failed?{refused:failed}:undefined
     return {symbol:input.symbol,asOf:input.asOf,version:auto.version,items:auto.items,coverage:auto.coverage,

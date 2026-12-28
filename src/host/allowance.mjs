@@ -7,6 +7,17 @@
 /** The users' QQ group: its number and the link its code holds. */
 export const qqGroup=Object.freeze({number:'895962111',href:'https://qm.qq.com/q/NX9AcspY8E'})
 
+/**
+ * The codes with which the service declines to serve this installation or account. They say nothing of a stock, and
+ * end with a sign-in, a plan or a new day.
+ */
+export const refusalCodes=new Set(['CLOUD_QUOTA_EXHAUSTED','CLOUD_BLOCKED','CLOUD_AUTH_FAILED','CLOUD_DEVICE_LIMIT'])
+/**
+ * The refusal that kept a gathering from being whole, if one did. The client asks nothing for a while after a refusal,
+ * so the service's status may be from before the gathering: the evidence says it, or, when there is none, the status that still stands.
+ */
+export const refusalOf=(auto,status)=>auto?.refused??(!auto?.items?.length&&status?.state==='error'&&refusalCodes.has(status.code)?status.code:undefined)
+
 const count=value=>Number.isSafeInteger(value)&&value>0?value:undefined
 const time=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))?value:undefined
 const one=(value,...of)=>of.includes(value)?value:undefined
