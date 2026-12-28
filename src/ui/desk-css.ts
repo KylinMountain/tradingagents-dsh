@@ -118,7 +118,7 @@ export const deskCss = `
   .traded li+li{border-top:1px solid var(--grid);padding-top:7px}.traded li p{margin:0;overflow-wrap:anywhere;line-height:1.5}.traded li p small{display:block;line-height:1.55}.traded time{font:12px var(--mono);color:var(--muted)}
   .traded li b{font:500 12.5px var(--mono);white-space:nowrap;text-align:right}.traded li b small{display:block}.traded em{font-style:normal;margin-left:10px}.traded li p span{display:inline-block;margin-right:12px}
   .traded .facts{grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr))}
-  .traded .link-button{justify-self:start}.traded-now{display:flex;align-items:baseline;gap:9px;margin:0}.traded-now b{font-size:20px;line-height:1.1}
+  .traded footer{display:flex;align-items:baseline;gap:10px}.traded-now{display:flex;align-items:baseline;gap:9px;margin:0}.traded-now b{font-size:20px;line-height:1.1}
   .traded figure{margin:0;min-width:0}.traded svg{display:block;width:100%;height:54px;overflow:visible}.traded path{fill:none;stroke:var(--c);stroke-width:1.8;stroke-linejoin:round;vector-effect:non-scaling-stroke}
   .traded figcaption{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 10px;margin-top:5px;font:11.5px var(--mono);color:var(--muted)}
   .plain{margin:0;padding:0;list-style:none;display:grid;gap:4px;font-size:12.5px;color:var(--muted)}
