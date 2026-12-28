@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {createQuoteClient,exRightsNote,newestLive,parseQuote,quotable,quotePrice,quoteRefusalText,settleDue} from '../../src/ui/quote-api.ts'
+import {createQuoteClient,exRightsNote,newestLive,parseQuote,quotable,quotePrice,quoteRefusalText,settleDue,triedAgain} from '../../src/ui/quote-api.ts'
 import {parseCloud,withoutPlan} from '../../src/ui/data-api.ts'
 
 const symbol='600519.SH'
@@ -94,4 +94,19 @@ test('after the close the quote is read again until the day\'s bar is in it',()=
   // A weekday on which nothing traded is asked about once, a weekend not at all.
   const quiet={...read,latest:undefined}
   assert.deepEqual([settleDue(quiet,undefined,at('16:05'),never),settleDue(quiet,undefined,at('16:30'),{times:1,at:at('16:05')}),settleDue(quiet,undefined,at('16:05','2026-12-27'),never)],[true,false,false])
+})
+
+test('a panel that slept through the evening settles when it wakes, whatever the hour or the weekday',()=>{
+  const at=(clock:string,day:string)=>Date.parse(day+'T'+clock+':00+08:00'), never={times:0,at:0}
+  const friday={...parseQuote({ok:true,quote},symbol)!,date:'2026-12-24',latest:undefined}, seen=spot('14:50:00',11.4,'2026-12-25')
+  assert.deepEqual([settleDue(friday,seen,at('10:00','2026-12-26'),never),settleDue(friday,seen,at('09:00','2026-12-28'),never)],[true,true],'Saturday, and Monday before the open')
+  assert.equal(settleDue({...friday,latest:seen},undefined,at('10:00','2026-12-26'),never),true,'the price it was opened with counts too')
+  assert.equal(settleDue({...friday,date:'2026-12-25'},seen,at('10:00','2026-12-26'),never),false,'settled')
+  // The tries of one day do not use up the next one's, and stay ten minutes apart.
+  let tried=never
+  for(let i=0;i<18;i++)tried=triedAgain(tried,at('10:00','2026-12-26')+i*600_000)
+  assert.equal(tried.times,18)
+  assert.equal(settleDue(friday,seen,at('20:00','2026-12-26'),tried),false)
+  assert.equal(settleDue(friday,seen,at('09:00','2026-12-27'),tried),true)
+  assert.equal(triedAgain(tried,at('09:00','2026-12-27')).times,1)
 })

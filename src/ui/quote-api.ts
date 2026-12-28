@@ -87,16 +87,23 @@ export function newestLive():(spot?:Spot)=>Spot|undefined{
   }
 }
 const settleEvery=10*60_000, settleTries=18
+export type Tried=Readonly<{times:number;at:number}>
+const beijingDay=(at:number)=>Math.floor((at+28800000)/86400000)
+const triesOn=(tried:Tried,now:number)=>beijingDay(tried.at)===beijingDay(now)?tried.times:0
+/** One more reading, counted in its own day. */
+export const triedAgain=(tried:Tried,now:number):Tried=>({times:triesOn(tried,now)+1,at:now})
 /**
  * Whether to read the quote again: the session has closed and its bar is not in the quote yet. The bar is in as a rule
  * minutes after 16:00, so one reading does; until it is, another every ten minutes, for three hours. On a weekday with
- * no price of its own, perhaps a holiday, one reading is all. tried: how often it was read for this, and when last.
+ * no price of its own, perhaps a holiday, one reading is all. A panel that slept through that evening wakes with the price
+ * of a day gone by: its bar is due at any hour, weekends too. tried: how often it was read for this, and when last;
+ * each day has its own count.
  */
-export function settleDue(quote:Quote,live:Spot|undefined,now:number,tried:{times:number;at:number}):boolean{
+export function settleDue(quote:Quote,live:Spot|undefined,now:number,tried:Tried):boolean{
   const local=new Date(now+28800000), today=local.toISOString().slice(0,10), minute=local.getUTCHours()*60+local.getUTCMinutes()
-  if(quote.date>=today||[0,6].includes(local.getUTCDay())||minute<965)return false
-  const traded=[live,quote.latest].some(x=>x?.trade_time.slice(0,10)===today)
-  return tried.times<(traded?settleTries:1)&&now-tried.at>=settleEvery
+  const priced=[live,quote.latest].map(x=>x?.trade_time.slice(0,10)??'').sort().at(-1)!, missed=priced>quote.date&&priced<today
+  if(!missed&&(quote.date>=today||[0,6].includes(local.getUTCDay())||minute<965))return false
+  return triesOn(tried,now)<(missed||priced===today?settleTries:1)&&now-tried.at>=settleEvery
 }
 /** Said where the prices themselves may mislead: they are as traded, the changes allow for the restated close. */
 export const exRightsNote=(days:readonly string[])=>days.length?days.slice(-3).map(d=>d.slice(5)).join('、')+(days.length>3?' 等 '+days.length+' 天':' ')+'除权除息，涨跌幅已按除权后的昨收计算。':''
