@@ -6,6 +6,7 @@ import {evidenceLabel,evidenceShelf,sentences} from './report-view'
 import type {OpenDetail} from './Research'
 import {auditLine,claimGroups,horizonFacts,horizonNames,horizonNote,pointGroups,quickNote,reportFile,reportMarkdown,stanceNames,statusLabel,uncitedIn,uncitedNote,unverifiedIn,unverifiedNote} from './research-activity'
 import {roleLabels,roleName} from './role-icons'
+import {saveFile,shareReport} from './share-image'
 import {Figured,Prose,SheetSection} from './Sheet'
 import type {ChartBar,Horizon,TerminalEvidence,TerminalProduct,TerminalRun} from './terminal-model'
 
@@ -117,7 +118,7 @@ function Sources({run,open}:{run:TerminalRun;open:OpenDetail}){
 }
 
 function ReportActions({run}:{run:TerminalRun}){
-  const [note,setNote]=useState('')
+  const [note,setNote]=useState(''), [drawing,setDrawing]=useState(false)
   const markdown=()=>reportMarkdown(run,roleName,statusLabel)
   async function copy(){
     const text=markdown()
@@ -127,18 +128,20 @@ function ReportActions({run}:{run:TerminalRun}){
   function download(){
     const text=markdown()
     if(!text)return
-    const url=URL.createObjectURL(new Blob([text],{type:'text/markdown;charset=utf-8'}))
-    const a=document.createElement('a')
-    a.href=url;a.download=reportFile(run)
-    document.body.append(a);a.click();a.remove()
-    setTimeout(()=>URL.revokeObjectURL(url),1000)
+    saveFile(new Blob([text],{type:'text/markdown;charset=utf-8'}),reportFile(run))
     setNote('已下载')
+  }
+  async function share(){
+    setDrawing(true)
+    setNote(await shareReport(run))
+    setDrawing(false)
   }
   useEffect(()=>{if(!note)return;const t=setTimeout(()=>setNote(''),2500);return ()=>clearTimeout(t)},[note])
   return <span className="report-actions">
     {note&&<span role="status">{note}</span>}
     <button type="button" onClick={()=>void copy()}>复制报告</button>
     <button type="button" onClick={download}>下载 Markdown</button>
+    <button type="button" disabled={drawing} onClick={()=>void share()}>分享图片</button>
   </span>
 }
 
