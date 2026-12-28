@@ -74,6 +74,8 @@ test('the client keeps what a refusal says, and asks again within a minute',asyn
   await assert.rejects(f.cloud.get('/v1/boards',{}),{code:'CLOUD_UNAVAILABLE'})
   answer=[429,{code:'CODE_LIMIT',new_accounts:true}]
   await assert.rejects(f.cloud.login('me@example.com','123456'),{code:'CLOUD_NEW_ACCOUNTS'})
+  answer=[400,{code:'BAD_EMAIL',mailbox_taken:true,used:'m*@example.com'}]
+  await assert.rejects(f.cloud.login('me+2@example.com','123456'),{code:'CLOUD_MAILBOX_TAKEN'})
   answer=[429,{code:'CODE_LIMIT'}]
   await assert.rejects(f.cloud.login('me@example.com','123456'),{code:'CLOUD_CODE_LIMIT'})
 })

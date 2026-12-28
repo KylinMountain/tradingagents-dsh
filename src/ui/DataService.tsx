@@ -32,7 +32,7 @@ function Today({cloud}:{cloud:CloudState}){
         data-low={quota.left/quota.limit<=.2||undefined}>
         {quota.limit<=10?<Marks count={quota.limit} left={quota.left} columns={quota.limit}/>:<span className="quota-bar"><i style={{width:100*quota.left/quota.limit+'%'}}/></span>}
       </div>
-      {month&&<p className="quota-month">本月还剩 <b>{month.left}</b> / {month.limit} 只，{monthDay(month.resetAt)}恢复</p>}
+      {month&&<p className="quota-month">本月还剩 <b>{month.left}</b> / {month.limit} 只{said?'':'，'+monthDay(month.resetAt)+'恢复'}</p>}
     </>}
     {said?<p className="service-trouble" data-cloud-state="CLOUD_QUOTA_EXHAUSTED">{said.back}。{wayOn(detail!)==='group'?<AskGroup>想继续用，可以加</AskGroup>:said.way&&said.way+'。'}</p>
       :trouble&&!(spent&&cloud.code==='CLOUD_QUOTA_EXHAUSTED')?<p className="service-trouble" data-cloud-state={cloud.code}>{trouble}</p>
@@ -61,7 +61,7 @@ function Buy({cloud,onLeave}:{cloud:CloudState;onLeave():void}){
     </ul>
     <p className="price">¥<strong>{yuan(plan.cents)}</strong>{plan.cents<plan.listCents?<>首{period(plan.days)}，之后 ¥{yuan(plan.listCents)} / {period(plan.days)}</>:<>/ {period(plan.days)}</>}</p>
     {early&&<p className="data-meta" data-early-user>早期用户首次购买只要 ¥{yuan(early)}</p>}
-    {open?link('看全部套餐'):<p data-closed><AskGroup>还不能在线付款，可以加</AskGroup></p>}
+    {open?link('看全部套餐'):<p data-closed><AskGroup>还不能在线付款，可以加</AskGroup>{cloud.upgradeUrl&&<> <a href={cloud.upgradeUrl} target="_blank" rel="noopener noreferrer">看全部套餐</a></>}</p>}
     <p className="data-meta">资料种类与免费版相同，模型费用另算</p>
   </div>
 }
@@ -75,7 +75,7 @@ function Account({cloud,available,run}:{cloud:CloudState}&Act){
       {ends&&<><dt>有效期至</dt><dd data-soon={!!near||undefined}>{day(ends)}{near&&'，'+near.text}</dd></>}
       {offer&&!free&&canBuy(cloud)&&offer.plan.name===cloud.account?.planName&&<><dt>续费</dt><dd>¥{yuan(offer.plan.listCents)} / {period(offer.plan.days)}{ends&&!near?.ended&&'，从到期日顺延'}</dd></>}
     </dl>
-    {free&&!canBuy(cloud)&&!cloud.account?.promo&&<p className="data-meta"><AskGroup>想要更多额度，可以加</AskGroup></p>}
+    {free&&!canBuy(cloud)&&!cloud.account?.promo&&wayOn(spentDetail(cloud)??{})!=='group'&&<p className="data-meta"><AskGroup>想要更多额度，可以加</AskGroup></p>}
     <div className="service-actions">
       {canBuy(cloud)&&<a className="buy" data-buy href={cloud.upgradeUrl} target="_blank" rel="noopener noreferrer">{free?'开通套餐':'续费或升级'}</a>}
       <button type="button" disabled={!available} onClick={()=>run({action:'logout'},()=>'已退出，回到免费额度')}>退出登录</button>

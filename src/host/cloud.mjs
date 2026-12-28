@@ -172,6 +172,7 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
     if(signIn){
       if(!response.ok||body?.code!==0)
         throw Object.assign(Error('Sign-in refused'),{code:body?.code==='CODE_LIMIT'&&body.new_accounts===true?'CLOUD_NEW_ACCOUNTS'
+          :body?.code==='BAD_EMAIL'&&body.mailbox_taken===true?'CLOUD_MAILBOX_TAKEN'
           :Object.hasOwn(signInCodes,body?.code)?signInCodes[body.code]:'CLOUD_UNAVAILABLE'})
       return {body}
     }

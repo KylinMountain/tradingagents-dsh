@@ -161,11 +161,12 @@ switching to another source.
 version, `desktop` or `web`, and the operating system, under the same random
 device id. The service keeps the days a device was seen and the province or
 country of its address. The address itself is dropped once its place is known,
-and after about a week otherwise. To limit new free devices, the service also
-keeps for about a week how many each address brought, without their ids. What the
+and after about three days otherwise. To limit new free devices, the service also
+keeps for about three days how many each address brought, without their ids. What the
 installations of one network take without signing in is counted under a keyed hash
 of the address and the month; the address itself is kept beside it for three days,
-so that the operator can tell bulk downloading. These counts are for the limits,
+so that the operator can tell bulk downloading, and an account keeps a hash of the
+network it was made from. These counts are for the limits,
 not the statistics, and turning the statistics off does not change them.
 `usageStats: false` on the `tradingagents-terminal` row, or `DO_NOT_TRACK=1` in
 the environment of DSH, turns it off; use it for test profiles.

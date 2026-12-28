@@ -21,6 +21,7 @@ export const dataCss=`
   .service-today{align-self:center}.service-today h3{color:var(--muted);font-weight:500}
   .quota-count{color:var(--muted);font-size:16px;margin-block:2px 12px}
   .quota-count strong{color:var(--ink);font-size:52px;line-height:1.1;font-weight:620;letter-spacing:-.03em;font-variant-numeric:tabular-nums;margin-right:4px}
+  .service :is(.data-meta,.service-trouble,[data-closed]) a{color:var(--accent)}.service [data-closed]{font-size:14px;margin:0 0 6px}
   .quota-month{color:var(--muted);font-size:14px;margin:0 0 6px}.quota-month b{color:var(--ink);font-variant-numeric:tabular-nums}
   .quota{margin-bottom:10px;--mark:var(--accent)}.quota[data-low]{--mark:var(--warning)}
   .quota .marks{height:20px;width:auto;display:block}

@@ -512,11 +512,12 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
   }
   // The owner's plan and quota are read from the service at most once a
   // minute when the data view is opened; payment happens on its own page.
+  // With nothing left it is read again sooner: a plan may just have been turned on.
   let upgradeUrl,accountRead=0
   async function refreshCloud(){
     if(!cloud?.configured?.())return
     upgradeUrl??=await cloud.upgradeUrl?.()
-    if(clock()-accountRead<60_000)return
+    if(clock()-accountRead<(cloud.account?.()?.remaining===0?5_000:60_000))return
     accountRead=clock()
     await Promise.all([cloud.refreshAccount?.(AbortSignal.timeout(3_000)).catch(()=>{}),
       cloud.refreshOffer?.(AbortSignal.timeout(3_000)).catch(()=>{})])
