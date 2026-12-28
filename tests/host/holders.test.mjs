@@ -1,21 +1,26 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { autoEvidence, evidenceFor, holderItems, shelfKindOf, shelve } from '../../src/host/auto-evidence.mjs'
-import { cloudClient, cloudEvidence, cloudSource, holderRow, tableRows } from '../../src/host/cloud.mjs'
+import { barCache } from '../../src/host/bar-cache.mjs'
+import { cloudBarProvider, cloudClient, cloudEvidence, cloudSource, holderRow, tableRows } from '../../src/host/cloud.mjs'
 import { stockLines } from '../../src/host/conversation-reads.mjs'
+import { createDataStore, createResearchService } from '../../src/host/research-host.mjs'
+import { evidenceParts } from '../../src/ui/report-view.ts'
 import { counts, halfYearTable, holderFields, holderList, holderTable } from './holders-fixture.mjs'
 
 const symbol='600519.SH', table=items=>({code:0,msg:'',data:{fields:holderFields,items}}), rows=items=>tableRows(table(items))
 async function service(t,handler) {
   const seen=[], server=createServer((req,res)=>{
     const url=new URL(req.url,'http://x');seen.push({path:url.pathname,params:Object.fromEntries(url.searchParams)})
-    const [status,body]=handler(url.pathname);res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(body))
+    const answer=handler(url.pathname)
+    if(!answer)return // never answered: the caller's own time runs out
+    const [status,body]=answer;res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(body))
   })
-  await new Promise(done=>server.listen(0,'127.0.0.1',done));t.after(()=>new Promise(done=>server.close(done)))
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));t.after(()=>new Promise(done=>{server.close(done);server.closeAllConnections()}))
   const dir=await mkdtemp(join(tmpdir(),'ta-holders-'));t.after(()=>rm(dir,{recursive:true,force:true}))
   const client=cloudClient({url:'http://127.0.0.1:'+server.address().port,directory:dir})
   return {seen,dir,url:'http://127.0.0.1:'+server.address().port,client,source:cloudEvidence(client)}
@@ -113,25 +118,64 @@ test('a service from before the holders has none, and nothing is said to be miss
   assert.equal(kindsAsked(),asked)
 })
 
-test('evidence kept from before the holders gets them once, and stands without them while it is fresh or refused',async t=>{
-  let refuse=false
-  const f=await service(t,path=>refuse?[429,{code:'QUOTA_EXHAUSTED',reset_at:'2026-12-29T00:00:00+08:00'}]:path==='/v1/holders'?[200,table(holderTable)]:others[path]??none)
-  const now=Date.parse('2026-12-28T02:00:00Z')
-  const kinds=Object.fromEntries(['valuation','moneyflow','chips','context','fundamentals','announcements','news'].map(kind=>[kind,{ok:true,rows:kind==='valuation'?[{date:'2026-12-18',pb:7.1}]:[],source:cloudSource}]))
-  const keep=async age=>{
-    await mkdir(join(f.dir,'evidence',symbol),{recursive:true})
-    await writeFile(join(f.dir,'evidence',symbol,ask.asOf+'.json'),JSON.stringify({version:1,symbol,asOf:ask.asOf,fetchedAt:new Date(now-age).toISOString(),kinds}))
+/**
+ * A past date's evidence as the version before the holders kept it whole, with its bars, and a study of that date asked
+ * for now. `after` is what the service answers by then: a reply, or null for one that never comes.
+ */
+async function keptBefore(t,after) {
+  let old=true
+  const daily=[200,{code:0,data:{fields:['ts_code','trade_date','open','high','low','close','vol','pre_close'],
+    items:['20261215','20261216','20261217','20261218'].map(day=>[symbol,day,10,11,9,10,100,10])}}]
+  const f=await service(t,path=>old?path==='/v1/daily'?daily:others[path]??none:after)
+  const parts=clock=>{
+    const client=cloudClient({url:f.url,directory:f.dir,clock,timeoutMs:300}), source=cloudEvidence(client)
+    return {client,source,bars:barCache({directory:join(f.dir,'bars'),provider:cloudBarProvider(client),clock})}
   }
-  const evidence=autoEvidence({directory:f.dir,source:f.source,clock:()=>now}), text=got=>got.items.map(item=>item.summary).join()
-  await keep(60_000)
-  assert.doesNotMatch(text(await evidence.collect(ask)),/股东/)
-  await keep(5*3_600_000);refuse=true
-  const held=await evidence.collect(ask)
-  assert.deepEqual([held.refused,/股东/.test(text(held))],[undefined,false])
-  // Another client, since the first is resting after the refusal.
-  refuse=false
-  const later=autoEvidence({directory:f.dir,source:cloudEvidence(cloudClient({url:f.url,directory:f.dir})),clock:()=>now})
-  assert.match(text(await later.collect(ask)),/前十大流通股东/)
+  const pin=async({client,source,bars},clock)=>createResearchService({},{},{data:createDataStore({},bars,{evidence:autoEvidence({directory:f.dir,source,clock}),cloud:client})})
+    .pin({requestId:'test-kept-holders-0001',symbol,asOf:ask.asOf,question:'怎么看？'})
+  // Two days ago, by a source that knows of no holders: what that version asked for and kept.
+  const then=()=>Date.now()-48*3_600_000, before=parts(then)
+  delete before.source.holders
+  const first=await pin(before,then), path=join(f.dir,'evidence',symbol,ask.asOf+'.json'), kept=await readFile(path,'utf8')
+  assert.equal(first.ok,true)
+  assert.equal(Object.hasOwn(JSON.parse(kept).kinds,'holders'),false)
+  old=false
+  const asked=f.seen.length, study=await pin(parts(Date.now),Date.now)
+  return {first,study,requests:f.seen.slice(asked).map(call=>call.path),untouched:await readFile(path,'utf8')===kept}
+}
+const evidenceOf=pinned=>pinned.pinnedEvidence.items
+
+test('a study of a past date whose evidence was kept whole before the holders asks the service for nothing',async t=>{
+  const got=await keptBefore(t,[200,table(holderTable)])
+  assert.deepEqual([got.study.ok,got.requests,got.untouched],[true,[],true])
+  assert.deepEqual(evidenceOf(got.study),evidenceOf(got.first))
+  assert.ok(evidenceOf(got.study).some(item=>item.id==='val-2026-12-18'))
+  assert.doesNotMatch(evidenceOf(got.study).map(item=>item.summary).join(),/股东/)
+})
+
+test('that study is the same with the service down or silent, and what was kept stays on disk',async t=>{
+  for(const after of [[503,{code:'UNAVAILABLE'}],null]){
+    const got=await keptBefore(t,after)
+    assert.deepEqual([got.study.ok,got.requests,got.untouched],[true,[],true])
+    assert.deepEqual(evidenceOf(got.study),evidenceOf(got.first))
+  }
+})
+
+test('that study is not refused for a used-up allowance it does not need',async t=>{
+  const got=await keptBefore(t,[429,{code:'QUOTA_EXHAUSTED',reset_at:'2026-12-30T00:00:00+08:00'}])
+  assert.deepEqual([got.study.ok,got.study.code,got.requests,got.untouched],[true,undefined,[],true])
+  assert.deepEqual(evidenceOf(got.study),evidenceOf(got.first))
+})
+
+test('a long name is not cut inside a bracket, so the list after it still reads as one holder a row',()=>{
+  const long='某'.repeat(50)+'资产管理（有限合伙企业名称很长的一个）', cut=holderRow(rows(holderList('float','20260930','20261028',[[long,2e8,20,0,'unchanged'],['乙（有限合伙）',1e8,10,0,'unchanged'],['丙',9e7,9,0,'unchanged']],39)),symbol,'2026-12-18')
+  assert.ok(long.length>60)
+  assert.deepEqual(cut.float.holders.map(holder=>holder.name),['某'.repeat(50)+'资产管理','乙（有限合伙）','丙'])
+  const list=holderItems(cut).find(item=>item.id.startsWith('hold-list-'))
+  assert.deepEqual(evidenceParts(list.summary).facts.length,3)
+  // A pair closed before the cut is kept, whatever comes after it.
+  const paired='某（有限合伙）'+'某'.repeat(60)
+  assert.equal(holderRow(rows(holderList('float','20260930','20261028',[[paired,2e8,20]],20)),symbol,'2026-12-18').float.holders[0].name,paired.slice(0,60))
 })
 
 test('a used-up allowance refuses the holders as it does the other kinds',async t=>{

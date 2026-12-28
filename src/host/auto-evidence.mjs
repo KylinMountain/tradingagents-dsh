@@ -21,7 +21,8 @@ const freshMs=60*60_000
 // Evidence with a gap that is a refusal is this moment's: it is never kept, nor used again where an earlier version kept it.
 const refusalIn=row=>Object.values(row?.kinds??{}).find(state=>refusalCodes.has(state?.code))?.code
 // Holders came after the other kinds. A service from before them, and evidence kept from before them, simply has none:
-// that is no gap in a study. Only evidence that was never asked for them is gathered once more.
+// that is no gap in a study, nor a reason to gather a past date's evidence again, which would cost a unit and could lose
+// what is kept. Such a date stays without them.
 const holdersAbsent=(kind,state)=>kind==='holders'&&(!state||state.code==='CLOUD_NOT_OFFERED')
 const listMaxAgeMs=7*24*60*60_000
 const noticeDays=90, newsDays=30
@@ -590,7 +591,7 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       const path=join(root,symbol,asOf+'.json')
       const today=dayOf(clock())
       let cached=await readCache(path)
-      const complete=cached&&offered.every(kind=>cached.kinds?.[kind]?.ok||cached.kinds?.[kind]&&holdersAbsent(kind,cached.kinds[kind]))
+      const complete=cached&&offered.every(kind=>cached.kinds?.[kind]?.ok||holdersAbsent(kind,cached.kinds?.[kind]))
       const fresh=cached&&clock()-Date.parse(cached.fetchedAt)<freshMs
       if(!cached||cached.version!==1||refusalIn(cached)||!(fresh||complete&&asOf<today)){
         if(!source.configured())cached={kinds:{}}

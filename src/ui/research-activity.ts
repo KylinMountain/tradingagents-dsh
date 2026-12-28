@@ -111,7 +111,7 @@ export function activityLines(run:TerminalRun,label:(role:string)=>string,now=Da
       case 'reserved':text='已受理研究请求';break
       case 'chart_ready':text='读取 '+(run.symbol??'')+' 日线 '+(e.bars??0)+' 根'+(e.through?'，截至 '+e.through:'')+(e.source?'（'+e.source+'）':'');break
       case 'chart_missing':text='没有取到日线，只用投研资料继续';break
-      case 'evidence_collected':text='取'+kindName(e.category??'')+'：'+(e.outcome==='ok'?(e.count??0)+' 条'+(e.source?'（'+e.source+'）':'')
+      case 'evidence_collected':text='取'+kindName(e.category??'')+'：'+(e.outcome==='ok'?(e.category==='holders'?'已取到':(e.count??0)+' 条')+(e.source?'（'+e.source+'）':'')
         :e.outcome==='none'?'这段时间没有':'来源暂时取不到，研究照常进行');break
       case 'cloud_error':text=cloudNote(e.code);break
       case 'evidence_read':text=who+' 取用'+shelfName(e.category??'')+readCount(e.category??'',e.count??0);break

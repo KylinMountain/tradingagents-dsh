@@ -603,6 +603,13 @@ export function indexRows(rows,asOf){
   }).slice(0,maxIndices)
 }
 
+// A holder's name in at most 60 characters. A bracket the cut left open goes with what follows it: the texts made of
+// these names are read back by their brackets.
+function holderName(value){
+  const name=plain(value).slice(0,60), open=[]
+  for(let i=0;i<name.length;i++)if(name[i]==='（')open.push(i);else if(name[i]==='）')open.pop()
+  return open.length?name.slice(0,open[0]).trim()||name.replaceAll('（',''):name
+}
 const holdingStates=new Set(['new','raised','cut','unchanged'])
 /**
  * Who holds a stock as disclosed by the research date (protocol 6.18), as one
@@ -623,7 +630,7 @@ export function holderRow(rows,symbol,asOf){
     return [...new Set(own.map(x=>x.end))].sort().reverse().slice(0,2).map(end=>{
       const at=own.filter(x=>x.end===end), n=key=>num(at[0].r[key])
       const holders=at.flatMap(({r})=>{
-        const who=plain(r.holder_name).slice(0,60), amount=num(r.hold_amount)
+        const who=holderName(r.holder_name), amount=num(r.hold_amount)
         return who&&amount>0?[known({name:who,amount,ratio:num(name==='float'?r.hold_float_ratio:r.hold_ratio),
           change:num(r.hold_change),status:holdingStates.has(r.status)?r.status:undefined,gone:r.status==='gone'||undefined})]:[]
       }).slice(0,10)
