@@ -1659,6 +1659,41 @@ test('the market of the last session is read without naming a stock, and served 
   assert.equal((await get('?market=1',{kind:'guest'})).status,403)
 })
 
+test('those the project thanks are read from the service at most once an hour, and a service with no such list has none',async t=>{
+  const {ctx,config}=await fixture(t)
+  let now=Date.parse('2026-12-24T10:00:00+08:00'), fails, route
+  const calls=[]
+  const cloud={configured:()=>true,status:()=>undefined,async get(path,params,signal,options){
+    calls.push([path,options])
+    if(fails)throw Object.assign(Error('x'),{code:fails})
+    return [{kind:'money',name:'甲',github:'some-one',provider:'',day:'2026-12-01'}]
+  }}
+  const data=createDataStore(config,undefined,{clock:()=>now,cloud})
+  const listed=[{kind:'money',name:'甲',day:'2026-12-01',github:'some-one'}]
+  assert.deepEqual([await data.sponsors(),await data.sponsors(),calls],[listed,listed,[['/v1/sponsors',{optional:true,quiet:true}]]])
+  now+=3_600_001
+  fails='CLOUD_NOT_OFFERED'
+  assert.deepEqual([await data.sponsors(),calls.length],[[],2])
+  // Any other failure is the caller's to drop, and is asked about again.
+  now+=3_600_001
+  fails='CLOUD_UNAVAILABLE'
+  await assert.rejects(data.sponsors(),{code:'CLOUD_UNAVAILABLE'})
+  assert.deepEqual(await createDataStore(config,undefined,{cloud:{configured:()=>false}}).sponsors(),[])
+
+  ctx.webServer={register(r){if(r.path.endsWith('/data'))route=r}}
+  mountResearchRoute(ctx,config,undefined,undefined,undefined,cloud)
+  async function get(query,principal={kind:'owner'}){
+    const res={writeHead(status){this.status=status},end(str){this.body=JSON.parse(str)}}
+    await route.handler({method:'GET',url:'/api/tradingagents/data'+query,headers:{}},res,principal&&{principal})
+    return res
+  }
+  assert.deepEqual([(await get('?sponsors=1')).status,(await get('?sponsors=1')).body],[503,{ok:false,code:'CLOUD_UNAVAILABLE'}])
+  fails=undefined
+  const served=await get('?sponsors=1')
+  assert.deepEqual([served.status,served.body],[200,{ok:true,sponsors:listed}])
+  assert.equal((await get('?sponsors=1',{kind:'guest'})).status,403)
+})
+
 test('the day\'s movers are read as optional display data, checked, and served to the owner',async t=>{
   const {ctx,config}=await fixture(t)
   let route, fails, rows

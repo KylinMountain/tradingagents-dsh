@@ -174,6 +174,23 @@ export function parseBriefs(raw:unknown):readonly Brief[]{
       ?[{slot:b.slot,kind:b.kind.slice(0,12),title:b.title.slice(0,60),content:b.content.slice(0,4000)}]:[]
   })
 }
+/** How the project was supported: with money, with model quota, or with work on the code. */
+export const sponsorKinds=['money','token','code'] as const
+/** One the project thanks. provider is a short note: whose quota it was, or what the work was. */
+export type Sponsor={kind:typeof sponsorKinds[number];name:string;day:string;github?:string;provider?:string;avatar?:string}
+const sponsorPicture=/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/
+const sponsorGithub=/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/
+export function parseSponsors(raw:unknown):readonly Sponsor[]{
+  const list=Array.isArray(obj(raw)?.sponsors)?(obj(raw)!.sponsors as unknown[]):[]
+  return list.flatMap(item=>{
+    const s=obj(item)
+    const kind=sponsorKinds.find(k=>k===s?.kind)
+    if(!s||!kind||!str(s.name)||!str(s.day)||!/^\d{4}-\d{2}-\d{2}$/.test(s.day))return []
+    return [{kind,name:s.name.slice(0,40),day:s.day,
+      ...(str(s.github)&&sponsorGithub.test(s.github)&&{github:s.github}),...(str(s.provider)&&{provider:s.provider.slice(0,40)}),
+      ...(str(s.avatar)&&s.avatar.length<=120_000&&sponsorPicture.test(s.avatar)&&{avatar:s.avatar})}]
+  })
+}
 export function createDataClient(request:typeof fetch=(url,options)=>fetch(url,options)){
   async function call(action?:DataAction,signal?:AbortSignal) {
     const deadline=AbortSignal.timeout(12_000)
@@ -193,5 +210,13 @@ export function createDataClient(request:typeof fetch=(url,options)=>fetch(url,o
     if(!response.ok||raw?.ok!==true)throw Error('暂时读不到资讯。')
     return parseBriefs(raw)
   }
-  return {briefs,read:(signal?:AbortSignal)=>call(undefined,signal),act:(input:DataAction,signal?:AbortSignal)=>call(input,signal)}
+  /** Those the project thanks. An extra of the page: a caller shows no list when this fails. */
+  async function sponsors(signal?:AbortSignal):Promise<readonly Sponsor[]>{
+    const deadline=AbortSignal.timeout(15_000)
+    const response=await request('/api/tradingagents/data?sponsors=1',{credentials:'same-origin',cache:'no-store',signal:signal?AbortSignal.any([signal,deadline]):deadline})
+    const raw=obj(await response.json().catch(()=>null))
+    if(!response.ok||raw?.ok!==true)throw Error('暂时读不到名单。')
+    return parseSponsors(raw)
+  }
+  return {briefs,sponsors,read:(signal?:AbortSignal)=>call(undefined,signal),act:(input:DataAction,signal?:AbortSignal)=>call(input,signal)}
 }

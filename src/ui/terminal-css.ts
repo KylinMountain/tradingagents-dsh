@@ -20,16 +20,37 @@ export const terminalCss = `
   .views button,.command-bar .settings{flex:none;border-color:transparent;background:transparent;color:var(--muted);white-space:nowrap;padding:6px 12px}
   .views button:hover:not(:disabled),.command-bar .settings:hover{border-color:transparent;color:var(--ink);background:var(--bubble)}
   .command-bar [aria-current=page],.command-bar [aria-current=page]:hover{background:var(--picked);color:var(--accent);font-weight:560}
-  .command-bar .settings{margin-left:auto}
+  /* On the right: the way to support the project, the star, and the settings last. */
+  .command-bar .sponsor-open{margin-left:auto}.command-bar .update-mark+.sponsor-open{margin-left:0}
   .github-star{display:flex;align-items:center;gap:6px;flex:none;border:1px solid var(--line);border-radius:9px;padding:6px 10px;color:var(--ink);font-size:13px;font-weight:550;text-decoration:none}
   .github-star:hover{color:var(--accent);border-color:currentColor;background:var(--picked)}
   .command-bar .sponsor-open{display:flex;align-items:center;gap:6px;flex:none;border:1px solid var(--line);border-radius:9px;padding:6px 10px;background:transparent;color:var(--ink);font-size:13px;font-weight:550}
   .command-bar .sponsor-open svg,.sponsor h2 svg{color:#e5527b}.command-bar .sponsor-open:hover{border-color:#e5527b;background:var(--picked)}
-  .sponsor{width:min(520px,calc(100vw - 32px));border:1px solid var(--line);border-radius:16px;padding:22px 24px 20px;margin:auto;background:var(--surface);color:var(--ink);font:inherit}
+  .sponsor{width:min(560px,calc(100vw - 32px));border:1px solid var(--line);border-radius:16px;padding:22px 24px 20px;margin:auto;background:var(--surface);color:var(--ink);font:inherit}
   .sponsor::backdrop{background:color-mix(in srgb,#0b0d12 52%,transparent)}
   .sponsor header{display:flex;align-items:center;justify-content:space-between}.sponsor h2{display:flex;align-items:center;gap:8px;margin:0;font-size:17px}
   .sponsor header button{border-color:transparent;background:transparent;color:var(--muted);font-size:20px;line-height:1;padding:4px 8px;margin-right:-8px}
   .sponsor p{margin:6px 0 0;font-size:13px}.sponsor-codes{display:flex;justify-content:center;gap:24px;flex-wrap:wrap;margin:18px 0 14px}
+  /* The window never outgrows the page: its header and tabs stay, and the page under them scrolls. */
+  .sponsor[open]{display:flex;flex-direction:column;max-height:calc(100vh - 32px);overflow:hidden}.sponsor>*{flex:none}
+  .sponsor-tabs{display:flex;gap:4px;margin-top:14px;border-bottom:1px solid var(--line)}
+  .sponsor-tabs button{display:flex;align-items:baseline;gap:6px;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:var(--muted);font-size:14px;padding:8px 12px;margin-bottom:-1px}
+  .sponsor-tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent);font-weight:560}.sponsor-tabs small{color:var(--muted);font-size:12px;font-weight:400}
+  .sponsor>.sponsor-page{flex:1 1 auto;min-height:0;overflow:auto;padding-top:12px}.sponsor-tabs+.sponsor-page{min-height:min(372px,calc(100vh - 180px))}
+  .thanked{padding-right:6px}.thanked small{color:var(--muted);font-weight:400;font-size:12px}.thanked-group+.thanked-group{margin-top:18px}
+  .thanked h3{display:flex;align-items:baseline;gap:8px;margin:0 0 10px;font-size:13px;font-weight:560}
+  .thanked ul{list-style:none;margin:0;padding:0}.thanked a{color:inherit;text-decoration:none}.thanked a:hover{color:var(--accent)}
+  .disc{display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;background:hsl(var(--hue) 46% 44%);color:#fff;font-size:12px;font-style:normal;font-weight:600;line-height:1}
+  .faces{display:flex;flex-wrap:wrap;gap:10px}.faces li,.faces a{display:block;line-height:0}.sponsor .faces img,.faces .disc{width:40px;height:40px;border-radius:50%;font-size:16px}
+  .sponsor .faces img{background:var(--bubble);object-fit:cover}.faces a:hover img,.faces a:hover .disc{outline:2px solid var(--accent);outline-offset:2px}
+  .thanks-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+  .thanks-cards li{display:flex;align-items:center;gap:10px;min-width:0;border:1px solid var(--line);border-radius:12px;padding:9px 12px;background:var(--bubble)}
+  .thanks-cards .disc{width:34px;height:34px;font-size:15px}.thanks-cards div{display:grid;gap:2px;min-width:0}.thanks-cards strong{font-size:14px;font-weight:560;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .thanks-cards strong a{margin-left:6px;color:var(--muted);font-weight:400;font-size:12px}
+  .wall{display:flex;flex-wrap:wrap;gap:7px}
+  .wall li,.wall li a{display:flex;align-items:center;gap:6px;min-width:0}.wall li{max-width:190px;border:1px solid var(--line);border-radius:999px;padding:3px 11px 3px 3px;font-size:13px}
+  .wall span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .wall-more{margin-top:10px;border-color:transparent;background:transparent;color:var(--accent);font-size:13px;padding:2px 0}
   .sponsor figure{margin:0;text-align:center}.sponsor img{display:block;border-radius:12px;background:#fff}.sponsor figcaption{margin-top:8px;color:var(--muted);font-size:13px}
   .mark{display:grid;place-items:center;width:32px;height:32px;flex:0 0 32px;border-radius:10px;background:var(--picked);color:var(--accent)}
   .workspace[hidden]{display:none}
@@ -72,7 +93,7 @@ export const terminalCss = `
   .receipts{color:var(--muted);font-size:12px}.receipts summary{cursor:pointer}
   .stance-pill{display:inline-block;border-radius:999px;padding:3px 14px;font-size:15px;font-weight:600;color:var(--on);background:var(--stance,var(--accent))}
   .update-mark{flex:none;border:1px solid currentColor;border-radius:999px;background:var(--picked);color:var(--accent);padding:3px 10px;font-size:12px;font-weight:550;white-space:nowrap}
-  .update-mark:hover{background:var(--surface)}.command-bar .update-mark{margin-left:auto}.command-bar .update-mark+.settings{margin-left:0}
+  .update-mark:hover{background:var(--surface)}.command-bar .update-mark{margin-left:auto}
   .market-bar{padding:7px clamp(14px,2.4vw,30px) 8px;background:var(--surface);border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;container-type:inline-size}
   .market-bar-row{display:flex;align-items:center;gap:14px;min-width:0;min-height:24px}
   .market-bar-when{display:flex;align-items:baseline;gap:6px;margin:0;flex:none}.market-bar-when time{font-size:12px;color:var(--muted)}

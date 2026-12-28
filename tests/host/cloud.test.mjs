@@ -7,7 +7,7 @@ import test from 'node:test'
 import { barCache } from '../../src/host/bar-cache.mjs'
 import { autoEvidence, boardItems } from '../../src/host/auto-evidence.mjs'
 import { boardMemberRows, boardRows, cloudBarProvider, cloudClient, saleOf, cloudEvidence, cloudSource, cloudUrl, dailyBar, defaultCloudUrl,
-  marketStateHistoryRows, marketStateRow, tableRows, briefRows } from '../../src/host/cloud.mjs'
+  marketStateHistoryRows, marketStateRow, tableRows, briefRows, sponsorRows } from '../../src/host/cloud.mjs'
 
 const table=(fields,items)=>({code:0,msg:'',data:{fields,items}})
 async function fakeCloud(t,handler,headers={}) {
@@ -614,4 +614,22 @@ test('the market\'s state is read only whole, and its history only for that stat
   assert.equal('up' in marketStateHistoryRows([{...past,state:'pullback',p75:null}],'pullback','2026-12-26')[0],false)
   assert.deepEqual(marketStateHistoryRows([{...past,state:'pullback',episodes:null},{...past,state:'pullback',to:'20270101'},{...past,state:'pullback',from:null}],'pullback','2026-12-26'),[])
   assert.deepEqual(marketStateHistoryRows(null,'pullback','2026-12-26'),[])
+})
+
+test('those the project thanks are read strictly: a kind, a name and a day, and at most an account and a provider',()=>{
+  assert.deepEqual(sponsorRows([
+    {kind:'token',name:' 乙 ',github:'',provider:'某模型<b>服务</b>',day:'2026-12-20',email:'b@example.com'},
+    {kind:'money',name:'甲',github:'some-one',provider:'',day:'2026-12-01'},
+    {kind:'money',name:'丙',github:'https://github.com/x',day:'2026-11-30'},
+    {kind:'code',name:'己',github:'coder',provider:'修了续跑',day:'2026-11-20',avatar:'data:image/png;base64,iVBORw0KGgo='},
+    {kind:'code',name:'庚',github:'other',day:'2026-11-19',avatar:'https://example.com/picture.png'},
+    {kind:'gift',name:'丁',day:'2026-11-01'},{kind:'money',name:'',day:'2026-11-01'},{kind:'money',name:'戊',day:'last week'},null,
+  ]),[
+    {kind:'token',name:'乙',day:'2026-12-20',provider:'某模型服务'},
+    {kind:'money',name:'甲',day:'2026-12-01',github:'some-one'},
+    {kind:'money',name:'丙',day:'2026-11-30'},
+    {kind:'code',name:'己',day:'2026-11-20',github:'coder',provider:'修了续跑',avatar:'data:image/png;base64,iVBORw0KGgo='},
+    {kind:'code',name:'庚',day:'2026-11-19',github:'other'},
+  ])
+  assert.deepEqual(sponsorRows(undefined),[])
 })

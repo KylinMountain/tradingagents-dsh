@@ -9,7 +9,7 @@ import { dayOf, shiftDay, standardClose, validBaoSymbol } from './market-days.mj
 import { articlesPerCall, articlesPerSeat, linkOf, openArticle } from './article.mjs'
 import { evidenceFor as routeEvidence, indexItem, marketFacts, marketStateHistoryWords, marketStateLine, marketStateWords, shelfKindIds, shelfKindOf, shelve } from './auto-evidence.mjs'
 import { licenseOf, statesStance } from './license.mjs'
-import { boardMemberRows, boardRows, briefRows, cloudSource, indexRows, indexSeriesRows, marketDayRow, marketSeriesRows, marketStateHistoryRows, marketStateRow } from './cloud.mjs'
+import { boardMemberRows, boardRows, briefRows, sponsorRows, cloudSource, indexRows, indexSeriesRows, marketDayRow, marketSeriesRows, marketStateHistoryRows, marketStateRow } from './cloud.mjs'
 
 export const researchPath = '/api/tradingagents/research'
 export const stockResolverPath = researchPath+'/resolve'
@@ -519,7 +519,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
     await Promise.all([cloud.refreshAccount?.(AbortSignal.timeout(3_000)).catch(()=>{}),
       cloud.refreshOffer?.(AbortSignal.timeout(3_000)).catch(()=>{})])
   }
-  let briefCache, boardCache, marketCache
+  let briefCache, boardCache, marketCache, sponsorCache
   const memberCache=new Map()
   // Bull/bear rounds for the next study: owner's choice, then the operator's
   // debateRounds, then one round (two turns), the quicker default.
@@ -665,6 +665,19 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
       if(briefCache&&clock()-briefCache.at<300_000)return briefCache.rows
       const rows=briefRows(await cloud.get('/v1/news_briefs',{limit:8},signal,{optional:true}))
       briefCache={at:clock(),rows}
+      return rows
+    },
+    /**
+     * Those the project thanks, read from the service at most once an hour. A
+     * service that keeps no such list has none: that is no failure of it.
+     */
+    async sponsors(signal){
+      if(!cloud?.configured?.())return []
+      if(sponsorCache&&clock()-sponsorCache.at<3_600_000)return sponsorCache.rows
+      let rows
+      try{rows=sponsorRows(await cloud.get('/v1/sponsors',{},signal,{optional:true,quiet:true}))}
+      catch(error){if(error?.code!=='CLOUD_NOT_OFFERED')throw error;rows=[]}
+      sponsorCache={at:clock(),rows}
       return rows
     },
     /**
@@ -1945,6 +1958,11 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
         if(params.size===1&&params.get('briefs')==='1'){
           try{return respond(res,200,{ok:true,briefs:await data.briefs(AbortSignal.timeout(20_000))})}
           catch(error){return respond(res,503,{ok:false,code:/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'CLOUD_UNAVAILABLE'})}
+        }
+        // The list under the codes for a gift: an extra, so a failure to read it is no more than no list.
+        if(params.size===1&&params.get('sponsors')==='1'){
+          try{return respond(res,200,{ok:true,sponsors:await data.sponsors(AbortSignal.timeout(12_000))})}
+          catch{return respond(res,503,{ok:false,code:'CLOUD_UNAVAILABLE'})}
         }
         // The panel's notice of a newer version reads this alone: it asks nothing of the data service.
         if(params.size===1&&params.get('update')==='1')return respond(res,200,{ok:true,update:data.update()})
