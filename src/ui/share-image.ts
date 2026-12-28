@@ -46,6 +46,10 @@ function draw(ctx:CanvasRenderingContext2D,mark:ShareMark){
       ctx.globalAlpha=1
       break
     }
+    case 'code':
+      ctx.fillStyle=palette.iconInk
+      mark.rows.forEach((row,j)=>[...row].forEach((dark,i)=>{if(dark==='#')ctx.fillRect(mark.x+i*mark.module,mark.y+j*mark.module,mark.module,mark.module)}))
+      break
     case 'bull':
       ctx.save()
       ctx.translate(mark.x,mark.y);ctx.scale(mark.size/bullBox.size,mark.size/bullBox.size);ctx.translate(-bullBox.x,-bullBox.y)
@@ -75,17 +79,36 @@ export function saveFile(blob:Blob,name:string){
   const url=URL.createObjectURL(blob), a=document.createElement('a')
   a.href=url;a.download=name
   document.body.append(a);a.click();a.remove()
-  setTimeout(()=>URL.revokeObjectURL(url),1000)
+  setTimeout(()=>URL.revokeObjectURL(url),60_000)
+}
+/** What became of a file. A browser takes it and says no more: `handed`. */
+export type Saved='saved'|'unsaved'|'handed'
+type DesktopFiles=Readonly<{save(request:{url:string;name:string;mediaType:string;mode:'download'|'saveAs'}):Promise<{status:'saved';path:string}|{status:'cancelled'}>}>
+/** The desktop app writes the file to the downloads folder itself and says how that ended; elsewhere the browser downloads it. */
+async function saveImage(blob:Blob,name:string):Promise<Saved>{
+  const files=(window as Window&{dshDesktop?:{fileActions?:DesktopFiles}}).dshDesktop?.fileActions
+  if(typeof files?.save!=='function'){saveFile(blob,name);return 'handed'}
+  const url=URL.createObjectURL(blob)
+  try{return (await files.save({url,name,mediaType:'image/png',mode:'download'})).status==='saved'?'saved':'unsaved'}
+  finally{URL.revokeObjectURL(url)}
 }
 const copyImage=async(image:Promise<Blob>)=>navigator.clipboard.write([new ClipboardItem({'image/png':image})])
+/** Whether it was done in time. A clipboard may wait for a leave nobody gives, and the file must not wait with it. */
+const doneWithin=(work:Promise<void>,ms:number)=>new Promise<boolean>(settle=>{
+  const timer=setTimeout(()=>settle(false),ms)
+  work.then(()=>settle(true),()=>settle(false)).finally(()=>clearTimeout(timer))
+})
+const savedNames:Readonly<Record<Saved,string>>={saved:'已保存到“下载”',unsaved:'没有保存',handed:'正在保存'}
 
 /**
  * One press: the picture goes to the clipboard where that is allowed, and to a file always.
  * The clipboard comes first and is handed the picture while it is still being drawn: it is
  * granted to the page in front, at the press, and saving may bring up a window of its own.
+ * The answer claims no more than is known.
  */
-export async function shareReport(run:TerminalRun,{draw=drawReport,copy=copyImage,save=saveFile}={}):Promise<string>{
-  const image=draw(run), copied=await copy(image).then(()=>true,()=>false)
-  try{save(await image,reportFile(run).replace(/\.md$/,'.png'))}catch{return '图片没有生成'}
-  return copied?'图片已复制，已保存':'这里不能复制图片，已保存'
+export async function shareReport(run:TerminalRun,{draw=drawReport,copy=copyImage,save=saveImage,copyWithin=5000}={}):Promise<string>{
+  const drawn=draw(run), copied=await doneWithin(copy(drawn),copyWithin), image=await drawn.catch(()=>null)
+  if(!image)return '图片没有生成'
+  const saved=await save(image,reportFile(run).replace(/\.md$/,'.png')).catch(():Saved=>'unsaved')
+  return (copied?'图片已复制，':'这里不能复制图片，')+savedNames[saved]
 }

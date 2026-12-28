@@ -31,7 +31,10 @@ function units(text:string,figures:boolean):Token[][]{
   return found
 }
 
-/** The text in lines no wider than the style's. A word or figure wider than a whole line is cut where the line ends. */
+/**
+ * The text in lines no wider than the style's. A word or figure wider than a whole line is cut where the
+ * line ends, or a character sooner where the next line would open with a mark that closes something.
+ */
 export function wrapText(text:string,{font,markFont,width,measure}:TextStyle):TextLine[]{
   const wide=(token:Token)=>measure(token.text,token.mark&&markFont||font)
   const lines:TextLine[]=[]
@@ -59,7 +62,12 @@ export function wrapText(text:string,{font,markFont,width,measure}:TextStyle):Te
     if(size<=width){for(const token of unit)put(token,wide(token));continue}
     for(const token of unit)for(const char of token.text){
       const one={text:char,mark:token.mark}, step=wide(one)
-      if(used+step>width&&line.length)end()
+      if(used+step>width&&line.length){
+        const carried:Token[]=[]
+        while(line.length>1&&(closes.test((carried[0]??one).text)||opens.test(line.at(-1)!.text)))carried.unshift(line.pop()!)
+        end()
+        for(const token of carried)put(token,wide(token))
+      }
       put(one,step)
     }
   }
