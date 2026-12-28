@@ -177,7 +177,8 @@ export function parseBriefs(raw:unknown):readonly Brief[]{
 /** How the project was supported: with money, with model quota, or with work on the code. */
 export const sponsorKinds=['money','token','code'] as const
 /** One the project thanks. provider is a short note: whose quota it was, or what the work was. */
-export type Sponsor={kind:typeof sponsorKinds[number];name:string;day:string;github?:string;provider?:string}
+export type Sponsor={kind:typeof sponsorKinds[number];name:string;day:string;github?:string;provider?:string;avatar?:string}
+const sponsorPicture=/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/
 const sponsorGithub=/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/
 export function parseSponsors(raw:unknown):readonly Sponsor[]{
   const list=Array.isArray(obj(raw)?.sponsors)?(obj(raw)!.sponsors as unknown[]):[]
@@ -186,7 +187,8 @@ export function parseSponsors(raw:unknown):readonly Sponsor[]{
     const kind=sponsorKinds.find(k=>k===s?.kind)
     if(!s||!kind||!str(s.name)||!str(s.day)||!/^\d{4}-\d{2}-\d{2}$/.test(s.day))return []
     return [{kind,name:s.name.slice(0,40),day:s.day,
-      ...(str(s.github)&&sponsorGithub.test(s.github)&&{github:s.github}),...(str(s.provider)&&{provider:s.provider.slice(0,40)})}]
+      ...(str(s.github)&&sponsorGithub.test(s.github)&&{github:s.github}),...(str(s.provider)&&{provider:s.provider.slice(0,40)}),
+      ...(str(s.avatar)&&s.avatar.length<=120_000&&sponsorPicture.test(s.avatar)&&{avatar:s.avatar})}]
   })
 }
 export function createDataClient(request:typeof fetch=(url,options)=>fetch(url,options)){

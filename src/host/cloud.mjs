@@ -511,10 +511,13 @@ export function briefRows(rows){
 const githubName=/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/
 // How the project was supported: with money, with model quota, or with work on the code.
 const sponsorKinds=['money','token','code']
+// A small picture carried in the list itself, so that showing it asks nothing of any other site.
+const sponsorPicture=/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/
 /**
  * Those the project thanks, as the service lists them, newest first; anything
  * malformed is dropped. An entry is a name and a day, and at most a GitHub
- * account and a short note: whose model quota it was, or what the work was.
+ * account, a short note (whose model quota it was, or what the work was) and
+ * a small picture.
  */
 export function sponsorRows(rows){
   return (Array.isArray(rows)?rows:[]).flatMap(r=>{
@@ -522,7 +525,8 @@ export function sponsorRows(rows){
     const name=plain(r?.name).slice(0,40), provider=plain(r?.provider).slice(0,40)
     const day=typeof r?.day==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.day)?r.day:undefined
     const github=typeof r?.github==='string'&&githubName.test(r.github)?r.github:undefined
-    return kind&&name&&day?[{kind,name,day,...(github&&{github}),...(provider&&{provider})}]:[]
+    const avatar=typeof r?.avatar==='string'&&r.avatar.length<=120_000&&sponsorPicture.test(r.avatar)?r.avatar:undefined
+    return kind&&name&&day?[{kind,name,day,...(github&&{github}),...(provider&&{provider}),...(avatar&&{avatar})}]:[]
   }).slice(0,500)
 }
 

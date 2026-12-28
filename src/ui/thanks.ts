@@ -13,16 +13,17 @@ export const hueOf=(name:string)=>{
   return sum*137%360
 }
 /**
- * The groups of the list, in the order the page shows them. Work on the code and gifts of model
- * quota are few and each carries a note, so they are cards; gifts of money are a wall of names.
+ * The groups of the list, in the order the page shows them. Those who worked on the code are their
+ * pictures alone; gifts of model quota are few and each says whose quota it was, so they are cards;
+ * gifts of money are a wall of names.
  * shown is how many a group shows before the rest fold away.
  */
 export const thanksGroups=[
-  {kind:'code',title:'开发贡献',form:'cards',shown:6},
+  {kind:'code',title:'开发贡献',form:'faces',shown:27},
   {kind:'token',title:'模型额度',form:'cards',shown:6},
   {kind:'money',title:'资金赞助',form:'wall',shown:30},
 ] as const
-export type ThanksGroup=Readonly<{kind:Sponsor['kind'];title:string;form:'cards'|'wall';count:number;items:readonly Sponsor[];folded:number}>
+export type ThanksGroup=Readonly<{kind:Sponsor['kind'];title:string;form:'faces'|'cards'|'wall';count:number;items:readonly Sponsor[];folded:number}>
 /**
  * The list as the page lays it out: one group for each way of supporting that has anyone in it,
  * newest first as the service lists them. A long group folds past its limit, so that it buries

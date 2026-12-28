@@ -18,7 +18,7 @@ test('the list is grouped by the way of supporting, and a long group folds until
   const few=thanksLayout([quota,gift(1),work,gift(2)])
   assert.equal(few.total,4)
   assert.deepEqual(few.groups.map(g=>[g.kind,g.title,g.form,g.count,g.items,g.folded]),[
-    ['code','开发贡献','cards',1,[work],0],['token','模型额度','cards',1,[quota],0],['money','资金赞助','wall',2,[gift(1),gift(2)],0]])
+    ['code','开发贡献','faces',1,[work],0],['token','模型额度','cards',1,[quota],0],['money','资金赞助','wall',2,[gift(1),gift(2)],0]])
   // Only the groups with anyone in them are shown.
   assert.deepEqual(thanksLayout([gift(1)]).groups.map(g=>g.kind),['money'])
   assert.deepEqual(thanksLayout([]),{total:0,groups:[]})
