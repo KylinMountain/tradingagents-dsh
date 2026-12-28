@@ -72,7 +72,7 @@ export const sheetCss=`
 .ta-terminal .sheet[data-plain]{--side:0px;.sheet-body{padding-block:8px}h3{font-size:20px}}
 .ta-terminal .sheet:is([data-digest],[data-market]){--side:max(18px,calc((100cqi - 1000px)/2));min-height:100%;background:var(--sheet)}
 .ta-terminal .detail-page:is([data-view=briefs],[data-view=market]){padding:0;.page-body{max-width:none;min-height:100%}}
-.ta-terminal .sheet[data-market]{
+.ta-terminal :is(.sheet[data-market],.board-trend){
   .stats{margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px;
     >.slab{padding:13px 16px 14px;background:var(--surface)}
     dt{font-size:13px;color:var(--muted);line-height:1.5}dd{margin:0;font-size:22px;font-weight:700;line-height:1.4;white-space:nowrap}
@@ -122,6 +122,17 @@ export const sheetCss=`
       dt{font-size:11.5px;color:var(--muted)}dd{margin:0;font:600 13px var(--mono)}}}
   .chart-table{>summary{cursor:pointer;font-size:13.5px;color:var(--muted);padding:2px 0}&[open]>summary{margin-bottom:10px}}
   .digest>.chart-table{margin-top:4px}
+}
+.ta-terminal .board-trend[data-board]{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin:10px 0 18px;font-variant-numeric:tabular-nums;
+  [data-tone=up]{color:var(--up)}[data-tone=down]{color:var(--down)}
+  .slab{min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+  .stats{grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px;>.slab{padding:9px 13px 10px}dd{font-size:19px}.stat-note{font-size:12px}}
+  .chart{.chart-read{margin:0}.chart-axis,.chart-plot{margin-left:58px}.chart-plot{height:210px;cursor:crosshair}
+    .trend-line{color:var(--steel)}.trend-line[data-tone=up]{color:var(--up)}.trend-line[data-tone=down]{color:var(--down)}
+    .trend-line path{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+    .trend-dot{position:absolute;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px var(--surface);pointer-events:none}
+    .trend-mark{position:absolute;right:100%;padding-right:8px;font:11px/1 var(--mono);color:var(--muted);white-space:nowrap;transform:translateY(-50%);pointer-events:none}}
+  .brief-note{margin:0;line-height:1.6}
 }
 @container sheet (max-width:680px){.ta-terminal .sheet{
   .pair,.cards{grid-template-columns:minmax(0,1fr)}

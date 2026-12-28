@@ -499,7 +499,7 @@ question needs; nothing is read unasked.
 | --- | --- | --- |
 | `ta_read_research` | a finished study and its evidence | no |
 | `ta_read_market` | the whole market at its last closed session | no |
-| `ta_read_boards` | the ranking of every board, or one board's members | no |
+| `ta_read_boards` | the ranking of every board, or one board's members and its last 20 sessions | no |
 | `ta_read_news` | the newest three briefings | no |
 | `ta_read_intraday` | snapshots of the session under way: the market, the boards, one board's members, or up to ten stocks; and the day's movers | no |
 | `ta_read_stock` | one stock as of today: price and volume, valuation, money flow, the chip estimate, the latest results, announcements and news, and its boards | one per stock per day |
@@ -518,8 +518,10 @@ from memory.
 
 **板块** opens a paged heatmap. Size represents member count. Colour represents the selected median return or five-session net flow. A board opens its stock heatmap, sized by intraday turnover when available or absolute five-session net flow otherwise. The day column uses fresh quotes when available. Longer windows and flows use completed sessions. Both levels support a list and filtering. Select a member for **研究** and **加自选**.
 
-The panel reads the owner-only data route: `GET /api/tradingagents/data?boards=1`
-and `?board=<name>`.
+A board also shows its own trend over its members: the last 120 sessions as one line with the members' turnover under it, the changes over 5, 20 and 60 sessions, and the share of members that rose. A board has no price of its own, so the line starts at 100 and moves each day by the mean of its members' changes, all weighted alike; the 5, 20 and 60 session changes are the line's own. The list and the heatmap give a board the median of its members instead, so the two differ a little. It is worked out with today's members for past days too, and the page gives the date the members are of. During a session the last point is a snapshot with its time. A data service from before this series shows the members alone.
+
+The panel reads the owner-only data route: `GET /api/tradingagents/data?boards=1`,
+`?board=<name>` and `?boardSeries=<name>`.
 
 ### Research progress
 

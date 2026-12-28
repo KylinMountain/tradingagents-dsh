@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { barCache } from '../../src/host/bar-cache.mjs'
 import { autoEvidence, boardItems } from '../../src/host/auto-evidence.mjs'
-import { boardMemberRows, boardRows, cloudBarProvider, cloudClient, saleOf, cloudEvidence, cloudSource, cloudUrl, dailyBar, defaultCloudUrl,
+import { boardMemberRows, boardRows, boardSeriesRows, cloudBarProvider, cloudClient, saleOf, cloudEvidence, cloudSource, cloudUrl, dailyBar, defaultCloudUrl,
   marketStateHistoryRows, marketStateRow, tableRows, briefRows, sponsorRows } from '../../src/host/cloud.mjs'
 
 const table=(fields,items)=>({code:0,msg:'',data:{fields,items}})
@@ -552,6 +552,28 @@ test('boards and a board\'s members are read as the service orders them; anythin
     {symbol:'300750.SZ',name:'宁德时代',pct:1.5,ret5:0.46,ret20:-8.18,rank20:118,mainNet5:-41000,pe:21.3,pb:4.2},
     {symbol:'002594.SZ',name:'002594.SZ',pct:undefined,ret5:undefined,ret20:undefined,rank20:undefined,mainNet5:undefined,pe:undefined,pb:undefined}]})
   assert.equal(boardMemberRows([]),null)
+})
+
+test('one board session by session is read in order, with a session under way only at the end',()=>{
+  const row=(trade_date,brd_index,more={})=>({trade_date,board_kind:'concept',board_code:null,board:'固态电池',board_as_of:'20260921',brd_members:120,brd_count:118,
+    brd_up_pct:60,brd_ew_pct_chg:0.8,brd_amount:412.5,brd_index,trade_time:null,...more})
+  const closed=[row('20261218',100),row('20261221',101.2,{brd_ew_pct_chg:1.2,brd_amount:null})]
+  const now=row('20261222',100.19,{brd_ew_pct_chg:-1,trade_time:'2026-12-22T10:32:08+08:00'})
+  const day={date:'2026-12-18',index:100,pct:0.8,upPct:60,count:118,amount:412.5}
+  assert.deepEqual(boardSeriesRows(closed,'2026-12-22'),{board:'固态电池',date:'2026-12-21',kind:'concept',asOf:'2026-09-21',members:120,
+    days:[day,{date:'2026-12-21',index:101.2,pct:1.2,upPct:60,count:118}]})
+  const live=boardSeriesRows([...closed,now,row('20261223',99)],'2026-12-23')
+  assert.deepEqual([live.date,live.days.length,live.days[2]],['2026-12-21',3,{date:'2026-12-22',index:100.19,pct:-1,upPct:60,count:118,amount:412.5,live:'10:32'}])
+  // Not a session of this board on or before the date: dropped.
+  const odd=[...closed,row('20261221',5),row('2026',5),row('20261222',0),row('20261222',5,{board:'别的'}),row('20261222',5,{brd_count:0}),row('20261222',5,{brd_ew_pct_chg:null}),row('20270101',5),null]
+  assert.deepEqual(boardSeriesRows(odd,'2026-12-22'),boardSeriesRows(closed,'2026-12-22'))
+  // The changes over a window are the line's: its last close against the one that many sessions before, whatever a session under way does.
+  const index=i=>100+10*Math.sin(i/7)+i/10, many=n=>Array.from({length:n},(_,i)=>row('2026'+String(601+Math.floor(i/28)*100+i%28).padStart(4,'0'),index(i)))
+  const full=boardSeriesRows([...many(61),now],'2026-12-22'), ratio=n=>Math.round((index(60)/index(60-n)-1)*1e4)/100
+  assert.deepEqual([full.days.length,full.ret5,full.ret20,full.ret60],[62,ratio(5),ratio(20),ratio(60)])
+  const shorter=boardSeriesRows(many(60),'2026-12-22')
+  assert.deepEqual([shorter.ret20!==undefined,'ret60' in shorter],[true,false])
+  for(const none of [null,[],[closed[0]],[now,row('20261223',1)]])assert.equal(boardSeriesRows(none,'2026-12-23'),null)
 })
 
 test('shared briefs keep line breaks, drop malformed rows and read newest first',()=>{
