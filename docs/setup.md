@@ -61,7 +61,7 @@ An operator may instead write the row (all paths are absolute). A row that names
     # driver: host            # default; 'coordinator' keeps the older model-driven loop
     # debateRounds: 1         # bull/bear rounds when the owner has not chosen (1 or 2)
     # mode: standard          # quick or standard when the owner has not chosen
-    # horizons: [short, long] # the horizons a study looks at when the owner has not chosen
+    # horizons: [short]       # the horizons a study looks at when the owner has not chosen (short, long or both)
     evidenceFile: /absolute/private/versioned-evidence.json
     receiptDirectory: /absolute/private/research-receipts
     workspaceRoot: /absolute/dedicated/research-workspace
@@ -544,7 +544,7 @@ evidence:
 | 中长期 `long` | the coming quarters and beyond | reported results and their trend, valuation, the industry and the company's place in it, announcements that change the business |
 
 Under **设置 → 分析维度** the owner ticks whether the next study looks at the
-short term, the long term or both; both are on by default and one must stay on.
+short term, the long term or both; the short term alone is on by default and one must stay on.
 A question that names a horizon (盘中, 日内, 分时; 短线, 短期, 波段; 中长期, 长期,
 长线) gets a study of that horizon whatever the setting says. An operator may set a default with `horizons` (for example
 `[short]`) on the `tradingagents-terminal` row; the owner's saved choice wins

@@ -52,6 +52,8 @@ export const horizonIds=['intraday','short','long']
 // What the owner and the operator choose from. The session under way is not a
 // choice: a study has that horizon when it froze a snapshot of the session.
 export const ownerHorizonIds=['short','long']
+// What a study looks at when neither the owner nor the operator has chosen: the short term alone.
+export const defaultHorizons=['short']
 const eachOnce=(value,ids)=>Array.isArray(value)&&value.length>=1&&value.length<=ids.length&&
   new Set(value).size===value.length&&value.every(id=>ids.includes(id))
 export const validHorizons=value=>eachOnce(value,ownerHorizonIds)
@@ -523,8 +525,8 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
   // debateRounds, then one round (two turns), the quicker default.
   const validRounds=v=>v===1||v===2
   const chosenRounds=db=>validRounds(db.debateRounds)?db.debateRounds:validRounds(config.debateRounds)?config.debateRounds:1
-  // The horizons the next study looks at: owner's choice, then the operator's horizons, then both.
-  const chosenHorizons=db=>inHorizonOrder(validHorizons(db.horizons)?db.horizons:validHorizons(config.horizons)?config.horizons:ownerHorizonIds)
+  // The horizons the next study looks at: owner's choice, then the operator's horizons, then the short term.
+  const chosenHorizons=db=>inHorizonOrder(validHorizons(db.horizons)?db.horizons:validHorizons(config.horizons)?config.horizons:defaultHorizons)
   // How much of the team the next study uses: owner's choice, then the operator's mode, then standard.
   const chosenMode=db=>validMode(db.mode,config)?db.mode:validMode(config.mode,config)?config.mode:defaultMode
   function view(db){
@@ -737,7 +739,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
     /** The horizons the next study looks at. */
     async horizons(){
       try{return chosenHorizons(await read())}
-      catch{return inHorizonOrder(validHorizons(config.horizons)?config.horizons:ownerHorizonIds)}
+      catch{return inHorizonOrder(validHorizons(config.horizons)?config.horizons:defaultHorizons)}
     },
     /** quick, standard or full, for the next study. */
     async researchMode(){
@@ -1263,7 +1265,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       const mode=validMode(chosen,config)&&(stance||chosen!=='full')?chosen:defaultMode
       // Every study is organised by horizon, with the one analyst: the horizons the question names, else the owner's choice.
       // One that froze a snapshot of the session looks at that session apart from the short term.
-      const horizons=studyHorizons(horizonsAsked(input.question),await data.horizons?.()??ownerHorizonIds,!!evidence.spot)
+      const horizons=studyHorizons(horizonsAsked(input.question),await data.horizons?.()??defaultHorizons,!!evidence.spot)
       const run=domain?await domain.openRun(owner,{runId,symbol:input.symbol,asOf:input.asOf,rounds:await data.debateRounds?.(),
         ...(mode==='full'?{}:{flow:mode}),horizons,...(stance?{}:{noStance:true})},{
         read:async()=>({version:evidence.version,items:researchItems(evidence)}),

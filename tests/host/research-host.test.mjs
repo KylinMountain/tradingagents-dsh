@@ -39,7 +39,9 @@ async function fixture(t, flags={}) {
       isEnabled:()=>true,listTasks:()=>tasks,
     },
   }
-  const config={evidenceFile,receiptDirectory:join(dir,'receipts'),driver:'coordinator',mode:flags.mode??'full',stance:flags.stance??true,allowedProvider:'local-fixed',allowedModel:'fixture',credentialRef:'TA_LOCAL_READY'}
+  const config={evidenceFile,receiptDirectory:join(dir,'receipts'),driver:'coordinator',mode:flags.mode??'full',stance:flags.stance??true,allowedProvider:'local-fixed',allowedModel:'fixture',credentialRef:'TA_LOCAL_READY',
+    // Most tests are of a study that looks at both horizons; a row that names none is asked for with horizons:null.
+    ...(flags.horizons===null?{}:{horizons:flags.horizons??['short','long']})}
   return {ctx,config,order,service:createResearchService(ctx,config)}
 }
 test('gates model and evidence before native side effects',async t=>{
@@ -684,11 +686,14 @@ test('the owner chooses the horizons, the debate rounds and the mode of the next
   const data=createDataStore(config)
   const both=['short','long']
   assert.deepEqual((await data.view()).analysts,{rounds:1,mode:'full',modes:['quick','standard','full'],horizons:both})
+  // That is this row's own default. A row that names no horizons looks at the short term alone.
+  const {horizons:named,...bare}=config
+  assert.deepEqual([named,(await createDataStore(bare).view()).analysts.horizons],[both,['short']])
   // There is no roster to choose: the old action is not one, and an operator's old key changes nothing.
   assert.equal((await data.change({action:'analysts',selected:['news_analyst']})).ok,false)
   assert.deepEqual((await createDataStore({...config,selectedAnalysts:['news_analyst','market_analyst']}).view()).analysts,
     {rounds:1,mode:'full',modes:['quick','standard','full'],horizons:both})
-  // the horizons a study looks at: both by default, one or both by the owner's choice, kept short first
+  // the horizons a study looks at: this row's both, one or both by the owner's choice, kept short first
   const horizon=await import('../../src/research/horizon.mts')
   assert.deepEqual([horizonIds,ownerHorizonIds],[horizon.horizonIds,horizon.ownerHorizonIds])
   assert.deepEqual(await data.horizons(),both)
@@ -699,7 +704,8 @@ test('the owner chooses the horizons, the debate rounds and the mode of the next
   assert.deepEqual((await data.change({action:'horizons',selected:['long','short']})).analysts.horizons,both)
   const operator=createDataStore({...config,horizons:['short'],receiptDirectory:join(config.receiptDirectory,'short')})
   assert.deepEqual(await operator.horizons(),['short'])
-  assert.deepEqual(await createDataStore({...config,horizons:['day'],receiptDirectory:join(config.receiptDirectory,'short')}).horizons(),both)
+  // What the operator names and is no horizon counts as nothing named.
+  assert.deepEqual(await createDataStore({...config,horizons:['day'],receiptDirectory:join(config.receiptDirectory,'short')}).horizons(),['short'])
   // a question that names a horizon is about that one
   assert.deepEqual(['分析一下贵州茅台','茅台短线怎么看','长期拿着宁德时代行不行','短期和中长期分别怎么看','中期分红多少',undefined].map(horizonsAsked),
     [undefined,['short'],['long'],['short','long'],undefined,undefined])
@@ -900,9 +906,9 @@ test('a seat with no usable reply is asked once more in a fresh child, then the 
   assert.ok(actions.filter(a=>a==='release').length===2)
 })
 
-async function hostDriven(t,reply,{efforts,mode,rounds,stance,items,evidenceReading,license}={}){
+async function hostDriven(t,reply,{efforts,mode,rounds,stance,items,evidenceReading,license,horizons}={}){
   const domain=await import('../../src/research/run-products.mts')
-  const {ctx,config,order}=await fixture(t,{mode,stance,items})
+  const {ctx,config,order}=await fixture(t,{mode,stance,items,horizons})
   if(rounds)config.debateRounds=rounds
   if(evidenceReading)config.evidenceReading=evidenceReading
   const tasks=ctx.agentTeams.listTasks()
@@ -1315,6 +1321,10 @@ test('a study looks at the horizon its question names, else at the owner\'s choi
   const q=await hostDriven(t,undefined,{mode:'quick',stance:false})
   const quick=await settle(q.service,(await q.service.start(request)).receipt.runId,v=>v.status==='completed')
   assert.deepEqual([quick.horizons,quick.report.proposal.views.map(v=>v.horizon)],[['short','long'],['short','long']])
+  // With no choice by the owner or the operator, and none named in the question, a study looks at the short term alone.
+  const d=await hostDriven(t,undefined,{mode:'quick',stance:false,horizons:null})
+  const bare=await settle(d.service,(await d.service.start(request)).receipt.runId,v=>v.status==='completed')
+  assert.deepEqual([bare.horizons,bare.report.proposal.views.map(v=>v.horizon)],[['short'],['short']])
 })
 
 test('a standard study with two debate rounds runs two pairs; a revise sends the view back to the director once',async t=>{
