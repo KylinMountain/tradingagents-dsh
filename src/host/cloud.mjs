@@ -179,7 +179,7 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
     if(response.status===401||response.status===403)throw fail('CLOUD_AUTH_FAILED')
     if(response.status===429&&body?.code==='QUOTA_EXHAUSTED')
       throw fail('CLOUD_QUOTA_EXHAUSTED',{...quota,...(typeof body?.reset_at==='string'?{resetAt:body.reset_at}:{})})
-    const ok=()=>{if(quiet&&(path==='/v1/spot'||path==='/v1/movers'))return;status={state:'ok',at:new Date(clock()).toISOString(),...quota}}
+    const ok=()=>{if(quiet&&(path==='/v1/spot'||path==='/v1/movers'||path==='/v1/sponsors'))return;status={state:'ok',at:new Date(clock()).toISOString(),...quota}}
     // No data for this symbol or window is an answer, not a failure.
     if(response.status===404&&body?.code==='NO_DATA'){ok();return {noData:true}}
     if(!response.ok||typeof body?.code==='number'&&body.code!==0)throw fail('CLOUD_UNAVAILABLE')
@@ -506,6 +506,22 @@ export function briefRows(rows){
     const content=typeof r?.content==='string'?r.content.replace(/<[^>]*>/g,'').replace(/\r\n?/g,'\n').trim().slice(0,4000):''
     return slot&&kind&&title&&content?[{slot,kind,title,content}]:[]
   }).sort((a,b)=>b.slot.localeCompare(a.slot))
+}
+
+const githubName=/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/
+/**
+ * Those the project thanks, as the service lists them, newest first; anything
+ * malformed is dropped. An entry is a name and a day, and at most a GitHub
+ * account and whose model quota it was.
+ */
+export function sponsorRows(rows){
+  return (Array.isArray(rows)?rows:[]).flatMap(r=>{
+    const kind=r?.kind==='money'||r?.kind==='token'?r.kind:undefined
+    const name=plain(r?.name).slice(0,40), provider=plain(r?.provider).slice(0,40)
+    const day=typeof r?.day==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.day)?r.day:undefined
+    const github=typeof r?.github==='string'&&githubName.test(r.github)?r.github:undefined
+    return kind&&name&&day?[{kind,name,day,...(github&&{github}),...(provider&&{provider})}]:[]
+  }).slice(0,500)
 }
 
 export function cloudEvidence(client) {

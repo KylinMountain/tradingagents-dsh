@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {createDataClient,DataRefusal,licenseText,parseBriefs,parseDataView} from '../../src/ui/data-api.ts'
+import {createDataClient,DataRefusal,licenseText,parseBriefs,parseDataView,parseSponsors} from '../../src/ui/data-api.ts'
 const state={ok:true,configured:true,sourceConfigured:true,bars:{configured:true,source:'TradingAgents-AShare Cloud'},
   latest:{symbol:'600000.SH',path:'/discarded',secret:'discarded'},snapshots:[],lastAttempt:null}
 const json=(value:unknown)=>new Response(JSON.stringify(value))
@@ -165,4 +165,18 @@ test('the settings page reads where a licence stands, and says it in plain words
   assert.match(licenseText({state:'refused',code:'LICENSE_NOT_OFFERED'}).text,/还不支持/)
   assert.match(licenseText({state:'refused',code:'SOMETHING_NEW'}).text,/没有接受/)
   for(const state of ['unverified','unchecked'] as const)assert.match(licenseText({state}).text,/暂时无法向数据服务核实/)
+})
+
+test('those the project thanks are read strictly from the host, and a failure to read them is thrown for the caller to drop',async()=>{
+  assert.deepEqual(parseSponsors({sponsors:[{kind:'money',name:'甲',day:'2026-12-01',github:'some-one',email:'a@example.com'},
+    {kind:'token',name:'乙',day:'2026-12-20',provider:'某模型服务',github:'not an account'},{kind:'gift',name:'丙',day:'2026-12-01'},{kind:'money',name:'丁',day:'x'},7]}),
+    [{kind:'money',name:'甲',day:'2026-12-01',github:'some-one'},{kind:'token',name:'乙',day:'2026-12-20',provider:'某模型服务'}])
+  assert.deepEqual(parseSponsors(null),[])
+  const client=createDataClient(async url=>{
+    assert.equal(String(url),'/api/tradingagents/data?sponsors=1')
+    return new Response(JSON.stringify({ok:true,sponsors:[{kind:'money',name:'甲',day:'2026-12-01'}]}),{status:200})
+  })
+  assert.deepEqual(await client.sponsors(),[{kind:'money',name:'甲',day:'2026-12-01'}])
+  for(const answer of [new Response(JSON.stringify({ok:false,code:'CLOUD_UNAVAILABLE'}),{status:503}),new Response('',{status:403})])
+    await assert.rejects(createDataClient(async()=>answer).sponsors())
 })
