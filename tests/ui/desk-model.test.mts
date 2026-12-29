@@ -51,6 +51,23 @@ test('an answer is cut at the figures the evidence states, and says which kinds 
   assert.deepEqual(answerPieces('收 22.845，前值 22.84。',evidence).map(p=>[p.text,!!p.evidenceIds]),[['收 22.845，前值 ',false],['22.84',true],['。',false]])
 })
 
+test('a figure of a text that says what it rests on is one of those items\' own, number and unit',()=>{
+  const chip={id:'chip-2026-12-28',summary:'筹码分布：280.00 至 320.00 3.8%、320.00 以上 9.1%。'}, index={id:'mkt-idx-2026-12-28',summary:'主要指数：低于 60 日均值 2.66%。'}
+  const holder={id:'hold-list-2026-09-30',summary:'前十大流通股东：2 香港中央结算有限公司，持 1.06 亿股，占流通股 11.73%，较上期 +320.00 万股。'}
+  const listed={id:'flow-list-2026-12-16',summary:'龙虎榜：2026-12-16 「日涨幅偏离值」，收盘 55.55（+8.12%），净额 +2.66 亿元（占成交额 +6.65%）。'}
+  const all=[chip,index,holder,listed], from=(text:string,...cited:string[])=>answerPieces(text,all,cited).filter(piece=>piece.evidenceIds).map(piece=>[piece.text,piece.family,piece.evidenceIds!.join()])
+  assert.deepEqual(from('香港中央结算有限公司占流通股 11.73%，较上期增加 320.00 万股。',holder.id),[['11.73%','hold',holder.id],['320.00 万','hold',holder.id]])
+  assert.deepEqual(from('12 月 16 日上榜，净额 +2.66 亿元。',listed.id),[['+2.66 亿元','flow',listed.id]])
+  // Among the items cited an equal number of another unit is no source either; the same amount in another unit is.
+  assert.deepEqual(from('较上期增加 320.00 万股。',chip.id,holder.id),[['320.00 万','hold',holder.id]])
+  assert.deepEqual(from('净额 +2.66 亿元。',index.id,listed.id),[['+2.66 亿元','flow',listed.id]])
+  assert.deepEqual(from('净额 26600.0 万元，收盘 55.55 元。',listed.id).map(([text])=>text),['26600.0 万元','55.55 元'])
+  // What the cited items do not state is not marked as if they did.
+  assert.deepEqual(from('较上期增加 320.00 万股。',listed.id),[])
+  // Citing nothing, a text has its figures looked for in all there is, as an answer has.
+  assert.deepEqual(from('较上期增加 320.00 万股。'),[['320.00 万','market',chip.id+','+holder.id]])
+})
+
 test('the desk shows the newest study that can be read',()=>{
   const turn=(requestId:string,extra={})=>({requestId,text:'问',status:'answered' as const,...extra})
   const rows=[turn('a',{runId:'r1'}),turn('b',{runId:'r2'}),turn('c',{runId:'r3',code:'RESEARCH_RECEIPT_UNREADABLE'}),turn('d'),{requestId:'e',text:'问',status:'sending' as const}]

@@ -289,8 +289,8 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
       <button type="button" className="settings" data-view="settings" aria-current={shown==='settings'?'page':undefined}
         onClick={()=>setView('settings')}>设置</button>
     </header>
-    {host&&!forbidden&&shown!=='settings'&&<MarketBar openMovers={toMovers}/>}
-    {host&&!forbidden&&shown!=='settings'&&shown!=='watchlist'&&<AutoAlert open={()=>setView('watchlist')}/>}
+    {host&&!forbidden&&shown!=='settings'&&<MarketBar openMovers={toMovers}>
+      {shown!=='watchlist'&&<AutoAlert open={()=>setView('watchlist')}/>}</MarketBar>}
     </div>
     {sponsoring&&<Sponsor close={()=>setSponsoring(false)}/>}
     {shown==='settings'&&<DataManager signIn={signingIn} signInShown={()=>setSigningIn(false)}/>}

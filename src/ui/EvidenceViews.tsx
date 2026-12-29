@@ -28,7 +28,8 @@ export function Figures({pieces,...view}:View&{pieces:readonly Piece[]}){
       title={'这个数字见于：'+piece.evidenceIds.map(id=>evidenceLabel(view.run.evidence!.find(item=>item.id===id)!)).join('、')}
       onClick={opener(view,piece.evidenceIds[0])}>{piece.text}</button>:<span key={i}>{piece.text}</span>)}</>
 }
-export const FigureText=({text,...view}:View&{text:string})=><Figures {...view} pieces={answerPieces(text,view.run.evidence??[])}/>
+/** cited: the items the text says it rests on, whose figures are then looked for in them alone. */
+export const FigureText=({text,cited,...view}:View&{text:string;cited?:readonly string[]})=><Figures {...view} pieces={answerPieces(text,view.run.evidence??[],cited)}/>
 
 /** Bars either side of zero, the longest filling its side. */
 function Balance({rows}:{rows:readonly {name:string;text:string;value:number;note?:string}[]}){

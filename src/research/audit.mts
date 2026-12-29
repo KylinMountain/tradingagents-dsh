@@ -56,12 +56,13 @@ export function figuresIn(text: string, evidenceIds: readonly string[] = []): Fi
   return found
 }
 
+// A date in the evidence is not a figure it states: the day of the month would pass for any small whole number.
+// Only a date written out in full is taken for one, so a price before a fall ("1448.5 -0.40%") is left alone.
+// Nor is the number in a news item's link, which ends where the Chinese text goes on: nothing need separate them.
+const withoutDates = (text: string) => String(text).replace(/https?:\/\/[!-~]+/g, ' ').replace(/(?<![\d.])(?:19|20)\d{2}-\d{2}-\d{2}(?![\d.])/g, ' ').replace(indexNames, ' ')
 function numbersIn(text: string): number[] {
   const values: number[] = []
-  // A date in the evidence is not a figure it states: the day of the month would pass for any small whole number.
-  // Only a date written out in full is taken for one, so a price before a fall ("1448.5 -0.40%") is left alone.
-  // Nor is the number in a news item's link, which ends where the Chinese text goes on: nothing need separate them.
-  for (const match of String(text).replace(/https?:\/\/[!-~]+/g, ' ').replace(/(?<![\d.])(?:19|20)\d{2}-\d{2}-\d{2}(?![\d.])/g, ' ').replace(indexNames, ' ').matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
+  for (const match of withoutDates(text).matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
     const value = Number(match[0].replaceAll(',', ''))
     if (Number.isFinite(value)) values.push(value)
   }
@@ -70,6 +71,12 @@ function numbersIn(text: string): number[] {
 
 const states = (stated: readonly number[], figure: Figure) => stated.some(value =>
   (figure.scalable ? scales : [1]).some(scale => Math.abs(value * scale - figure.value) <= figure.place / 2 + 1e-9))
+
+/** The numbers of a text with their units counted, by size: 320.00 万 is 3,200,000. A percentage is kept apart. */
+const amountsIn = (text: string) => [...withoutDates(text).matchAll(number)].map(match => {
+  const { value, percent } = measured(match[0].trim())
+  return { value: Math.abs(value), percent }
+})
 
 const amount = String.raw`[+\-−–]?\s*\d[\d,]*(?:\.\d+)?\s*(?:%|％|个百分点|百分点|万亿|亿|万|元|倍)?元?`
 // In words the operator is plain. A sign alone also separates two figures ("1448.5 -0.40%"), so it needs its "=".
@@ -136,9 +143,18 @@ type Evidence = readonly Readonly<{ id: string; summary: string }>[]
 /**
  * Where each figure of a text is stated: its place in the text, and the evidence items with the same number, up to three.
  * Only figures written to a decimal place; a whole number turns up in too many items by chance.
- * Equal numbers are all this knows: it does not say what the writer read.
+ * Equal numbers are all this knows: it does not say what the writer read. With `units` the unit has to agree too, for a
+ * text that says which items it rests on: 320.00 万 is then no price of 320.00, and 2.66 亿元 no 2.66%.
  */
-export function whereStated(text: string, evidence: Evidence): readonly Readonly<{ at: number; end: number; evidenceIds: readonly string[] }>[] {
+export function whereStated(text: string, evidence: Evidence, units = false): readonly Readonly<{ at: number; end: number; evidenceIds: readonly string[] }>[] {
+  if (units) {
+    const stated = evidence.map(item => ({ id: item.id, amounts: amountsIn(item.summary) }))
+    return figuresIn(text, evidence.map(item => item.id)).filter(figure => figure.place < 1).map(figure => {
+      const own = measured(figure.written), near = figure.place * own.scale / 2 + 1e-9 * own.scale
+      return { at: figure.at, end: figure.end, evidenceIds: stated.filter(item =>
+        item.amounts.some(amount => amount.percent === own.percent && Math.abs(amount.value - Math.abs(own.value)) <= near)).slice(0, 3).map(item => item.id) }
+    })
+  }
   // A date's digits would pass for a scaled figure (2026 as 0.20 万).
   const stated = evidence.map(item => ({ id: item.id, numbers: numbersIn(item.summary.replace(dates, ' ')) }))
   return figuresIn(text, evidence.map(item => item.id)).filter(figure => figure.place < 1).map(figure => ({
