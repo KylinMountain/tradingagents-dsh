@@ -4,6 +4,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import {studyModels} from '../../src/host/study-model.mjs'
 import { EventEmitter } from 'node:events'
 import { createHash } from 'node:crypto'
 import { createFullFlowSeats } from '../../src/host/full-flow-seats.mjs'
@@ -2069,6 +2070,88 @@ test('a study goes on with the model chosen now, and only a resume that is accep
   assert.equal(await f.service.resume(runId,request.requestId,resumeVersion,()=>true),true)
   assert.deepEqual(selected,[better])
   assert.equal((await settle(f.service,runId,v=>v.status==='completed')).report.kind,'published')
+})
+
+// A study whose owner chose a model of their own: DSH is set to 'fixture', and lists 'better' beside it.
+async function ownModel(t,{reply,efforts=['off','low','high'],chosen={provider:'local-fixed',model:'better'},effort,seats={}}={}){
+  const domain=await import('../../src/research/run-products.mts')
+  const f=await hostDriven(t,reply,{mode:'standard',efforts})
+  const listed=[{id:'fixture'},{id:'better'}], selected=[]
+  f.ctx.llm.listModels=async()=>listed
+  const {allowedProvider,allowedModel,credentialRef,...unpinned}=f.config
+  const create=f.ctx.sessionController.create
+  f.ctx.sessionController.create=async p=>{
+    const made=await create(p), root=f.ctx.agents.get(p.sessionId)
+    let current={provider:'local-fixed',model:'fixture'}
+    root.model={current:()=>current,select:next=>{selected.push(next);current=next}}
+    return made
+  }
+  const data=createDataStore(unpinned,undefined,{models:studyModels(f.ctx)})
+  assert.equal((await data.change({action:'model',model:chosen})).ok,true)
+  if(effort)assert.equal((await data.change({action:'effort',effort})).ok,true)
+  for(const [seat,level] of Object.entries(seats))assert.equal((await data.change({action:'effort',effort:level,seat})).ok,true)
+  return {...f,data,listed,selected,service:createResearchService(f.ctx,{...unpinned,driver:'host'},{domain,data})}
+}
+test('a study runs on the model the owner chose for it, and every seat thinks as much as they said',async t=>{
+  const f=await ownModel(t,{effort:'low'})
+  const {receipt:{runId}}=await f.service.start(request)
+  await settle(f.service,runId,v=>v.status==='completed')
+  assert.deepEqual(f.selected,[{provider:'local-fixed',model:'better'}])
+  assert.equal(f.started.length,5)
+  assert.deepEqual(f.options,f.started.map(()=>({reasoningEffort:'low'})))
+})
+test('a seat given its own level thinks that much, and the others as much as the rest',async t=>{
+  const levels=async options=>{
+    const f=await ownModel(t,options), {receipt:{runId}}=await f.service.start(request)
+    await settle(f.service,runId,v=>v.status==='completed')
+    return Object.fromEntries(f.started.map((a,i)=>[a.role,f.options[i]?.reasoningEffort]))
+  }
+  assert.deepEqual(await levels({effort:'high',seats:{desk_analyst:'off'}}),
+    {desk_analyst:'off',bull_researcher:'high',bear_researcher:'high',research_manager:'high',reviewer:'high'})
+  // With none for all, a seat that was given none keeps its own rule.
+  assert.deepEqual(await levels({seats:{reviewer:'high'}}),
+    {desk_analyst:'off',bull_researcher:undefined,bear_researcher:undefined,research_manager:undefined,reviewer:'high'})
+})
+test('a model chosen without a level leaves each seat to its own rule',async t=>{
+  const f=await ownModel(t)
+  const {receipt:{runId}}=await f.service.start(request)
+  await settle(f.service,runId,v=>v.status==='completed')
+  assert.deepEqual(f.options.map(o=>o?.reasoningEffort),['off',undefined,undefined,undefined,undefined])
+})
+test('a study asks its model for the nearest it has to the level chosen',async t=>{
+  const f=await ownModel(t,{effort:'high',seats:{desk_analyst:'off'}})
+  f.ctx.llm.resolveModelInfo=async()=>({reasoning:{efforts:[{id:'low'},{id:'medium'}]}})
+  const {receipt:{runId}}=await f.service.start(request)
+  await settle(f.service,runId,v=>v.status==='completed')
+  assert.deepEqual(f.options.map(o=>o.reasoningEffort),['low','medium','medium','medium','medium'])
+})
+test('a level is not sent to a model that has none, which would refuse it',async t=>{
+  const f=await ownModel(t,{effort:'high'})
+  f.ctx.llm.resolveModelInfo=async()=>({})
+  const {receipt:{runId}}=await f.service.start(request)
+  await settle(f.service,runId,v=>v.status==='completed')
+  assert.ok(f.options.every(o=>o===undefined))
+})
+test('a chosen model DSH no longer has stops the study before it starts, with no other in its place',async t=>{
+  const f=await ownModel(t)
+  f.listed.pop()
+  assert.equal(await f.service.modelRefusal(),'STUDY_MODEL_UNAVAILABLE')
+  assert.equal((await f.service.start(request)).code,'STUDY_MODEL_UNAVAILABLE')
+  assert.deepEqual([f.order,f.selected],[[],[]])
+})
+test('a study that goes on takes the model and the level chosen since',async t=>{
+  let fail=true
+  const f=await ownModel(t,{effort:'low',reply:a=>fail&&a.role==='bear_researcher'?{stopReason:'max-tokens',output:[]}:undefined})
+  const {receipt:{runId}}=await f.service.start(request)
+  await settle(f.service,runId,v=>v.status==='failed')
+  await f.data.change({action:'model',model:null})
+  await f.data.change({action:'effort',effort:'high'})
+  fail=false
+  const [{resumeVersion}]=await f.service.historyForConversation(), before=f.options.length
+  assert.equal(await f.service.resume(runId,request.requestId,resumeVersion,()=>true),true)
+  await settle(f.service,runId,v=>v.status==='completed')
+  assert.deepEqual(f.selected.at(-1),{provider:'local-fixed',model:'fixture'})
+  assert.ok(f.options.length>before&&f.options.slice(before).every(o=>o.reasoningEffort==='high'))
 })
 
 test('a resume asked for the moment the receipt says the study stopped waits for its driver to let go',async t=>{

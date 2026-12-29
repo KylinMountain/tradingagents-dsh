@@ -16,6 +16,7 @@ import { createFullFlowSeats } from './full-flow-seats.mjs'
 import { boardMemberRows, boardRows, boardSeriesRows, briefRows, sponsorRows, cloudSource, indexRows, indexSeriesRows, marketDayRow, marketSeriesRows, marketStateHistoryRows, marketStateRow } from './cloud.mjs'
 import { refusalDetail, refusalOf } from './allowance.mjs'
 import { quotableSymbol, quoteReader } from './quote.mjs'
+import { effortsOf, levelFor, routable, sameRoute, studyModels, validEffort, validRoute } from './study-model.mjs'
 
 export const researchPath = '/api/tradingagents/research'
 export const stockResolverPath = researchPath+'/resolve'
@@ -501,7 +502,7 @@ function spotEvidence(q){
     '。现价 '+q.price+' 元，较昨收 '+q.pct_chg+'%，今开 '+q.open+'，最高 '+q.high+'，最低 '+q.low+
     '，累计成交 '+q.volume+' 股，成交额 '+q.amount_yi.toFixed(2)+' 亿元。不得当作已确认日线或全日成交。'}
 }
-export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,update}={}){
+export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,update,models}={}){
   const base=config.dataDirectory??(typeof config.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)
     ?join(config.receiptDirectory,'data'):undefined)
   const configured=typeof base==='string'&&isAbsolute(base)
@@ -542,6 +543,20 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
   const chosenHorizons=db=>inHorizonOrder(validHorizons(db.horizons)?db.horizons:validHorizons(config.horizons)?config.horizons:defaultHorizons)
   // How much of the team the next study uses: owner's choice, then the operator's mode, then standard.
   const chosenMode=db=>validMode(db.mode,config)?db.mode:validMode(config.mode,config)?config.mode:defaultMode
+  // The model and the thinking the owner chose for the next study; nothing while it follows DSH and each seat's own rule.
+  const chosenModel=db=>validRoute(db.model)?db.model:undefined
+  // all: every seat's level; seats: those given one of their own. They are kept as chosen when the model changes, and
+  // each model is asked for its nearest to them.
+  const chosenEfforts=db=>{
+    const seats=Object.fromEntries(Object.entries(object(db.seatEfforts)?db.seatEfforts:{}).filter(([role,level])=>knownRoles.has(role)&&validEffort(level)))
+    const chosen={...(validEffort(db.effort)?{all:db.effort}:{}),...(Object.keys(seats).length?{seats}:{})}
+    return Object.keys(chosen).length?chosen:undefined
+  }
+  const withModels=async result=>{
+    if(!models||!result.ok)return result
+    const db=await read()
+    return {...result,model:await models.view({model:chosenModel(db),efforts:chosenEfforts(db)})}
+  }
   function view(db){
     const snapshots=db.entries.map(({metadata})=>metadata).reverse()
     return {ok:true,configured,sourceConfigured,
@@ -604,6 +619,23 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
     }else if(value?.action==='mode'&&Object.keys(value).sort().join()==='action,mode'){
       if(!validMode(value.mode,config))return {ok:false,code:'INVALID_MODE'}
       db.mode=value.mode
+      await write(db)
+      return view(db)
+    }else if(models&&value?.action==='model'&&Object.keys(value).sort().join()==='action,model'){
+      if(value.model!==null&&(!validRoute(value.model)||!await models.offers(value.model)))return {ok:false,code:'INVALID_MODEL'}
+      if(value.model)db.model={provider:value.model.provider,model:value.model.model}
+      else delete db.model
+      await write(db)
+      return view(db)
+    }else if(models&&value?.action==='effort'&&['action,effort','action,effort,seat'].includes(Object.keys(value).sort().join())){
+      const seat=value.seat
+      if(seat!==undefined&&!knownRoles.has(seat))return {ok:false,code:'INVALID_INPUT'}
+      if(value.effort!=='auto'&&!(await models.efforts(chosenModel(db))).includes(value.effort))return {ok:false,code:'INVALID_EFFORT'}
+      if(seat!==undefined){
+        const {[seat]:_,...others}=chosenEfforts(db)?.seats??{}
+        db.seatEfforts=value.effort==='auto'?others:{...others,[seat]:value.effort}
+      }else if(value.effort==='auto')delete db.effort
+      else db.effort=value.effort
       await write(db)
       return view(db)
     }else return {ok:false,code:'INVALID_INPUT'}
@@ -673,7 +705,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
     quote:(symbol,signal)=>quotes(symbol,signal),
     spot:async(scope,arg,signal)=>(await spotView(scope,arg,signal)).rows,
     spotView,
-    async view(){void update?.check();await cloud?.signedIn?.();await Promise.all([refreshCloud(),licenseOf(config)?.check(AbortSignal.timeout(8_000))]);return view(await read())},
+    async view(){void update?.check();await cloud?.signedIn?.();await Promise.all([refreshCloud(),licenseOf(config)?.check(AbortSignal.timeout(8_000))]);return withModels(view(await read()))},
     /** The version running and a newer one to install, as last learned; a view never waits for a registry. */
     update(){void update?.check();return update?.status()??null},
     /** The cloud's last outcome, for telling the owner when it fell back. */
@@ -796,6 +828,10 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
       try{return chosenMode(await read())}
       catch{return validMode(config.mode,config)?config.mode:defaultMode}
     },
+    /** The model the owner chose for studies; undefined while they follow DSH. */
+    async studyModel(){try{return chosenModel(await read())}catch{return undefined}},
+    /** How much the seats are to think, {all?, seats?}; undefined while each follows its own rule. */
+    async studyEfforts(){try{return chosenEfforts(await read())}catch{return undefined}},
     async stockRows(){return (await read()).entries.map(({packet})=>({symbol:packet.symbol,asOf:packet.asOf}))},
     /** Listed stock names from the evidence source, cached; never blocks on a fetch. */
     async stockNames(){try{return await evidence?.stockRows()??[]}catch{return []}},
@@ -815,7 +851,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
       if(!rows?.length)return null
       return {symbol,asOf:rows.at(-1).date,source:result.source,adjustment:result.adjustment,bars:rows}
     },
-    change(value){return queued(()=>change(value))},
+    change(value){return queued(async()=>withModels(await change(value)))},
   }
 }
 const routeKeys=['allowedProvider','allowedModel','credentialRef']
@@ -824,12 +860,6 @@ export const pinsRoute=config=>routeKeys.some(key=>config?.[key]!==undefined&&co
 // With no pin a study uses the model the owner chose in DSH, when DSH can
 // route to it: the provider is registered and lists that model, which is what
 // DSH's own model selector offers. A catalog that cannot be read is a refusal.
-async function routable(ctx,selected){
-  if(typeof selected.provider!=='string'||typeof selected.model!=='string')return false
-  if(!ctx.llm.listProviders().some(provider=>provider.id===selected.provider))return false
-  try{return (await ctx.llm.listModels(selected.provider)).some(model=>model?.id===selected.model)}
-  catch{return false}
-}
 async function permittedNativeModel(ctx,config) {
   const selected=ctx.agentDefaultModel?.currentSelection()
   if(!selected)return false
@@ -1159,22 +1189,25 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
   // offered, or for the debate the route's own is not known, nothing is passed
   // and the prompt's request for brevity is all there is. Later seats keep the
   // route's own setting.
-  const levels=new Map()
-  async function lightReasoning(root,a){
-    const debates=a.role==='bull_researcher'||a.role==='bear_researcher'
-    if(a.stage!=='analyst'&&!debates)return undefined
+  // What the owner chose comes first, a seat's own level before the one for all, as near to it as the study's model has.
+  async function reasoningFor(root,a,efforts){
+    const debates=a.role==='bull_researcher'||a.role==='bear_researcher', chosen=[efforts?.seats?.[a.role],efforts?.all].filter(Boolean)
+    if(!chosen.length&&a.stage!=='analyst'&&!debates)return undefined
     const route=root.model?.current?.()
-    if(!route?.provider||!route.model||typeof ctx.llm?.resolveModelInfo!=='function')return undefined
-    const key=route.provider+'\0'+route.model
-    if(!levels.has(key)){
-      let offered
-      try{offered=(await ctx.llm.resolveModelInfo(route.provider,route.model))?.reasoning}catch{/* none known */}
-      levels.set(key,{ids:(offered?.efforts??[]).map(e=>e.id).filter(id=>typeof id==='string'&&id),usual:offered?.defaultEffort})
-    }
-    const {ids,usual}=levels.get(key)
-    if(!debates)return ids.includes('off')?'off':ids[0]
-    const pick=ids.find(id=>id!=='off'), now=ids.indexOf(route.reasoningEffort??usual)
+    // Read for each seat: DSH's settings may change while a study runs.
+    const {ids,usual}=await effortsOf(ctx,route)
+    for(const level of chosen){const asked=levelFor(ids,level);if(asked)return asked}
+    if(a.stage==='analyst')return ids.includes('off')?'off':ids[0]
+    if(!debates)return undefined
+    const pick=ids.find(id=>id!=='off'), now=ids.indexOf(route?.reasoningEffort??usual)
     return now>ids.indexOf(pick)?pick:undefined
+  }
+  // The model of the next study: the one the owner chose here, or the one DSH is set to.
+  // A chosen one that DSH no longer has is a refusal, never another model in its place.
+  async function studyRoute(){
+    const chosen=pinsRoute(config)?undefined:await data.studyModel?.()
+    if(chosen)return await routable(ctx,chosen)?{chosen}:{code:'STUDY_MODEL_UNAVAILABLE'}
+    return await authorizeModel(ctx,config)?{}:{code:'AUTHORIZED_MODEL_UNAVAILABLE'}
   }
   // Host-driven runs (the default): this Host calls step() until the run
   // settles; the coordinator root stays the Team lead but gets no prompt.
@@ -1331,7 +1364,9 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       const evidence=pinnedEvidence??await captureEvidence(input)
       if(evidence?.refused)return sourceUnavailable(evidence.refused)
       if(!evidence)return sourceUnavailable('EVIDENCE_UNAVAILABLE')
-      if(!await authorizeModel(ctx,config))return sourceUnavailable('AUTHORIZED_MODEL_UNAVAILABLE')
+      const wanted=await studyRoute()
+      if(wanted.code)return sourceUnavailable(wanted.code)
+      const efforts=await data.studyEfforts?.()
       // What the licence allows is asked before the study is shaped: the flow and whether it states a direction rest on it.
       // It is read once: a licence that ends while the study is being shaped does not leave it half one kind and half the other.
       await licenseOf(config)?.check(AbortSignal.timeout(8_000))
@@ -1348,6 +1383,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       const row={...input, question:undefined,researchQuestion:input.question, inputFingerprint:hash(input),runId,
         rootSessionId:randomUUID(),evidenceVersion:run?.evidenceVersion??hash({symbol:evidence.symbol,asOf:evidence.asOf,version:evidence.version,items:evidence.items}),status:'starting',run,stageTasks:{},roleTasks:{},timeline:[],chart:evidence.chart,snapshotSha256:evidence.snapshotSha256,...(evidence.spot?{spot:evidence.spot}:{})}
       row.subjectFingerprint=hash(subjectFor(row))
+      if(efforts)row.efforts=efforts
       // A study with an analyst reads its evidence on demand, unless the operator has every seat handed everything.
       if(run&&run.selected.some(readsOnDemand)&&config.evidenceReading!=='all'&&shelve(run.evidence))row.shelfRead=[]
       record(row,'reserved')
@@ -1374,8 +1410,11 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         const root=ctx.agents.get(row.rootSessionId)
         if(!root)throw Error('missing native root')
         const actual = root.model.current()
-        const selected = ctx.agentDefaultModel.currentSelection()
-        if(actual?.provider!==selected.provider || actual.model!==selected.model
+        if(wanted.chosen){
+          if(!await routable(ctx,wanted.chosen))throw Error('native route changed before admission')
+          // The seats take the root's model.
+          if(!sameRoute(actual,wanted.chosen))root.model.select({...wanted.chosen})
+        }else if(!sameRoute(actual,ctx.agentDefaultModel.currentSelection())
           || !await authorizeModel(ctx,config)) throw Error('native route changed before admission')
         await ctx.agentTeams.setEnabled(root,true)
         record(row,'native_root_ready')
@@ -1416,6 +1455,8 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         return failure(row,'START_RECONCILIATION_NEEDED')
       } finally { starting.delete(runId);settleStart() }
     },
+    /** Why the next study, or one that goes on now, has no model to run on; nothing when it has. */
+    async modelRefusal(){return (await studyRoute()).code},
     async resume(runId,jobId,version,claim){
       if(!store||!runPattern.test(runId)||!Number.isSafeInteger(version))return false
       // A driver writes that its study has stopped as its last act, and the receipt can be read a moment
@@ -1427,13 +1468,16 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       starting.set(runId,fence.promise)
       try{
         const row=await store.read(runId)
-        if(checkpoint(row)!==version||row.requestId!==jobId||!await authorizeModel(ctx,config))return false
+        if(checkpoint(row)!==version||row.requestId!==jobId)return false
+        const wanted=await studyRoute()
+        if(wanted.code)return false
+        const efforts=await data.studyEfforts?.()
         const root=ctx.agents.get(row.rootSessionId)??(await ctx.sessionController.resolveAgent(row.rootSessionId))?.agent
         if(!root||root.id!==row.rootSessionId||ctx.agents.get(root.id)!==root||!ctx.agentTeams.isEnabled(root)||
           (root.session&&ctx.get('agentPresets')?.presetForSession(root.session)!==coordinator)||
           (ctx.subagents.capacityOf&&ctx.subagents.capacityOf(root).running!==0))return false
-        const model=root.model.current(),selected=ctx.agentDefaultModel.currentSelection()
-        const switched=model?.provider!==selected?.provider||model?.model!==selected?.model
+        const selected=wanted.chosen?{...wanted.chosen}:ctx.agentDefaultModel.currentSelection()
+        const switched=!sameRoute(root.model.current(),selected)
         const task=id=>ctx.agentTeams.getTask(root,id)
         if(!row.run.receipts.every(r=>task(row.roleTasks[r.assignment.key].taskId)?.status==='completed'))return false
         const remaining=domain.nextAssignments(row.run)
@@ -1449,6 +1493,8 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         if(switched)root.model.select(selected)
         if(!claim())return false
         row.resumeKeys=remaining.map(a=>a.key)
+        if(efforts)row.efforts=efforts
+        else delete row.efforts
         row.pendingChild=null
         delete row.pendingChildren
         delete row.terminal
@@ -1627,7 +1673,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
           try{
             // A seat that returns nothing usable (cut off at the output limit,
             // not JSON, or refused by validation) has published nothing yet.
-            const effort=await lightReasoning(root,a)
+            const effort=await reasoningFor(root,a,row.efforts)
             let correction,limit=2,waited=0,worker
             for(let attempt=1;;attempt++){
               // The owner may watch this child think and write until it hands in.
@@ -2008,7 +2054,7 @@ export const conversationDesk=(data,watchlist)=>({source:cloudSource,
   }})
 
 export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update) {
-  const data=createDataStore(config??{},bars,{evidence,cloud,update})
+  const data=createDataStore(config??{},bars,{evidence,cloud,update,models:studyModels(ctx,{pinned:pinsRoute(config)})})
   const seats=seatStream()
   const fullFlowSeats=createFullFlowSeats(ctx,domain?.fullFlowPresets)
   // DSH's registry of presets may come up after this plugin, or be replaced under it.

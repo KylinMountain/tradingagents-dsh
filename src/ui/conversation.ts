@@ -147,7 +147,7 @@ export function turnLabel(turn:Turn,phase?:ReplyPhase):string {
     case 'reconciliation_needed':return '正在确认进度，不会重复发起研究。'+(abandonable(turn)?'如果不再需要，可以放弃这次研究。':'')
     case 'failed':return turn.reply?'':turn.resumeVersion?(faultNote(turn.fault)?faultNote(turn.fault)+'，研究停在这一步。':'这一步的结果未通过校验。')+'已保留原始资料和已完成的研究。':turn.code==='CONVERSATION_ENDED_NO_CONFIRMED_REPLY'?'这条消息已结束，没有可确认的回复。':turn.code==='NATIVE_RESEARCH_ENDED_WITHOUT_REPORT'?
       '研究已结束，但没有发布完整报告。':turn.code==='AUTHORIZED_MODEL_UNAVAILABLE'?
-      '请先在 DSH 中确认可用的模型，再发这条消息。':turn.code==='ABANDONED_BY_OWNER'?'已放弃这次研究，不会再发起。':
+      '请先在 DSH 中确认可用的模型，再发这条消息。':turn.code==='STUDY_MODEL_UNAVAILABLE'?'设置里选的研究模型在 DSH 里没有了，请到设置里重新选。':turn.code==='ABANDONED_BY_OWNER'?'已放弃这次研究，不会再发起。':
       turn.code==='NATIVE_START_FAILED'||turn.code==='START_NOT_ADMITTED'?'研究没能启动，可以重新提问。':turn.runId?'研究未完成。':'这条消息未能处理，请稍后再试。'
   }
 }

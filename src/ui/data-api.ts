@@ -20,9 +20,15 @@ export type CloudState=AllowanceDetail&{enabled:boolean;keyed:boolean;ownKey?:bo
 export type LicenseState={state:'granted'|'refused'|'unverified'|'unchecked';code?:string;expiresAt?:string}
 /** The version of the plugin that runs, and a newer one that can be installed when the Host has learned of one. off: the Host was told not to look. */
 export type UpdateState={current:string;latest?:string;off?:true}
-export type DataView={configured:boolean;analysts:AnalystChoice;cloud:CloudState;license?:LicenseState;update?:UpdateState}
-export type DataAction={action:'horizons';selected:readonly OwnerHorizon[]}|{action:'debate';rounds:1|2}|{action:'mode';mode:ResearchMode}|{action:'login_code';email:string}|{action:'login';email:string;code:string}|{action:'logout'}|{action:'cloud_key';key:string}
-const messages:Record<string,string>={EVIDENCE_UNAVAILABLE:'这只股票这一天的资料没取到。',DATA_NOT_CONFIGURED:'DSH 还没有设置数据保存位置，请联系部署的人。',INVALID_INPUT:'提交内容无效。',FORBIDDEN:'当前会话无权打开设置。',DATA_UNAVAILABLE:'暂时无法读取 DSH 的数据目录。',OWNER_REQUIRED:'当前会话无权打开设置。',UNAUTHORIZED:'当前会话无权打开设置。',INVALID_MODE:'请选择快速、标准或完整。',CLOUD_PLAN_REQUIRED:'这项功能需要升级套餐。',CLOUD_QUOTA_EXHAUSTED:'研究额度用完了。',CLOUD_BLOCKED:'数据服务暂停了。',CLOUD_MAILBOX_TAKEN:'这个邮箱已经有账户了，请用当时登录的地址登录。',CLOUD_NEW_ACCOUNTS:'这个网络今天新注册的账户太多了，请明天再试，或用已有的账户登录。',CLOUD_AUTH_FAILED:'登录已失效，请重新登录。',CLOUD_UNAVAILABLE:'云端数据服务暂时连不上，请稍后再试。',CLOUD_NOT_CONFIGURED:'云端数据服务还没开通。',CLOUD_EMAIL_INVALID:'邮箱格式不对，请检查一下。',CLOUD_CODE_INVALID:'验证码不对或已过期，请检查邮件里的 6 位数字，或重新获取。',CLOUD_CODE_LOCKED:'验证码输错太多次了，请重新获取。',CLOUD_CODE_TOO_SOON:'刚发过验证码，请 1 分钟后再试。',CLOUD_CODE_LIMIT:'今天获取验证码的次数用完了，明天再试。',CLOUD_MAIL_FAILED:'验证码邮件没发出去，请稍后再试。',CLOUD_RATE_LIMITED:'操作太频繁了，请过一会儿再试。',CLOUD_NO_PLAN:'这个邮箱现在没有可用的套餐：还没有买过，或者已经到期。',CLOUD_DEVICE_LIMIT:'这个账户登录的电脑已经满了。可以在购买页的账户里移除一台，或用邮箱登录（会自动腾出最久没用的那台）。',CLOUD_KEY_INVALID:'key 格式不对，请检查是否完整复制。'}
+export type ModelRoute={provider:string;model:string}
+/** The model studies run on. current: the one DSH is set to; chosen: the owner's own, or null while studies follow DSH; missing: DSH no longer has it.
+ * pinned: the operator fixed it. efforts: the reasoning levels DSH offers for the model a study would use, least first; none when DSH knows of none.
+ * effort: the level for every seat, or auto; seats: the seats given one of their own. */
+export type ModelChoice={current:ModelRoute|null;chosen:ModelRoute|null;missing?:true;pinned?:true;
+  providers:readonly {id:string;name:string;models:readonly {id:string;name:string}[]}[];efforts:readonly string[];effort:string;seats:Readonly<Record<string,string>>}
+export type DataView={configured:boolean;analysts:AnalystChoice;model?:ModelChoice;cloud:CloudState;license?:LicenseState;update?:UpdateState}
+export type DataAction={action:'horizons';selected:readonly OwnerHorizon[]}|{action:'debate';rounds:1|2}|{action:'mode';mode:ResearchMode}|{action:'model';model:ModelRoute|null}|{action:'effort';effort:string;seat?:string}|{action:'login_code';email:string}|{action:'login';email:string;code:string}|{action:'logout'}|{action:'cloud_key';key:string}
+const messages:Record<string,string>={EVIDENCE_UNAVAILABLE:'这只股票这一天的资料没取到。',DATA_NOT_CONFIGURED:'DSH 还没有设置数据保存位置，请联系部署的人。',INVALID_INPUT:'提交内容无效。',FORBIDDEN:'当前会话无权打开设置。',DATA_UNAVAILABLE:'暂时无法读取 DSH 的数据目录。',OWNER_REQUIRED:'当前会话无权打开设置。',UNAUTHORIZED:'当前会话无权打开设置。',INVALID_MODE:'请选择快速、标准或完整。',INVALID_MODEL:'DSH 里没有这个模型了，请重新读取后再选。',INVALID_EFFORT:'这个模型没有这一档思考强度，请重新读取后再选。',CLOUD_PLAN_REQUIRED:'这项功能需要升级套餐。',CLOUD_QUOTA_EXHAUSTED:'研究额度用完了。',CLOUD_BLOCKED:'数据服务暂停了。',CLOUD_MAILBOX_TAKEN:'这个邮箱已经有账户了，请用当时登录的地址登录。',CLOUD_NEW_ACCOUNTS:'这个网络今天新注册的账户太多了，请明天再试，或用已有的账户登录。',CLOUD_AUTH_FAILED:'登录已失效，请重新登录。',CLOUD_UNAVAILABLE:'云端数据服务暂时连不上，请稍后再试。',CLOUD_NOT_CONFIGURED:'云端数据服务还没开通。',CLOUD_EMAIL_INVALID:'邮箱格式不对，请检查一下。',CLOUD_CODE_INVALID:'验证码不对或已过期，请检查邮件里的 6 位数字，或重新获取。',CLOUD_CODE_LOCKED:'验证码输错太多次了，请重新获取。',CLOUD_CODE_TOO_SOON:'刚发过验证码，请 1 分钟后再试。',CLOUD_CODE_LIMIT:'今天获取验证码的次数用完了，明天再试。',CLOUD_MAIL_FAILED:'验证码邮件没发出去，请稍后再试。',CLOUD_RATE_LIMITED:'操作太频繁了，请过一会儿再试。',CLOUD_NO_PLAN:'这个邮箱现在没有可用的套餐：还没有买过，或者已经到期。',CLOUD_DEVICE_LIMIT:'这个账户登录的电脑已经满了。可以在购买页的账户里移除一台，或用邮箱登录（会自动腾出最久没用的那台）。',CLOUD_KEY_INVALID:'key 格式不对，请检查是否完整复制。'}
 export class DataRefusal extends Error {readonly code:string
   constructor(code:string){super(Object.hasOwn(messages,code)?messages[code]:'DSH 未确认这次操作。');this.code=code}
   get denied(){return ['UNAUTHORIZED','OWNER_REQUIRED','FORBIDDEN'].includes(this.code)}
@@ -155,12 +161,32 @@ export function parseAnalysts(raw:unknown):AnalystChoice{
     modes:Array.isArray(a?.modes)?allModes.filter(mode=>(a.modes as unknown[]).includes(mode)):allModes,
     horizons:chosenHorizons(a?.horizons)}
 }
+const routeOf=(raw:unknown):ModelRoute|null=>{
+  const r=obj(raw)
+  return str(r?.provider)&&str(r?.model)?{provider:r.provider,model:r.model}:null
+}
+/** Nothing from a Host that does not offer the choice. */
+export function parseModel(raw:unknown):ModelChoice|undefined{
+  const m=obj(raw)
+  if(!m||!Array.isArray(m.providers))return undefined
+  const list=(v:unknown)=>(Array.isArray(v)?v:[]).flatMap(item=>{const o=obj(item);return o&&str(o.id)?[{id:o.id,name:str(o.name)?o.name:o.id,models:o.models}]:[]})
+  const efforts=(Array.isArray(m.efforts)?m.efforts:[]).filter((e:unknown):e is string=>str(e)&&e.length<=32)
+  return {current:routeOf(m.current),chosen:routeOf(m.chosen),...(m.missing===true?{missing:true as const}:{}),...(m.pinned===true?{pinned:true as const}:{}),
+    providers:list(m.providers).map(p=>({id:p.id,name:p.name,models:list(p.models).map(({id,name})=>({id,name}))})),
+    efforts,effort:str(m.effort)&&efforts.includes(m.effort)?m.effort:'auto',
+    seats:Object.fromEntries(Object.entries(obj(m.seats)??{}).filter((e):e is [string,string]=>str(e[1])&&efforts.includes(e[1])))}
+}
+/** A model by the name DSH lists it under, or by its id. */
+export const modelName=(choice:ModelChoice,route:ModelRoute|null)=>route?
+  choice.providers.find(p=>p.id===route.provider)?.models.find(m=>m.id===route.model)?.name??route.model:''
+const effortNames:Readonly<Record<string,string>>={off:'关闭',minimal:'极少',low:'低',medium:'中',high:'高',xhigh:'很高',max:'最高'}
+export const effortName=(id:string)=>id==='auto'?'自动':Object.hasOwn(effortNames,id)?effortNames[id]:id
 const count=(v:unknown)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0?v:undefined
 export function parseDataView(raw:unknown):DataView {
   const v=obj(raw)
   if(!v||v.ok!==true||typeof v.configured!=='boolean')throw new Error('DSH 返回了无法核实的数据状态。')
-  const license=parseLicense(v.license), update=parseUpdate(v.update)
-  return {configured:v.configured,analysts:parseAnalysts(v.analysts),cloud:parseCloud(v.cloud),...(license?{license}:{}),...(update?{update}:{})}
+  const license=parseLicense(v.license), update=parseUpdate(v.update), model=parseModel(v.model)
+  return {configured:v.configured,analysts:parseAnalysts(v.analysts),...(model?{model}:{}),cloud:parseCloud(v.cloud),...(license?{license}:{}),...(update?{update}:{})}
 }
 // A version as it is published: 1.2.3, or 1.2.3-rc.1. The newer one was read from a registry, and both are shown as they are.
 const version=(v:unknown)=>str(v)&&v.length<=64&&/^\d{1,9}\.\d{1,9}\.\d{1,9}(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(v)?v:undefined

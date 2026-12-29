@@ -1,9 +1,9 @@
 import React,{useEffect,useRef,useState} from 'react'
-import {createDataClient,DataRefusal,horizonInfo,licenseText,type DataAction,type DataView,type ResearchMode} from './data-api'
+import {createDataClient,DataRefusal,effortName,horizonInfo,licenseText,modelName,type DataAction,type DataView,type ModelChoice,type ResearchMode} from './data-api'
 import {dataCss} from './data-css'
 import {DataService} from './DataService'
 import {AutoSwitch} from './WatchAuto'
-import {RoleIcon} from './role-icons'
+import {RoleIcon,roleName} from './role-icons'
 import {ownerHorizonIds} from './terminal-model'
 import {aboutLinks,qqGroup} from './about'
 import {qqGroupCode} from './about-qr'
@@ -17,6 +17,44 @@ const researchModes:readonly {id:ResearchMode;name:string;seats:readonly string[
 /** One setting: its name on the left, what there is to choose on the right. */
 function Setting({name,note,children,...rest}:{name:string;note?:string;children:React.ReactNode}&Record<`data-${string}`,unknown>){
   return <div className="setting" {...rest}><div><h3>{name}</h3>{note&&<p className="data-meta">{note}</p>}</div>{children}</div>
+}
+
+/** The model of the next study and how much its seats think, from what DSH has. seats: those of the chosen mode. */
+function StudyModel({model,seats,available,run}:{model:ModelChoice;seats:readonly string[];available:boolean;run:(action:DataAction,describe:(view:DataView)=>string)=>void}){
+  const key=(route:{provider:string;model:string})=>JSON.stringify([route.provider,route.model])
+  const {chosen,current}=model, listed=!!chosen&&model.providers.some(p=>p.id===chosen.provider&&p.models.some(m=>m.id===chosen.model))
+  const levels=(unset:string)=>['auto',...model.efforts].map(id=><option key={id} value={id}>{id==='auto'?unset:effortName(id)}</option>)
+  return <>
+    <Setting name="研究模型" note={model.pinned?'由部署的人指定':undefined} data-model>
+      <div>
+        <div className="model-line">
+          {model.pinned?<p>{modelName(model,current)||'DSH 还没有可用的模型'}</p>
+            :<select aria-label="研究模型" value={chosen?key(chosen):''} disabled={!available} onChange={e=>{
+              const [provider,name]=e.currentTarget.value?JSON.parse(e.currentTarget.value) as string[]:[]
+              run({action:'model',model:provider?{provider,model:name}:null},v=>'已保存：下次研究'+(v.model?.chosen?'用 '+modelName(v.model,v.model.chosen):'跟随 DSH 的模型'))
+            }}>
+              <option value="">{'跟随 DSH'+(current?'（'+modelName(model,current)+'）':'')}</option>
+              {chosen&&!listed&&<option value={key(chosen)}>{chosen.model}</option>}
+              {model.providers.map(p=><optgroup key={p.id} label={p.name}>
+                {p.models.map(m=><option key={m.id} value={key({provider:p.id,model:m.id})}>{m.name}</option>)}
+              </optgroup>)}
+            </select>}
+          {model.efforts.length>0&&<label>思考强度<select value={model.effort} disabled={!available} data-effort
+            onChange={e=>run({action:'effort',effort:e.currentTarget.value},v=>'已保存：下次研究的思考强度为'+effortName(v.model?.effort??'auto'))}>{levels('自动')}</select></label>}
+        </div>
+        {model.missing&&<p role="alert" className="data-error">DSH 里没有这个模型了，请重新选。</p>}
+        {!model.missing&&!model.efforts.length&&<p className="data-meta">这个模型在 DSH 里没有设置思考档位</p>}
+      </div>
+    </Setting>
+    {model.efforts.length>0&&<Setting name="各席思考强度" data-seat-efforts>
+      <div className="seat-efforts">
+        {seats.map(role=><label key={role}><RoleIcon role={role}/><span>{roleName(role)}</span>
+          <select value={model.seats[role]??'auto'} disabled={!available}
+            onChange={e=>run({action:'effort',effort:e.currentTarget.value,seat:role},v=>'已保存：'+roleName(role)+'的思考强度'+(v.model?.seats[role]?'为'+effortName(v.model.seats[role]):'跟随上面'))}>{levels('跟随上面')}</select>
+        </label>)}
+      </div>
+    </Setting>}
+  </>
 }
 
 /** signIn: open on the sign-in form, for a page that sent the owner here for it. */
@@ -88,6 +126,7 @@ export function DataManager({signIn=false,signInShown}:{signIn?:boolean;signInSh
           </label>)}
         </div>
       </Setting>
+      {view?.model&&<StudyModel model={view.model} seats={researchModes.find(m=>m.id===study.mode)?.seats??[]} available={available} run={(action,describe)=>void run(action,describe)}/>}
       <Setting name="分析维度" note="报告里分开写；交易时段取到盘中行情时，短期之外另写一段盘中" data-horizons>
         <div className="choices" role="group" aria-label="分析维度">
           {ownerHorizonIds.map(id=>{

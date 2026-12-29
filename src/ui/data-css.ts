@@ -75,6 +75,15 @@ export const dataCss=`
   .choice:hover:not(:has(:disabled)){border-color:var(--accent)}
   .choice:has(:checked){border-color:var(--accent);background:var(--picked)}
   .choice:has(:focus-visible){outline:2px solid var(--ring);outline-offset:2px}.choice input:focus-visible{outline:none}
+  .setting select{min-width:0;font:inherit;font-size:14px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:8px 10px}
+  .setting select:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+  .model-line{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px}.model-line>select{flex:1 1 260px;max-width:420px}
+  .model-line label{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted)}
+  [data-model] .data-error{margin:8px 0 0}
+  .seat-efforts{display:grid;grid-template-columns:repeat(auto-fill,minmax(228px,1fr));gap:8px 18px}
+  .seat-efforts label{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;font-size:14px}
+  .seat-efforts .role-icon{width:22px;height:22px;border-radius:6px}.seat-efforts .role-icon svg{width:14px;height:14px}
+  .seat-efforts select{padding:5px 8px;font-size:13px}
   [data-debate] .choices:not(:has(:enabled)){opacity:.6}.choice:has(:disabled){cursor:default}
   .choice input{margin:4px 0 0}.choice strong{font-weight:600}.choice em{font-style:normal;font-weight:400;font-size:12px;color:var(--muted);margin-left:8px}
   .choice>:not(input,strong){grid-column:2}.choice small{line-height:1.5}

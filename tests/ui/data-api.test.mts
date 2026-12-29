@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {createDataClient,DataRefusal,licenseText,parseBriefs,parseDataView,parseSponsors} from '../../src/ui/data-api.ts'
+import {createDataClient,DataRefusal,licenseText,parseBriefs,modelName,effortName,parseDataView,parseSponsors} from '../../src/ui/data-api.ts'
 const state={ok:true,configured:true,sourceConfigured:true,bars:{configured:true,source:'TradingAgents-AShare Cloud'},
   latest:{symbol:'600000.SH',path:'/discarded',secret:'discarded'},snapshots:[],lastAttempt:null}
 const json=(value:unknown)=>new Response(JSON.stringify(value))
@@ -20,6 +20,17 @@ test('an action is sent as it is, and the view it answers with is read',async()=
   await client.read()
   assert.equal((await client.act({action:'mode',mode:'quick'})).analysts.mode,'quick')
   assert.deepEqual(requests,[undefined,{action:'mode',mode:'quick'}])
+})
+
+test('the choice of model is read as the Host gives it, and an older Host that has none offers none',()=>{
+  assert.equal(parseDataView(state).model,undefined)
+  const raw={current:{provider:'near',model:'small'},chosen:{provider:'far',model:'gone',key:'discarded'},missing:true,
+    providers:[{id:'near',name:'Near',models:[{id:'small',name:'Small',path:'/discarded'},{name:'no id'}]},null],efforts:['off','low',3],effort:'max',seats:{desk_analyst:'off',reviewer:'max',trader:1}}
+  const model=parseDataView({...state,model:raw}).model!
+  assert.deepEqual(model,{current:{provider:'near',model:'small'},chosen:{provider:'far',model:'gone'},missing:true,
+    providers:[{id:'near',name:'Near',models:[{id:'small',name:'Small'}]}],efforts:['off','low'],effort:'auto',seats:{desk_analyst:'off'}})
+  assert.deepEqual([modelName(model,model.current),modelName(model,model.chosen),modelName(model,null)],['Small','gone',''])
+  assert.deepEqual(['auto','off','xhigh','constructor'].map(effortName),['自动','关闭','很高','constructor'])
 })
 
 test('plain HTTP and typed owner refusals are distinct from temporary unavailability',async()=>{

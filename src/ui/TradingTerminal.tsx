@@ -78,7 +78,7 @@ function TurnView({host,turn,study,newest,rail,open,fresh,arrived,held,inBar,rev
               catch(error){
                 const code=(error as {code?:string})?.code
                 setResumeError(code==='RESEARCH_BUSY'?'请等当前研究结束后再继续。':code==='AUTHORIZED_MODEL_UNAVAILABLE'?
-                  '请在 DSH 中确认模型可用。':'暂时无法确认续跑状态，请刷新后查看原任务。')
+                  '请在 DSH 中确认模型可用。':code==='STUDY_MODEL_UNAVAILABLE'?'设置里选的研究模型在 DSH 里没有了，请到设置里重新选。':'暂时无法确认续跑状态，请刷新后查看原任务。')
               }finally{setResuming(false);onRefresh()}
             }}>{resuming?'正在恢复…':'从失败处继续'}</button>{resumeError}</>}
           {host.abandon&&abandonable(turn)&&<button type="button" className="inline-control" disabled={abandoning}
