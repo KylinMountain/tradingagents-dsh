@@ -120,6 +120,7 @@ async function fixture(t,extra={}) {
   }
   mount()
   t.after(async()=>{dispose();await rm(dir,{recursive:true,force:true})})
+  const cards=(id,kind='owner')=>routes.get(conversationPath).handler({method:'GET',url:conversationPath+'?cards='+id},{},{principal:{kind}})
   const send=(value,kind='owner')=>routes.get(conversationPath).handler({method:value?'POST':'GET',value},{},{principal:{kind}})
   const turns=async()=>(await send()).turns
   const exec=(name,args,override={})=>tools.get(name).execute(args,{agent:currentAgent,concludeTurn(){},...override})
@@ -153,7 +154,7 @@ async function fixture(t,extra={}) {
     const result=routes.get(replyStreamPath).handler({method:'GET'},res,{principal:{kind},signal})
     return {values,res,result}
   }
-  return {dir,ctx,rows,starts,prompts,creates,events,service,send,turns,exec,finish,mount,ptc,inspections,
+  return {dir,ctx,rows,starts,prompts,creates,events,service,send,cards,turns,exec,finish,mount,ptc,inspections,
     arm,frame,subscribe,committed,event,request,
     set modelNotice(on){modelNotice=on},
     get agent(){return currentAgent},get position(){return {turn,step}},get masked(){return masked}}
@@ -813,6 +814,19 @@ test('an everyday word that is also a padded stock name does not block the stock
   assert.equal(f.starts[0].input.symbol,target.symbol)
 })
 
+test('what was thought before a study is asked for stays while its evidence is gathered, however briefly it was thought',async t=>{
+  const f=await fixture(t),sub=f.subscribe()
+  await f.send({requestId:'thinking-study-0001',text:'分析一下贵州茅台'})
+  await until(()=>f.prompts.length===1)
+  // All at once, and the tool is called before the interval between two frames is over.
+  f.frame({type:'start',...f.position,attemptId:'own',revision:1})
+  for(const [index,text] of ['用户要','研究','贵州茅台。'].entries())
+    f.frame({type:'chunk',attemptId:'own',revision:index+2,index,chunk:{type:'reasoning-delta',text}})
+  await f.exec('ta_enqueue_research',{symbol:target.symbol})
+  assert.deepEqual(sub.values.filter(value=>value.phase),[{requestId:'thinking-study-0001',phase:'gathering',thinking:'用户要研究贵州茅台。'}])
+  sub.res.end()
+})
+
 test('a message says what is being done until its first words: reading a study, then writing',async t=>{
   const f=await fixture(t),sub=f.subscribe()
   await f.send(follow)
@@ -870,6 +884,28 @@ test('a question about the whole market is answered from the day\'s figures, rea
     assert.match(none.note,/do not answer about the market from memory/)
   }
   live.res.end()
+})
+
+test('what was read for an answer is kept with it for the page to draw, and stays after the answer',async t=>{
+  const view={date:'2026-01-02',source:'TradingAgents-AShare Cloud',facts:['上涨 62.10%，涨跌中位数 +0.41%'],indices:'指数（2026-01-02）：上证指数收 3533.79 点，当日 +0.83%。'}
+  const boards={date:'2026-01-02',sessions:20,kind:'concept',boards:[{name:'白酒',count:20,medianPct:1,median5:2,median20:3}]}
+  const f=await fixture(t,{market:async()=>view,desk:{boards:async()=>boards}})
+  const question={requestId:'market-question-0009',text:'今天大盘怎么样，哪些概念强？'}
+  await f.send(question)
+  await until(()=>f.prompts.length===1)
+  assert.match(f.prompts[0].content[0].text,/The page itself draws what .* So write no table/)
+  const turn=async()=>(await f.send()).turns.at(-1)
+  assert.equal((await turn()).cards,undefined)
+  await f.exec('ta_read_market',{})
+  assert.equal((await turn()).cards,1)
+  await f.exec('ta_read_boards',{})
+  assert.equal((await turn()).cards,2)
+  const got=(await f.cards(question.requestId)).cards
+  assert.deepEqual(got.evidence.map(item=>item.id),['mkt-2026-01-02','mkt-idx-2026-01-02'])
+  assert.equal(got.lists[0].groups[0].name,'当日')
+  // Another message has none, and only the owner may ask.
+  assert.equal((await f.cards('market-question-0000')).cards,null)
+  assert.equal((await f.cards(question.requestId,'guest')).code,'OWNER_REQUIRED')
 })
 
 test('without a market to read the tool says so; outside an open owner message it is refused',async t=>{
@@ -940,9 +976,9 @@ test('thinking before the reply is shown as its end only, the conversation\'s ow
   chunk('own',2,'reasoning-delta','AFTER_GAP_SENTINEL')
   await wait(90)
   assert.equal(live.values.length,before)
-  // Reading replaces the thinking with what is being read, and the next step thinks afresh.
+  // What is being read is said beside what was thought, which stays to be read; the next step thinks afresh.
   await f.exec('ta_read_market',{})
-  assert.deepEqual(live.values.at(-1),{requestId:question.requestId,phase:'market'})
+  assert.deepEqual(live.values.at(-1),{requestId:question.requestId,phase:'market',thinking:'长'.repeat(600)})
   f.frame({type:'start',...f.position,attemptId:'second',revision:9})
   chunk('second',0,'reasoning-delta','数据读不到，如实说。')
   assert.deepEqual(live.values.at(-1),{requestId:question.requestId,thinking:'数据读不到，如实说。'})

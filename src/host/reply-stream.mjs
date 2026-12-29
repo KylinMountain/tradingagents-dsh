@@ -43,6 +43,9 @@ export function replyStream({interval=64,turnOf}={}) {
     thinker=agent.session
     publish({requestId:step.requestId,thinking:step.text},true)
   }
+  // A step's thinking stays with what the assistant goes on to do, until it thinks again or answers. It can come all at
+  // once and be over in a moment, and would be gone before it was read.
+  const doing=(requestId,phase)=>({requestId,phase,...(current?.requestId===requestId&&current.thinking&&{thinking:current.thinking})})
   const clients=new Set()
   function send(client,value) {
     // Keep one latest replacement while a subscriber drains, not tokens or
@@ -61,8 +64,8 @@ export function replyStream({interval=64,turnOf}={}) {
     for(const client of clients)send(client,current??{})
   }
   function publish(value,coalesce=false) {
-    // Words of one kind follow each other at the interval; the reply's first word does not wait behind the thinking.
-    const update=coalesce&&!!(value?.text?current?.text:current?.thinking)
+    // Words of one kind follow each other at the interval; the reply's first word does not wait behind the thinking, nor do a new step's.
+    const update=coalesce&&!!(value?.text?current?.text:current?.thinking&&!current.phase)
     current=value
     if(!update){broadcast();return}
     if(!flush){
@@ -100,12 +103,12 @@ export function replyStream({interval=64,turnOf}={}) {
       musings.delete(next.agent)
       thinker=undefined
       // Also replaces the previous settled marker, stale once a response starts.
-      publish({requestId:next.requestId,phase:'writing'})
+      publish(doing(next.requestId,'writing'))
       return true
     },
     // What the assistant is doing before it has any public text to show.
     phase(requestId,phase) {
-      if(!closed&&!grant)publish({requestId,phase})
+      if(!closed&&!grant)publish(doing(requestId,phase))
     },
     // A live permit exists for one authenticated Agent and one exact native
     // turn+step. A retry replaces its previous prefix from character zero.

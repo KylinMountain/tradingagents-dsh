@@ -117,7 +117,7 @@ export function readingsOf(run:TerminalRun,flow:TeamFlow,seats:readonly SeatLive
   spread(cards,out,claims)
   for(const node of flow.columns.flatMap(column=>column.nodes)){
     if(!analyst(node)||node.state!=='live')continue
-    const seat=seats.find(item=>item.role===node.role)
+    const seat=seats.find(item=>item.role===node.role&&item.text)
     add(homes[node.role],{role:node.role,text:seat?.text??'',evidenceIds:[],phase:node.awaiting?'awaiting':seat?.phase??'reading'})
   }
   return out

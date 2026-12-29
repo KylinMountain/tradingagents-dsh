@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {createTerminalHost, TerminalRequestError} from '../../src/ui/client-api.ts'
-import {abandonable, acknowledge, heldBack, hydrate, parseTranscript, parseTurn, pendingConfirmation, progressLabel, turnLabel, unreadableHistory, type Turn} from '../../src/ui/conversation.ts'
+import {abandonable, acknowledge, askedOf, heldBack, hydrate, parseTranscript, parseTurn, pendingConfirmation, progressLabel, turnLabel, unreadableHistory, type Turn} from '../../src/ui/conversation.ts'
 
 const message={requestId:'owner-message-01',text:'刚才那份报告为什么缺现金流？不必重跑。'}
 const first={...message,status:'thinking'} as const
@@ -143,6 +143,20 @@ test('a study that can go on says what stopped it when the host names the fault'
   for(const fault of [undefined,'the model said so',7])
     assert.equal(turnLabel(parseTurn({...turn,fault})),'这一步的结果未通过校验。已保留原始资料和已完成的研究。')
   assert.equal(parseTurn({...turn,resumeVersion:undefined}).fault,undefined)
+})
+
+test('the wait for the model is counted from when it is asked, through a send and behind another message',()=>{
+  const row=(requestId:string,status:string,createdAt?:string)=>({requestId,text:'问',status,...(createdAt&&{createdAt})}) as Turn
+  const sent='2026-12-29T01:00:00.000Z', later='2026-12-29T01:00:05.000Z', now='2026-12-29T01:01:00.000Z'
+  // Sent from this page: nothing to count until the Host has it, then from when it was sent.
+  const local=askedOf({},[row('request_test_0a','sending')],now)
+  assert.deepEqual(local,{})
+  const first=askedOf(local,[row('request_test_0a','thinking',sent)],now)
+  assert.deepEqual(first,{id:'request_test_0a',since:sent})
+  // The second waits for the first, and for the model only once that is answered.
+  const both=askedOf(first,[row('request_test_0a','thinking',sent),row('request_test_0b','thinking',later)],now)
+  assert.equal(both,first)
+  assert.deepEqual(askedOf(both,[row('request_test_0a','answered',sent),row('request_test_0b','thinking',later)],now),{id:'request_test_0b',since:now})
 })
 
 test('a message says what the model does with it, and one behind another that it waits for that one',()=>{

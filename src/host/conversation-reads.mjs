@@ -1,3 +1,4 @@
+import { boardsCards, membersCards, spotCards, stockCards } from './answer-cards.mjs'
 import { leftOutSentence, refusalSentence } from './allowance.mjs'
 import { boardMemberLines, boardRanking } from './auto-evidence.mjs'
 import { dueLines, earningsLines } from './earnings.mjs'
@@ -88,7 +89,7 @@ const ends=(rows,key,line,top,bottom)=>{
 
 /**
  * @param desk  the Host's readers: boards, boardMembers, briefs, spot, watch, stock, watchlist, resolve; any may be absent
- * @returns the tools, each {name,description,properties,phase,read(args,{signal,text,turn})}
+ * @returns the tools, each {name,description,properties,phase,read(args,{signal,text,turn,show})}; show is handed what the page may draw of a read
  */
 export function conversationReads(desk={},{source,maxStocks=3}={}){
   const within=ms=>AbortSignal.timeout(ms)
@@ -104,16 +105,21 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
   return [
     {name:'ta_read_boards',phase:'boards',properties:{board:{type:'string',description:'Omit for the ranking of every board. A board\'s name, as the ranking gives it, for that board\'s members and its recent sessions.'}},
       description:'Read the boards (概念 or 行业, whichever the service holds) at the last closed session: with no arguments, the boards that lead and trail today, over 5 sessions and over the window, with their 主力 net flow and turnover; with board, that one board\'s member stocks and its own daily moves over the last 20 sessions, as the equal-weight mean of its members. Does not enqueue work.',
-      async read({board}){
+      async read({board},{text,show}={}){
         const list=await Promise.resolve().then(()=>desk.boards?.(within(30_000))).catch(()=>undefined)
         const ranking=boardRanking(list)
         if(!ranking)return missing('The board figures could not be read just now. Say so, and do not answer about boards from memory.')
-        if(board===undefined)return {available:true,source,...ranking,note:closedNote}
+        if(board===undefined){
+          show?.(boardsCards(list,text))
+          return {available:true,source,...ranking,note:closedNote}
+        }
         const name=boardNamed(list.boards,board)
         if(!name)return {available:false,note:'No one board of that name among the '+ranking.kind+' boards. Take a name from names, or ask which the user means.',kind:ranking.kind,names:ranking.names}
-        const [members,trend]=await Promise.all([
-          Promise.resolve().then(()=>desk.boardMembers?.(name,within(30_000))).then(boardMemberLines).catch(()=>undefined),
+        const [held,trend]=await Promise.all([
+          Promise.resolve().then(()=>desk.boardMembers?.(name,within(30_000))).catch(()=>undefined),
           Promise.resolve().then(()=>desk.boardSeries?.(name,within(12_000))).then(boardTrendLines).catch(()=>undefined)])
+        const members=boardMemberLines(held)
+        if(members)show?.(membersCards(held,text))
         return members?{available:true,source,...members,...(trend?{trend}:{}),note:closedNote+' The members are ranked by their move over the window.'}
           :missing('The members of '+name+' could not be read just now. Say so.')
       }},
@@ -130,7 +136,7 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
         symbols:{type:'array',items:{type:'string'},maxItems:10,description:'With scope stocks: up to ten symbols such as 600519.SH. With scope movers: optional, only these stocks\' events.'}},
       required:['scope'],
       description:'Read snapshots of the session under way, each with its time: market is the main indices and how many stocks are up; boards is every board; board is one board\'s members; stocks is the quotes of the symbols given; movers is the sharp intraday moves of today across the whole market, the newest first (a fast rise or fall, a burst of turnover, a price limit reached or lost). Outside trading hours there are no snapshots; the movers of the day stay readable until midnight. Costs no quota and does not enqueue work.',
-      async read({scope,board,symbols}){
+      async read({scope,board,symbols},{show}={}){
         if(!['market','boards','board','stocks','movers'].includes(scope))throw Error('Invalid conversation arguments')
         if(scope==='movers'){
           if(symbols!==undefined&&(!Array.isArray(symbols)||symbols.length>10||!symbols.every(validBaoSymbol)))throw Error('Invalid conversation arguments')
@@ -149,15 +155,18 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
         if(scope==='market'){
           const [indices,whole]=await Promise.all([spot('indices'),spot('market')])
           if(!indices.length&&!whole.length)return missing(noSnapshot)
+          show?.(spotCards('spot-indices','指数，盘中',indices,'pct_chg'))
           return {available:true,source,indices:indices.map(quoteLine),market:whole.slice(0,1).map(breadthLine),note:liveNote}
         }
         if(scope==='boards'){
           const rows=await spot('boards')
+          show?.(spotCards('spot-boards','板块，盘中',rows,'median_pct'))
           return rows.length?{available:true,source,total:rows.length,...ends(rows,'median_pct',breadthLine,12,6),note:liveNote+' A board\'s move is the median of its members\' moves.'}:missing(noSnapshot)
         }
         if(scope==='board'){
           if(typeof board!=='string'||!board.trim()||board.length>80)throw Error('Invalid conversation arguments')
           const rows=await spot('members',board.trim())
+          show?.(spotCards('spot-members-'+board.trim(),board.trim()+'成员，盘中',rows,'pct_chg'))
           return rows.length?{available:true,source,board:board.trim(),total:rows.length,...ends(rows,'pct_chg',quoteLine,15,5),note:liveNote}:missing(noSnapshot)
         }
         if(!Array.isArray(symbols)||!symbols.length||symbols.length>10||!symbols.every(validBaoSymbol))
@@ -166,6 +175,7 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
         const {rows,left}=await Promise.resolve().then(()=>desk.watch?.(asked.join(','),within(15_000)))
           .then(got=>({rows:Array.isArray(got?.rows)?got.rows:[],left:got?.left}),()=>({rows:[]}))
         const quotes=rows.map(quoteLine)
+        show?.(spotCards('spot-stocks-'+asked.join('-'),'个股，盘中',rows,'pct_chg'))
         if(!left)return rows.length?{available:true,source,quotes,note:liveNote}:missing(noSnapshot)
         // The service counts what it left out without naming it; when nothing else is missing, those are the ones.
         const absent=asked.filter(symbol=>!rows.some(r=>r.ts_code===symbol)), count=Math.min(left.count,asked.length)
@@ -174,7 +184,7 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
       }},
     {name:'ta_read_stock',phase:'stock',properties:{symbol:{type:'string',description:'The stock\'s symbol, such as 600519.SH.'}},required:['symbol'],
       description:'Read one stock\'s own data as of today, for a question of fact about it: its recent price and volume, valuation, 主力 money flow, its days on the 龙虎榜, block trades (大宗交易) and margin balances (融资融券), the estimated chip distribution (筹码), its latest results, who holds it (前十大流通股东 and 股东户数, as last disclosed), announcements and news, and the boards it is in. Spends one unit of the owner\'s data quota per stock per day. Not an analysis and not a study: does not enqueue work.',
-      async read({symbol},{text,turn}){
+      async read({symbol},{text,turn,show}){
         if(!validBaoSymbol(symbol))throw Error('Invalid security')
         const matches=await Promise.resolve().then(()=>desk.resolve?.(text)).catch(()=>undefined)
         if(matches?.some(m=>!m.loose)&&!matches.some(m=>m.symbol===symbol))return {available:false,code:'UNRESOLVED_SECURITY',note:'That symbol is not the stock this message names. Use the symbol in matches, or ask which stock is meant.'}
@@ -189,6 +199,7 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
           return say?{available:false,code:got.code,say,note:'Pass on say as it is, and answer nothing about the stock from memory.'}
             :missing('No data for '+symbol+' could be read just now. Say so, and answer nothing about the stock from memory.')
         }
+        show?.(stockCards(symbol,got,lines))
         // With a refusal the note on gaps goes: it says of the rest that it cannot be reached for now, and say tells why.
         const say=got.code?refusalSentence(got.refusal,'只读到这台电脑上已有的资料')??refusals[got.code]:undefined
         return {available:true,symbol,asOf:got.asOf,evidence:say?lines.filter(line=>!line.id.startsWith('gap-')):lines,...(say?{code:got.code,say}:{}),

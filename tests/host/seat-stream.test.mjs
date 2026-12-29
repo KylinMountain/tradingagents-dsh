@@ -42,7 +42,9 @@ test('a watched seat shows its thinking, then its statement, and is gone when it
   seats.accept('bull',chunk('a',0,'reasoning-delta','先看估值，'))
   seats.accept('bull',chunk('a',1,'reasoning-delta','再看资金。'))
   await settle()
-  assert.deepEqual(res.frames.at(-1),{seats:[{runId:'ta-1',role:'bull_researcher',phase:'thinking',text:'先看估值，再看资金。'}]})
+  // The seat whose model has said nothing yet comes last, with since when.
+  assert.deepEqual(res.frames.at(-1),{seats:[{runId:'ta-1',role:'bull_researcher',phase:'thinking',text:'先看估值，再看资金。'},
+    {runId:'ta-1',role:'bear_researcher',phase:'waiting',text:'',since:'1970-01-01T00:00:01.000Z'}]})
 
   // Writing replaces thinking; the seat that spoke last comes first.
   now=2000
@@ -62,7 +64,7 @@ test('a watched seat shows its thinking, then its statement, and is gone when it
   seats.accept('bear',chunk('b',5,'text-delta','乱序'))
   seats.accept('bear',chunk('b',1,'text-delta','四'))
   await settle()
-  assert.deepEqual(res.frames.at(-1).seats.map(s=>s.role),['bull_researcher'])
+  assert.deepEqual(res.frames.at(-1).seats.map(s=>[s.role,s.phase,s.since]),[['bull_researcher','sorting',undefined],['bear_researcher','waiting','1970-01-01T00:00:03.000Z']])
 
   // Only the tail travels.
   seats.accept('bull',start('c'))
@@ -70,8 +72,18 @@ test('a watched seat shows its thinking, then its statement, and is gone when it
   await settle()
   assert.equal(res.frames.at(-1).seats[0].text.length,seatTail)
 
-  seats.unwatch('bull')
+  // A seat whose model was too busy to answer stays in sight until it is asked again.
   seats.unwatch('bear')
+  now=4000
+  seats.hold('bear-2',{runId:'ta-1',role:'bear_researcher'})
+  await settle()
+  assert.deepEqual(res.frames.at(-1).seats[1],{runId:'ta-1',role:'bear_researcher',phase:'held',text:'',since:'1970-01-01T00:00:04.000Z'})
+  seats.watch('bear-2',{runId:'ta-1',role:'bear_researcher'})
+  await settle()
+  assert.equal(res.frames.at(-1).seats[1].phase,'waiting')
+
+  seats.unwatch('bull')
+  seats.unwatch('bear-2')
   assert.deepEqual(res.frames.at(-1),{seats:[]})
   seats.close()
   assert.equal(res.ended,true)

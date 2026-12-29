@@ -31,7 +31,9 @@ export function conversationStore(dir) {
         'jobId TEXT NOT NULL UNIQUE, text TEXT NOT NULL, createdAt TEXT NOT NULL, status TEXT NOT NULL,'+
         'reply TEXT, code TEXT, symbol TEXT, asOf TEXT, evidenceVersion TEXT, pinnedEvidence TEXT, runId TEXT UNIQUE) STRICT;'+
         'CREATE UNIQUE INDEX IF NOT EXISTS one_running_study ON turns((1)) WHERE '+active+';'+
-        'CREATE TABLE IF NOT EXISTS replyGrant (rpcId TEXT PRIMARY KEY, turn INTEGER NOT NULL, step INTEGER NOT NULL) STRICT;')
+        'CREATE TABLE IF NOT EXISTS replyGrant (rpcId TEXT PRIMARY KEY, turn INTEGER NOT NULL, step INTEGER NOT NULL) STRICT;'+
+        // What the page draws beside an answer; reads counts what has gone into it, so the page knows when to read it again.
+        'CREATE TABLE IF NOT EXISTS answerCards (requestId TEXT PRIMARY KEY, reads INTEGER NOT NULL, value TEXT NOT NULL) STRICT;')
       db=connection
       return db
     }catch(error){connection.close();throw error}
@@ -83,6 +85,17 @@ export function conversationStore(dir) {
     },
     replyGrant(rpcId){
       return open()?.prepare('SELECT turn,step FROM replyGrant WHERE rpcId=?').get(rpcId)
+    },
+    cards(requestId){
+      const row=open()?.prepare('SELECT value FROM answerCards WHERE requestId=?').get(requestId)
+      return row&&JSON.parse(row.value)
+    },
+    saveCards(requestId,value){
+      open().prepare('INSERT INTO answerCards VALUES(?,1,?) ON CONFLICT(requestId) DO UPDATE SET reads=reads+1,value=excluded.value')
+        .run(requestId,JSON.stringify(value))
+    },
+    cardReads(){
+      return new Map((open()?.prepare('SELECT requestId,reads FROM answerCards').all()??[]).map(row=>[row.requestId,row.reads]))
     },
     enqueue(rpcId,{symbol,asOf},{evidenceVersion,pinnedEvidence}) {
       return open().prepare("UPDATE turns SET status='queued',code=NULL,symbol=?,asOf=?,evidenceVersion=?,pinnedEvidence=? WHERE rpcId=? AND "+openPrompt+

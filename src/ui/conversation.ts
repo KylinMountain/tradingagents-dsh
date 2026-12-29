@@ -20,6 +20,8 @@ export type ConversationTurn = Message & Readonly<{
   asOf?:string
   createdAt?:string
   code?:string
+  /** How many reads have brought something to draw beside the answer. */
+  cards?:number
 }>
 export type LocalTurn = Message & Readonly<{
   status:'sending'|'unknown'|'refused'
@@ -47,7 +49,7 @@ export function localTurn(turn:Turn):turn is LocalTurn {
 const string=(value:unknown):value is string=>typeof value==='string'&&value.trim().length>0
 export function parseTurn(value:unknown):ConversationTurn {
   if(!value||typeof value!=='object')throw Error('消息格式不正确')
-  const {requestId,text,status,reply,runId,resumeVersion,fault,position,symbol,asOf,code,createdAt}=value as Record<string,unknown>
+  const {requestId,text,status,reply,runId,resumeVersion,fault,position,symbol,asOf,code,createdAt,cards}=value as Record<string,unknown>
   if(!string(requestId)||requestId.length>250||!string(text)||!statuses.some(s=>s===status)||
      (runId!=null&&(!string(runId)||runId.length>250))||
      (status==='answered'&&!string(reply)))throw Error('消息或回复不完整')
@@ -60,6 +62,7 @@ export function parseTurn(value:unknown):ConversationTurn {
     symbol:string(symbol)&&/^\d{6}\.(SH|SZ|BJ)$/.test(symbol)?symbol:undefined,
     asOf:string(asOf)&&/^\d{4}-\d\d-\d\d$/.test(asOf)?asOf:undefined,
     createdAt:string(createdAt)&&Number.isFinite(Date.parse(createdAt))?createdAt:undefined,
+    ...(typeof cards==='number'&&Number.isSafeInteger(cards)&&cards>0&&{cards}),
   }
 }
 
@@ -107,13 +110,35 @@ export function abandonable(turn:Turn):boolean {
     !turn.requestId.startsWith('legacy:')&&!unreadableStudy(turn)
 }
 const phaseLabels:Readonly<Record<ReplyPhase,string>>={reading:'正在读研究报告…',market:'正在读大盘数据…',boards:'正在读板块数据…',news:'正在读今日资讯…',
-  intraday:'正在读盘中行情…',stock:'正在读个股数据…',watchlist:'正在读自选股…',writing:'正在写回答…'}
+  intraday:'正在读盘中行情…',stock:'正在读个股数据…',watchlist:'正在读自选股…',gathering:'正在发起研究…',writing:'正在写回答…'}
 /** Whether an earlier message is still being answered: the model takes them one at a time. */
 export const heldBack=(rows:readonly Turn[],turn:Turn)=>turn.status==='thinking'&&rows.slice(0,Math.max(0,rows.indexOf(turn))).some(row=>row.status==='thinking')
+/**
+ * The message the model is on, and since when it has been asked about it: one
+ * held behind another waits for the model only from when that one is done.
+ */
+export type Asked=Readonly<{id?:string;since?:string}>
+export function askedOf(last:Asked,rows:readonly Turn[],now:string):Asked{
+  const turn=rows.find(row=>row.status==='thinking'&&!localTurn(row))
+  if(!turn)return {}
+  return turn.requestId===last.id?last:{id:turn.requestId,since:last.id?now:(turn as {createdAt?:string}).createdAt}
+}
+/**
+ * The message the assistant is at work on and has no answer to show for yet,
+ * with what it is doing and what it thinks. The live preview says which one
+ * it is; without it, the oldest still open.
+ */
+export function atWork(rows:readonly Turn[],reply:ReplyPreview|null):{turn:Turn;phase?:ReplyPhase;thinking?:string}|undefined{
+  const open=rows.filter(row=>(row.status==='thinking'||row.status==='sending')&&!row.reply&&!row.runId)
+  const named=open.find(row=>row.requestId===reply?.requestId)
+  const turn=named??open.find(row=>row.status==='thinking')??open[0]
+  if(!turn||named&&reply!.text)return
+  return {turn,...(named&&{phase:reply!.phase,thinking:reply!.thinking})}
+}
 /** What is being done about a turn now. `reply` is the live preview, of whichever message it is. */
 export function progressLabel(turn:Turn,reply:ReplyPreview|null,held=false):string{
   const own=reply?.requestId===turn.requestId?reply:undefined
-  if(own?.thinking&&turn.status==='thinking')return '正在思考…'
+  if(own?.thinking&&!own.phase&&turn.status==='thinking')return '正在思考…'
   return held&&!own?'已收到，等上一条答完。':turnLabel(turn,own?.phase)
 }
 export function turnLabel(turn:Turn,phase?:ReplyPhase):string {

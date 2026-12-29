@@ -172,7 +172,7 @@ export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,re
     {error&&<p role="status" className="muted">{error}</p>}
     {stream}
     {/* What is happening now comes last, where the next card will be. */}
-    {!seats?.length&&<RelayStrip run={run} running={running}/>}
+    {pinned&&!seats?.length&&<RelayStrip run={run} running={running}/>}
     {!pinned&&error&&<button type="button" onClick={reload}>重新读取</button>}
     {/* The stages as rows are for a study that stopped short. */}
     {pinned&&!reported&&!running&&stageList}

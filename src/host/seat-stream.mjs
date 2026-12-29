@@ -38,8 +38,10 @@ export function seatStream({interval=120,clock=Date.now}={}){
   const watched=new Map() // child session id -> seat
   const clients=new Set()
   let closed=false,flush,last=''
-  const snapshot=()=>({seats:[...watched.values()].filter(seat=>seat.text).sort((a,b)=>b.at-a.at)
-    .map(({runId,role,phase,text})=>({runId,role,phase,text}))})
+  // A seat that has said nothing yet is at work too: it comes after those that speak, with how long it has waited.
+  const snapshot=()=>({seats:[...watched.values()].sort((a,b)=>!!b.text-!!a.text||b.at-a.at)
+    .map(({runId,role,phase,text,at,held})=>text?{runId,role,phase,text}
+      :{runId,role,phase:held?'held':'waiting',text:'',since:new Date(at).toISOString()})})
   function send(client,value){
     // One latest snapshot waits while a subscriber drains; older ones are dropped.
     if(client.blocked){client.pending=value;return}
@@ -76,6 +78,13 @@ export function seatStream({interval=120,clock=Date.now}={}){
     watch(sessionId,{runId,role}){
       if(closed||typeof sessionId!=='string'||!sessionId)return
       watched.set(sessionId,{runId,role,phase:'thinking',text:'',at:clock()})
+      publish()
+    },
+    /** A seat whose model could not answer, until it is asked again. */
+    hold(sessionId,{runId,role}){
+      if(closed||typeof sessionId!=='string'||!sessionId)return
+      watched.set(sessionId,{runId,role,phase:'thinking',text:'',at:clock(),held:true})
+      publish()
     },
     unwatch(sessionId){
       if(watched.delete(sessionId))publish(true)
@@ -96,7 +105,7 @@ export function seatStream({interval=120,clock=Date.now}={}){
       if(frame.type!=='chunk')return
       if(frame.index!==attempt.index){
         seat.attempt=undefined
-        if(seat.text){seat.text='';publish()}
+        if(seat.text){seat.text='';seat.at=clock();publish()}
         return
       }
       attempt.index++

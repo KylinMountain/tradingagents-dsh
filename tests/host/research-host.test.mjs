@@ -897,6 +897,8 @@ test('a seat with no usable reply is asked once more in a fresh child, then the 
   assert.match(prompts[0],/no code fence/)
   // A seat that reaches for a shell to count its characters hands in nothing.
   for(const prompt of prompts)assert.match(prompt,/Do not run code, not even to count characters/)
+  // Nor is it given a number of characters to keep to, which it would add up in its head.
+  for(const prompt of prompts){assert.match(prompt,/never count characters or words/);assert.doesNotMatch(prompt,/\d+ (?:Chinese )?characters/)}
   assert.match(prompts[1],/You have no tools for this reply/)
   assert.doesNotMatch(prompts[1],/previous attempt/)
   assert.match(prompts[2],/previous attempt for this seat returned no usable reply/)
@@ -1165,8 +1167,8 @@ test('later seats read earlier products in full, and every seat is asked for a s
   assert.ok(upstream.length>0&&upstream.every(p=>!('taskId' in p)&&!('title' in p)))
   assert.ok(upstream.some(p=>p.text===long),'nothing is cut')
   // Two horizons are two readings: half as much room again for each seat that covers both.
-  assert.match(f.prompts[0],/within about 1050 Chinese characters/)
-  assert.match(f.prompts[f.started.findIndex(a=>a.role==='research_manager')],/within about 1200 Chinese characters/)
+  assert.match(f.prompts[0],/Write text in five to eight sentences/)
+  assert.match(f.prompts[f.started.findIndex(a=>a.role==='research_manager')],/Write text in six to nine sentences/)
 })
 
 test('seats are asked for claims; figures the cited evidence does not state follow the product',async t=>{
@@ -1382,7 +1384,7 @@ test('a standard study: one analyst, bull and bear together, the director states
   assert.match(f.prompts[0],/Your seat is the analyst: read all the evidence and set out what it establishes, horizon by horizon[^\n]*Take no side/)
   assert.match(f.prompts[0],/"claims":\[\{"text":"\.\.\.","evidenceIds":\["\.\.\."\],"horizon":"short"\|"long"\}\]/)
   assert.match(f.prompts[0],/two to five for each horizon, each naming in horizon the one it bears on/)
-  assert.match(f.prompts[0],/within about 1050 Chinese characters/)
+  assert.match(f.prompts[0],/Write text in five to eight sentences/)
   assert.deepEqual(JSON.parse(f.prompts[0].split('\n').at(-1)).evidence.map(item=>item.id),['source1'])
   assert.deepEqual(view.products[0].claims,[{text:'Observed, about 12.5%.',evidenceIds:['source1'],horizon:'short'}])
   // Neither side of the debate read the other's reply of the same round.
@@ -1395,7 +1397,7 @@ test('a standard study: one analyst, bull and bear together, the director states
   assert.match(director,/Return exactly \{"kind":"proposal"/)
   assert.match(director,/"views":\[\{"horizon":"short","basis":\["main reasons at this horizon, 0 to 4"\],"risks":\["main risks at this horizon, 0 to 4"\]\},\{"horizon":"long",/)
   assert.match(director,/Give the points in favour and against at each horizon separately, in views/)
-  assert.match(director,/within about 900 Chinese characters/)
+  assert.match(director,/Write the proposal summary in six to nine sentences/)
   const reviewer=f.prompts[f.started.findIndex(a=>a.role==='reviewer')]
   assert.match(reviewer,/Your seat is the independent reviewer[^\n]*Check too that each point sits under the horizon its evidence bears on\.\nReturn \{"kind":"judgment"/)
   // The reviewer's claims name no horizon, and it reads the director's points under their horizons, once.
@@ -1568,7 +1570,7 @@ test('without the stance setting a study concludes no direction and the full flo
   assert.match(at('bull_researcher'),/researcher for the case in favour[^\n]*never bullish\./)
   assert.match(at('bear_researcher'),/researcher for the case against[^\n]*never bearish\./)
   assert.match(at('reviewer'),/the summary must conclude no direction: revise when it calls the stock bullish, neutral or bearish/)
-  assert.match(at('desk_analyst'),/text leads with what the evidence shows and the reasoning/)
+  assert.match(at('desk_analyst'),/leading with what the evidence shows and then the reasoning/)
   // The analyst places the stock beside the market, the indices and its boards, and forecasts nothing.
   assert.match(at('desk_analyst'),/how the stock moved against the market, the indices and its boards over the same sessions[^\n]*not a forecast\./)
   // No horizon is summed up as a direction either.
@@ -2190,7 +2192,7 @@ test('a study made during a session and one made after its close both stand, and
     assert.match(prompt,/At the intraday horizon state its Beijing time and price[^\n]*Keep the snapshot at that horizon: the others rest on confirmed closes/)
   }
   assert.match(told[0],/"horizon":"intraday"\|"short"\|"long"/)
-  assert.match(told[0],/within about 1400 Chinese characters/)
+  assert.match(told[0],/Write text in six to ten sentences/)
   // The same stock on the same day, after the close: a study of its own, with nothing of the session in it.
   const after=await f.service.start({...request,requestId:'test-study-closed'})
   const second=await settle(f.service,after.receipt.runId,v=>v.status==='completed')

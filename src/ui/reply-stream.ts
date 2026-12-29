@@ -1,11 +1,11 @@
 import type {Turn} from './conversation.ts'
 
 /** What the assistant is reading (a study, the market, the boards, …), or `writing` the reply itself. */
-export const replyPhases=['reading','market','boards','news','intraday','stock','watchlist','writing'] as const
+export const replyPhases=['reading','market','boards','news','intraday','stock','watchlist','gathering','writing'] as const
 export type ReplyPhase=typeof replyPhases[number]
 /**
  * The text so far. While there is none, `phase` is what the assistant is
- * doing, or `thinking` the end of what it is thinking.
+ * doing and `thinking` the end of what it is thinking, or thought before that.
  */
 export type ReplyPreview=Readonly<{requestId:string;text:string;phase?:ReplyPhase;thinking?:string}>
 export type ReplyUpdate={kind:'reset'}|{kind:'preview';reply:ReplyPreview}|{kind:'settled';requestId:string}
@@ -21,10 +21,11 @@ export function parseReplyUpdate(data:string):ReplyUpdate|null {
     if(!value||typeof value!=='object'||Array.isArray(value))return null
     const {requestId,text,settled,phase,thinking}=value as Record<string,unknown>, count=Object.keys(value).length
     if(count===0)return {kind:'reset'}
-    if(count!==2||typeof requestId!=='string'||!/^[a-zA-Z0-9_-]{12,128}$/.test(requestId))return null
+    if(count!==(phase!==undefined&&thinking!==undefined?3:2)||typeof requestId!=='string'||!/^[a-zA-Z0-9_-]{12,128}$/.test(requestId))return null
     if(typeof text==='string'&&text.length>0&&text.length<=8000)return {kind:'preview',reply:{requestId,text}}
-    if(typeof thinking==='string'&&thinking.length>0&&thinking.length<=600)return {kind:'preview',reply:{requestId,text:'',thinking}}
-    if((replyPhases as readonly unknown[]).includes(phase))return {kind:'preview',reply:{requestId,text:'',phase:phase as ReplyPhase}}
+    const thought=typeof thinking==='string'&&thinking.length>0&&thinking.length<=600?{thinking}:undefined
+    if((replyPhases as readonly unknown[]).includes(phase))return {kind:'preview',reply:{requestId,text:'',phase:phase as ReplyPhase,...thought}}
+    if(thought)return {kind:'preview',reply:{requestId,text:'',...thought}}
     return settled===true?{kind:'settled',requestId}:null
   }catch{return null}
 }
@@ -79,20 +80,10 @@ export async function readEventStream(
   }
 }
 
-/** What the assistant is thinking while a turn waits for its first public word. Never part of the answer. */
-export function liveThinkingFor(turn:Turn,reply:ReplyPreview|null):string|undefined{
-  if(turn.reply||turn.runId||!reply?.thinking||reply.requestId!==turn.requestId||reply.text||turn.status!=='thinking')return
-  return thinkingLine(reply.thinking)
-}
 /** The seconds a message has waited for the model's first word: none for the first few, nor where the clocks disagree. */
 export function waitedSeconds(since:string,now:number):number|undefined{
   const seconds=Math.floor((now-Date.parse(since))/1000)
   return seconds>=3&&seconds<3600?seconds:undefined
-}
-/** The end of the thinking as running text: a few lines' worth, cut at the front. */
-export function thinkingLine(text:string,max=96):string {
-  const line=text.replace(/\s+/g,' ').trim()
-  return line.length>max?'…'+line.slice(-max):line
 }
 
 /** The native durable answer always wins; no preview ever creates a transcript row. */

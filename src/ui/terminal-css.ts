@@ -70,14 +70,23 @@ export const terminalCss = `
   .research-title,.queue-note{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
   .research-title strong{font-size:16px;font-weight:550}.research-title .badge{margin:0}.research-date{white-space:nowrap}
   .queue-note{padding:0 5px 8px;font-size:12px;color:var(--accent)}.queue-note span{margin-left:auto}.research-complete{color:var(--accent);padding-bottom:6px;font-size:13px}
-  .response{font-size:16px;line-height:1.75;margin-bottom:12px}.inline-control{font-size:13px;margin-left:6px}
+  .response{font-size:16px;line-height:1.75;margin-bottom:12px}
+  .md{overflow-wrap:anywhere;>*{margin:0 0 10px}>:last-child{margin-bottom:0}p,blockquote{white-space:pre-wrap}
+    h3{font-size:18px;line-height:1.5;margin-top:18px}h4{font-size:16px;line-height:1.5;margin-top:14px}>:first-child{margin-top:0}strong{font-weight:650}
+    ul{list-style:none;padding:0;display:grid;gap:5px}li{position:relative;padding-left:18px;white-space:pre-wrap}li[data-depth]{margin-left:18px}
+    li::before{content:"";position:absolute;left:5px;top:.75em;width:5px;height:5px;border-radius:50%;background:var(--muted)}li[data-mark]{padding-left:26px}li[data-mark]::before{content:attr(data-mark);left:0;top:0;width:auto;height:auto;background:none;color:var(--muted)}
+    blockquote{padding-left:12px;border-left:2px solid var(--line);color:var(--muted)}hr{border:0;border-top:1px solid var(--line)}
+    code{font:.9em var(--mono,monospace);padding:1px 5px;border-radius:4px;background:var(--line)}pre{overflow:auto;code{display:block;padding:10px 12px}}
+    .md-table{overflow-x:auto;table{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}th,td{padding:5px 14px 5px 0;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-weight:500}[data-right]{text-align:right}}
+    .stream{margin:14px 0 18px;font-size:14px;line-height:1.5}}
+.inline-control{font-size:13px;margin-left:6px}
   .status-copy[data-thinking=true]::before{content:"";width:11px;height:11px;display:inline-block;margin-right:8px;border:2px solid var(--accent);border-left-color:transparent;border-radius:50%;animation:ta-stage-spinner 1.1s linear infinite}
   .archived-phases{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
   .archived-phases button{font-size:12px}
   .assistant{display:flex;gap:12px}.assistant-body{flex:1;min-width:0}.byline{display:flex;gap:15px;align-items:baseline;flex-wrap:wrap;margin:3px 0 12px}
   .byline strong{font-weight:560}.overview h1{font-size:30px;line-height:1.25;margin-bottom:7px}
   .status-copy{font-size:16px;margin-bottom:10px}
-.thinking-flow{display:flex;flex-direction:column;justify-content:flex-end;max-height:4.8em;margin:-4px 0 10px;padding-left:10px;border-left:2px solid var(--line);overflow:hidden;color:var(--muted);font-size:13px;line-height:1.6;overflow-wrap:anywhere}.status-copy+button{margin-left:8px}
+  .status-copy+button{margin-left:8px}
   .phases,.receipts{margin-top:14px}
   .eyebrow{color:var(--accent);letter-spacing:.05em;font-size:11px}
   .phases{display:grid}
@@ -171,9 +180,9 @@ export const terminalCss = `
   .ticker header{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);min-width:0}
   .ticker header strong{color:var(--ink);font-weight:580;font-size:13px;white-space:nowrap}
   .ticker header .role-icon{width:20px;height:20px;border-radius:6px;flex:none}.ticker header .role-icon svg{width:13px;height:13px}
+  .ticker header .mark{width:20px;height:20px;flex:none}
   .ticker-phase{color:var(--accent);white-space:nowrap}
   .ticker-phase::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent);margin-right:5px;vertical-align:1px;animation:ta-pulse 1.2s ease-in-out infinite}
-  .ticker-note{margin-left:auto;white-space:nowrap}
   .ticker-text{height:4.65em;margin-top:5px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;
     -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 .9em);mask-image:linear-gradient(to bottom,transparent 0,#000 .9em)}
   .ticker-text p{margin:0;font-size:13px;line-height:1.55;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;animation:ta-detail .2s ease-out}
@@ -182,7 +191,7 @@ export const terminalCss = `
   /* Above the question box it is one line, and shows the end of what is being written. */
   .composer .ticker{display:flex;align-items:center;gap:8px;padding:5px 11px}
   .composer .ticker header{display:contents}.composer .ticker header>span{font-size:12px;color:var(--muted);white-space:nowrap}
-  .composer .ticker header>.ticker-phase{color:var(--accent)}.composer .ticker-note{order:2}
+  .composer .ticker header>.ticker-phase{color:var(--accent)}
   .composer .ticker-text{order:1;flex:1;width:0;min-width:0;height:auto;margin:0;flex-direction:row;
     -webkit-mask-image:linear-gradient(to right,transparent 0,#000 1.2em);mask-image:linear-gradient(to right,transparent 0,#000 1.2em)}
   .composer .ticker-text p{flex:none;margin-right:auto;padding-left:.6em;white-space:nowrap}
@@ -300,7 +309,7 @@ export const terminalCss = `
   .stock-pick .board-actions{margin-left:auto}.stock-pick .board-actions button:first-child{color:var(--paper);background:var(--accent)}
   .spot-price{font-weight:550;font-variant-numeric:tabular-nums}.spot-price[data-tone=up]{color:var(--up)}.spot-price[data-tone=down]{color:var(--down)}
   p.spot-price{margin-top:12px}.desk-plot svg [data-spot] rect:first-of-type{stroke:currentColor;fill-opacity:.18;stroke-width:1.6;stroke-dasharray:3 2}
-  @container (max-width:560px){.composer .ticker-others,.composer .ticker-note{display:none}.board-bar{gap:7px}.board-bar button{padding-inline:8px;font-size:12px}.heat-scale i{width:62px}.heat-scale{margin-left:0}.heat-pages{margin-left:auto}}
+  @container (max-width:560px){.composer .ticker-others{display:none}.board-bar{gap:7px}.board-bar button{padding-inline:8px;font-size:12px}.heat-scale i{width:62px}.heat-scale{margin-left:0}.heat-pages{margin-left:auto}}
   .sheet-shade{display:none}
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;border:0}
 }
