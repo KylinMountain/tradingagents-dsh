@@ -36,6 +36,8 @@ test('an item reads as its name, where it is from and its facts, split only outs
 test('an item is called by what it is, not by its id',()=>{
   assert.equal(evidenceLabel(daily),'日线行情')
   assert.equal(evidenceLabel({id:'val-2026-11-20',summary:'估值（2026-11-20）：市盈率 TTM 12.02。'}),'估值')
+  assert.equal(evidenceLabel({id:'hold-2026-09-30',summary:'股东结构（截至 2026-09-30）：股东户数 1 户。'}),'股东结构')
+  assert.equal(evidenceLabel({id:'hold-list-2026-09-30',summary:'前十大流通股东（截至 2026-09-30）：1 甲，持 1 股。'}),'前十大流通股东')
   assert.equal(evidenceLabel({id:'flow-2026-11-20',summary:'资金流向（近 20 个交易日）：主力净流入 +13.34 亿元。'}),'资金流向')
   // The day-by-day tables are named apart from the summaries they sit beside; a table's second item says it goes on.
   assert.equal(evidenceLabel({id:'flow-days-2026-11-20',summary:'资金流向逐日（2026-10-23 至 2026-11-20，20 个交易日；由近到远，主力为大单与特大单净流入之和）：2026-11-20 主力 +800 万元。'}),'资金流向逐日')

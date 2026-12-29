@@ -115,6 +115,7 @@ export const terminalCss = `
   .movers-alert-text span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.movers-alert-text i{font-style:normal;color:var(--accent);font-size:12px;flex:none}
   .movers-alert[data-tone=up] .movers-alert-text span{color:var(--up)}.movers-alert[data-tone=down] .movers-alert-text span{color:var(--down)}
   .movers-alert .link-button{flex:none;margin-left:0}
+  .auto-alert{padding:0 clamp(14px,2.4vw,30px) 8px;background:var(--surface);border-bottom:1px solid var(--line)}
   .market-line{display:flex;flex-wrap:wrap;gap:2px 18px;margin:3px 0 0;font-size:12px;color:var(--muted)}
   .market-line div{display:flex;align-items:baseline;gap:5px}.market-line :is(dt,dd){margin:0}.market-line dd{color:var(--ink);font-weight:560}
   .index-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:6px;list-style:none;margin:6px 0 0;padding:0}
@@ -236,6 +237,8 @@ export const terminalCss = `
   .watch-matches{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.watch-matches button{border-radius:999px;font-size:12px;padding:4px 10px}
   .watch-note{color:var(--warning);font-size:12px;margin:4px 0}
   .watch-bar{display:flex;align-items:center;gap:10px;margin:10px 0 2px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+  .watch-auto{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;margin:8px 0 2px;font-size:13px;accent-color:var(--accent)}
+  .watch-auto label{display:flex;align-items:baseline;gap:6px;cursor:pointer}.watch-auto strong{font-weight:550}.watch-auto small{color:var(--muted);font-size:12px}.watch-auto .watch-note{flex-basis:100%;margin:0}
   .watch-row{border-bottom:1px solid var(--line);padding:12px 2px;display:grid;gap:5px}.watch-row[aria-busy=true]{opacity:.7}
   .watch-row header{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}.watch-row header strong{font-size:15px;white-space:nowrap}
   .watch-row header small{white-space:nowrap}.watch-state{margin-left:auto;font-size:12px;color:var(--muted)}
@@ -244,6 +247,9 @@ export const terminalCss = `
   .watch-last,.watch-price{font-size:12px;color:var(--muted);margin:0}
   .watch-last .inline-control{border:0;background:transparent;color:var(--accent);padding:0;margin-left:8px;font-size:12px}.watch-last b{font-weight:600;color:var(--muted)}
   .watch-last b[data-stance=bullish]{color:var(--up)}.watch-last b[data-stance=bearish]{color:var(--down)}
+  .earnings-strip,.earnings-line{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;font-size:12px;color:var(--muted);margin:0;overflow-wrap:anywhere}
+  .earnings-strip{padding:8px 2px;border-bottom:1px solid var(--line)}.earnings-strip b{font-weight:550}.earnings-line{gap:3px 8px}
+  .earnings-plan{border:1px solid var(--line);border-radius:999px;padding:0 7px;line-height:18px}
   .watch-findings{margin:2px 0;padding:0;list-style:none;display:grid;gap:5px;font-size:13px;line-height:1.55}
   .watch-findings li{padding-left:10px;border-left:2px solid var(--line)}.watch-findings small{display:block;font-size:11px}
   .watch-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}.watch-actions button{font-size:12px;padding:4px 10px}

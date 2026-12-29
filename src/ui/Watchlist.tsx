@@ -6,6 +6,9 @@ import React,{useEffect,useRef,useState} from 'react'
 import {stanceNames,studyDay} from './research-activity'
 import {Loading} from './Loading'
 import {StockName,type OpenQuote} from './Quote'
+import {EarningsLine,EarningsStrip} from './EarningsCalendar'
+import {AutoSwitch,useAutoOnList} from './WatchAuto'
+import {checkedAt} from './watch-auto'
 import {createWatchClient,findingLabel,leftOutText,updateRequest,watchCaveat,watchPrice,watchState,WatchAmbiguous,
   type WatchAction,type WatchItem,type WatchMatch,type Watchlist as List} from './watch-api'
 
@@ -32,6 +35,7 @@ export function Watchlist({open,ask,quote}:{open:(runId:string)=>void;ask?:(text
     void client.read(controller.signal).then(setList).catch(error=>{if(!controller.signal.aborted)setNote(error instanceof Error?error.message:'暂时读不到自选股。')})
     return ()=>controller.abort()
   },[client])
+  useAutoOnList(()=>{void client.read(stop.current?.signal).then(setList).catch(()=>{})})
   async function act(action:WatchAction,key:string){
     setBusy(key);setNote('')
     try{
@@ -75,10 +79,12 @@ export function Watchlist({open,ask,quote}:{open:(runId:string)=>void;ask?:(text
     </div>}
     {note&&<p role="status" className="watch-note">{note}</p>}
     {!list?!note&&<Loading label="正在读取自选股…"/>:!items.length?<p className="muted">还没有自选股。</p>:<>
+      <AutoSwitch stocks={items.filter(item=>item.last).length}/>
       <div className="watch-bar">
         <button type="button" disabled={working} onClick={()=>void checkAll(items)}>检查全部变化</button>
         <span className="muted" role="status">{progress?'正在检查 '+Math.min(progress.done+1,progress.total)+' / '+progress.total+'…':items.length+' / '+list.max+' 只'}</span>
       </div>
+      <EarningsStrip items={items}/>
       {left&&<p className="muted" data-left-out={left.count}>{leftOutText(left)}</p>}
       {items.map(item=>{
         const state=watchState(item), check=item.check
@@ -88,13 +94,14 @@ export function Watchlist({open,ask,quote}:{open:(runId:string)=>void;ask?:(text
              {quotes.filter(q=>q.ts_code===item.symbol).map(q=><span className="spot-price" key={q.ts_code} data-tone={tone(q.pct_chg)}>{q.price.toFixed(2)}　{signedPct(q.pct_chg)} <small>{spotLabel(q.trade_time)}</small></span>)}
              {left&&item.close&&!quotes.some(q=>q.ts_code===item.symbol)&&<span className="spot-price">{item.close.close.toFixed(2)} <small>{item.close.date.slice(5)} 收盘</small></span>}
             {[moved.get(item.symbol)].map(m=>m&&<span className="mover-badge" key={m.at+m.kind} data-tone={moverTone(m)} title={'今日异动 · '+moverClock(m)+' '+moverText(m)}>{moverClock(m)} {moverNames[m.kind]}</span>)}
-            <span className="watch-state">{busy===item.symbol?'正在检查…':state.text}</span></header>
+            <span className="watch-state">{busy===item.symbol?'正在检查…':state.text}{check&&busy!==item.symbol&&!item.running&&<small> · {checkedAt(check.at)}</small>}</span></header>
           {item.last&&<p className="watch-last">上次研究 {studyDay(item.last)}
             {item.last.stance&&<> · <b data-stance={item.last.stance}>{stanceNames[item.last.stance]}</b></>}
             {item.last.mode==='quick'&&' · 快速研究，未复核'}
             {price&&' · '+price}
             <button type="button" className="inline-control" onClick={()=>open(item.last!.runId)}>查看</button></p>}
           {!item.last&&price&&<p className="watch-price">{price}</p>}
+          <EarningsLine of={item.earnings}/>
           {!!check?.items.length&&<ul className="watch-findings">
             {check.items.slice(0,all.has(item.symbol)?undefined:findingsShown).map(f=><li key={f.id}><small>{findingLabel(f.kind)} · {f.date.slice(5)}</small>{f.text}</li>)}
           </ul>}

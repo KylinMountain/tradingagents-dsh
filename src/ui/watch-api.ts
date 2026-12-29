@@ -2,13 +2,14 @@
 import {refusalCodes} from '../host/allowance.mjs'
 import {spotSnapshot} from './client-api.ts'
 import {DataRefusal} from './data-api.ts'
+import {parseEarnings,type Earnings} from './earnings.ts'
 import type {SpotSnapshot} from './terminal-model.ts'
 
 export type WatchFinding={id:string;kind:'fin'|'notice'|'news';date:string;text:string}
 export type WatchCheck={at:string;asOf:string;baseRunId:string|null;baseAsOf?:string;changed:boolean;items:readonly WatchFinding[];
   price?:{from:string;to:string;pct:number;sessions:number};missing:readonly string[];code?:string}
 export type WatchStudy={runId:string;asOf:string;spot?:SpotSnapshot;stance?:'bullish'|'neutral'|'bearish';mode?:string}
-export type WatchItem={symbol:string;name:string;last:WatchStudy|null;check:WatchCheck|null;running:boolean;/** The newest close kept on this computer. */close?:{date:string;close:number}}
+export type WatchItem={symbol:string;name:string;last:WatchStudy|null;check:WatchCheck|null;running:boolean;/** The newest close kept on this computer. */close?:{date:string;close:number};earnings?:Earnings}
 export type Watchlist={items:readonly WatchItem[];max:number}
 export type WatchAction={action:'watch';symbol:string}|{action:'watch';query:string}|{action:'unwatch';symbol:string}|{action:'watch_check';symbol:string}
 export type WatchMatch={symbol:string;name:string}
@@ -49,9 +50,9 @@ export function parseWatchlist(raw:unknown):Watchlist|null {
     const s=obj(row.last)
     const last=s&&str(s.runId)&&day(s.asOf)?{runId:s.runId,asOf:s.asOf,...spotSnapshot(s.spot),
       ...(stances.includes(s.stance as string)?{stance:s.stance as WatchStudy['stance']}:{}),...(str(s.mode)?{mode:s.mode}:{})}:null
-    const held=obj(row.close)
+    const held=obj(row.close), earnings=parseEarnings(row.earnings)
     return [{symbol:row.symbol,name:str(row.name)?row.name:row.symbol,last,check:parseCheck(row.check),running:row.running===true,
-      ...(held&&day(held.date)&&Number.isFinite(held.close)?{close:{date:held.date,close:held.close as number}}:{})}]
+      ...(held&&day(held.date)&&Number.isFinite(held.close)?{close:{date:held.date,close:held.close as number}}:{}),...(earnings?{earnings}:{})}]
   })
   return {items,max:Number.isSafeInteger(list.max)?list.max as number:items.length}
 }
@@ -66,6 +67,9 @@ const gathered:Record<string,string>={fundamentals:'财报',announcements:'公�
 export const findingLabel=(kind:string)=>Object.hasOwn(kindLabels,kind)?kindLabels[kind]:kind
 const signed=(value:number)=>(value>=0?'+':'')+value.toFixed(2)+'%'
 
+/** Why a check could not be made. */
+export const checkFailure=(code:string)=>Object.hasOwn(failures,code)?failures[code]:'数据服务暂时不可用，没能检查'
+
 export type WatchTone='new'|'quiet'|'never'|'unchecked'|'failed'|'running'
 /** One line on where a watched stock stands, and how much attention it wants. */
 export function watchState(item:WatchItem):{tone:WatchTone;text:string} {
@@ -74,7 +78,7 @@ export function watchState(item:WatchItem):{tone:WatchTone;text:string} {
   // A check that gathered nothing says why, and so does one the service refused, though the bars kept here gave a move;
   // one that gathered part still reports what it found.
   if(check?.code&&(refusalCodes.has(check.code)||!check.items.length&&!check.price))
-    return {tone:'failed',text:Object.hasOwn(failures,check.code)?failures[check.code]:'数据服务暂时不可用，没能检查'}
+    return {tone:'failed',text:checkFailure(check.code)}
   if(!item.last)return {tone:'never',text:'还没研究过'}
   if(!check)return {tone:'unchecked',text:'还没检查'}
   return check.items.length?{tone:'new',text:'有 '+check.items.length+' 条新资料'}:{tone:'quiet',text:'没有新资料'}

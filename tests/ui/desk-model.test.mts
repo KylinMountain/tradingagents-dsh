@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {chips,closeLine,coverFacts,answerPieces,citedFamilies,dayMoves,deskStudy,families,familyOf,flowAmounts,flowDays,flowItem,gatheredFamilies,movingAverage,presentFamilies,priceTicks,readsOf,results,risers,studyAnswer,teamThreads,valuation,workingFamilies} from '../../src/ui/desk-model.ts'
+import {chips,closeLine,coverFacts,answerPieces,citedFamilies,dayMoves,deskStudy,families,familyOf,flowAmounts,flowDays,flowItem,gatheredFamilies,holders,movingAverage,presentFamilies,priceTicks,readsOf,results,risers,studyAnswer,teamThreads,valuation,workingFamilies} from '../../src/ui/desk-model.ts'
 import {teamFlow} from '../../src/ui/research-activity.ts'
 import type {TerminalRun} from '../../src/ui/terminal-model.ts'
 // The items are built by the Host's own writers, so a change of wording there fails here.
-import {chipItem,evidenceFor,marketContextItem,marketSummary,moneyflowDayItems,moneyflowItem,valuationItem} from '../../src/host/auto-evidence.mjs'
+import {chipItem,evidenceFor,holderItems,marketContextItem,marketSummary,moneyflowDayItems,moneyflowItem,valuationItem} from '../../src/host/auto-evidence.mjs'
+import {holderRow,tableRows} from '../../src/host/cloud.mjs'
+import {counts,holderFields,holderList,holderTable} from '../host/holders-fixture.mjs'
 
+const held=(items:unknown[])=>holderItems(holderRow(tableRows({code:0,data:{fields:holderFields,items}}),'600519.SH','2026-12-21'),source)
 const source='TradingAgents-AShare Cloud', at='2026-12-21T08:00:00.000Z'
 const bars=Array.from({length:70},(_,i)=>({date:new Date(Date.UTC(2026,8,1+i)).toISOString().slice(0,10),open:100+i,high:102+i,low:99+i,close:101+i,volume:1e6}))
 const market=marketSummary({symbol:'600519.SH',asOf:'2026-12-21',source,adjustment:'unadjusted',bars})!
@@ -15,7 +18,7 @@ const day=marketContextItem({date:'2026-12-21',sessions:20,market:{count:5216,up
 const fin=[{id:'fin-2026-09-30',summary:'2026 年三季报（截至 2026-09-30，2026-10-28 披露）：营业总收入 1334.77 亿元，同比 +1.96%；归母净利润 644.66 亿元，同比 -0.25%；毛利率 89.58%。'},
   {id:'fin-2026-06-30',summary:'2026 年半年报（截至 2026-06-30，2026-08-15 披露）：归母净利润 445.20 亿元，同比 -1.95%。'}]
 const news={id:'news-a1',summary:'新闻（2026-12-20，某报）：动销观察。'}, notice={id:'notice-AN1',summary:'公告（2026-12-20，重大事项）：关于回购的公告'}
-const evidence=[market,flow,val,day,...fin,news,notice,{id:'gap-2026-12-21',summary:'自动取证说明：无。'}]
+const evidence=[market,flow,val,day,...fin,news,notice,...held(holderTable),{id:'gap-2026-12-21',summary:'自动取证说明：无。'}]
 const label=(role:string)=>role
 const analysts=['market_analyst','fundamentals_analyst','news_analyst','smart_money_analyst']
 const run=(extra:Partial<TerminalRun>={}):TerminalRun=>({runId:'ta-x',status:'running',stage:'analyst',mode:'standard',symbol:'600519.SH',evidence,
@@ -23,7 +26,7 @@ const run=(extra:Partial<TerminalRun>={}):TerminalRun=>({runId:'ta-x',status:'ru
 const product=(role:string,evidenceIds:string[])=>({role,stage:'analyst' as const,title:'',text:'结论',evidenceIds})
 
 test('evidence falls into the desk\'s kinds, and what is missing is not one',()=>{
-  assert.deepEqual(evidence.map(item=>familyOf(item.id)),['market','flow','val','brd','fin','fin','news','news',undefined])
+  assert.deepEqual(evidence.map(item=>familyOf(item.id)),['market','flow','val','brd','fin','fin','news','news','hold','hold',undefined])
   assert.deepEqual(presentFamilies({evidence}),families.map(f=>f.id))
   assert.deepEqual(presentFamilies({}),[])
 })
@@ -146,4 +149,24 @@ test('the chip item is read back as its readings and its picture by price',()=>{
     assert.deepEqual([...readsOf(role,[...evidence,item])],presentFamilies({evidence:evidenceFor(role,[...evidence,item])}),role)
   assert.equal(chips({id:'chip-1',summary:'筹码分布：另一种写法。'}),null)
   assert.equal(chips(undefined),null)
+})
+
+test('the holder items are read back as a table and a series of counts',()=>{
+  const value=holders({evidence:held(holderTable)})!
+  assert.deepEqual([value.when,value.top,value.scaled,value.rows.length],['截至 2026-09-30，2026-10-28 公告',{ratio:75.14,move:'+0.17 个百分点'},false,11])
+  assert.deepEqual(value.rows.slice(0,3),[{name:'甲子控股集团有限公司',ratio:'45.78%',change:'不变'},{name:'香港中央结算有限公司',ratio:'11.73%',change:'+320.00 万股',mark:'增'},
+    {name:'乙丑产业投资基金合伙企业（有限合伙）',ratio:'5.17%',change:'-250.00 万股',mark:'减'}])
+  assert.deepEqual([value.rows[7],value.rows[10]],[{name:'某银行股份有限公司－新能源混合型证券投资基金',ratio:'1.20%',change:'',mark:'新进'},
+    {name:'某保险股份有限公司－传统－普通保险产品',ratio:'1.22%',change:'',mark:'退出'}])
+  assert.deepEqual(value.counts.map(count=>count.num),[185000,178700,172400,166100])
+  assert.deepEqual([value.countWhen,value.countNote],['截至 2026-09-30，2026-10-28 公告','-3.65%'])
+  // Two who left, one with brackets in the name; no period before; the counts alone; other wording.
+  const two=held([...holderList('float','20260930','20261028',[['甲',2e8,20,0,'unchanged']],20,-3,1.4),...holderList('float','20260630','20260828',[['甲',2e8,20],['乙（有限合伙）',2e6,2,null,'gone'],['丙',1e6,1,null,'gone']],23)])
+  assert.deepEqual(holders({evidence:two})!.rows.map(row=>[row.name,row.mark]),[['甲',undefined],['乙（有限合伙）','退出'],['丙','退出']])
+  assert.equal(holders({evidence:two})!.scaled,true)
+  const first=holders({evidence:held(holderList('float','20260930','20261028',[['甲',2e8,20]],20))})!
+  assert.deepEqual([first.rows,first.top,first.counts],[[{name:'甲',ratio:'20.00%',change:''}],{ratio:20},[]])
+  assert.deepEqual([holders({evidence:held(counts)})!.rows,holders({evidence:held(counts)})!.counts.length],[[],4])
+  assert.equal(holders({evidence:[{id:'hold-1',summary:'股东结构：另一种写法。'}]}),null)
+  assert.equal(holders({}),null)
 })
