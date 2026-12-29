@@ -45,7 +45,7 @@ const code:Readonly<Record<string,string>>={boards:'BRD',members:'MEM'}
 function ListCard({list}:{list:AnswerList}){
   const [at,setAt]=useState(0), group=list.groups[at]??list.groups[0]
   return <section className="stream-card" data-kind="list" data-family="brd" aria-label={list.title}>
-    <header><b>{code[list.id]??'NOW'}</b><h3>{list.title}</h3><span>{list.when}</span></header>
+    <header><b>{code[list.id.split('-')[0]]??'NOW'}</b><h3>{list.title}</h3><span>{list.when}</span></header>
     <div className="stream-body"><div className="stream-view">
       {list.groups.length>1&&<div className="list-spans" role="group" aria-label="排名依据">{list.groups.map((item,i)=>
         <button type="button" key={item.name} aria-pressed={item===group} onClick={()=>setAt(i)}>{item.name}</button>)}</div>}
@@ -73,7 +73,8 @@ export function useAnswerCards(host:TerminalHost,requestId:string,reads:number|u
     void read()
     return ()=>{active=false;window.clearTimeout(timer)}
   },[host,requestId,reads])
-  return value
+  // A message that went on to a study has the study's cards instead.
+  return reads?value:undefined
 }
 
 /**

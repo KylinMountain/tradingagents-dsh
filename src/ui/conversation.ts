@@ -114,6 +114,16 @@ const phaseLabels:Readonly<Record<ReplyPhase,string>>={reading:'正在读研究�
 /** Whether an earlier message is still being answered: the model takes them one at a time. */
 export const heldBack=(rows:readonly Turn[],turn:Turn)=>turn.status==='thinking'&&rows.slice(0,Math.max(0,rows.indexOf(turn))).some(row=>row.status==='thinking')
 /**
+ * The message the model is on, and since when it has been asked about it: one
+ * held behind another waits for the model only from when that one is done.
+ */
+export type Asked=Readonly<{id?:string;since?:string}>
+export function askedOf(last:Asked,rows:readonly Turn[],now:string):Asked{
+  const turn=rows.find(row=>row.status==='thinking'&&!localTurn(row))
+  if(!turn)return {}
+  return turn.requestId===last.id?last:{id:turn.requestId,since:last.id?now:(turn as {createdAt?:string}).createdAt}
+}
+/**
  * The message the assistant is at work on and has no answer to show for yet,
  * with what it is doing and what it thinks. The live preview says which one
  * it is; without it, the oldest still open.

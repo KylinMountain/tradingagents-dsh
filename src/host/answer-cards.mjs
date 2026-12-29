@@ -30,14 +30,14 @@ export function marketCards(view){
 }
 export function boardsCards(view,text){
   const rows=Array.isArray(view?.boards)?view.boards:[], span=finite(view?.sessions)?view.sessions:20
-  return list('boards',(view?.kind==='concept'?'概念':'行业')+'涨跌',[view?.date,'共 '+rows.length+' 个','成员涨跌的中位数'],todayFirst([
+  return list('boards-'+(view?.kind??''),(view?.kind==='concept'?'概念':'行业')+'涨跌',[view?.date,'共 '+rows.length+' 个','成员涨跌的中位数'],todayFirst([
     ...group('近 '+span+' 日',rows,'median20'),...group('近 5 日',rows,'median5'),
     ...group('当日',rows,'medianPct',{note:b=>finite(b.upPct)?'上涨 '+b.upPct.toFixed(0)+'%':undefined}),
     ...group('主力 5 日净额',rows,'mainNet5',{say:yi,trail:0})],text))
 }
 export function membersCards(view,text){
   const rows=Array.isArray(view?.members)?view.members:[], span=finite(view?.sessions)?view.sessions:20
-  return view?.board?.name?list('members',view.board.name+'成员',[view.date,'共 '+rows.length+' 只'],todayFirst([
+  return view?.board?.name?list('members-'+view.board.name,view.board.name+'成员',[view.date,'共 '+rows.length+' 只'],todayFirst([
     ...group('近 '+span+' 日',rows,'ret20'),...group('近 5 日',rows,'ret5'),...group('当日',rows,'pct')],text)):undefined
 }
 /** Snapshots of a session under way. */
@@ -47,7 +47,7 @@ export function spotCards(id,title,rows,key){
 }
 export const stockCards=(symbol,got,evidence)=>({stocks:[{symbol,asOf:got.asOf,chart:got.chart??null,evidence:evidence.map(({id,text})=>({id,summary:text}))}]})
 
-/** What one more read adds: the same item, stock or list read again takes the place of the first. */
+/** What one more read adds, each list under what it is of, so that two boards read for one answer both stay: the same item, stock or list read again takes the place of the first. */
 export function withCards(kept,added){
   const merge=(name,key)=>{
     const rows=new Map((kept?.[name]??[]).map(item=>[item[key],item]))

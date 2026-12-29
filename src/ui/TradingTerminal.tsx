@@ -20,7 +20,7 @@ import {followAfterScroll,scrollPosition} from './conversation-scroll'
 import {liveReplyFor,type ReplyPreview} from './reply-stream'
 import {useConversation} from './useConversation'
 import {useSeatStream} from './useSeatStream'
-import {AssistantTicker,SeatTicker} from './SeatTicker'
+import {AssistantTicker,SeatTicker,useAsked} from './SeatTicker'
 import type {SeatLive} from './seat-stream'
 import {DetailRail, ResearchCard, type Detail, type OpenDetail} from './Research'
 import {Answer,useAnswerCards} from './Answer'
@@ -93,6 +93,7 @@ function TurnView({host,turn,study,newest,rail,open,fresh,arrived,held,inBar,rev
 
 export function TradingTerminal({host}: {host?:TerminalHost}) {
   const {rows,ready,error,send,refresh,forbidden,preview}=useConversation(host)
+  const asked=useAsked(rows)
   const [question,setQuestion]=useState('')
   const [view,setView]=useState<View>('chat')
   const [rail,setRail]=useState<Detail|null>(null)
@@ -284,7 +285,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     {sponsoring&&<Sponsor close={()=>setSponsoring(false)}/>}
     {shown==='settings'&&<DataManager signIn={signingIn} signInShown={()=>setSigningIn(false)}/>}
     {host&&shown==='desk'&&<div className="workspace desk-space" data-rail={!!rail}>
-      <Desk host={host} rows={rows} preview={preview} seats={seats} ready={ready} question={question} setQuestion={setQuestion} send={send}
+      <Desk host={host} asked={asked} rows={rows} preview={preview} seats={seats} ready={ready} question={question} setQuestion={setQuestion} send={send}
         open={open} toChat={backToChat} examples={examples} inert={narrow&&!!rail}
         notice={error&&<div role="alert" className="feedback">{error} <button type="button" onClick={refresh}>刷新</button></div>}/>
       {rail&&<DetailRail key={JSON.stringify(rail)} host={host} detail={rail} close={closeRail} narrow={narrow}/>}
@@ -338,7 +339,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
         </div>
         <div className="composer"><div className="composer-inner">
           {completed&&!error&&<p className="research-complete" role="status">{completed.symbol?completed.symbol+' ':''}的研究完成了，已翻到报告开头。</p>}
-          {!error&&(atWork(rows,preview)?<AssistantTicker rows={rows} preview={preview}/>:<SeatTicker seats={seats}/>)}
+          {!error&&(atWork(rows,preview)?<AssistantTicker asked={asked} rows={rows} preview={preview}/>:<SeatTicker seats={seats}/>)}
           {error?<div role="alert" className="feedback">{error} <button type="button" onClick={refresh}>刷新</button></div>:
             queueHint&&<div className="queue-note" role="status">{queueHint}
               {queued>0&&<span>还有 {queued} 项在排队</span>}</div>}

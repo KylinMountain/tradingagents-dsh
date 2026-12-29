@@ -1,6 +1,6 @@
 import React,{useMemo,useRef} from 'react'
 import {isResearchSendKey,researchRunIsLive,researchRunIsSettled} from './client-api'
-import {atWork,heldBack,localTurn,progressLabel,type Turn} from './conversation'
+import {atWork,heldBack,localTurn,progressLabel,type Asked,type Turn} from './conversation'
 import {DeskChart} from './DeskChart'
 import {DeskTeam} from './DeskTeam'
 import {answerPieces,citedFamilies,dayMoves,deskStudy,families,flowItem,gatheredFamilies,itemsOf,presentFamilies,studyAnswer,teamThreads,workingFamilies,type Family} from './desk-model'
@@ -58,8 +58,8 @@ function Evidence({run,lit,open}:{run:TerminalRun;lit:ReadonlySet<Family>;open:O
  * in the same conversation. The answer comes in right under the box, and the
  * panels whose evidence states the answer's figures light up.
  */
-export function Desk({host,rows,preview,seats,ready,question,setQuestion,send,open,toChat,notice,examples,inert}:{
-  host:TerminalHost;rows:readonly Turn[];preview:ReplyPreview|null;seats:readonly SeatLive[];ready:boolean;question:string;setQuestion:(text:string)=>void
+export function Desk({host,asked,rows,preview,seats,ready,question,setQuestion,send,open,toChat,notice,examples,inert}:{
+  host:TerminalHost;asked:Asked;rows:readonly Turn[];preview:ReplyPreview|null;seats:readonly SeatLive[];ready:boolean;question:string;setQuestion:(text:string)=>void
   send:(text:string,requestId?:string)=>boolean;open:OpenDetail;toChat:()=>void;notice:React.ReactNode;examples:readonly string[];inert:boolean
 }){
   const root=useRef<HTMLElement>(null), input=useRef<HTMLInputElement>(null), composing=useRef(false)
@@ -122,7 +122,7 @@ export function Desk({host,rows,preview,seats,ready,question,setQuestion,send,op
           {steps.map(step=><p className="step" key={step.id}>{step.text}</p>)}
           {!steps.length&&!seats.length&&<p role="status">{status||'研究进行中'}</p>}
         </>:answer?<div className="answer md" data-live={!turn?.reply&&!published||undefined}><AnswerText text={answer} run={run??unread} open={open} live={!turn?.reply&&!published}/></div>:
-          turn&&atWork(rows,preview)?.turn===turn?<AssistantTicker rows={rows} preview={preview}/>:status&&<p role="status">{status}{turn!.status==='refused'&&localTurn(turn!)&&<button type="button" onClick={()=>send(turn!.text,turn!.requestId)}>重试发送</button>}</p>}
+          turn&&atWork(rows,preview)?.turn===turn?<AssistantTicker asked={asked} rows={rows} preview={preview}/>:status&&<p role="status">{status}{turn!.status==='refused'&&localTurn(turn!)&&<button type="button" onClick={()=>send(turn!.text,turn!.requestId)}>重试发送</button>}</p>}
         {!turn&&<>{ready?<div className="desk-examples">{examples.map(text=><button type="button" key={text} onClick={()=>send(text)}>{text}</button>)}</div>:<p role="status">正在恢复上次对话…</p>}</>}
         {present.length>0&&<div className="tags"><small>{reading?'正在看':named.length?'数字见于':'资料'}</small>{families.filter(f=>present.includes(f.id)).map(f=>
           <button type="button" key={f.id} data-family={f.id} data-lit={named.includes(f.id)||undefined} aria-label={'看'+f.name+(named.includes(f.id)?reading?'，正在看':'，回答里的数字见于这里':'')} onClick={()=>find(f.code)}>{f.name}</button>)}</div>}

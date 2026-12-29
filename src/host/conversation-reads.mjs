@@ -166,7 +166,7 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
         if(scope==='board'){
           if(typeof board!=='string'||!board.trim()||board.length>80)throw Error('Invalid conversation arguments')
           const rows=await spot('members',board.trim())
-          show?.(spotCards('spot-members',board.trim()+'成员，盘中',rows,'pct_chg'))
+          show?.(spotCards('spot-members-'+board.trim(),board.trim()+'成员，盘中',rows,'pct_chg'))
           return rows.length?{available:true,source,board:board.trim(),total:rows.length,...ends(rows,'pct_chg',quoteLine,15,5),note:liveNote}:missing(noSnapshot)
         }
         if(!Array.isArray(symbols)||!symbols.length||symbols.length>10||!symbols.every(validBaoSymbol))
@@ -175,7 +175,7 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
         const {rows,left}=await Promise.resolve().then(()=>desk.watch?.(asked.join(','),within(15_000)))
           .then(got=>({rows:Array.isArray(got?.rows)?got.rows:[],left:got?.left}),()=>({rows:[]}))
         const quotes=rows.map(quoteLine)
-        show?.(spotCards('spot-stocks','个股，盘中',rows,'pct_chg'))
+        show?.(spotCards('spot-stocks-'+asked.join('-'),'个股，盘中',rows,'pct_chg'))
         if(!left)return rows.length?{available:true,source,quotes,note:liveNote}:missing(noSnapshot)
         // The service counts what it left out without naming it; when nothing else is missing, those are the ones.
         const absent=asked.filter(symbol=>!rows.some(r=>r.ts_code===symbol)), count=Math.min(left.count,asked.length)
