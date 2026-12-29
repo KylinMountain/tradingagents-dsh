@@ -11,7 +11,7 @@ import {phaseNames,seatLine,type SeatLive} from './seat-stream'
 import {actsOf,askedFor,cardNames,cardsOf,originalsOf,readingsOf,seenRun,unreadCards,type CardKind,type Reading,type Turnout} from './study-stream'
 import type {TerminalRun} from './terminal-model'
 
-const views:Readonly<Record<CardKind,React.ComponentType<{run:TerminalRun;open:OpenDetail;pick?:(id:string)=>void;picked?:string}>>>={
+const views:Readonly<Record<CardKind,React.ComponentType<{run:TerminalRun;open:OpenDetail;pick?:(id:string)=>void;picked?:string;quoted?:boolean}>>>={
   chart:({run})=>run.chart?<DeskChart value={run.chart} asOf={run.asOf} gathering={!run.runId} pinned={run.evidence?.find(e=>e.id.startsWith('spot-'))?.summary}/>:null,val:ValuationView,flow:FlowView,chip:ChipView,index:IndexView,board:BoardView,fin:ResultsView,hold:HolderView,news:NewsView}
 const roleName=(role:string)=>roleLabels[role]??role
 const shownAtFirst=3
@@ -49,7 +49,7 @@ export function EvidenceCard({kind,run,open,readings,waiting=false,asked=false}:
   return <section className="stream-card" data-kind={kind} data-family={family} aria-label={name}>
     <header><b>{code}</b><h3>{name}</h3>{asked&&<em>分析师取用</em>}<span>{kind==='fin'&&growthKey}</span></header>
     <div className="stream-body" data-split={beside||undefined}>
-      <div className="stream-view"><View run={run} open={open} {...(listed&&{pick,picked:originals[0]?.id})}/></div>
+      <div className="stream-view"><View run={run} open={open} quoted={originals.length>0} {...(listed&&{pick,picked:originals[0]?.id})}/></div>
       {beside&&<div className="stream-notes">
         {shown.map((reading,i)=><Note key={reading.role+i} reading={reading} run={run} open={open}/>)}
         {said.length>shownAtFirst&&<button type="button" className="link-button" onClick={()=>setAll(value=>!value)}>{all?'收起':'再看 '+(said.length-shownAtFirst)+' 条'}</button>}

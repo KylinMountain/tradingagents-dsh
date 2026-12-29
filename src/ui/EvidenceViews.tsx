@@ -8,8 +8,8 @@ import {TradingFactsView} from './TradingFactsView'
 import type {TerminalEvidence,TerminalRun} from './terminal-model'
 
 /** Each kind of evidence drawn from the Host's own wording. An item worded another way is shown as its text. */
-/** pick: where an item's text is shown beside the list, pressing its row puts it there. */
-type View={run:TerminalRun;open:OpenDetail;pick?:(id:string)=>void;picked?:string}
+/** pick: where an item's text is shown beside the list, pressing its row puts it there. quoted: the items' text stands beside the view, which then does not repeat it. */
+type View={run:TerminalRun;open:OpenDetail;pick?:(id:string)=>void;picked?:string;quoted?:boolean}
 export const tone=(value:number)=>value>0?'up':value<0?'down':undefined
 const opener=({run,open,pick}:View,id:string)=>(event:React.MouseEvent<HTMLButtonElement>)=>pick?pick(id):open({kind:'run',runId:run.runId,evidenceId:id},event.currentTarget)
 
@@ -137,10 +137,10 @@ export function Breadth({run}:{run:TerminalRun}){
 }
 const strongest=8
 /** The indices as a table of moves, each cell as strong as its move against the largest of its span. */
-export function IndexView({run,open}:View){
+export function IndexView({run,open,quoted}:View){
   const items=cardItems(run,'index'), index=items.find(item=>item.id.startsWith('mkt-idx-')), market=items.find(item=>!item.id.startsWith('mkt-idx-'))
   const rows=indexRows(index), most=indexSpans.map((_,i)=>Math.max(...rows.map(row=>Math.abs(row.moves[i]?.value??0)),1e-9))
-  const facts=marketFacts(market).slice(0,3)
+  const facts=quoted?[]:marketFacts(market).slice(0,3)
   return <>
     <Breadth run={run}/>
     {rows.length>0&&<table className="indices"><thead><tr><th scope="col">指数</th><th scope="col">收盘</th>{indexSpans.map(span=><th scope="col" key={span}>{span}</th>)}</tr></thead>
@@ -148,7 +148,7 @@ export function IndexView({run,open}:View){
         <td key={i} data-heat={move&&tone(move.value)} style={move&&{'--heat':Math.round(12+Math.abs(move.value)/most[i]*48)+'%'} as React.CSSProperties}>{move?.text??'—'}</td>)}</tr>)}</tbody></table>}
     {index&&!rows.length&&<p>{index.summary}</p>}
     {facts.length>0&&<ul className="plain">{facts.map((fact,i)=><li key={i}>{fact}</li>)}</ul>}
-    {market&&!facts.length&&<Items run={run} open={open} items={[market]}/>}
+    {market&&!quoted&&!facts.length&&<Items run={run} open={open} items={[market]}/>}
   </>
 }
 export function BoardView({run,open}:View){
