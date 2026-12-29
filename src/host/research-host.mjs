@@ -9,6 +9,7 @@ import { dayOf, shiftDay, standardClose, validBaoSymbol } from './market-days.mj
 import { articlesPerCall, articlesPerSeat, linkOf, openArticle } from './article.mjs'
 import { evidenceFor as routeEvidence, indexItem, marketFacts, marketStateHistoryWords, marketStateLine, marketStateWords, shelfKindIds, shelfKindOf, shelve } from './auto-evidence.mjs'
 import { licenseOf, statesStance } from './license.mjs'
+import { createFullFlowSeats } from './full-flow-seats.mjs'
 import { boardMemberRows, boardRows, boardSeriesRows, briefRows, sponsorRows, cloudSource, indexRows, indexSeriesRows, marketDayRow, marketSeriesRows, marketStateHistoryRows, marketStateRow } from './cloud.mjs'
 import { refusalDetail, refusalOf } from './allowance.mjs'
 import { quotableSymbol, quoteReader } from './quote.mjs'
@@ -994,7 +995,7 @@ const validReading=args=>object(args)&&Object.keys(args).every(key=>key==='kinds
   ['kinds','ids','articles'].every(key=>args[key]===undefined||Array.isArray(args[key])&&args[key].length<=60&&args[key].every(v=>typeof v==='string'&&v.length<=120))&&
   ((args.kinds?.length??0)+(args.ids?.length??0)+(args.articles?.length??0))>0
 
-export function createResearchService(ctx,config={}, {authorizeModel=permittedNativeModel,domain,data=createDataStore(config),clock=Date.now,seats}={}) {
+export function createResearchService(ctx,config={}, {authorizeModel=permittedNativeModel,domain,data=createDataStore(config),clock=Date.now,seats,fullFlowSeats}={}) {
   const dir=config.receiptDirectory
   const store=typeof dir==='string' && isAbsolute(dir) ? makeStore(dir) : undefined
   const ready=()=>store?.init()
@@ -1602,6 +1603,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
               seats?.watch(shown,{runId,role:a.role})
               if(reads)readers.set(shown,reading)
               try{
+              if(fullFlowSeats?.has(a.role))await fullFlowSeats.ensure()
               activation=await ctx.subagents.startActivation({parent:root,provider:'spawn',
                 agentPreset:'ta-'+a.role,childId:seatChild,label:a.role,delivery:'caller',signal,
                 ...(effort?{agentOptions:{reasoningEffort:effort}}:{}),
@@ -1946,7 +1948,13 @@ export const conversationDesk=(data,watchlist)=>({source:cloudSource,
 export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update) {
   const data=createDataStore(config??{},bars,{evidence,cloud,update})
   const seats=seatStream()
-  const service=createResearchService(ctx,config,{domain,data,seats})
+  const fullFlowSeats=createFullFlowSeats(ctx,domain?.fullFlowPresets)
+  // DSH's registry of presets may come up after this plugin, or be replaced under it.
+  ctx.inject?.(['agentPresets'],()=>{void (async()=>{
+    await licenseOf(config)?.check(AbortSignal.timeout(20_000))
+    if(statesStance(config))await fullFlowSeats.ensure()
+  })()})
+  const service=createResearchService(ctx,config,{domain,data,seats,fullFlowSeats})
   const disposeSeats=[
     ctx.on?.('agent/assistant-stream',({agent,frame})=>seats.accept(agent?.session?.id,frame),{global:true}),
     ctx.on?.('agent/disposed',({agent})=>seats.unwatch(agent?.session?.id),{global:true}),
@@ -2120,6 +2128,7 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
     }
   }})
   return ()=>{service.stop()
+    void fullFlowSeats.dispose()
     seats.close()
     for(const dispose of disposeSeats)dispose?.()
     disposeConversation?.();disposeData?.();disposeResolver?.();disposeRoute?.();disposeTool?.();disposeEvidenceTool?.()}
