@@ -64,7 +64,7 @@ const signInCodes={BAD_EMAIL:'CLOUD_EMAIL_INVALID',CODE_INVALID:'CLOUD_CODE_INVA
   CODE_TOO_SOON:'CLOUD_CODE_TOO_SOON',CODE_LIMIT:'CLOUD_CODE_LIMIT',MAIL_FAILED:'CLOUD_MAIL_FAILED',RATE_LIMITED:'CLOUD_RATE_LIMITED',
   PLAN_REQUIRED:'CLOUD_NO_PLAN',DEVICE_LIMIT:'CLOUD_DEVICE_LIMIT',AUTH_FAILED:'CLOUD_AUTH_FAILED',BLOCKED:'CLOUD_BLOCKED'}
 // The paths that count a stock against the research allowance.
-const unitPaths=new Set(['/v1/daily','/v1/daily_basic','/v1/moneyflow','/v1/fina_indicator','/v1/anns','/v1/news','/v1/market_context'])
+const unitPaths=new Set(['/v1/daily','/v1/daily_basic','/v1/moneyflow','/v1/fina_indicator','/v1/anns','/v1/news','/v1/market_context','/v1/holders'])
 // A rule per network that says when it ends: the free allowance of this network is used up, whatever it counted.
 const networkEnded=(response,body)=>response.status===429&&body?.code==='RATE_LIMITED'&&body.scope==='network'&&typeof body.reset_at==='string'
 
@@ -603,6 +603,49 @@ export function indexRows(rows,asOf){
   }).slice(0,maxIndices)
 }
 
+// A holder's name in at most 60 characters. A bracket the cut left open goes with what follows it: the texts made of
+// these names are read back by their brackets.
+function holderName(value){
+  const name=plain(value).slice(0,60), open=[]
+  for(let i=0;i<name.length;i++)if(name[i]==='（')open.push(i);else if(name[i]==='）')open.pop()
+  return open.length?name.slice(0,open[0]).trim()||name.replaceAll('（',''):name
+}
+const holdingStates=new Set(['new','raised','cut','unchanged'])
+/**
+ * Who holds a stock as disclosed by the research date (protocol 6.18), as one
+ * row: the ten largest holders of the float at the newest period against the
+ * one before, who left that list, the largest holder of all shares, and the
+ * holder counts, the newest first. A row counts from the day it was
+ * announced, not from the period it is about; `date` is the newest of those
+ * days. Shares, and percent. null when nothing had been disclosed.
+ */
+export function holderRow(rows,symbol,asOf){
+  const list=(Array.isArray(rows)?rows:[]).flatMap(r=>{
+    const end=dashed(r?.end_date), published=dashed(r?.ann_date)
+    return end&&published&&published<=asOf&&end<=asOf&&r.ts_code===symbol?[{r,end,published}]:[]
+  })
+  // One period of a list: what its holders have together and each of them, the largest first.
+  const periods=name=>{
+    const own=list.filter(x=>x.r.list===name)
+    return [...new Set(own.map(x=>x.end))].sort().reverse().slice(0,2).map(end=>{
+      const at=own.filter(x=>x.end===end), n=key=>num(at[0].r[key])
+      const holders=at.flatMap(({r})=>{
+        const who=holderName(r.holder_name), amount=num(r.hold_amount)
+        return who&&amount>0?[known({name:who,amount,ratio:num(name==='float'?r.hold_float_ratio:r.hold_ratio),
+          change:num(r.hold_change),status:holdingStates.has(r.status)?r.status:undefined,gone:r.status==='gone'||undefined})]:[]
+      }).slice(0,10)
+      return known({end,published:at[0].published,ratio:n('top_ratio'),ratioChange:n('top_ratio_change'),factor:n('share_factor'),holders})
+    }).filter(period=>period.holders.length)
+  }
+  const [float,before]=periods('float'), [all]=periods('all')
+  const counts=list.filter(x=>x.r.list==='count'&&num(x.r.holder_num)>0).sort((a,b)=>b.end.localeCompare(a.end)).slice(0,8)
+    .map(({r,end,published})=>known({end,published,num:num(r.holder_num),change:num(r.holder_num_change),changePct:num(r.holder_num_change_pct)}))
+  if(!float&&!counts.length)return null
+  return known({date:[float,all,counts[0]].map(x=>x?.published??'').sort().at(-1),
+    float:float&&known({...float,before:before&&known({end:before.end,ratio:before.ratio,gone:before.holders.filter(h=>h.gone).map(({name,amount,ratio})=>known({name,amount,ratio}))})}),
+    all:all&&known({end:all.end,ratio:all.ratio,largest:all.holders[0]}),counts})
+}
+
 /** Evidence rows in the same shape the public source gives. */
 const slotPattern=/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/
 /** The service's shared briefs (盘前早报, 午间快报, 收盘晚报, 夜间要闻), newest first; anything malformed is dropped. */
@@ -675,6 +718,11 @@ export function cloudEvidence(client) {
         const date=typeof r.datetime==='string'?r.datetime.slice(0,10):undefined, title=plain(r.title)
         return validDay(date)&&title&&date<=asOf?[{id:shortHash(r.datetime+title),date,title,source:plain(r.src)||undefined,text:plain(r.content),url:webLink(r.url)}]:[]
       }))
+    },
+    /** Who holds the stock, as one row: see holderRow. A service from before it answers 404, which the caller takes for "not offered". */
+    async holders({symbol,asOf},signal) {
+      const row=holderRow(await client.get('/v1/holders',{ts_code:symbol,end_date:compact(asOf)},signal,{optional:true}),symbol,asOf)
+      return tag(row?[row]:[])
     },
     /** daily_basic: valuation and turnover per trading day. */
     async valuation({symbol,asOf,days=90},signal) {

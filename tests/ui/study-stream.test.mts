@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {actsOf,askedFor,boardRows,cardOf,cardsOf,gatheredRun,indexRows,marketFacts,newsOrder,readingsOf,seenRun,unreadCards} from '../../src/ui/study-stream.ts'
+import {actsOf,askedFor,boardRows,cardNames,cardOf,cardsOf,gatheredRun,indexRows,marketFacts,newsOrder,readingsOf,seenRun,unreadCards} from '../../src/ui/study-stream.ts'
 import {parseGathered} from '../../src/ui/client-api.ts'
 import {teamFlow} from '../../src/ui/research-activity.ts'
 import {workingFamilies} from '../../src/ui/desk-model.ts'
@@ -31,6 +31,8 @@ test('cards follow the evidence in the order it came, the bars first; a gap is n
   assert.equal(cardOf('memo-1'),undefined)
   // The chips are worked out from the bars, and are a card of their own beside them.
   assert.equal(cardOf('chip-1'),'chip')
+  // So are the holders, the list of the ten with what is said of it.
+  assert.deepEqual([cardOf('hold-1'),cardOf('hold-list-1'),cardNames.hold.family],['hold','hold','hold'])
   assert.deepEqual(cardsOf({evidence:[item('market-1'),item('chip-1'),item('val-1')],chart}),['chart','chip','val'])
 })
 
