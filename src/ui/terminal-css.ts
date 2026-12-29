@@ -183,7 +183,6 @@ export const terminalCss = `
   .ticker header .mark{width:20px;height:20px;flex:none}
   .ticker-phase{color:var(--accent);white-space:nowrap}
   .ticker-phase::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent);margin-right:5px;vertical-align:1px;animation:ta-pulse 1.2s ease-in-out infinite}
-  .ticker-note{margin-left:auto;white-space:nowrap}
   .ticker-text{height:4.65em;margin-top:5px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;
     -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 .9em);mask-image:linear-gradient(to bottom,transparent 0,#000 .9em)}
   .ticker-text p{margin:0;font-size:13px;line-height:1.55;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;animation:ta-detail .2s ease-out}
@@ -192,7 +191,7 @@ export const terminalCss = `
   /* Above the question box it is one line, and shows the end of what is being written. */
   .composer .ticker{display:flex;align-items:center;gap:8px;padding:5px 11px}
   .composer .ticker header{display:contents}.composer .ticker header>span{font-size:12px;color:var(--muted);white-space:nowrap}
-  .composer .ticker header>.ticker-phase{color:var(--accent)}.composer .ticker-note{order:2}
+  .composer .ticker header>.ticker-phase{color:var(--accent)}
   .composer .ticker-text{order:1;flex:1;width:0;min-width:0;height:auto;margin:0;flex-direction:row;
     -webkit-mask-image:linear-gradient(to right,transparent 0,#000 1.2em);mask-image:linear-gradient(to right,transparent 0,#000 1.2em)}
   .composer .ticker-text p{flex:none;margin-right:auto;padding-left:.6em;white-space:nowrap}
@@ -310,7 +309,7 @@ export const terminalCss = `
   .stock-pick .board-actions{margin-left:auto}.stock-pick .board-actions button:first-child{color:var(--paper);background:var(--accent)}
   .spot-price{font-weight:550;font-variant-numeric:tabular-nums}.spot-price[data-tone=up]{color:var(--up)}.spot-price[data-tone=down]{color:var(--down)}
   p.spot-price{margin-top:12px}.desk-plot svg [data-spot] rect:first-of-type{stroke:currentColor;fill-opacity:.18;stroke-width:1.6;stroke-dasharray:3 2}
-  @container (max-width:560px){.composer .ticker-others,.composer .ticker-note{display:none}.board-bar{gap:7px}.board-bar button{padding-inline:8px;font-size:12px}.heat-scale i{width:62px}.heat-scale{margin-left:0}.heat-pages{margin-left:auto}}
+  @container (max-width:560px){.composer .ticker-others{display:none}.board-bar{gap:7px}.board-bar button{padding-inline:8px;font-size:12px}.heat-scale i{width:62px}.heat-scale{margin-left:0}.heat-pages{margin-left:auto}}
   .sheet-shade{display:none}
   .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;border:0}
 }

@@ -7,9 +7,7 @@ import {phaseNames,steadySeat,type SeatLive} from './seat-stream'
 
 /**
  * What a working seat is thinking or writing, as it comes, or that its model
- * has not answered yet: one line above the question box, a few on the desk. One seat at a time; the text is the
- * seat's draft and is marked so, because nothing here has been checked
- * against the evidence.
+ * has not answered yet: one line above the question box, a few on the desk. One seat at a time.
  */
 export function SeatTicker({seats}:{seats:readonly SeatLive[]}){
   const shown=useRef<{key:string;text:string;since:number}|undefined>(undefined)
@@ -25,7 +23,6 @@ export function SeatTicker({seats}:{seats:readonly SeatLive[]}){
       <strong>{roleLabels[seat.role]??seat.role}</strong>
       <span className="ticker-phase">{phaseNames[seat.phase]}{!seat.text&&<Waited key={key+seat.since} since={seat.since}/>}</span>
       {others>0&&<span className="ticker-others">另有 {others} 席也在写</span>}
-      {seat.text&&<span className="ticker-note">草稿，未经核对</span>}
     </header>
     {/* Streamed word by word: read aloud it would never stop, so it is for the eye only. */}
     <div className="ticker-text" aria-hidden="true"><p key={key}>{seat.text}<i/></p></div>
