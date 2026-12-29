@@ -110,7 +110,7 @@ test('a refused key or spent quota is reported and the cloud rests; nothing swit
   const chart={source:cloudSource,adjustment:'unadjusted',bars:[{date:'2026-03-05',open:1,high:1,low:1,close:1,volume:1},{date:'2026-03-06',open:1,high:1,low:1,close:1,volume:1}]}
   const got=await evidence.collect({symbol:'600000.SH',asOf:'2026-03-09',chart})
   assert.deepEqual(got.collection.map(c=>[c.kind,c.status,c.source]),
-    [['market','ok',cloudSource],['valuation','unavailable',cloudSource],['moneyflow','unavailable',cloudSource],['chips','unavailable',cloudSource],
+    [['market','ok',cloudSource],['valuation','unavailable',cloudSource],['moneyflow','unavailable',cloudSource],['trading','unavailable',cloudSource],['chips','unavailable',cloudSource],
       ['context','unavailable',cloudSource],['fundamentals','unavailable',cloudSource],['holders','unavailable',cloudSource],['announcements','unavailable',cloudSource],['news','unavailable',cloudSource]])
 })
 

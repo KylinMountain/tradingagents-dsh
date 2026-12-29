@@ -4,6 +4,7 @@ import { isAbsolute, join } from 'node:path'
 import { refusalDetail } from './allowance.mjs'
 import { chipDistribution } from './chips.mjs'
 import { dayOf, validBaoSymbol, validDay } from './market-days.mjs'
+import { tradingFactsRow } from './trading-facts.mjs'
 
 // TradingAgents-AShare Cloud data service. Its contract is kept with the service.
 // Without signing in the service grants a small free quota per device. A
@@ -64,7 +65,7 @@ const signInCodes={BAD_EMAIL:'CLOUD_EMAIL_INVALID',CODE_INVALID:'CLOUD_CODE_INVA
   CODE_TOO_SOON:'CLOUD_CODE_TOO_SOON',CODE_LIMIT:'CLOUD_CODE_LIMIT',MAIL_FAILED:'CLOUD_MAIL_FAILED',RATE_LIMITED:'CLOUD_RATE_LIMITED',
   PLAN_REQUIRED:'CLOUD_NO_PLAN',DEVICE_LIMIT:'CLOUD_DEVICE_LIMIT',AUTH_FAILED:'CLOUD_AUTH_FAILED',BLOCKED:'CLOUD_BLOCKED'}
 // The paths that count a stock against the research allowance.
-const unitPaths=new Set(['/v1/daily','/v1/daily_basic','/v1/moneyflow','/v1/fina_indicator','/v1/anns','/v1/news','/v1/market_context','/v1/holders'])
+const unitPaths=new Set(['/v1/daily','/v1/daily_basic','/v1/moneyflow','/v1/trading_facts','/v1/fina_indicator','/v1/anns','/v1/news','/v1/market_context','/v1/holders'])
 // A rule per network that says when it ends: the free allowance of this network is used up, whatever it counted.
 const networkEnded=(response,body)=>response.status===429&&body?.code==='RATE_LIMITED'&&body.scope==='network'&&typeof body.reset_at==='string'
 
@@ -680,7 +681,9 @@ export function sponsorRows(rows){
   }).slice(0,500)
 }
 
-export function cloudEvidence(client) {
+// How long an extra kind of evidence is waited for: it is not worth holding a study up.
+const extraWaitMs=8_000
+export function cloudEvidence(client,{waitMs=extraWaitMs}={}) {
   const tag=rows=>({rows,source:cloudSource})
   /**
    * The main indices at their newest session on or before the research date
@@ -719,9 +722,12 @@ export function cloudEvidence(client) {
         return validDay(date)&&title&&date<=asOf?[{id:shortHash(r.datetime+title),date,title,source:plain(r.src)||undefined,text:plain(r.content),url:webLink(r.url)}]:[]
       }))
     },
-    /** Who holds the stock, as one row: see holderRow. A service from before it answers 404, which the caller takes for "not offered". */
-    async holders({symbol,asOf},signal) {
-      const row=holderRow(await client.get('/v1/holders',{ts_code:symbol,end_date:compact(asOf)},signal,{optional:true}),symbol,asOf)
+    /**
+     * Who holds the stock, as one row: see holderRow. A service from before it answers 404, which the caller takes for "not offered".
+     * A quiet call is one made for the holders alone: its failure is the caller's and says nothing about the service.
+     */
+    async holders({symbol,asOf},signal,{quiet=false}={}) {
+      const row=holderRow(await client.get('/v1/holders',{ts_code:symbol,end_date:compact(asOf)},signal,{optional:true,quiet}),symbol,asOf)
       return tag(row?[row]:[])
     },
     /** daily_basic: valuation and turnover per trading day. */
@@ -766,6 +772,15 @@ export function cloudEvidence(client) {
         const net=size=>{const b=num(r['buy_'+size+'_amount']),s=num(r['sell_'+size+'_amount']);return b!==undefined&&s!==undefined?b-s:undefined}
         return [{date,small:net('sm'),medium:net('md'),large:net('lg'),extraLarge:net('elg'),net:num(r.net_mf_amount)}]
       }).sort((a,b)=>b.date.localeCompare(a.date)))
+    },
+    /**
+     * Who traded the stock as the exchanges publish it, as one row: see tradingFactsRow. A service from before it answers
+     * 404, "not offered". An extra: not waited for as long as the rest, and a failure here is the caller's alone and says
+     * nothing about the service. While a refusal stands it is not asked for, like all that counts a stock.
+     */
+    async tradingFacts({symbol,asOf},signal) {
+      const row=tradingFactsRow(await client.get('/v1/trading_facts',{ts_code:symbol,end_date:compact(asOf)},AbortSignal.any([...(signal?[signal]:[]),AbortSignal.timeout(waitMs)]),{optional:true,quiet:true}),symbol,asOf)
+      return tag(row?[row]:[])
     },
     /**
      * Where the float was last bought (筹码分布) at the last session on or
