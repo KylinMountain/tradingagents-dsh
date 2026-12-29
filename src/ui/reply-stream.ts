@@ -84,6 +84,11 @@ export function liveThinkingFor(turn:Turn,reply:ReplyPreview|null):string|undefi
   if(turn.reply||turn.runId||!reply?.thinking||reply.requestId!==turn.requestId||reply.text||turn.status!=='thinking')return
   return thinkingLine(reply.thinking)
 }
+/** The seconds a message has waited for the model's first word: none for the first few, nor where the clocks disagree. */
+export function waitedSeconds(since:string,now:number):number|undefined{
+  const seconds=Math.floor((now-Date.parse(since))/1000)
+  return seconds>=3&&seconds<3600?seconds:undefined
+}
 /** The end of the thinking as running text: a few lines' worth, cut at the front. */
 export function thinkingLine(text:string,max=96):string {
   const line=text.replace(/\s+/g,' ').trim()

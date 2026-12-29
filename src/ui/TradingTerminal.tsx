@@ -17,7 +17,7 @@ import {Bull} from './Bull'
 import {isResearchSendKey} from './client-api'
 import {abandonable,localTurn,pendingConfirmation,turnLabel,unreadableHistory,unreadableStudy,unreadableStudyMessage,type Turn} from './conversation'
 import {followAfterScroll,scrollPosition} from './conversation-scroll'
-import {liveReplyFor,liveThinkingFor,type ReplyPreview} from './reply-stream'
+import {liveReplyFor,liveThinkingFor,waitedSeconds,type ReplyPreview} from './reply-stream'
 import {useConversation} from './useConversation'
 import {useSeatStream} from './useSeatStream'
 import {SeatTicker} from './SeatTicker'
@@ -79,7 +79,7 @@ function TurnView({host,turn,study,newest,rail,open,fresh,arrived,reveal,seats,o
         {response&&<Answer text={response} run={hasRun?undefined:study} open={open} live={partial!==undefined}/>}
         {label&&(!hasRun||unreadable||status==='reconciliation_needed'||status==='failed')&&<p className="status-copy"
           role="status" data-submission-state={status} data-thinking={fresh&&status==='thinking'}>
-          {label}{status==='refused'&&<button type="button" className="inline-control" onClick={onRetry}>重试发送</button>}
+          {label}{status==='thinking'&&!preview?.phase&&!thinking&&<Waited since={turn.createdAt}/>}{status==='refused'&&<button type="button" className="inline-control" onClick={onRetry}>重试发送</button>}
           {resumeVersion&&host.resume&&<><button type="button" className="inline-control" disabled={resuming||!fresh}
             onClick={async()=>{
               setResuming(true);setResumeError('')
@@ -99,6 +99,14 @@ function TurnView({host,turn,study,newest,rail,open,fresh,arrived,reveal,seats,o
       </div></div>
     </section>
   </section>
+}
+
+/** How long the model has said nothing, once that is worth saying. Not read aloud at every second. */
+function Waited({since}:{since:string}){
+  const [now,tick]=useState(Date.now)
+  useEffect(()=>{const timer=window.setInterval(()=>tick(Date.now()),1000);return ()=>window.clearInterval(timer)},[])
+  const seconds=waitedSeconds(since,now)
+  return seconds===undefined?null:<span aria-hidden="true">{' '+seconds+' 秒'}</span>
 }
 
 export function TradingTerminal({host}: {host?:TerminalHost}) {
