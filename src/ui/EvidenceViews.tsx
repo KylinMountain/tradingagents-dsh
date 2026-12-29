@@ -96,7 +96,7 @@ export function ChipView({run}:View){
       <li key={i} data-tone={side(band)} data-close={holds(band)||undefined}>
         <span>{band.low===undefined?band.high+' 以下':band.high===undefined?band.low+' 以上':band.low+' – '+band.high}</span>
         <b><i style={{width:band.pct/most*100+'%'}}/></b><em>{band.pct}%</em></li>)}</ol>}
-    <dl className="facts">{value.facts.map(fact=><div key={fact.name}><dt>{fact.name}</dt><dd>{fact.value}</dd></div>)}</dl>
+    <dl className="facts" data-ranges>{value.facts.map(fact=><div key={fact.name}><dt>{fact.name}</dt><dd>{fact.value}</dd></div>)}</dl>
     <p className="muted">红色价位的成本低于收盘，绿色高于收盘；按日线与换手率估算。</p>
   </>
 }

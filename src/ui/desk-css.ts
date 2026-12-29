@@ -89,6 +89,8 @@ export const deskCss = `
   .range-bar{position:relative;height:14px;margin:12px 6px 8px;border-radius:3px;background:linear-gradient(90deg,color-mix(in srgb,var(--val) 25%,var(--track)),var(--val))}
   .range-bar i{position:absolute;top:-4px;width:6px;height:22px;margin-left:-3px;border-radius:2px;background:var(--ink);box-shadow:0 0 0 2px var(--surface)}
   .facts{grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:5px 18px;font-size:13px}.facts div{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--grid);padding-top:5px}
+  /* A range of prices is twice as long as a figure. */
+  .facts[data-ranges]{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
   .facts dt{color:var(--muted);white-space:nowrap}.facts dd{font-family:var(--mono);white-space:nowrap}
   [data-bar]{background:var(--fin)}[data-bar=profit]{background:var(--pale)}
   header [data-bar]{display:inline-block;width:9px;height:9px;border-radius:2px;margin:0 4px 0 8px}
@@ -177,7 +179,7 @@ export const deskCss = `
 @container stream (max-width:640px){.ta-terminal .stream{
   .desk-team{gap:12px}.team-col[data-column=evidence]{flex:0 0 58px}
   .kind,.team-col button{padding:4px 5px;font-size:12px;min-height:40px}.team-col button small{display:none}.kind-icon{display:none}.team-col .role-icon{width:20px;height:20px}.team-col button{padding:5px 4px}.team-col button strong{flex:1 0 100%;font-size:11.5px}.team-col button{position:relative}.team-col button em{position:absolute;top:4px;right:4px;width:6px;height:6px}
-  .growth-bars small{font-size:10px}
+  .growth{gap:2px}.growth-bars{gap:1px}.growth-bars small{font-size:9px;letter-spacing:-.06em}
 }}
 @keyframes desk-draw{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
 @container desk (max-width:1080px){.ta-terminal .desk{
