@@ -5,7 +5,7 @@ import {presentFamilies,teamThreads} from './desk-model'
 import {BoardView,ChipView,EvidenceText,FigureText,FlowView,growthKey,HolderView,IndexView,NewsView,ResultsView,ValuationView} from './EvidenceViews'
 import type {OpenDetail} from './Research'
 import {horizonNames,type TeamFlow} from './research-activity'
-import {evidenceLabel} from './report-view'
+import {evidenceDated,evidenceLabel} from './report-view'
 import {RoleIcon,roleLabels} from './role-icons'
 import {phaseNames,seatLine,type SeatLive} from './seat-stream'
 import {actsOf,askedFor,cardNames,cardsOf,originalsOf,readingsOf,seenRun,unreadCards,type CardKind,type Reading,type Turnout} from './study-stream'
@@ -33,7 +33,7 @@ function useLaidDown(kinds:readonly CardKind[],running:boolean):readonly CardKin
 function Note({reading,run,open}:{reading:Reading;run:TerminalRun;open:OpenDetail}){
   const {role,text,evidenceIds,phase,horizon}=reading
   return <article className="note" data-draft={!!phase||undefined}>
-    <p className="note-by"><RoleIcon role={role}/><strong>{roleName(role)}</strong>{horizon&&<em>{horizonNames[horizon]}</em>}{phase&&<span>{phase==='reading'?'正在读…':phaseNames[phase]+' · 草稿'}</span>}</p>
+    <p className="note-by"><RoleIcon role={role}/><strong>{roleName(role)}</strong>{horizon&&<em>{horizonNames[horizon]}</em>}{phase&&<span>{phase==='reading'?'正在读…':phase==='awaiting'?'等模型恢复':phaseNames[phase]+' · 草稿'}</span>}</p>
     {/* A draft comes word by word and unchecked: its figures are not marked, and it is not read aloud. */}
     {phase?text&&<p className="draft" aria-hidden="true">{seatLine(text,110)}<i/></p>:<p><FigureText run={run} open={open} text={text} cited={evidenceIds}/></p>}
   </article>
@@ -57,18 +57,18 @@ export function EvidenceCard({kind,run,open,readings,waiting=false,asked=false}:
         {!readings?.length&&waiting&&<p className="muted">等分析师解读</p>}
         {/* Its key takes it back to the top when another is picked. */}
         {originals.length>0&&<div className="original" key={listed?originals[0].id:kind} tabIndex={0} role="region" aria-label={name+'原文'}>{originals.map(item=><article key={item.id} data-evidence-id={item.id}>
-          <h4>{evidenceLabel(item,40)}</h4><EvidenceText item={item} unfolded/></article>)}</div>}
+          <h4>{evidenceLabel(item,40)}</h4>{evidenceDated(item)&&<small>{evidenceDated(item)}</small>}<EvidenceText item={item} unfolded/></article>)}</div>}
       </div>}
     </div>
   </section>
 }
 
 function Speech({seat,run,open}:{seat:Turnout;run:TerminalRun;open:OpenDetail}){
-  const {role,product,draft,stopped}=seat
+  const {role,product,draft,awaiting,stopped}=seat
   const points:readonly {text:string;cited?:readonly string[]}[]=product?.claims?.map(({text,evidenceIds})=>({text,cited:evidenceIds}))??[...(product?.basis??[]),...(product?.risks??[])].map(text=>({text}))
   const cited=[...new Set([...(product?.evidenceIds??[]),...(product?.claims??[]).flatMap(claim=>claim.evidenceIds)])]
   return <article className="speech" data-role={role} data-draft={!product&&!stopped||undefined} data-stopped={stopped}>
-    <header><RoleIcon role={role}/><strong>{roleName(role)}</strong>{!product&&<span>{stopped?'没能交稿，研究停在这里':draft?'正在写 · 草稿':'正在读…'}</span>}
+    <header><RoleIcon role={role}/><strong>{roleName(role)}</strong>{!product&&<span>{stopped?'没能交稿，研究停在这里':awaiting?'等模型恢复':draft?'正在写 · 草稿':'正在读…'}</span>}
       {product&&run.runId&&<button type="button" className="source" onClick={event=>open({kind:'run',runId:run.runId,stage:product.stage,role},event.currentTarget)}>全文 ›</button>}</header>
     {product?<><p><FigureText run={run} open={open} text={product.text} cited={cited}/></p>
       {points.length>0&&<ul>{points.slice(0,4).map((point,i)=><li key={i}><FigureText run={run} open={open} {...point}/></li>)}</ul>}</>:

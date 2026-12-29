@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {createTerminalHost, TerminalRequestError} from '../../src/ui/client-api.ts'
-import {abandonable, acknowledge, hydrate, parseTranscript, parseTurn, pendingConfirmation, turnLabel, unreadableHistory, type Turn} from '../../src/ui/conversation.ts'
+import {abandonable, acknowledge, heldBack, hydrate, parseTranscript, parseTurn, pendingConfirmation, progressLabel, turnLabel, unreadableHistory, type Turn} from '../../src/ui/conversation.ts'
 
 const message={requestId:'owner-message-01',text:'刚才那份报告为什么缺现金流？不必重跑。'}
 const first={...message,status:'thinking'} as const
@@ -143,4 +143,14 @@ test('a study that can go on says what stopped it when the host names the fault'
   for(const fault of [undefined,'the model said so',7])
     assert.equal(turnLabel(parseTurn({...turn,fault})),'这一步的结果未通过校验。已保留原始资料和已完成的研究。')
   assert.equal(parseTurn({...turn,resumeVersion:undefined}).fault,undefined)
+})
+
+test('a message says what the model does with it, and one behind another that it waits for that one',()=>{
+  const turn=(requestId:string,status='thinking')=>({requestId,text:'问',createdAt:'',status}) as Turn
+  const a=turn('request_test_0a'), b=turn('request_test_0b'), rows=[a,b]
+  assert.deepEqual([heldBack(rows,a),heldBack(rows,b),heldBack([turn('request_test_00','answered'),b],b)],[false,true,false])
+  assert.equal(progressLabel(b,{requestId:a.requestId,text:'',thinking:'想'},true),'已收到，等上一条答完。')
+  assert.equal(progressLabel(a,{requestId:a.requestId,text:'',thinking:'想'}),'正在思考…')
+  assert.equal(progressLabel(a,{requestId:a.requestId,text:'',phase:'market'}),'正在读大盘数据…')
+  assert.equal(progressLabel(a,null),'收到，等模型回应…')
 })

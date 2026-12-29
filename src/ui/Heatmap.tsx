@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react'
-import {tiles,raised,heatColor} from './heat'
+import {tiles,raised,heatColor,mapPage} from './heat'
 import {signedPct,signedYi,type BoardSort} from './board-api'
 
 export type Tile={id:string;name:string;weight:number;value?:number;note:string}
@@ -16,7 +16,7 @@ export function Heatmap({items,metric,area,open,stock,page=0,setPage=()=>{},sele
   },[])
   // A board's stocks come in pages; the boards are all on one, to be compared with each other.
   const per=!stock?Infinity:width<560?24:width<900?40:72
-  const pages=Math.max(1,Math.ceil(items.length/per)),index=Math.min(pages-1,page)
+  const pages=Math.max(1,Math.ceil(items.length/per)),index=mapPage(items.map(t=>t.id),per,page,stock?selected:undefined)
   const group=stock?items.slice(index*per,(index+1)*per):raised(items,1/(items.length*6))
   const height=Math.round(!stock&&items.length>72?Math.max(720,Math.min(900,width*.62)):Math.max(310,Math.min(720,width*(stock ? .39 : .48),group.length*56)+ (width<560?Math.min(360,group.length*14):0)))
   const cap=metric==='flow'?Math.max(1, ...items.map(t=>Math.abs(t.value??0))):({day:stock?10:4,ret5:stock?15:8,ret20:stock?30:20})[metric]

@@ -67,7 +67,7 @@ export function originalsOf(run:Pick<TerminalRun,'evidence'|'products'>,kind:Car
   return [items.find(item=>item.id===picked)??first].flatMap(item=>item??[])
 }
 
-export type Reading=Readonly<{role:string;text:string;evidenceIds:readonly string[];phase?:SeatLive['phase']|'reading';horizon?:Horizon}>
+export type Reading=Readonly<{role:string;text:string;evidenceIds:readonly string[];phase?:SeatLive['phase']|'reading'|'awaiting';horizon?:Horizon}>
 // Where a seat writes while it has not said which evidence it means: the kind that is its own subject,
 // or the last card for the one analyst who reads every kind.
 const homes:Readonly<Record<string,CardKind>>={market_analyst:'chart',volume_price_analyst:'chart',smart_money_analyst:'flow',
@@ -118,12 +118,12 @@ export function readingsOf(run:TerminalRun,flow:TeamFlow,seats:readonly SeatLive
   for(const node of flow.columns.flatMap(column=>column.nodes)){
     if(!analyst(node)||node.state!=='live')continue
     const seat=seats.find(item=>item.role===node.role)
-    add(homes[node.role],{role:node.role,text:seat?.text??'',evidenceIds:[],phase:seat?.phase??'reading'})
+    add(homes[node.role],{role:node.role,text:seat?.text??'',evidenceIds:[],phase:node.awaiting?'awaiting':seat?.phase??'reading'})
   }
   return out
 }
 
-export type Turnout=Readonly<{role:string;product?:TerminalProduct;draft?:string;stopped?:true}>
+export type Turnout=Readonly<{role:string;product?:TerminalProduct;draft?:string;awaiting?:true;stopped?:true}>
 export type Act=Readonly<{id:string;kind:'debate'|'seat';round?:number;seats:readonly Turnout[]}>
 /** After the analysts: each round of the debate with its two sides, then every later seat, in the order they spoke. */
 export function actsOf(run:TerminalRun,flow:TeamFlow,seats:readonly SeatLive[]):Act[]{
@@ -136,7 +136,7 @@ export function actsOf(run:TerminalRun,flow:TeamFlow,seats:readonly SeatLive[]):
   for(const product of run.products??[])if(product.role&&!analyst(product))speak({role:product.role,product})
   for(const node of flow.columns.flatMap(column=>column.nodes))
     if(analyst(node))continue
-    else if(node.state==='live')speak({role:node.role,draft:seats.find(item=>item.role===node.role)?.text??''})
+    else if(node.state==='live')speak({role:node.role,draft:seats.find(item=>item.role===node.role)?.text??'',...(node.awaiting&&{awaiting:true as const})})
     else if(node.state==='stopped')speak({role:node.role,stopped:true})
   return [...rounds.map((round,i):Act=>({id:'debate-'+(i+1),kind:'debate',round:i+1,seats:[...round].sort((a,b)=>sides.indexOf(a.role)-sides.indexOf(b.role))})),
     ...later.map((seat,i):Act=>({id:'seat-'+i+'-'+seat.role,kind:'seat',seats:[seat]}))]

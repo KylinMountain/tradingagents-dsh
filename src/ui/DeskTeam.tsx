@@ -115,7 +115,7 @@ export function DeskTeam({flow,threads,present,focus,writing,open}:{
     </div>
     {flow.columns.map(column=><div className="team-col" key={column.id} data-column={column.id}>
       {column.nodes.map(node=>{
-        const line=node.state==='live'?seatLine(writing[node.role]??'',40)||'正在读证据…':node.state==='stopped'?stateNames.stopped:node.excerpt
+        const line=node.awaiting?'等模型恢复':node.state==='live'?seatLine(writing[node.role]??'',40)||'正在读证据…':node.state==='stopped'?stateNames.stopped:node.excerpt
         return <button type="button" key={node.role} data-place={node.role} data-state={node.state} onClick={e=>open(node,e.currentTarget)}>
           <RoleIcon role={node.role}/><strong>{node.label}</strong><em title={stateNames[node.state]}><span className="sr-only">{stateNames[node.state]}</span></em>
           {line&&<small>{line}</small>}

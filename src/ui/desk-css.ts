@@ -152,7 +152,7 @@ export const deskCss = `
   .stream-view{min-width:0;display:flex;flex-direction:column;gap:12px}.stream-notes{min-width:0;display:flex;flex-direction:column;gap:12px;border-left:1px solid var(--line);padding-left:18px}
   .original{max-height:240px;overflow:auto;display:grid;gap:12px;align-content:start;font-size:13px;line-height:1.65;color:var(--muted);overflow-wrap:anywhere}
   .note+.original{max-height:170px;border-top:1px solid var(--line);padding-top:12px}
-  .original h4{margin:0 0 3px;font-size:12.5px;font-weight:600;color:var(--ink)}.original p{margin:0;font-size:inherit;line-height:inherit;white-space:pre-line}.original summary{cursor:pointer}
+  .original h4{margin:0 0 3px;font-size:12.5px;font-weight:600;color:var(--ink)}.original small{display:block;margin:0 0 3px;font-size:12px}.original p{margin:0;font-size:inherit;line-height:inherit;white-space:pre-line}.original summary{cursor:pointer}
   .original .evidence-facts{margin:0;padding:0;list-style:none;display:grid;gap:3px}.original a{color:var(--accent)}
   .stream-view :is(.news,.growth)>button[aria-pressed=true]:not(:only-child){background:color-mix(in srgb,var(--c,var(--accent)) 12%,transparent)}
   .desk-chart{grid-template-rows:auto 280px auto;flex:none}

@@ -1,4 +1,4 @@
-import type {ReplyPhase, ReplyStreamEnd, ReplyUpdate} from './reply-stream.ts'
+import type {ReplyPhase, ReplyPreview, ReplyStreamEnd, ReplyUpdate} from './reply-stream.ts'
 import type {SeatLive} from './seat-stream.ts'
 import {faultNote} from './research-activity.ts'
 
@@ -108,6 +108,14 @@ export function abandonable(turn:Turn):boolean {
 }
 const phaseLabels:Readonly<Record<ReplyPhase,string>>={reading:'正在读研究报告…',market:'正在读大盘数据…',boards:'正在读板块数据…',news:'正在读今日资讯…',
   intraday:'正在读盘中行情…',stock:'正在读个股数据…',watchlist:'正在读自选股…',writing:'正在写回答…'}
+/** Whether an earlier message is still being answered: the model takes them one at a time. */
+export const heldBack=(rows:readonly Turn[],turn:Turn)=>turn.status==='thinking'&&rows.slice(0,Math.max(0,rows.indexOf(turn))).some(row=>row.status==='thinking')
+/** What is being done about a turn now. `reply` is the live preview, of whichever message it is. */
+export function progressLabel(turn:Turn,reply:ReplyPreview|null,held=false):string{
+  const own=reply?.requestId===turn.requestId?reply:undefined
+  if(own?.thinking&&turn.status==='thinking')return '正在思考…'
+  return held&&!own?'已收到，等上一条答完。':turnLabel(turn,own?.phase)
+}
 export function turnLabel(turn:Turn,phase?:ReplyPhase):string {
   if(!localTurn(turn)&&unreadableStudy(turn))return turn.status==='reconciliation_needed'?
     unreadableStudyMessage+'研究状态待确认，不会重复发起。':unreadableStudyMessage

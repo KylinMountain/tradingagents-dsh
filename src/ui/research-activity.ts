@@ -214,8 +214,8 @@ export function reportMarkdown(run:TerminalRun,label:(role:string)=>string,outco
   return lines.join('\n')
 }
 
-/** `stopped` is a seat that was at work when the study ended without it. */
-export type RelaySeat={role:string;label:string;state:'done'|'live'|'wait'|'stopped'}
+/** `stopped` is a seat that was at work when the study ended without it; `awaiting`, a live one whose model does not answer for now. */
+export type RelaySeat={role:string;label:string;state:'done'|'live'|'wait'|'stopped';awaiting?:true}
 export type Relay={seats:RelaySeat[];current?:RelaySeat;gathering:boolean;finished:boolean;since?:string;
   lines:{id:string;text:string}[]}
 const teamAfterAnalysts:Record<string,readonly string[]>={
@@ -238,8 +238,11 @@ export function seatName(role:string,label:(role:string)=>string){
  * baton now, and the newest few things it did. Data gathering comes first.
  */
 export function relayOf(run:TerminalRun,label:(role:string)=>string):Relay{
-  const last=new Map<string,string>()
-  for(const e of run.timeline??[])if(e.role&&(e.kind==='role_claimed'||e.kind==='role_published'))last.set(e.role,e.kind)
+  const last=new Map<string,string>(), waiting=new Set<string>()
+  for(const e of run.timeline??[])if(e.role){
+    if(e.kind==='role_claimed'||e.kind==='role_published')last.set(e.role,e.kind)
+    if(e.kind==='role_waiting')waiting.add(e.role);else waiting.delete(e.role)
+  }
   const analysts=(run.analysts??[]).map(a=>a.role)
   const order=[...analysts,...teamAfterAnalysts[run.mode??'full'].filter(r=>!analysts.includes(r))]
   const finished=run.status==='completed'
@@ -250,7 +253,7 @@ export function relayOf(run:TerminalRun,label:(role:string)=>string):Relay{
     const state=finished?'done':role===liveRole?'live'
       :roster?.status==='completed'||last.get(role)==='role_published'?'done'
       :last.get(role)==='role_claimed'||roster&&['running','in_progress'].includes(roster.status)?over?'stopped':'live':'wait'
-    return {role,label:seatName(role,label),state}
+    return {role,label:seatName(role,label),state,...(state==='live'&&waiting.has(role)&&{awaiting:true as const})}
   })
   const current=seats.find(s=>s.role===liveRole)??seats.find(s=>s.state==='live')
   const started=seats.some(s=>s.state!=='wait')

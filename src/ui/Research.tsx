@@ -11,6 +11,7 @@ import {Market} from './Market'
 import {StockQuote,type OpenQuote} from './Quote'
 import {Loading} from './Loading'
 import {Publications,Report} from './Report'
+import {EvidenceText} from './EvidenceViews'
 import {StudyStream} from './StudyStream'
 import {cardsOf,gatheredRun,type Gathered} from './study-stream'
 import type {SeatLive} from './seat-stream'
@@ -104,7 +105,7 @@ function RelayStrip({run,running}:{run:TerminalRun;running:boolean}){
     <div className="relay-now" role="status" aria-live="polite">
       {handoff&&<p className="relay-handoff" key={handoff.n}><span>{handoff.from}</span><i aria-hidden="true"/><span>{handoff.to}</span></p>}
       {relay.gathering?<p className="relay-line" key="gathering"><span className="relay-live-dot" aria-hidden="true"/><strong>正在取资料</strong>：行情、财报、估值、资金流向、公告和新闻</p>
-        :relay.current?<p className="relay-line" key={relay.current.role}><span className="relay-live-dot" aria-hidden="true"/><strong>{relay.current.label}</strong>正在研究{time?<span className="muted"> · 已用 {time}</span>:'…'}</p>
+        :relay.current?<p className="relay-line" key={relay.current.role}><span className="relay-live-dot" aria-hidden="true"/><strong>{relay.current.label}</strong>{relay.current.awaiting?'等模型恢复':'正在研究'}{time?<span className="muted"> · 已用 {time}</span>:'…'}</p>
         :<p className="relay-line" key="between"><span className="relay-live-dot" aria-hidden="true"/>正在交给下一位…</p>}
       {!!relay.lines.length&&<ul className="relay-steps">{relay.lines.map(line=><li key={line.id}>{line.text}</li>)}</ul>}
     </div>

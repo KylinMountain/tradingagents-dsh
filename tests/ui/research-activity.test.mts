@@ -288,3 +288,12 @@ test('what a seat read on demand is a line of the study, by kind',()=>{
   assert.equal(toolLabel('ta_evidence'),'取资料 · ta_evidence')
 })
 
+test('a seat that waits for its model is said to wait wherever it is shown at work',()=>{
+  const waiting=run({status:'running',mode:'standard',timeline:[{id:'1',kind:'role_claimed',at,role:'bull_researcher',stage:'research'},
+    {id:'2',kind:'role_waiting',at,role:'bull_researcher',stage:'research',seconds:30}],live:{role:'bull_researcher',since:at,tools:[]}})
+  const {current}=relayOf(waiting,label)
+  assert.deepEqual([current?.role,current?.state,current?.awaiting],['bull_researcher','live',true])
+  assert.equal(teamFlow(waiting,label).columns.flatMap(c=>c.nodes).find(n=>n.role==='bull_researcher')?.awaiting,true)
+  const back=run({...waiting,timeline:[...waiting.timeline!,{id:'3',kind:'role_claimed',at,role:'bull_researcher',stage:'research'}]})
+  assert.equal(relayOf(back,label).current?.awaiting,undefined)
+})

@@ -15,7 +15,7 @@ import type {QuoteSubject} from './quote-api'
 import {Desk} from './Desk'
 import {Bull} from './Bull'
 import {isResearchSendKey} from './client-api'
-import {abandonable,localTurn,pendingConfirmation,turnLabel,unreadableHistory,unreadableStudy,unreadableStudyMessage,type Turn} from './conversation'
+import {abandonable,heldBack,localTurn,pendingConfirmation,progressLabel,unreadableHistory,unreadableStudy,unreadableStudyMessage,type Turn} from './conversation'
 import {followAfterScroll,scrollPosition} from './conversation-scroll'
 import {liveReplyFor,liveThinkingFor,waitedSeconds,type ReplyPreview} from './reply-stream'
 import {useConversation} from './useConversation'
@@ -52,8 +52,8 @@ function Answer({text,run,open,live}:{text:string;run?:TerminalRun;open:OpenDeta
     {run&&cited.size>0&&<div className="stream" data-answer>{cardsOf(run).filter(kind=>cited.has(kind)).map(kind=><EvidenceCard key={kind} kind={kind} run={run} open={open}/>)}</div>}</>
 }
 
-function TurnView({host,turn,study,newest,rail,open,fresh,arrived,reveal,seats,onRetry,onRefresh,preview}:{
-  host:TerminalHost;turn:Turn;study?:TerminalRun;newest:boolean;rail:Detail|null;open:OpenDetail;fresh:boolean;arrived:boolean;reveal:(node:HTMLElement)=>void
+function TurnView({host,turn,study,newest,rail,open,fresh,arrived,held,reveal,seats,onRetry,onRefresh,preview}:{
+  host:TerminalHost;turn:Turn;study?:TerminalRun;newest:boolean;rail:Detail|null;open:OpenDetail;fresh:boolean;arrived:boolean;held:boolean;reveal:(node:HTMLElement)=>void
   seats:readonly SeatLive[];onRetry:()=>void;onRefresh:()=>void;preview:ReplyPreview|null
 }){
   const [abandoning,setAbandoning]=useState(false)
@@ -63,10 +63,14 @@ function TurnView({host,turn,study,newest,rail,open,fresh,arrived,reveal,seats,o
   const status=turn.status
   const hasRun=!!turn.runId
   const gathered=useGathered(host,turn)
+  // A message held behind another is the model's to answer only from when that one is done.
+  const wasHeld=useRef(held), begun=useRef<string>(undefined)
+  if(wasHeld.current&&!held)begun.current=new Date().toISOString()
+  wasHeld.current=held
   const partial=liveReplyFor(turn,preview)
   const response=turn.reply??partial
   const thinking=partial?undefined:liveThinkingFor(turn,preview)
-  const label=partial||gathered&&status==='thinking'?'':thinking?'正在思考…':turnLabel(turn,preview?.phase)
+  const label=partial||gathered&&status==='thinking'?'':progressLabel(turn,preview,held)
   const unreadable=!localTurn(turn)&&unreadableStudy(turn)
   if(unreadableHistory(turn))return <section className="thread-turn" data-request-id={turn.requestId} data-conversation-run-id={turn.runId}>
     <p className="muted" role="status">{unreadableStudyMessage}</p>
@@ -79,7 +83,7 @@ function TurnView({host,turn,study,newest,rail,open,fresh,arrived,reveal,seats,o
         {response&&<Answer text={response} run={hasRun?undefined:study} open={open} live={partial!==undefined}/>}
         {label&&(!hasRun||unreadable||status==='reconciliation_needed'||status==='failed')&&<p className="status-copy"
           role="status" data-submission-state={status} data-thinking={fresh&&status==='thinking'}>
-          {label}{status==='thinking'&&!preview?.phase&&!thinking&&<Waited since={turn.createdAt}/>}{status==='refused'&&<button type="button" className="inline-control" onClick={onRetry}>重试发送</button>}
+          {label}{status==='thinking'&&!held&&!preview?.phase&&!thinking&&<Waited since={begun.current??turn.createdAt}/>}{status==='refused'&&<button type="button" className="inline-control" onClick={onRetry}>重试发送</button>}
           {resumeVersion&&host.resume&&<><button type="button" className="inline-control" disabled={resuming||!fresh}
             onClick={async()=>{
               setResuming(true);setResumeError('')
@@ -337,7 +341,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
               setFirstVisible(rows[Math.max(0,first-20)].requestId)
             }}>显示更早的消息</button>}
             {host&&displayed.map(turn=><TurnView key={turn.requestId} host={host} turn={turn} study={rows.indexOf(turn)>after?study:undefined} newest={rows.indexOf(turn)>=after} rail={rail} open={open}
-              fresh={!error} arrived={completed?.requestId===turn.requestId} reveal={reveal} seats={seats} preview={preview?.requestId===turn.requestId?preview:null} onRetry={()=>send(turn.text,turn.requestId)} onRefresh={refresh}/>)}
+              fresh={!error} held={heldBack(rows,turn)} arrived={completed?.requestId===turn.requestId} reveal={reveal} seats={seats} preview={preview?.requestId===turn.requestId?preview:null} onRetry={()=>send(turn.text,turn.requestId)} onRefresh={refresh}/>)}
             {!displayed.length&&<div className="overview welcome">
               <b className="mark"><Bull size={34}/></b>
               <h1>想研究哪只股票？</h1>

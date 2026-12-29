@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {evidenceLabel,evidenceParts,evidenceShelf,sentences} from '../../src/ui/report-view.ts'
+import {evidenceDated,evidenceLabel,evidenceParts,evidenceShelf,sentences} from '../../src/ui/report-view.ts'
 // The items are built by the Host's own writers, so a change of wording there fails here.
 import {boardItems,indexItem,marketContextItem} from '../../src/host/auto-evidence.mjs'
 
@@ -72,4 +72,9 @@ test('a summary is shown a sentence to a line',()=>{
     ['现有证据显示：收盘 227.78，近 5 日 -4.17%。','市盈率 12.02（区间 11.63 到 21.11。见估值）。','尚未解决的是：没有公告'])
   assert.deepEqual(sentences('一句话'),['一句话'])
   assert.deepEqual(sentences(''),[])
+})
+
+test('an item says the day it is of, without the service that gave it',()=>{
+  const dated=(summary:string)=>evidenceDated({id:'val-1',summary})
+  assert.deepEqual([dated('估值（2026-12-28，TradingAgents-AShare Cloud）：市盈率 12。'),dated('公告（2026-12-28，业绩预告）：标题'),dated('没有抬头')],['2026-12-28','2026-12-28，业绩预告',''])
 })
