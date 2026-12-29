@@ -57,7 +57,9 @@ export function answerCards(value:AnswerCards,text:string):AnswerCard[]{
   return [...cardsOf(market).map(kind=>({key:kind,kind,run:market})),
     ...value.stocks.flatMap(stock=>{
       const run=asRun(stock.evidence,stock)
-      const cited=new Set(several?[]:answerPieces(text,stock.evidence).flatMap(piece=>(piece.evidenceIds??[]).slice(0,1).map(cardOf)))
+      const stated=several?[]:answerPieces(text,stock.evidence).flatMap(piece=>(piece.evidenceIds??[]).slice(0,1).map(cardOf))
+      // The boards' items hold so many percentages that one figure equal to theirs may be of something else.
+      const cited=new Set(stated.filter((kind,i)=>kind!=='board'||stated.indexOf(kind)!==i))
       return cardsOf(run).filter(kind=>kind==='chart'||kind==='val'||cited.has(kind)).map(kind=>({key:stock.symbol+'/'+kind,kind,run,...(several&&{stock:stock.symbol})}))
     }),
     ...value.lists.map(list=>({key:'list/'+list.id,list}))]

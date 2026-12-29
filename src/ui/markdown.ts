@@ -12,6 +12,7 @@ export type Block=Readonly<
   |{kind:'rule'}>
 export type Inline=Readonly<{text:string;bold?:true;italic?:true;code?:true;href?:string}>
 
+const boldLine=/^ {0,3}\*\*([^*]{1,30}[^*。！？!?])\*\*[：:]?\s*$/
 const headingLine=/^ {0,3}(#{1,6})\s+(.*?)\s*#*$/, itemLine=/^(\s*)(?:([-*+•])|(\d{1,3})[.)])\s+(.*)$/
 const ruleLine=/^ {0,3}([-*_])(?:\s*\1){2,}\s*$/, dividerLine=/^\s*\|?\s*:?-{1,}:?\s*(?:\|\s*:?-{1,}:?\s*)*\|?\s*$/
 const cells=(line:string)=>line.trim().replace(/^\|/,'').replace(/(?<!\\)\|$/,'').split(/(?<!\\)\|/).map(cell=>cell.trim().replace(/\\\|/g,'|'))
@@ -34,6 +35,9 @@ export function markdownBlocks(source:string,live=false):Block[]{
     }
     const heading=headingLine.exec(line)
     if(heading){flush();if(heading[2])blocks.push({kind:'heading',level:heading[1].length,text:heading[2]});continue}
+    // A short line all in bold is how many models head a part.
+    const bold=!text.length&&boldLine.exec(line)
+    if(bold){blocks.push({kind:'heading',level:4,text:bold[1]});continue}
     if(ruleLine.test(line)){flush();blocks.push({kind:'rule'});continue}
     if(tableAt(lines,i)){
       flush()

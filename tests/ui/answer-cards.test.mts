@@ -29,9 +29,17 @@ test('the market and a ranking are drawn as read, a stock by its valuation and w
   assert.deepEqual(answerRun(two).evidence,[])
 })
 
+test('one figure equal to a board\'s does not bring the boards in; two do',()=>{
+  const held=stock('600519.SH'),value=cards({stocks:[{...held,evidence:[...held.evidence,{id:'brd-1-2026-12-29',summary:'所属板块「白酒」（2026-12-29）：成员 20 只，近 5 日涨跌中位数 +1.70%，近 20 日 +3.25%。'}]}]})
+  assert.deepEqual(keys(value,'较最高价低 1.70%'),['600519.SH/val'])
+  assert.deepEqual(keys(value,'白酒近 5 日 +1.70%、近 20 日 +3.25%'),['600519.SH/val','600519.SH/board'])
+})
+
 test('a card stands after the part of the answer that speaks of it',()=>{
   const shown=answerCards(cards({evidence:market,lists:[boards]}),''), at=(text:string)=>[...placeCards(markdownBlocks(text),shown)].map(([i,list])=>[i,list.map(card=>card.key)])
   assert.deepEqual(at('## 大盘\n\n上证指数收 3562.50 点。\n\n再一段。\n\n## 概念\n\n电子身份证和网络安全靠前。'),[[2,['index']],[4,['list/boards']]])
+  // A line all in bold heads a part as a heading does.
+  assert.deepEqual(at('**大盘**\n\n上证指数收 3562.50 点。\n\n**概念**\n\n电子身份证和网络安全靠前。'),[[1,['index']],[3,['list/boards']]])
   // Before a word is written they stand alone, and one the answer never speaks of comes last.
   assert.deepEqual(at(''),[[-1,['index','list/boards']]])
   assert.deepEqual(at('今天收涨。\n\n没有别的。'),[[1,['index','list/boards']]])
