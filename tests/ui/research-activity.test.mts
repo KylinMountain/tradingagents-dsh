@@ -55,8 +55,9 @@ test('gathered evidence steps and gaps read plainly',async()=>{
     {id:'1',kind:'evidence_collected',at,category:'fundamentals',outcome:'ok',count:3,source:'TradingAgents-AShare Cloud'},
     {id:'2',kind:'evidence_collected',at,category:'announcements',outcome:'none',count:0},
     {id:'3',kind:'evidence_collected',at,category:'news',outcome:'unavailable',count:0},
+    {id:'4',kind:'evidence_collected',at,category:'holders',outcome:'ok',count:10,source:'TradingAgents-AShare Cloud'},
   ]}),label)
-  assert.deepEqual(lines.map(l=>l.text),['取财务业绩：3 条（TradingAgents-AShare Cloud）','取公司公告：这段时间没有','取新闻：来源暂时取不到，研究照常进行'])
+  assert.deepEqual(lines.map(l=>l.text),['取财务业绩：3 条（TradingAgents-AShare Cloud）','取公司公告：这段时间没有','取新闻：来源暂时取不到，研究照常进行','取股东结构：已取到（TradingAgents-AShare Cloud）'])
   assert.deepEqual(missingKinds(run({coverage:{market:'available',news:'missing',announcements:'missing'}})),['新闻','公司公告'])
   assert.deepEqual(missingKinds(run()),[])
 })

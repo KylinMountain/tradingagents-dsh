@@ -4,7 +4,7 @@ import {localTurn,turnLabel,type Turn} from './conversation'
 import {DeskChart} from './DeskChart'
 import {DeskTeam} from './DeskTeam'
 import {answerPieces,citedFamilies,dayMoves,deskStudy,families,flowItem,gatheredFamilies,itemsOf,presentFamilies,studyAnswer,teamThreads,workingFamilies,type Family} from './desk-model'
-import {Breadth,Figures,FlowView,growthKey,NewsView,ResultsView,Source,tone,ValuationView} from './EvidenceViews'
+import {Breadth,Figures,FlowView,growthKey,HolderView,NewsView,ResultsView,Source,tone,ValuationView} from './EvidenceViews'
 import {liveReplyFor,type ReplyPreview} from './reply-stream'
 import {evidenceLabel} from './report-view'
 import type {OpenDetail} from './Research'
@@ -47,6 +47,7 @@ function Evidence({run,lit,open}:{run:TerminalRun;lit:ReadonlySet<Family>;open:O
       {body('news',<NewsView {...view}/>)}
       {missing.length>0&&<p className="muted">本次缺少：{missing.join('、')}</p>}
     </Panel>
+    {itemsOf(run,'hold').length>0&&<Panel code="HLD" title="股东结构" family="hold" lit={lit.has('hold')} note={<Source {...view} id={itemsOf(run,'hold')[0].id}/>}><HolderView {...view}/></Panel>}
   </>
 }
 

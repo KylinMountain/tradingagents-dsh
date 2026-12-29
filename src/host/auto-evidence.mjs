@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { dayOf, shiftDay, validBaoSymbol, validDay } from './market-days.mjs'
+import { tradingFactItems } from './trading-facts.mjs'
 
 // Research evidence gathered on demand when a study starts, so a symbol alone
 // is enough. Each kind is fetched separately; one that fails or returns
@@ -11,11 +12,22 @@ import { dayOf, shiftDay, validBaoSymbol, validDay } from './market-days.mjs'
 // cached per symbol and research date. Imported packets still win.
 //
 // Item ids carry their kind (market-, bars-, val-, flow-, chip-, mkt-, brd-,
-// fin-, notice-, news-, gap-) so a seat can be given the kinds it works with.
+// fin-, hold-, notice-, news-, gap-) so a seat can be given the kinds it works with.
 // The main indices are a second market item (mkt-idx-) and go where it goes;
-// the day-by-day money flow (flow-days-) goes with the money flow.
-const kinds=['valuation','moneyflow','chips','context','fundamentals','announcements','news']
-const kindNames={market:'日线行情',valuation:'估值',moneyflow:'资金流向',chips:'筹码分布',context:'市场与板块',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
+// the day-by-day money flow (flow-days-) goes with the money flow, and so do the
+// facts on who traded the stock (flow-list-, flow-seats-, flow-block-, flow-margin-);
+// the list of the largest holders (hold-list-) goes with the holders.
+const kinds=['valuation','moneyflow','trading','chips','context','fundamentals','holders','announcements','news']
+const kindNames={market:'日线行情',valuation:'估值',moneyflow:'资金流向',trading:'龙虎榜、大宗交易和两融',chips:'筹码分布',context:'市场与板块',fundamentals:'财务业绩',holders:'股东结构',announcements:'公司公告',news:'新闻'}
+// The kinds that came after the others. The evidence is whole without them: what was gathered stands when one could not
+// be read, and is not fetched again for its sake, which would cost a unit and could lose what is kept. That a service from
+// before a kind, or evidence kept from before it, has none is no gap in a study; nor that a stock has no trading facts,
+// as many have not. That nothing was disclosed of a stock's holders is one.
+const laterKinds=new Set(['trading','holders'])
+const stands=(kind,state)=>state?.ok||laterKinds.has(kind)&&!refusalCodes.has(state?.code)
+const absent=(kind,state)=>laterKinds.has(kind)&&(!state||state.code==='CLOUD_NOT_OFFERED'||state.ok&&kind==='trading')
+// How long after one failed it is asked for again: the service goes on with a slow read by itself for under two minutes.
+const retryMs=2*60_000
 const freshMs=60*60_000
 // Evidence with a gap that is a refusal is this moment's: it is never kept, nor used again where an earlier version kept it.
 const refusalIn=row=>Object.values(row?.kinds??{}).find(state=>refusalCodes.has(state?.code))?.code
@@ -326,9 +338,11 @@ export function indexItem(row,source) {
 }
 
 // A study's evidence is at most 50 items and 48,000 bytes with its chart. The other kinds take up
-// to 28 items (the two market items among them) and the day-by-day tables two or so more, which
+// to 34 items (the two market items, the four on who traded the stock and the two on the holders among them) and the day-by-day tables two or so more, which
 // leaves a stock's boards about 20: those with details and the lines that name them all. The boards are given the places and the bytes that are left.
-const maxItems=50, maxBoards=20, packetBytes=44_000, boardBytes=26_000
+// Beside the longest news, the trading facts and the holders would leave them their names alone: they then go into what is
+// held back of the 48,000, for the strongest few with their details.
+const maxItems=50, maxBoards=20, packetBytes=44_000, boardBytes=26_000, fullBytes=47_000, fewBoardsBytes=7_000
 const bytesOf=value=>Buffer.byteLength(JSON.stringify(value??null))
 /**
  * The boards the stock is in, one item each: what the board did, and where
@@ -449,6 +463,52 @@ function resultItem(row) {
     summary:row.period.slice(0,4)+' 年'+label+'（截至 '+row.period+'，'+row.published+' 披露'+(row.industry?'，行业：'+row.industry:'')+'）：'+facts.join('；')+'。'}
 }
 
+const sharesText=value=>Math.abs(value)>=1e8?(value/1e8).toFixed(2)+' 亿股':Math.abs(value)>=1e4?(value/1e4).toFixed(2)+' 万股':value.toFixed(0)+' 股'
+const signedShares=value=>(value>=0?'+':'-')+sharesText(Math.abs(value))
+const points=value=>(value>=0?'+':'')+value.toFixed(2)+' 个百分点'
+/**
+ * Who holds the stock, as last disclosed by the research date: one item that
+ * says what the ten largest holders of the float have together and how that
+ * list and the number of holders moved between two disclosures, and one that
+ * names the ten. Every figure stands with its period and the day it was
+ * announced. What moved is stated and no more: no word for what it means.
+ */
+export function holderItems(row,source) {
+  if(!row||!validDay(row.date))return []
+  const {float,all}=row, counts=(Array.isArray(row.counts)?row.counts:[]).filter(c=>has(c?.num)), from=source?'，'+source:''
+  const told=float?.holders?.some(h=>h.status), latest=counts[0], gone=told?float.before?.gone??[]:[]
+  const left=gone.map(h=>h.name+'（上期持 '+sharesText(h.amount)+(has(h.ratio)?'，占 '+fixed(h.ratio)+'%':'')+'）')
+  const factsWith=(shown,earlier)=>{
+    const facts=[]
+    if(float){
+      const many=status=>float.holders.filter(h=>h.status===status).length
+      facts.push(
+        has(float.ratio)&&'前十大流通股东合计占流通股 '+fixed(float.ratio)+'%'+(has(float.before?.ratio,float.ratioChange)?'，上期 '+fixed(float.before.ratio)+'%，变动 '+points(float.ratioChange):''),
+        told&&'与上期相比新进 '+many('new')+' 名、持股增加 '+many('raised')+' 名、减少 '+many('cut')+' 名、不变 '+many('unchanged')+' 名',
+        gone.length&&'退出前十的有 '+left.slice(0,shown).join('、')+(shown<gone.length?' 等 '+gone.length+' 名':''),
+        has(float.factor)&&'两期之间有送转股，持股变动已按 1 股变 '+Number(float.factor.toFixed(4))+' 股折算',
+      )
+    }
+    if(all?.largest)facts.push('按全部股份计，第一大股东'+(all.end===float?.end?'':'（截至 '+all.end+'）')+'为 '+all.largest.name+(has(all.largest.ratio)?'，占总股本 '+fixed(all.largest.ratio)+'%':'')+(has(all.ratio)?'，前十大股东合计占 '+fixed(all.ratio)+'%':''))
+    if(latest)facts.push('股东户数 '+latest.num+' 户（截至 '+latest.end+'，'+latest.published+' 公告）'
+        +(has(latest.change,latest.changePct)?'，较上期 '+(latest.change>=0?'+':'')+latest.change+' 户（'+pct(latest.changePct)+'）':''),
+      earlier&&counts.length>1&&'此前各期股东户数由近到远为 '+counts.slice(1).map(c=>c.end+' '+c.num+' 户').join('、'))
+    return facts.filter(Boolean)
+  }
+  const when=float??latest
+  if(!when)return []
+  const head=period=>'截至 '+period.end+'，'+period.published+' 公告'+(float?.before?'，上期为 '+float.before.end:'')+from
+  const summaryWith=(...room)=>'股东结构（'+head(when)+'）：'+factsWith(...room).join('；')+'。'
+  // A figure is never cut: names too long for an item give way first, then the counts of the earlier periods.
+  let shown=left.length, summary=summaryWith(shown,true)
+  while(summary.length>maxSummary&&shown>1)summary=summaryWith(--shown,true)
+  if(summary.length>maxSummary)summary=summaryWith(shown,false)
+  return [{id:'hold-'+when.end,publishedOn:row.date,summary:clip(summary,maxSummary)},
+    ...(float?tableItems('hold-list-'+float.end,float.published,(_,i)=>'前十大流通股东（'+(i?'续 '+(i+1)+'，':'')+head(float)+'）',
+      float.holders.map((h,i)=>({...h,rank:i+1})),h=>h.rank+' '+h.name+'，持 '+sharesText(h.amount)+(has(h.ratio)?'，占流通股 '+fixed(h.ratio)+'%':'')
+        +(h.status==='new'?'，新进前十':h.status==='unchanged'?'，持股不变':h.status&&has(h.change)?'，较上期 '+signedShares(h.change):'')):[])]
+}
+
 /** The market's own items of a context row: what it did, and the main indices. */
 const wholeMarket=(row,source,asOf)=>[marketContextItem(row,source),
   indexItem({indices:Array.isArray(row.indices)?row.indices.filter(x=>x?.date<=asOf):[]},source)].filter(Boolean)
@@ -463,9 +523,11 @@ function itemsFor(kind,state,asOf,every=false) {
       const summary=moneyflowItem(kept,state?.source)
       return summary?[summary,...moneyflowDayItems(kept,state?.source)]:[]
     }
+    case 'trading':return tradingFactItems(kept[0],state?.source)
     case 'chips':return [chipItem(kept[0],state?.source)].filter(Boolean)
     case 'context':return kept[0]?[...wholeMarket(kept[0],state?.source,asOf),...boardItems(kept[0],state?.source)]:[]
     case 'fundamentals':return rows.filter(r=>r.published<=asOf).slice(0,maxResults).map(resultItem).filter(Boolean)
+    case 'holders':return holderItems(kept[0],state?.source)
     case 'announcements':return kept.filter(r=>r.date>=shiftDay(asOf,-noticeDays)).slice(0,maxNotices)
       .map(r=>({id:'notice-'+safeId(r.id),publishedOn:r.date,summary:clip('公告（'+r.date+(r.kind?'，'+r.kind:'')+'）：'+r.title,600)}))
     // The source gives the best first; the newest of those kept lead.
@@ -495,30 +557,62 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
     }finally{await unlink(temp).catch(()=>{})}
   }
   const keep=(path,row)=>row.version!==1||refusalIn(row)?undefined:writeCache(path,row).catch(()=>{})
-  // A source that has no market context, or works out no chips, is not asked for them, and none is missed.
-  const extras={context:'context',chips:'chips'}
+  // A source that has no market context, trading facts or holders, or works out no chips, is not asked for them, and none is missed.
+  const extras={context:'context',chips:'chips',trading:'tradingFacts',holders:'holders'}
   const offered=kinds.filter(kind=>!Object.hasOwn(extras,kind)||typeof source?.[extras[kind]]==='function')
   async function fetchKinds({symbol,asOf},signal,onStep) {
     const out={}
     const jobs={
       valuation:()=>source.valuation({symbol,asOf},signal),
       moneyflow:()=>source.moneyflow({symbol,asOf},signal),
+      trading:()=>source.tradingFacts({symbol,asOf},signal),
       chips:()=>source.chips({symbol,asOf},signal),
       context:()=>source.context({symbol,asOf},signal),
       fundamentals:()=>source.results({symbol,asOf},signal),
+      holders:()=>source.holders({symbol,asOf},signal),
       announcements:()=>source.notices({symbol,asOf,days:noticeDays},signal),
       news:()=>source.news({symbol,asOf},signal),
     }
-    for(const kind of offered){
-      try{
-        const value=await jobs[kind]()
-        // A source may say which provider answered (cloud or public fallback).
-        const rows=Array.isArray(value)?value:value?.rows
-        out[kind]={ok:true,rows:Array.isArray(rows)?rows:[],source:typeof value?.source==='string'?value.source:source.source}
-      }catch(error){out[kind]={ok:false,rows:[],...(/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?{code:error.code}:{})}}
+    // Asked for beside the others, so that a slow answer holds nobody up; after the first of them, whose refusal is then known.
+    let beside
+    for(const kind of offered.filter(kind=>kind!=='trading')){
+      out[kind]=await answerOf(jobs[kind])
       onStep?.(kind,out[kind])
+      if(offered.includes('trading'))beside??=answerOf(jobs.trading)
+    }
+    if(beside){
+      out.trading=await beside
+      onStep?.('trading',out.trading)
     }
     return out
+  }
+  async function answerOf(job) {
+    try{
+      const value=await job()
+      // A source may say which provider answered (cloud or public fallback).
+      const rows=Array.isArray(value)?value:value?.rows
+      return {ok:true,rows:Array.isArray(rows)?rows:[],source:typeof value?.source==='string'?value.source:source.source}
+    }catch(error){return {ok:false,rows:[],...(/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?{code:error.code}:{})}}
+  }
+  const askedAgain=new Map()
+  /**
+   * The later kinds that could not be read with the rest, each asked for alone: on the day the rest was gathered, when the
+   * stock is paid for, and never as a second day's unit. A failure, a refusal too, leaves everything as it was.
+   */
+  async function withLater(path,cached,{symbol,asOf},signal) {
+    const now=clock(), gathered=Date.parse(cached.fetchedAt)
+    if(refusalIn(cached)||!source.configured()||dayOf(gathered)!==dayOf(now))return cached
+    const jobs={trading:()=>source.tradingFacts({symbol,asOf},signal),holders:()=>source.holders({symbol,asOf},signal,{quiet:true})}
+    let kept=cached
+    for(const kind of offered.filter(kind=>laterKinds.has(kind))){
+      const state=cached.kinds?.[kind], mark=kind+' '+path
+      if(!state||state.ok||['CLOUD_NOT_OFFERED','CLOUD_PLAN_REQUIRED'].includes(state.code)||now-Math.max(gathered,askedAgain.get(mark)??0)<retryMs)continue
+      askedAgain.set(mark,now)
+      const again=await answerOf(jobs[kind])
+      if(again.ok)kept={...kept,kinds:{...kept.kinds,[kind]:again}}
+    }
+    if(kept!==cached)await keep(path,kept)
+    return kept
   }
   let listing,refreshing
   return {
@@ -538,7 +632,7 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       const path=join(root,symbol,asOf+'.json')
       const today=dayOf(clock())
       let cached=await readCache(path)
-      const complete=cached&&offered.every(kind=>cached.kinds?.[kind]?.ok)
+      const complete=cached&&offered.every(kind=>stands(kind,cached.kinds?.[kind]))
       const fresh=cached&&clock()-Date.parse(cached.fetchedAt)<freshMs
       if(!cached||cached.version!==1||refusalIn(cached)||!(fresh||complete&&asOf<today)){
         if(!source.configured())cached={kinds:{}}
@@ -548,9 +642,10 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
           await keep(path,cached)
           // Refused, perhaps only because another stock just was and the client is resting: what was gathered whole for
           // this same day stands. A kind the service does not offer is no gap in it.
-          if(refusalIn(cached)&&held?.version===1&&offered.every(kind=>held.kinds?.[kind]?.ok||['CLOUD_NOT_OFFERED','CLOUD_PLAN_REQUIRED'].includes(held.kinds?.[kind]?.code)))cached=held
+          if(refusalIn(cached)&&held?.version===1&&offered.every(kind=>stands(kind,held.kinds?.[kind])||['CLOUD_NOT_OFFERED','CLOUD_PLAN_REQUIRED'].includes(held.kinds?.[kind]?.code)))cached=held
         }
       }
+      cached=await withLater(path,cached,{symbol,asOf},signal)
       // A market row kept without the main indices (the request for them failed, or the row is from
       // before they were served) is not fetched again once its day is past, so the indices alone are
       // asked for, at most once in the time evidence stays fresh. They cost no unit.
@@ -579,25 +674,27 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
       coverage.market=market?'available':'missing'
       collection.push({kind:'market',status:market?'ok':'missing',count:market?chart.bars.length:0,source:chart?.source})
       const of=kind=>itemsFor(kind,cached.kinds?.[kind],asOf,everyNews)
-      const [results,notices,news,valuation,flow,chips]=['fundamentals','announcements','news','valuation','moneyflow','chips'].map(of)
+      const [results,holders,notices,news,valuation,flow,trading,chips]=['fundamentals','holders','announcements','news','valuation','moneyflow','trading','chips'].map(of)
       const kept=kind=>(cached.kinds?.[kind]?.rows??[]).filter(r=>r.date<=asOf)
       const around=kept('context')[0], aroundSource=cached.kinds?.context?.source
       const whole=around?wholeMarket(around,aroundSource,asOf):[]
       // The boards take what the packet has left once the chart and the other kinds are in:
       // the bytes, and the places short of one for the note on what is missing.
-      const others=[market,...days,...valuation,...flow,...chips,...results,...notices,...news,...whole].filter(Boolean)
-      const roomLeft=Math.min(boardBytes,packetBytes-bytesOf(chart)-bytesOf(others))
+      const others=[market,...days,...valuation,...flow,...trading,...chips,...results,...holders,...notices,...news,...whole].filter(Boolean)
+      const taken=bytesOf(chart)+bytesOf(others)
+      const roomLeft=Math.min(boardBytes,Math.max(packetBytes-taken,Math.min(fewBoardsBytes,fullBytes-taken)))
       const context=around?[...whole,...boardItems(around,aroundSource,roomLeft,maxItems-others.length-1)]:[]
       const gaps=[]
       const why=state=>state?.code==='CLOUD_NOT_OFFERED'?'（云端暂未提供）':state?.code==='CLOUD_PLAN_REQUIRED'?'（当前套餐不含）':'（来源暂时取不到）'
-      for(const [kind,list] of [['valuation',valuation],['moneyflow',flow],['chips',chips],['context',context],['fundamentals',results],['announcements',notices],['news',news]]){
+      for(const [kind,list] of [['valuation',valuation],['moneyflow',flow],['trading',trading],['chips',chips],['context',context],['fundamentals',results],['holders',holders],['announcements',notices],['news',news]]){
         if(!offered.includes(kind))continue
         const state=cached.kinds?.[kind]
+        if(!list.length&&absent(kind,state))continue
         items.push(...list)
         onItems?.(kind,list)
         coverage[kind]=list.length?'available':'missing'
         const status=list.length?'ok':state?.ok?'none':'unavailable'
-        collection.push({kind,status,count:!list.length?0:['valuation','moneyflow'].includes(kind)?kept(kind).length:kind==='chips'?kept(kind)[0]?.sessions??1:list.length,source:state?.source??source.source})
+        collection.push({kind,status,count:!list.length?0:['valuation','moneyflow'].includes(kind)?kept(kind).length:kind==='chips'?kept(kind)[0]?.sessions??1:kind==='holders'?kept(kind)[0].float?.holders.length??1:list.length,source:state?.source??source.source})
         if(!list.length)gaps.push(kindNames[kind]+(status==='none'?'（这段时间没有）':why(state)))
       }
       if(!market)gaps.unshift(kindNames.market+'（没有取到）')
@@ -627,11 +724,11 @@ export function autoEvidence({directory,source,clock=Date.now}={}) {
 
 /** Evidence ids routed to each analyst by kind; other roles see everything. */
 const routes={
-  market_analyst:['market','bars','val','chip','mkt','brd'],volume_price_analyst:['market','bars','flow','chip','mkt'],smart_money_analyst:['flow','chip','market','mkt','brd'],
-  fundamentals_analyst:['fin','val','notice','brd'],news_analyst:['news','notice'],social_media_analyst:['news','notice'],
+  market_analyst:['market','bars','val','chip','mkt','brd'],volume_price_analyst:['market','bars','flow','chip','mkt'],smart_money_analyst:['flow','chip','hold','market','mkt','brd'],
+  fundamentals_analyst:['fin','val','hold','notice','brd'],news_analyst:['news','notice'],social_media_analyst:['news','notice'],
   macro_analyst:['mkt','brd','news','market','fin','val'],
 }
-const kindOf=id=>/^(spot|market|bars|val|flow|chip|mkt|brd|fin|notice|news|gap)-/.exec(id)?.[1]
+const kindOf=id=>/^(spot|market|bars|val|flow|chip|mkt|brd|fin|hold|notice|news|gap)-/.exec(id)?.[1]
 export function evidenceFor(role,evidence) {
   // Only auto-gathered evidence has kinds; imported packets go to everyone.
   if(!Object.hasOwn(routes,role)||!evidence.every(item=>kindOf(item.id)))return evidence
@@ -644,8 +741,8 @@ export function evidenceFor(role,evidence) {
 // Reading on demand. A seat that reads on demand starts with the items every study needs and a
 // list of the rest, and asks for what its question turns on. The study's evidence is the same
 // packet either way; what changes is how much of it is put in front of a seat.
-const shelfKinds=['bars','flow','chip','mkt','brd','fin','notice','news']
-const shelfNames={bars:'逐日行情',flow:'资金流向',chip:'筹码分布',mkt:'市场环境与指数',brd:'所属板块',fin:'财务业绩',notice:'公司公告',news:'新闻'}
+const shelfKinds=['bars','flow','chip','mkt','brd','fin','hold','notice','news']
+const shelfNames={bars:'逐日行情',flow:'资金流向',chip:'筹码分布',mkt:'市场环境与指数',brd:'所属板块',fin:'财务业绩',hold:'股东结构',notice:'公司公告',news:'新闻'}
 export const shelfKindIds=shelfKinds
 // What an item is, without what it says: the heading before its facts, and for news its headline.
 function shelfTitle(kind,summary){
@@ -660,7 +757,7 @@ function shelfTitle(kind,summary){
  * Splits a study's evidence into what a seat is handed at the start and what it may ask for.
  * Handed: the price summary, the valuation, the newest reported results and the note on what is
  * missing. On the shelf, by kind, one line an item: the day-by-day prices, money flow with its
- * day-by-day table, the estimated chip distribution, the market and the indices, the boards, earlier results, announcements and news. Returns undefined for an imported packet, whose
+ * day-by-day table and who traded the stock, the estimated chip distribution, the market and the indices, the boards, earlier results, the holders, announcements and news. Returns undefined for an imported packet, whose
  * items have no kinds, and when nothing would be left on the shelf: such evidence goes whole.
  */
 export function shelve(evidence){

@@ -366,6 +366,36 @@ const definitions:Readonly<Record<string,{nodes:readonly {type:string;attrs:obje
       }
     ]
   },
+  "holders": {
+    "nodes": [
+      {
+        "type": "path",
+        "attrs": {
+          "d": "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"
+        }
+      },
+      {
+        "type": "path",
+        "attrs": {
+          "d": "M16 3.128a4 4 0 0 1 0 7.744"
+        }
+      },
+      {
+        "type": "path",
+        "attrs": {
+          "d": "M22 21v-2a4 4 0 0 0-3-3.87"
+        }
+      },
+      {
+        "type": "circle",
+        "attrs": {
+          "cx": "9",
+          "cy": "7",
+          "r": "4"
+        }
+      }
+    ]
+  },
   "valuation": {
     "nodes": [
       {
@@ -392,7 +422,7 @@ export function RoleIcon({role}:{role:string}) {
   return <span className="role-icon" data-role={role} aria-hidden="true"><Glyph name={role==='reviewer'?'risk_judge':role}/></span>
 }
 // A kind of evidence has the icon of the analyst who used to read it.
-const kinds:Readonly<Record<string,string>>={flow:'smart_money_analyst',market:'market_analyst',fin:'fundamentals_analyst',val:'valuation',news:'news_analyst',brd:'macro_analyst'}
+const kinds:Readonly<Record<string,string>>={flow:'smart_money_analyst',market:'market_analyst',fin:'fundamentals_analyst',val:'valuation',news:'news_analyst',brd:'macro_analyst',hold:'holders'}
 export function KindIcon({kind}:{kind:string}) {
   return <span className="kind-icon" aria-hidden="true"><Glyph name={kinds[kind]??''}/></span>
 }

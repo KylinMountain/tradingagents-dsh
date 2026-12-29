@@ -10,6 +10,7 @@ export { auditProduct } from './audit.mts'
 export { askProposalEvidence } from './trader.mts'
 export { horizonIds, ownerHorizonIds, validHorizons, type Horizon } from './horizon.mts'
 export { deskAnalystId } from './catalog.mts'
+export { fullFlowPresets } from './compose.mts'
 
 export type EvidenceItem = Readonly<{ id: string; summary: string }>
 export type EvidenceRequest = Readonly<{ ownerId: string; runId: string; symbol: string; asOf: string }>
