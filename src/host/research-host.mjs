@@ -153,14 +153,14 @@ const seatBrief=(a,noStance,horizons)=>'Your seat is the '+(a.role==='research_m
 const counted=['no','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen']
 function reportLength(a,noStance,horizons){
   const {role}=a
-  const [least,most]=statesView(a)?role==='trader'?[2,3]:[4,6]:role==='research_manager'?[5,7]:judges.has(role)?[2,4]:role==='desk_analyst'?[4,6]:[3,5]
+  const [least,most]=statesView(a)?role==='trader'?[2,3]:[4,6]:role==='research_manager'?[4,6]:judges.has(role)?[2,3]:role==='desk_analyst'?[3,5]:[2,4]
   const room=horizons&&!judges.has(role)?1+(horizons.length-1)/2:1
   const sentences=counted[Math.round(least*room)]+' to '+counted[Math.round(most*room)]+' sentences'
   return (statesView(a)
     ? 'Write the proposal summary in '+sentences+', and each basis or risk in one sentence.'
     : 'Write text in '+sentences+', leading with '+(noStance?'what the evidence shows':'the directional view')+' and then the reasoning; claims are the '+
       (horizons&&!judges.has(role)?'two to five facts that decide it at each horizon':'three to six facts that decide it')+', one sentence each.')+
-    ' Make one point in a sentence and keep it plain. Nobody measures the length: never count characters or words, and do not write the reply out in your deliberation to check or shorten it.'
+    ' A sentence is short: one point, with the one or two figures that carry it, not every figure you have. Nobody measures the length: never count characters or words. Decide the points, then write the reply once; do not draft it in your deliberation, reword it or go over it again.'
 }
 // What a later seat reads of the seats before it: each product in full,
 // without the task ids and display fields only the owner's view uses. The

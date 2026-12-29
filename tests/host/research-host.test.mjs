@@ -1167,8 +1167,8 @@ test('later seats read earlier products in full, and every seat is asked for a s
   assert.ok(upstream.length>0&&upstream.every(p=>!('taskId' in p)&&!('title' in p)))
   assert.ok(upstream.some(p=>p.text===long),'nothing is cut')
   // Two horizons are two readings: half as much room again for each seat that covers both.
-  assert.match(f.prompts[0],/Write text in six to nine sentences/)
-  assert.match(f.prompts[f.started.findIndex(a=>a.role==='research_manager')],/Write text in eight to eleven sentences/)
+  assert.match(f.prompts[0],/Write text in five to eight sentences/)
+  assert.match(f.prompts[f.started.findIndex(a=>a.role==='research_manager')],/Write text in six to nine sentences/)
 })
 
 test('seats are asked for claims; figures the cited evidence does not state follow the product',async t=>{
@@ -1384,7 +1384,7 @@ test('a standard study: one analyst, bull and bear together, the director states
   assert.match(f.prompts[0],/Your seat is the analyst: read all the evidence and set out what it establishes, horizon by horizon[^\n]*Take no side/)
   assert.match(f.prompts[0],/"claims":\[\{"text":"\.\.\.","evidenceIds":\["\.\.\."\],"horizon":"short"\|"long"\}\]/)
   assert.match(f.prompts[0],/two to five for each horizon, each naming in horizon the one it bears on/)
-  assert.match(f.prompts[0],/Write text in six to nine sentences/)
+  assert.match(f.prompts[0],/Write text in five to eight sentences/)
   assert.deepEqual(JSON.parse(f.prompts[0].split('\n').at(-1)).evidence.map(item=>item.id),['source1'])
   assert.deepEqual(view.products[0].claims,[{text:'Observed, about 12.5%.',evidenceIds:['source1'],horizon:'short'}])
   // Neither side of the debate read the other's reply of the same round.
@@ -2192,7 +2192,7 @@ test('a study made during a session and one made after its close both stand, and
     assert.match(prompt,/At the intraday horizon state its Beijing time and price[^\n]*Keep the snapshot at that horizon: the others rest on confirmed closes/)
   }
   assert.match(told[0],/"horizon":"intraday"\|"short"\|"long"/)
-  assert.match(told[0],/Write text in eight to twelve sentences/)
+  assert.match(told[0],/Write text in six to ten sentences/)
   // The same stock on the same day, after the close: a study of its own, with nothing of the session in it.
   const after=await f.service.start({...request,requestId:'test-study-closed'})
   const second=await settle(f.service,after.receipt.runId,v=>v.status==='completed')
