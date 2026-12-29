@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { constants as fsFlags } from 'node:fs'
 import { link, mkdir, open, unlink, readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
+import { setTimeout as pause } from 'node:timers/promises'
 import { createWatchlist, watchActions } from './watchlist.mjs'
 import { earningsCalendar } from './earnings.mjs'
 import { createWatchAuto } from './watch-auto.mjs'
@@ -997,7 +998,13 @@ const validReading=args=>object(args)&&Object.keys(args).every(key=>key==='kinds
   ['kinds','ids','articles'].every(key=>args[key]===undefined||Array.isArray(args[key])&&args[key].length<=60&&args[key].every(v=>typeof v==='string'&&v.length<=120))&&
   ((args.kinds?.length??0)+(args.ids?.length??0)+(args.articles?.length??0))>0
 
-export function createResearchService(ctx,config={}, {authorizeModel=permittedNativeModel,domain,data=createDataStore(config),clock=Date.now,seats,fullFlowSeats}={}) {
+// A model that is busy or out of reach is waited for, a little longer each time, before the study
+// stops and leaves the rest to its owner. DSH asks again by itself for some of these, within seconds;
+// a model at capacity it passes on at once, under the code it has for what it does not know.
+const modelWaits=[15_000,30_000,60_000,120_000,240_000]
+const passingFaults=new Set(['RATE_LIMIT','SERVER','TRANSPORT','TIMEOUT','STREAM_CLOSED','EMPTY_RESPONSE','PI_AI_ERROR'].map(code=>'MODEL_'+code))
+
+export function createResearchService(ctx,config={}, {authorizeModel=permittedNativeModel,domain,data=createDataStore(config),clock=Date.now,seats,fullFlowSeats,busyWaits=modelWaits}={}) {
   const dir=config.receiptDirectory
   const store=typeof dir==='string' && isAbsolute(dir) ? makeStore(dir) : undefined
   const ready=()=>store?.init()
@@ -1129,23 +1136,27 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
   const starting=new Map()
   // Analysts write observations from the pinned evidence; they need little
   // deliberation. When the route DSH uses offers reasoning levels, analysts
-  // run at the lowest one (off where offered); otherwise nothing is passed and
-  // the prompt's request for brevity is all there is. Later seats keep the
-  // route's own setting.
-  const efforts=new Map()
-  async function lightReasoning(root){
+  // run at the lowest one (off where offered). The two sides of the debate
+  // weigh what the analysts wrote: they run at the lowest level that still
+  // reasons, and never above the one the route would use. Where no levels are
+  // offered nothing is passed, and the prompt's request for brevity is all
+  // there is. Later seats keep the route's own setting.
+  const levels=new Map()
+  async function lightReasoning(root,a){
+    const debates=a.role==='bull_researcher'||a.role==='bear_researcher'
+    if(a.stage!=='analyst'&&!debates)return undefined
     const route=root.model?.current?.()
     if(!route?.provider||!route.model||typeof ctx.llm?.resolveModelInfo!=='function')return undefined
     const key=route.provider+'\0'+route.model
-    if(!efforts.has(key)){
-      let pick
-      try{
-        const levels=(await ctx.llm.resolveModelInfo(route.provider,route.model))?.reasoning?.efforts??[]
-        pick=(levels.find(e=>e.id==='off')??levels[0])?.id
-      }catch{pick=undefined}
-      efforts.set(key,typeof pick==='string'&&pick?pick:undefined)
+    if(!levels.has(key)){
+      let offered
+      try{offered=(await ctx.llm.resolveModelInfo(route.provider,route.model))?.reasoning}catch{/* none known */}
+      levels.set(key,{ids:(offered?.efforts??[]).map(e=>e.id).filter(id=>typeof id==='string'&&id),usual:offered?.defaultEffort})
     }
-    return efforts.get(key)
+    const {ids,usual}=levels.get(key)
+    if(!debates)return ids.includes('off')?'off':ids[0]
+    const pick=ids.find(id=>id!=='off'), now=ids.indexOf(route.reasoningEffort??usual)
+    return now>=0&&now<=ids.indexOf(pick)?undefined:pick
   }
   // Host-driven runs (the default): this Host calls step() until the run
   // settles; the coordinator root stays the Team lead but gets no prompt.
@@ -1598,8 +1609,8 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
           try{
             // A seat that returns nothing usable (cut off at the output limit,
             // not JSON, or refused by validation) has published nothing yet.
-            const effort=a.stage==='analyst'?await lightReasoning(root):undefined
-            let correction,limit=2
+            const effort=await lightReasoning(root,a)
+            let correction,limit=2,waited=0
             for(let attempt=1;;attempt++){
               // The owner may watch this child think and write until it hands in.
               const shown=seatChild
@@ -1637,11 +1648,13 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
                 signal?.throwIfAborted()
                 const reason=error instanceof SyntaxError?'Invalid JSON. Check commas, quotes and closing brackets.':clip(error.message,240)
                 const fault=seatFault(settled).code
-                if(attempt>=limit)throw Object.assign(new SeatOutputError(reason),{fault})
+                // The model was not there to answer: that says nothing of the seat, whose own tries are not spent on it.
+                const wait=passingFaults.has(fault)?busyWaits[waited]:undefined
+                if(wait===undefined&&(passingFaults.has(fault)||attempt>=limit))throw Object.assign(new SeatOutputError(reason),{fault})
                 const blocks=Array.isArray(settled.output)?settled.output.filter(block=>block.type==='text'):[]
                 const draft=settled.stopReason==='completed'&&blocks?.length===1?blocks[0].text:undefined
-                correction=undefined
-                if(attempt===1&&typeof draft==='string'&&draft.includes('{')&&draft.length<=16000){
+                if(wait===undefined)correction=undefined
+                if(wait===undefined&&attempt===1&&typeof draft==='string'&&draft.includes('{')&&draft.length<=16000){
                   correction={error:reason,draft}
                   limit=3 // one targeted correction, then one fresh generation
                 }
@@ -1651,8 +1664,10 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
                 seatChild=randomUUID()
                 row.roleTasks[a.key]={taskId:roleTask.id,role:a.role,childId:seatChild}
                 bind(entry())
-                record(row,correction?'role_correcting':'role_retried',{stage:a.stage,taskId:roleTask.id,role:a.role,round:a.revision,reason:clip(reason,120),code:fault})
+                record(row,wait!==undefined?'role_waiting':correction?'role_correcting':'role_retried',{stage:a.stage,taskId:roleTask.id,role:a.role,round:a.revision,
+                  reason:clip(reason,120),code:fault,...(wait!==undefined&&{seconds:Math.ceil(wait/1000)})})
                 await persist()
+                if(wait!==undefined){waited++;attempt--;await pause(wait,undefined,{signal})}
               }
             }
           }catch(error){

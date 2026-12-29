@@ -179,6 +179,7 @@ function parseRun(raw: unknown, runId:string):TerminalRun{
         bars:revisionValue(row.bars),through:isoDay(row.through)?row.through:undefined,
         category:shortText(row.category,20),outcome:['ok','none','unavailable'].includes(row.status as string)?row.status as string:undefined,
         count:typeof row.count==='number'&&Number.isSafeInteger(row.count)&&row.count>=0?row.count:undefined,
+        seconds:typeof row.seconds==='number'&&Number.isSafeInteger(row.seconds)&&row.seconds>0?row.seconds:undefined,
         code:typeof row.code==='string'&&/^[A-Z_]{1,60}$/.test(row.code)?row.code:undefined}]:[]
   }):[]
   const rawCoverage=object(v.coverage)

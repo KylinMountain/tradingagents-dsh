@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {activityLines,elapsed,relayOf,seatName,teamFlow,toolLabel} from '../../src/ui/research-activity.ts'
+import {activityLines,awaitsModel,elapsed,relayOf,seatName,teamFlow,toolLabel} from '../../src/ui/research-activity.ts'
 import type {TerminalRun} from '../../src/ui/terminal-model.ts'
 
 const label=(role:string)=>({market_analyst:'市场走势',bull_researcher:'多头研究'} as Record<string,string>)[role]??role
@@ -33,6 +33,16 @@ test('a seat that gave nothing usable, and the study it stopped, say why when th
   // A code this page has no words for is still a failed model call; any other code, or none, adds nothing.
   assert.equal(said('MODEL_OVERLOADED')[1],'研究中途结束，没有报告：模型调用失败（OVERLOADED）')
   assert.deepEqual([said('SEAT_STOPPED'),said()],Array(2).fill(['市场走势 没给出可用结果，重新作答','研究中途结束，没有报告']))
+})
+
+test('a seat that waits for its model says so, until it is at work again',()=>{
+  const waiting={id:'2',kind:'role_waiting',at,role:'bull_researcher',stage:'research',code:'MODEL_PI_AI_ERROR',seconds:30}
+  const claimed=(id:string)=>({id,kind:'role_claimed',at,role:'bull_researcher',stage:'research'})
+  const live={role:'bull_researcher',since:at,tools:[]}, now=Date.parse(at)+5000
+  const waits=run({timeline:[claimed('1'),waiting],live}), works=run({timeline:[claimed('1'),waiting,claimed('3')],live})
+  assert.deepEqual(activityLines(waits,label,now).map(l=>l.text),['多头研究 开始工作','多头研究 等模型恢复（模型服务报错），30 秒后再试','多头研究 等模型恢复 · 已用 0:05'])
+  assert.equal(activityLines(works,label,now).at(-1)!.text,'多头研究 正在工作 · 已用 0:05')
+  assert.deepEqual([awaitsModel(waits),awaitsModel(works),awaitsModel(run({timeline:[]}))],[true,false,false])
 })
 
 test('the working role shows elapsed time and its tool calls',()=>{

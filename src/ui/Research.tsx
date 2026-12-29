@@ -14,7 +14,7 @@ import {Publications,Report} from './Report'
 import {StudyStream} from './StudyStream'
 import {cardsOf,gatheredRun,type Gathered} from './study-stream'
 import type {SeatLive} from './seat-stream'
-import {activityLines,disclaimer,elapsed,missingKinds,relayOf,statusLabel,studyDay,teamFlow,toolLabel} from './research-activity'
+import {activityLines,awaitsModel,disclaimer,elapsed,missingKinds,relayOf,statusLabel,studyDay,teamFlow,toolLabel} from './research-activity'
 import {evidenceLabel,evidenceParts} from './report-view'
 
 const stages = [
@@ -165,7 +165,7 @@ export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,re
     <div className="research-title" data-root-session-id={run.rootSessionId}>
       <strong>{run.name??run.symbol}</strong>{run.name&&<small className="stock-code">{run.symbol}</small>}<ResearchDate of={run}/>
       <span className="badge" role="status" data-status={visibleStatus}>
-        {running?(!pinned?status==='thinking'?'正在取资料':'正在准备研究':runningPhrases[run.stage]??'正在研究'):statusLabel(waiting?visibleStatus:run.outcome??visibleStatus)}
+        {running?awaitsModel(run)?'等模型恢复':(!pinned?status==='thinking'?'正在取资料':'正在准备研究':runningPhrases[run.stage]??'正在研究'):statusLabel(waiting?visibleStatus:run.outcome??visibleStatus)}
       </span>
     </div>
     {error&&<p role="status" className="muted">{error}</p>}
