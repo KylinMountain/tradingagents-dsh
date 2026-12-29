@@ -111,7 +111,7 @@ test('a refused key or spent quota is reported and the cloud rests; nothing swit
   const got=await evidence.collect({symbol:'600000.SH',asOf:'2026-03-09',chart})
   assert.deepEqual(got.collection.map(c=>[c.kind,c.status,c.source]),
     [['market','ok',cloudSource],['valuation','unavailable',cloudSource],['moneyflow','unavailable',cloudSource],['trading','unavailable',cloudSource],['chips','unavailable',cloudSource],
-      ['context','unavailable',cloudSource],['fundamentals','unavailable',cloudSource],['announcements','unavailable',cloudSource],['news','unavailable',cloudSource]])
+      ['context','unavailable',cloudSource],['fundamentals','unavailable',cloudSource],['holders','unavailable',cloudSource],['announcements','unavailable',cloudSource],['news','unavailable',cloudSource]])
 })
 
 test('valuation and money flow read daily_basic and moneyflow; an endpoint not offered yet is a gap, not an outage',async t=>{
@@ -218,7 +218,7 @@ test('announcements and news turned off on the service are a named gap; the stud
   const got=await autoEvidence({directory:f.dir,source}).collect({symbol:'600000.SH',asOf:'2026-03-09',chart})
   assert.ok(got.items.some(i=>i.id==='fin-2025-09-30'))
   assert.match(got.items.at(-1).summary,/公司公告（云端暂未提供）、新闻（云端暂未提供）/)
-  assert.deepEqual(got.coverage,{market:'available',valuation:'missing',moneyflow:'missing',chips:'missing',context:'missing',fundamentals:'available',announcements:'missing',news:'missing'})
+  assert.deepEqual(got.coverage,{market:'available',valuation:'missing',moneyflow:'missing',chips:'missing',context:'missing',fundamentals:'available',holders:'missing',announcements:'missing',news:'missing'})
   assert.equal(client.status().state,'ok')
 })
 

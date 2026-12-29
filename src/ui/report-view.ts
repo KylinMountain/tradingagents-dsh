@@ -9,7 +9,7 @@ import type {TerminalEvidence,TerminalRun} from './terminal-model'
 
 type Family='stock'|'market'|'news'|'other'
 type Kind=Readonly<{prefix:string;name:string;family:Family}>
-// The Host's own ids. The longer prefix first: mkt-idx- is not a mkt- item, nor flow-days- and the like a flow- one.
+// The Host's own ids. The longer prefix first: mkt-idx- is not a mkt- item, nor flow-days- and the like a flow- one, nor hold-list- a hold- one.
 const kinds:readonly Kind[]=[
   {prefix:'spot-',name:'盘中快照',family:'stock'},
   {prefix:'market-',name:'日线行情',family:'stock'},
@@ -23,6 +23,8 @@ const kinds:readonly Kind[]=[
   {prefix:'flow-',name:'资金流向',family:'stock'},
   {prefix:'chip-',name:'筹码分布',family:'stock'},
   {prefix:'fin-',name:'财报',family:'stock'},
+  {prefix:'hold-list-',name:'前十大流通股东',family:'stock'},
+  {prefix:'hold-',name:'股东结构',family:'stock'},
   {prefix:'mkt-idx-',name:'主要指数',family:'market'},
   {prefix:'mkt-',name:'大盘',family:'market'},
   {prefix:'brd-',name:'板块',family:'market'},

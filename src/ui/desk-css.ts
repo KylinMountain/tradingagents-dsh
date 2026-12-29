@@ -10,7 +10,7 @@ export const deskCss = `
   [data-tone=up]{color:var(--up)}[data-tone=down]{color:var(--down)}
   [data-family=flow]{--c:var(--flow)}[data-family=market]{--c:var(--market)}[data-family=fin]{--c:var(--fin)}
   ${roleColours}
-  [data-family=val]{--c:var(--val)}[data-family=news]{--c:var(--news)}[data-family=brd]{--c:var(--brd)}
+  [data-family=val]{--c:var(--val)}[data-family=news]{--c:var(--news)}[data-family=brd]{--c:var(--brd)}[data-family=hold]{--c:var(--hold)}
 }
 .ta-terminal .desk{
   container:desk/inline-size;min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;padding:10px clamp(10px,1vw,18px) 20px;font-variant-numeric:tabular-nums;
@@ -27,11 +27,11 @@ export const deskCss = `
   .desk-stale{margin-bottom:8px;color:var(--warning);font-size:13px}.desk-stale button{padding:4px 10px;color:var(--ink)}
   .desk-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:8px}
   .panel{--c:var(--accent);grid-column:span 4;min-width:0;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:5px;overflow:hidden;scroll-margin:60px;transition:border-color .3s,box-shadow .3s}
-  .panel[data-family=flow]{--c:var(--flow)}.panel[data-family=fin]{--c:var(--fin)}.panel[data-family=val]{--c:var(--val)}.panel[data-family=news]{--c:var(--news)}.panel[data-family=brd]{--c:var(--brd)}
+  .panel[data-family=flow]{--c:var(--flow)}.panel[data-family=fin]{--c:var(--fin)}.panel[data-family=val]{--c:var(--val)}.panel[data-family=news]{--c:var(--news)}.panel[data-family=brd]{--c:var(--brd)}.panel[data-family=hold]{--c:var(--hold)}
   .panel[data-family]>header{background:linear-gradient(90deg,var(--c),transparent 75%) 0 100%/100% 2px no-repeat,var(--head)}
   .panel[data-lit]{border-color:var(--c);box-shadow:0 0 0 1px var(--c),0 0 32px color-mix(in srgb,var(--c) 38%,transparent)}
   .panel[data-panel=GP],.panel[data-panel=TEAM]{grid-column:span 8}
-  .panel[data-panel=TEAM]{grid-row:span 2}
+  .panel[data-panel=TEAM]{grid-row:span 2}.panel[data-panel=HLD]{grid-column:1/-1}
   .desk-grid[data-empty] .panel{grid-column:1/-1}
   .panel>header{display:flex;align-items:center;gap:10px;min-height:34px;background:var(--head);padding-right:12px}
   .panel>header>b{align-self:stretch;padding:0 9px;font:700 12.5px/34px var(--mono);background:var(--c);color:var(--on)}
@@ -121,6 +121,14 @@ export const deskCss = `
   .traded footer{display:flex;align-items:baseline;gap:10px}.traded-now{display:flex;align-items:baseline;gap:9px;margin:0}.traded-now b{font-size:20px;line-height:1.1}
   .traded figure{margin:0;min-width:0}.traded svg{display:block;width:100%;height:54px;overflow:visible}.traded path{fill:none;stroke:var(--c);stroke-width:1.8;stroke-linejoin:round;vector-effect:non-scaling-stroke}
   .traded figcaption{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 10px;margin-top:5px;font:11.5px var(--mono);color:var(--muted)}
+  .holders{width:100%;border-collapse:collapse;font-size:13px}.holders thead th{color:var(--muted);font-size:11.5px}.holders tr+tr :is(th,td),.holders tbody tr:first-child :is(th,td){border-top:1px solid var(--grid)}
+  .holders :is(th,td){padding:5px 0 5px 10px;font-weight:400;text-align:right;white-space:nowrap}.holders td{font-family:var(--mono);font-size:12.5px}.holders :is(th):first-child{padding-left:0;width:99%;text-align:left;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+  .holders mark{display:inline-block;margin-left:6px;padding:0 5px;border-radius:3px;font-size:11px;line-height:17px;white-space:nowrap;color:var(--ink);background:color-mix(in srgb,var(--c) 34%,transparent)}
+  .holders tr[data-left]{color:var(--muted)}.holders tr[data-left] mark{color:var(--muted);background:none;box-shadow:inset 0 0 0 1px var(--line)}
+  .breadth[data-holders] div{background:var(--track)}.breadth[data-holders] div i{background:var(--c)}
+  .holder-counts p{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;font-size:13px;color:var(--muted)}.holder-counts b{font-size:19px;color:var(--ink)}
+  .holder-counts ol{list-style:none;margin:8px 0 0;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;height:64px;align-items:end}
+  .holder-counts li{display:grid;gap:3px;justify-items:center;font:11px var(--mono);color:var(--muted)}.holder-counts i{width:min(100%,34px);border-radius:2px 2px 0 0;background:color-mix(in srgb,var(--c) 55%,var(--track))}.holder-counts li:last-child i{background:var(--c)}
   .plain{margin:0;padding:0;list-style:none;display:grid;gap:4px;font-size:12.5px;color:var(--muted)}
   .news p{border-left:3px solid var(--c);padding:4px 0 4px 10px;font-size:13.5px}
 }
@@ -158,6 +166,7 @@ export const deskCss = `
   .stream-body[data-split],.stream-act[data-kind=debate]>div{grid-template-columns:minmax(0,1fr)}
   .stream-notes{border-left:0;border-top:1px solid var(--line);padding:12px 0 0}
   .stream-card[data-kind=team]>header>span{display:none}
+  .holder-counts ol{gap:2px}.holder-counts li{font-size:10px}
   .indices :is(th,td):nth-child(6){display:none}.indices :is(td,thead th:not(:first-child)){padding-inline:3px}.indices{font-size:12px}
 }}
 @container stream (max-width:640px){.ta-terminal .stream{
@@ -167,7 +176,7 @@ export const deskCss = `
 }}
 @keyframes desk-draw{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
 @container desk (max-width:1080px){.ta-terminal .desk{
-  .panel{grid-column:span 6}.panel[data-panel=ANS],.panel[data-panel=GP],.panel[data-panel=TEAM],.panel[data-panel=NEWS]{grid-column:1/-1}
+  .panel{grid-column:span 6}.panel[data-panel=ANS],.panel[data-panel=GP],.panel[data-panel=TEAM],.panel:is([data-panel=NEWS],[data-panel=HLD]){grid-column:1/-1}
 }}
 @container desk (max-width:640px){.ta-terminal .desk{
   .panel{grid-column:1/-1}.answer{max-height:none}.tags button{min-height:36px;padding:6px 10px}

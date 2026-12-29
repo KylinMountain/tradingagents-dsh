@@ -225,6 +225,7 @@ directory, and pins it to the run like an imported packet:
 | Chips | One item (`chip-`) on where the float was last bought, estimated from about three years of the stock's sessions and their turnover: the average cost, the share that cost less than the close, the ranges 90% and 70% of it lies in with their concentration, the price with the most chips, the same two readings 5 and 20 sessions earlier, and the shares by price band |
 | Trading facts | An item each on three things the exchanges publish: the stock's days on the list of unusual trading (龙虎榜) in the last 20 sessions (`flow-list-`: the stated reason, what the listed seats bought and sold, and how many of the top five on each side are 机构专用), its block trades (大宗交易) in the last 60 (`flow-block-`: price against that day's close, amount, buyer, seller), and its margin balance (融资融券, `flow-margin-`: the financing balance and its change over 5 and 20 sessions); and one with the seats of the newest day on the list (`flow-seats-`) |
 | Reported results | Up to four periodic reports disclosed on or before the research date (revenue, net profit and their year-on-year change, EPS, ROE, gross margin) |
+| Holders | Two items: what the ten largest holders of the float have together at the last disclosed period, who came into and left that list, the largest holder of all shares, and the number of holders at up to eight periods (`hold-`); and the ten by name, each with its shares, its share of the float and its change (`hold-list-`) |
 | Announcements | Up to ten titles from the 90 days before the research date |
 | News | Up to eight items from the 30 days before the research date |
 
@@ -315,6 +316,19 @@ of turnover gets no item, and the note on what is missing says so. Nor does
 one with a session that lacks its prices or its restated previous close:
 that session could not be told from an ex-rights day, and a guess would move
 every earlier cost.
+
+The holder items come from `/v1/holders` and read the two latest periods
+disclosed by the research date. A row counts from the day it was announced,
+not from the period it is about: a study as of mid October does not know the
+quarter that ended in September. Each item states its period and that day.
+New and gone are said of the list of ten, whose members may hold shares
+without being in it. Where a bonus issue came between the two periods the
+changes allow for it, and the item says so. They say what moved and attach no
+reading to it. The endpoint counts toward the stock a study already pays for,
+so it spends no further unit. A service from before the endpoint leaves the
+kind out, and the study does not count that as a gap. Evidence a past date
+was given before this kind existed stays as it is, without the holders. When
+only these could not be read they are asked for again like the trading facts.
 
 The price summary and the money flow item each add up a stretch of sessions.
 Beside them a study carries the same sessions one by one, for a question that
@@ -568,7 +582,7 @@ question needs; nothing is read unasked.
 | `ta_read_boards` | the ranking of every board, or one board's members and its last 20 sessions | no |
 | `ta_read_news` | the newest three briefings | no |
 | `ta_read_intraday` | snapshots of the session under way: the market, the boards, one board's members, or up to ten stocks; and the day's movers | no |
-| `ta_read_stock` | one stock as of today: price and volume, valuation, money flow, the trading facts, the chip estimate, the latest results, announcements and news, and its boards | one per stock per day |
+| `ta_read_stock` | one stock as of today: price and volume, valuation, money flow, the trading facts, the chip estimate, the latest results, the holders, announcements and news, and its boards | one per stock per day |
 | `ta_read_watchlist` | the watched stocks and each one's latest study | no |
 
 `ta_read_stock` gathers what a study of that stock would be given today,
@@ -608,8 +622,8 @@ evidence:
 | Horizon | Looks ahead | Turns on |
 | --- | --- | --- |
 | 盘中 `intraday` | the session still under way | the snapshot the study froze: the price against the previous close and the day's range, the indices and breadth at the same moment, read against the confirmed trend |
-| 短期 `short` | the coming days to a few weeks | price and volume, money flow, who traded the stock (the list of unusual trading, block trades, margin balances), what the float cost its holders (the estimated chips), news and announcements as catalysts, the market (how many stocks rose, the limit-ups, the turnover, the indices) and the boards the stock moves with |
-| 中长期 `long` | the coming quarters and beyond | reported results and their trend, valuation, the industry and the company's place in it, announcements that change the business |
+| 短期 `short` | the coming days to a few weeks | price and volume, money flow, who traded the stock (the list of unusual trading, block trades, margin balances), what the float cost its holders (the estimated chips), news and announcements as catalysts, the market (how many stocks rose, the limit-ups, the turnover, the indices) and the boards the stock moves with, and who holds the stock as last disclosed |
+| 中长期 `long` | the coming quarters and beyond | reported results and their trend, valuation, the industry and the company's place in it, who holds the stock and how that moved, announcements that change the business |
 
 Under **设置 → 分析维度** the owner ticks whether the next study looks at the
 short term, the long term or both; the short term alone is on by default and one must stay on.
@@ -661,7 +675,7 @@ long-term one, and what does not bear on the question gets in the way.
 - **The rest is on a shelf**, listed by kind with one line an item: the
   day-by-day prices (`bars`), money flow with its day-by-day table and the trading facts (`flow`),
   the estimated chips (`chip`), the market and the indices (`mkt`), the boards (`brd`), earlier results
-  (`fin`), announcements (`notice`) and news (`news`). A line says what an
+  (`fin`), the holders (`hold`), announcements (`notice`) and news (`news`). A line says what an
   item is (a heading, an announcement's title, a headline), not what it says.
 - **The analyst reads what the question turns on** with the `ta_evidence`
   tool, by kind or by id. It is asked to read one kind a call, so that the

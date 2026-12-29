@@ -4,7 +4,7 @@ export const sheetCss=`
   container:sheet/inline-size;color:var(--ink);font-size:15px;line-height:1.75;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
   [data-tone=up]{color:var(--up)}[data-tone=down]{color:var(--down)}
   [data-family=flow]{--c:var(--flow)}[data-family=market]{--c:var(--market)}[data-family=fin]{--c:var(--fin)}
-  [data-family=val]{--c:var(--val)}[data-family=news]{--c:var(--news)}[data-family=brd]{--c:var(--brd)}
+  [data-family=val]{--c:var(--val)}[data-family=news]{--c:var(--news)}[data-family=brd]{--c:var(--brd)}[data-family=hold]{--c:var(--hold)}
   h4{margin:0 0 10px;font-size:16px;font-weight:700}
   ol,ul{margin:0;padding:0;list-style:none}
   .fig{font-weight:650;white-space:nowrap}

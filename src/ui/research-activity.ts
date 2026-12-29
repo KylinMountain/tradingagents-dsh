@@ -7,7 +7,7 @@ export type ActivityLine = Readonly<{
   tools?:readonly {name:string; input:string; done:boolean}[];
 }>
 
-const kindNames:Record<string,string>={spot:'盘中快照',market:'日线行情',valuation:'估值',moneyflow:'资金流向',trading:'龙虎榜、大宗交易和两融',chips:'筹码分布',context:'市场与板块',fundamentals:'财务业绩',announcements:'公司公告',news:'新闻'}
+const kindNames:Record<string,string>={spot:'盘中快照',market:'日线行情',valuation:'估值',moneyflow:'资金流向',trading:'龙虎榜、大宗交易和两融',chips:'筹码分布',context:'市场与板块',fundamentals:'财务业绩',holders:'股东结构',announcements:'公司公告',news:'新闻'}
 export const stanceNames:Record<string,string>={bullish:'偏多',neutral:'中性',bearish:'偏空'}
 /** What a study's own states and outcomes are called. */
 const statusNames:Record<string,string>= {
@@ -75,7 +75,7 @@ export function missingKinds(run:TerminalRun){
 const stageNames:Record<string,string>={analyst:'资料分析',research:'多空辩论',trader:'形成观点',risk:'复核裁决'}
 const toolNames:Record<string,string>={team_task_get:'查看任务',team_task_list:'查看任务列表',ta_research_step:'派出下一位分析师',ta_evidence:'取资料'}
 // The kinds of evidence a seat reads on demand, as the Host names them.
-const shelfNames:Record<string,string>={bars:'逐日行情',flow:'资金流向',chip:'筹码分布',mkt:'市场环境与指数',brd:'所属板块',fin:'财务业绩',notice:'公司公告',news:'新闻'}
+const shelfNames:Record<string,string>={bars:'逐日行情',flow:'资金流向',chip:'筹码分布',mkt:'市场环境与指数',brd:'所属板块',fin:'财务业绩',hold:'股东结构',notice:'公司公告',news:'新闻'}
 export const shelfName=(kind:string)=>Object.hasOwn(shelfNames,kind)?shelfNames[kind]:kind
 // An item of prices, money flow or the market covers a stretch of sessions, so counting those items
 // says nothing; the other kinds are a board, a reporting period, an announcement or a news item each.
@@ -111,7 +111,7 @@ export function activityLines(run:TerminalRun,label:(role:string)=>string,now=Da
       case 'reserved':text='已受理研究请求';break
       case 'chart_ready':text='读取 '+(run.symbol??'')+' 日线 '+(e.bars??0)+' 根'+(e.through?'，截至 '+e.through:'')+(e.source?'（'+e.source+'）':'');break
       case 'chart_missing':text='没有取到日线，只用投研资料继续';break
-      case 'evidence_collected':text='取'+kindName(e.category??'')+'：'+(e.outcome==='ok'?(e.count??0)+' 条'+(e.source?'（'+e.source+'）':'')
+      case 'evidence_collected':text='取'+kindName(e.category??'')+'：'+(e.outcome==='ok'?(e.category==='holders'?'已取到':(e.count??0)+' 条')+(e.source?'（'+e.source+'）':'')
         :e.outcome==='none'?'这段时间没有':'来源暂时取不到，研究照常进行');break
       case 'cloud_error':text=cloudNote(e.code);break
       case 'evidence_read':text=who+' 取用'+shelfName(e.category??'')+readCount(e.category??'',e.count??0);break

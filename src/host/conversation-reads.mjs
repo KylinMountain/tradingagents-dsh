@@ -51,10 +51,10 @@ export function boardTrendLines(view){
 /**
  * What a question of fact about one stock is answered from: the lines a study
  * would be given, less the day-by-day tables and the whole market, and the
- * newest few of what comes in numbers. About 17,500 bytes at most.
+ * newest few of what comes in numbers. About 20,500 bytes at most.
  */
-const stockKinds={market:1,val:1,flow:5,chip:1,fin:2,notice:5,news:6,brd:3,gap:1}
-export function stockLines(items,room=17_500){
+const stockKinds={market:1,val:1,flow:5,chip:1,fin:2,hold:2,notice:5,news:6,brd:3,gap:1}
+export function stockLines(items,room=20_500){
   const taken={}, out=[]
   let used=0
   for(const item of Array.isArray(items)?items:[]){
@@ -170,7 +170,7 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
         return rows.length?{available:true,source,quotes,leftOut,say,note:liveNote+' '+leftOutNote}:{available:false,leftOut,say,note:leftOutNote}
       }},
     {name:'ta_read_stock',phase:'stock',properties:{symbol:{type:'string',description:'The stock\'s symbol, such as 600519.SH.'}},required:['symbol'],
-      description:'Read one stock\'s own data as of today, for a question of fact about it: its recent price and volume, valuation, 主力 money flow, its days on the 龙虎榜, block trades (大宗交易) and margin balances (融资融券), the estimated chip distribution (筹码), its latest results, announcements and news, and the boards it is in. Spends one unit of the owner\'s data quota per stock per day. Not an analysis and not a study: does not enqueue work.',
+      description:'Read one stock\'s own data as of today, for a question of fact about it: its recent price and volume, valuation, 主力 money flow, its days on the 龙虎榜, block trades (大宗交易) and margin balances (融资融券), the estimated chip distribution (筹码), its latest results, who holds it (前十大流通股东 and 股东户数, as last disclosed), announcements and news, and the boards it is in. Spends one unit of the owner\'s data quota per stock per day. Not an analysis and not a study: does not enqueue work.',
       async read({symbol},{text,turn}){
         if(!validBaoSymbol(symbol))throw Error('Invalid security')
         const matches=await Promise.resolve().then(()=>desk.resolve?.(text)).catch(()=>undefined)
@@ -210,6 +210,6 @@ export const readsPrompt='Besides those, five tools read what the pages show; ca
   'ta_read_boards: any question about boards, sectors, concepts or industries (板块, 概念, 行业, 题材, 赛道), such as which did best lately or what is in one; with no arguments it ranks every board, with board it lists that board\'s members. The service holds either 概念 or 行业 boards, and its kind says which: when the user asks for the other kind, say which one the figures are. '+
   'ta_read_news: what is in the news for the market today (今日资讯, 新闻, 消息面), not one stock\'s own news. '+
   'ta_read_intraday: how the market, the boards or given stocks stand right now in a session under way (盘中, 现在, 实时); when it has none, read the closed session instead and say so, but when it gives leftOut the day\'s live prices are used up, which says nothing of whether the market is open: pass on its say; its scope movers is what moved sharply today (异动, 突然拉升, 放量, 涨停, 炸板), across the market or for given stocks. '+
-  'ta_read_stock: a question of fact about one stock (its price, valuation, 筹码, 主力资金, 龙虎榜, 大宗交易, 融资融券, latest results, announcements or news, the boards it is in). It spends the owner\'s daily quota, so read only the stock asked about, never one to compare with unasked. A request to analyse, study or judge a stock (分析, 研究, 怎么看, 值不值得, 能不能买) is a new study, never ta_read_stock. '+
+  'ta_read_stock: a question of fact about one stock (its price, valuation, 筹码, 主力资金, 龙虎榜, 大宗交易, 融资融券, latest results, 股东, announcements or news, the boards it is in). It spends the owner\'s daily quota, so read only the stock asked about, never one to compare with unasked. A request to analyse, study or judge a stock (分析, 研究, 怎么看, 值不值得, 能不能买) is a new study, never ta_read_stock. '+
   'ta_read_watchlist: what is on the owner\'s 自选股. '+
   'From all of these report what happened and rank or compare when asked; name no board or stock as one to buy, sell or watch, and forecast nothing, in any wording, even if asked. When a tool says it is not available, say so in a sentence; never fill in from memory.'
