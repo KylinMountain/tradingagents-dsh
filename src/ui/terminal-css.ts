@@ -247,6 +247,9 @@ export const terminalCss = `
   .watch-last,.watch-price{font-size:12px;color:var(--muted);margin:0}
   .watch-last .inline-control{border:0;background:transparent;color:var(--accent);padding:0;margin-left:8px;font-size:12px}.watch-last b{font-weight:600;color:var(--muted)}
   .watch-last b[data-stance=bullish]{color:var(--up)}.watch-last b[data-stance=bearish]{color:var(--down)}
+  .earnings-strip,.earnings-line{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;font-size:12px;color:var(--muted);margin:0;overflow-wrap:anywhere}
+  .earnings-strip{padding:8px 2px;border-bottom:1px solid var(--line)}.earnings-strip b{font-weight:550}.earnings-line{gap:3px 8px}
+  .earnings-plan{border:1px solid var(--line);border-radius:999px;padding:0 7px;line-height:18px}
   .watch-findings{margin:2px 0;padding:0;list-style:none;display:grid;gap:5px;font-size:13px;line-height:1.55}
   .watch-findings li{padding-left:10px;border-left:2px solid var(--line)}.watch-findings small{display:block;font-size:11px}
   .watch-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}.watch-actions button{font-size:12px;padding:4px 10px}

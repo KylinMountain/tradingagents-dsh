@@ -1,8 +1,45 @@
 import type { RoleSpec } from './contract.mts'
+import { deskAnalystId } from './catalog.mts'
+import { riskJudgeId, riskSeatIds } from './risk.mts'
+import { TRADER_ROLE } from './trader.mts'
 
 const presetId = (roleId: string) => 'ta-' + roleId
 const delegateName = (roleId: string) => 'ta_delegate_' + roleId
 export const coordinatorPreset = 'ta-coordinator'
+export const conversationPreset = 'ta-conversation'
+export const scopePlugin = 'tradingagents-dsh/research-scope'
+
+/** The seats only the full flow has. They get no row in the built patch. */
+export const fullFlowRoleIds: readonly string[] = [TRADER_ROLE.id, ...riskSeatIds, riskJudgeId]
+
+/** A seat's preset: nothing but the scope that keeps it to its own tools. */
+export const seatPreset = (roleId: string, scope: Readonly<Record<string, unknown>> = {}) => ({
+  id: presetId(roleId),
+  plugins: [{id: 'ta-research-scope', name: scopePlugin, config: {role: 'seat', ...scope}}],
+})
+
+/** What the Host registers with DSH for the full flow, in the same form as the rows of the patch. */
+export const fullFlowPresets = fullFlowRoleIds.map(id => seatPreset(id))
+
+/**
+ * The rows the plugin is built with: the coordinator, the seats of a default
+ * study and the conversation. No analyst by desk gets a preset, for a study has
+ * the one analyst who reads everything, and that seat is not of the analyst team.
+ */
+export function composeDefaultInstall(roles: readonly RoleSpec[]) {
+  const rows = composeTradingTeam(roles.filter(role => !fullFlowRoleIds.includes(role.id)), [])[0].insert
+  const name = '@deepseek-ai/dsh-agent-preset'
+  const scoped = (config: Readonly<Record<string, unknown>>) => ({id: 'ta-research-scope', name: scopePlugin, config})
+  return [{
+    insert: [
+      ...rows.map(row => row.id === coordinatorPreset
+        ? {...row, config: {...row.config, plugins: [...row.config.plugins, scoped({role: 'coordinator', delegationTools: []})]}}
+        // The analyst reads the study's evidence on demand; no other seat is shown that tool.
+        : {...row, config: seatPreset(row.id.slice('ta-'.length), row.id === presetId(deskAnalystId) ? {evidence: true} : {})}),
+      {id: conversationPreset, name, config: {id: conversationPreset, plugins: [scoped({role: 'conversation'})]}},
+    ],
+  }]
+}
 
 /** Generate DSH Cordis bundle patch rows, not a task runner. Use an isolated offline profile.
  * Keep all TA business tools out of the deployment-wide scope.

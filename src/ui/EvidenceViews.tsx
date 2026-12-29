@@ -1,8 +1,10 @@
 import React,{useState} from 'react'
-import {answerPieces,chips,flowAmounts,flowDays,flowItem,itemsOf,results,risers,valuation,type Piece} from './desk-model'
+import {answerPieces,chips,flowAmounts,flowDays,flowItem,holders,itemsOf,results,risers,valuation,type Piece} from './desk-model'
 import {evidenceLabel} from './report-view'
 import {boardRows,cardItems,indexRows,indexSpans,marketFacts,newsOrder,newsShown} from './study-stream'
 import type {OpenDetail} from './Research'
+import {tradingFacts} from './trading-facts'
+import {TradingFactsView} from './TradingFactsView'
 import type {TerminalEvidence,TerminalRun} from './terminal-model'
 
 /** Each kind of evidence drawn from the Host's own wording. An item worded another way is shown as its text. */
@@ -37,7 +39,13 @@ function Balance({rows}:{rows:readonly {name:string;text:string;value:number;not
 }
 
 const daysShown=10
-export function FlowView({run}:View){
+/** The money flow, and under it who traded the stock as the exchanges publish it. */
+export function FlowView(view:View){
+  // An analyst that read the seats alone has nothing to draw from: they are named, as text.
+  if(!flowItem(view.run)&&!Object.keys(tradingFacts(view.run)).length)return <Items {...view} items={itemsOf(view.run,'flow')}/>
+  return <><MoneyFlow {...view}/><TradingFactsView {...view}/></>
+}
+function MoneyFlow({run}:View){
   const item=flowItem(run), amounts=flowAmounts(item), days=flowDays(item).slice(0,daysShown)
   if(!item)return null
   if(days.length)return <><p className="muted">主力逐日净流入，最近 {days.length} 个交易日</p><Balance rows={days}/></>
@@ -79,6 +87,23 @@ export function ChipView({run}:View){
         <b><i style={{width:band.pct/most*100+'%'}}/></b><em>{band.pct}%</em></li>)}</ol>}
     <dl className="facts">{value.facts.map(fact=><div key={fact.name}><dt>{fact.name}</dt><dd>{fact.value}</dd></div>)}</dl>
     <p className="muted">红色价位的成本低于收盘，绿色高于收盘；按日线与换手率估算。</p>
+  </>
+}
+
+/** Who holds the float, the largest first and those who left the list last, and the number of holders at the last periods. */
+export function HolderView({run}:View){
+  const value=holders(run), items=itemsOf(run,'hold')
+  if(!items.length)return null
+  if(!value)return <>{items.map(item=><p key={item.id}>{item.summary}</p>)}</>
+  const {rows,top,counts}=value, most=Math.max(...counts.map(count=>count.num),1), last=counts.at(-1)
+  return <>
+    {top&&<div className="breadth" data-holders><p><b>{top.ratio}%</b> 的流通股由前十大流通股东持有{top.move&&'，较上期 '+top.move}</p><div><i style={{width:Math.min(100,top.ratio)+'%'}}/></div></div>}
+    {rows.length>0&&<table className="holders"><thead><tr><th scope="col">前十大流通股东</th><th scope="col">占流通股</th><th scope="col">较上期</th></tr></thead>
+      <tbody>{rows.map((row,i)=><tr key={i} data-left={row.mark==='退出'||undefined}><th scope="row">{row.name}{row.mark&&<mark>{row.mark}</mark>}</th><td>{row.mark==='退出'&&row.ratio&&'上期 '}{row.ratio??'—'}</td><td>{row.change||'—'}</td></tr>)}</tbody></table>}
+    {value.when&&<p className="muted">{value.when}{value.scaled&&'，变动已按送转折算'}</p>}
+    {last&&<div className="holder-counts"><p>股东户数 <b>{last.num.toLocaleString('en-US')}</b>户{value.countNote&&<span>较上期 {value.countNote}</span>}</p>
+      {counts.length>1&&<ol aria-label="各期股东户数，由远到近">{counts.map(count=><li key={count.end} title={count.end+'：'+count.num.toLocaleString('en-US')+' 户'}><i style={{height:Math.max(2,count.num/most*46)+'px'}}/>{count.end.slice(2,7)}</li>)}</ol>}
+      {value.countWhen&&value.countWhen!==value.when&&<p>{value.countWhen}</p>}</div>}
   </>
 }
 

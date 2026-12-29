@@ -9,13 +9,13 @@ import type {ChartBar,TerminalEvidence,TerminalRun} from './terminal-model.ts'
  * Host froze into it; the moving averages are drawn from the study's own bars.
  */
 
-export type Family='flow'|'market'|'fin'|'val'|'news'|'brd'
+export type Family='flow'|'market'|'fin'|'val'|'news'|'brd'|'hold'
 // The order is the palette's: neighbours were checked for colour-blind separation on the desk's dark ground.
 export const families:readonly Readonly<{id:Family;code:string;name:string}>[]=[
   {id:'flow',code:'MF',name:'资金'},{id:'market',code:'GP',name:'日线'},{id:'fin',code:'FA',name:'财报'},
-  {id:'val',code:'VAL',name:'估值'},{id:'news',code:'NEWS',name:'新闻公告'},{id:'brd',code:'MKT',name:'大盘板块'}]
+  {id:'val',code:'VAL',name:'估值'},{id:'news',code:'NEWS',name:'新闻公告'},{id:'brd',code:'MKT',name:'大盘板块'},{id:'hold',code:'HLD',name:'股东'}]
 const prefixes:readonly (readonly [string,Family])[]=[['flow-','flow'],['spot-','market'],['market-','market'],['bars-','market'],['chip-','market'],['fin-','fin'],['val-','val'],
-  ['news-','news'],['notice-','news'],['mkt-','brd'],['brd-','brd']]
+  ['news-','news'],['notice-','news'],['mkt-','brd'],['brd-','brd'],['hold-','hold']]
 export const familyOf=(id:string):Family|undefined=>prefixes.find(([prefix])=>id.startsWith(prefix))?.[1]
 const inOrder=(wanted:ReadonlySet<Family>)=>families.map(f=>f.id).filter(id=>wanted.has(id))
 export const itemsOf=(run:Pick<TerminalRun,'evidence'>,family:Family)=>(run.evidence??[]).filter(item=>familyOf(item.id)===family)
@@ -23,8 +23,8 @@ export const presentFamilies=(run:Pick<TerminalRun,'evidence'>)=>inOrder(new Set
 
 // The items each analyst is handed, as the Host's evidenceFor routes them. A test holds the two together.
 const routes:Readonly<Record<string,RegExp>>={
-  market_analyst:/^(market|val|chip|mkt|brd)-/,volume_price_analyst:/^(market|flow|chip|mkt)-/,smart_money_analyst:/^(flow|chip|market|mkt|brd)-/,
-  fundamentals_analyst:/^(fin|val|notice|brd)-/,news_analyst:/^(news|notice)-/,social_media_analyst:/^(news|notice)-/,
+  market_analyst:/^(market|val|chip|mkt|brd)-/,volume_price_analyst:/^(market|flow|chip|mkt)-/,smart_money_analyst:/^(flow|chip|hold|market|mkt|brd)-/,
+  fundamentals_analyst:/^(fin|val|hold|notice|brd)-/,news_analyst:/^(news|notice)-/,social_media_analyst:/^(news|notice)-/,
   macro_analyst:/^(mkt|brd|news|market|fin|val)-/}
 /** The kinds a seat has before it: an analyst its own, any other seat all the study has. */
 export function readsOf(role:string,evidence:readonly TerminalEvidence[]):readonly Family[]{
@@ -59,7 +59,7 @@ export function answerPieces(text:string,evidence:readonly TerminalEvidence[]):P
 }
 export const citedFamilies=(pieces:readonly Piece[])=>inOrder(new Set(pieces.flatMap(piece=>(piece.evidenceIds??[]).flatMap(id=>familyOf(id)??[]))))
 
-const categories:Readonly<Record<string,Family>>={market:'market',valuation:'val',moneyflow:'flow',chips:'market',context:'brd',fundamentals:'fin',announcements:'news',news:'news'}
+const categories:Readonly<Record<string,Family>>={market:'market',valuation:'val',moneyflow:'flow',trading:'flow',chips:'market',context:'brd',fundamentals:'fin',holders:'hold',announcements:'news',news:'news'}
 /** While a study runs: the kind that came in last during gathering, then what the seats at work have before them. */
 export function workingFamilies(run:TerminalRun,flow:TeamFlow):readonly Family[]{
   const live=flow.columns.flatMap(column=>column.nodes).filter(node=>node.state==='live')
@@ -133,10 +133,10 @@ export function dayMoves(run:Pick<TerminalRun,'evidence'>):Move[]{
 
 export type Amount=Readonly<{name:string;text:string;value:number}>
 const dayTable=(item:TerminalEvidence)=>item.id.startsWith('flow-days-')
-/** The money flow item that adds the sessions up; the day-by-day table only where that is all there is. */
+/** The money flow item that adds the sessions up; the day-by-day table only where that is all there is. The facts on who traded the stock are neither. */
 export function flowItem(run:Pick<TerminalRun,'evidence'>):TerminalEvidence|undefined{
   const items=itemsOf(run,'flow')
-  return items.find(item=>!dayTable(item))??items[0]
+  return items.find(item=>/^flow-\d/.test(item.id))??items.find(dayTable)
 }
 const amount=String.raw`([+-]\d+(?:\.\d+)?) (亿元|万元)`
 /** Net money by order size, in 亿元, as the flow item states it. Empty when it is worded another way. */
@@ -209,6 +209,37 @@ export function chips(item:TerminalEvidence|undefined):Chips|null{
   ].filter(fact=>!!fact)
   if(!facts.length&&!bands.length)return null
   return {...(head?{close:Number(head[1]),avgCost:Number(head[2])}:{}),...(profit?{profit:Number(profit[1])}:{}),bands,facts}
+}
+
+export type Holder=Readonly<{name:string;ratio?:string;change:string;mark?:'新进'|'增'|'减'|'退出'}>
+export type HolderCount=Readonly<{end:string;num:number}>
+export type Holders=Readonly<{when?:string;rows:readonly Holder[];top?:Readonly<{ratio:number;move?:string}>;scaled:boolean
+  counts:readonly HolderCount[];countNote?:string;countWhen?:string}>
+const listed=(item:TerminalEvidence)=>item.id.startsWith('hold-list-')
+/**
+ * The holder items read back: the ten with what each has of the float and how
+ * it moved, those who left the list, and the holder counts, the oldest first.
+ * Null when they are worded another way.
+ */
+export function holders(run:Pick<TerminalRun,'evidence'>):Holders|null{
+  const items=itemsOf(run,'hold'), item=items.find(one=>!listed(one)), text=item?.summary??''
+  const day=(from:string|undefined)=>/截至 (\d{4}-\d\d-\d\d)，(\d{4}-\d\d-\d\d) 公告/.exec(from??'')
+  const when=(read:RegExpExecArray|null)=>read?'截至 '+read[1]+'，'+read[2]+' 公告':undefined
+  const rows=items.filter(listed).flatMap(one=>evidenceParts(one.summary).facts).flatMap((fact):Holder[]=>{
+    const read=/^\d+ (.+)，持 [\d.]+ (?:亿|万)?股(?:，占流通股 ([\d.]+)%)?(?:，(新进前十|持股不变|较上期 ([+-])([\d.]+ (?:亿|万)?股)))?$/.exec(fact)
+    if(!read)return []
+    const [,name,ratio,moved,sign,by]=read
+    return [{name,...(ratio?{ratio:ratio+'%'}:{}),change:by?sign+by:moved==='持股不变'?'不变':'',...(sign?{mark:sign==='+'?'增' as const:'减' as const}:moved==='新进前十'?{mark:'新进' as const}:{})}]
+  })
+  const gone=/；退出前十的有 ([^；]+?)(?: 等 \d+ 名)?[；。]/.exec(text)?.[1]??''
+  const left=[...gone.matchAll(/(?:^|、)((?:(?!（上期持 ).)+)（上期持 [\d.]+ (?:亿|万)?股(?:，占 ([\d.]+)%)?）/g)].map(([,name,ratio]):Holder=>({name,...(ratio?{ratio:ratio+'%'}:{}),change:'',mark:'退出'}))
+  const top=/前十大流通股东合计占流通股 ([\d.]+)%(?:，上期 [\d.]+%，变动 ([+-][\d.]+ 个百分点))?/.exec(text)
+  const latest=/股东户数 (\d+) 户（(截至 (\d{4}-\d\d-\d\d)[^）]*)）(?:，较上期 [+-]\d+ 户（([+-][\d.]+%)）)?/.exec(text)
+  const earlier=[...(/此前各期股东户数由近到远为 ([^；。]+)/.exec(text)?.[1]??'').matchAll(/(\d{4}-\d\d-\d\d) (\d+) 户/g)].map(([,end,num])=>({end,num:Number(num)}))
+  const counts=[...(latest?[{end:latest[3],num:Number(latest[1])}]:[]),...earlier].reverse()
+  if(!rows.length&&!counts.length)return null
+  return {when:when(day(items.find(listed)?.summary)),rows:[...rows,...left],...(top?{top:{ratio:Number(top[1]),...(top[2]?{move:top[2]}:{})}}:{}),
+    scaled:text.includes('股折算'),counts,...(latest?{countWhen:when(day(latest[2])),...(latest[4]?{countNote:latest[4]}:{})}:{})}
 }
 
 /** The share of stocks that rose on the study's day. */
