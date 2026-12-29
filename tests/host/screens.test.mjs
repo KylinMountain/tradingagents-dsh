@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { screenCards, withCards } from '../../src/host/answer-cards.mjs'
 import { cloudClient } from '../../src/host/cloud.mjs'
+import { mountResearchRoute } from '../../src/host/research-host.mjs'
 import { conversationReads, readsPrompt } from '../../src/host/conversation-reads.mjs'
 import { conditionText, orderText, readRule, scopeText, screenResult, wireRule } from '../../src/host/screen-rule.mjs'
-import { createScreens, maxScreens, screenChange } from '../../src/host/screens.mjs'
+import { createScreens, maxScreens, savedLines } from '../../src/host/screens.mjs'
 
 const field=(key,label,unit)=>({key,label,unit,group:'组',means:label+'的意思',as_of:'20261229',known:5000})
 const mv=field('total_mv','总市值','亿元'), ratio=field('amount_ratio','放量倍数','倍'), ups=field('limit_ups_20','20 日涨停次数','次')
@@ -105,7 +106,9 @@ test('a rule is kept with its result, told of what came and went on a later sess
 })
 
 test('a list cut short is not compared, and the service failing neither loses nor stops a rule',async t=>{
-  assert.equal(screenChange(screenResult(answer([A],{day:'20261228',total:300})),screenResult(answer([B]))),undefined)
+  const short=await store(t,{results:[answer([A],{day:'20261228',total:300}),answer([B])]})
+  const {saved:id}=await short.screens.save({name:'长',rule:small})
+  assert.equal((await short.screens.change({action:'screen_rerun',id})).screens.items[0].change,undefined)
   const f=await store(t,{results:[failure('CLOUD_UNAVAILABLE')]})
   const saved=await f.screens.save({name:'甲',rule:small})
   assert.deepEqual([saved.ok,saved.screens.items[0].result],[true,undefined])
@@ -153,9 +156,11 @@ test('the assistant reads what there is, runs the owner\'s rule and is told each
   assert.match((await read.ta_screen_stocks(ask)).saving,/Ask whether to replace it/)
   assert.equal((await read.ta_screen_stocks({...ask,replace:true})).saved,true)
   assert.equal((await f.screens.view()).screens.items.length,1)
-  // 机器 is in two names: neither is guessed at.
-  const unsure=await read.ta_screen_stocks({name:'x',scope:{boards:['机器人']},where:[]})
-  assert.deepEqual([unsure.available,unsure.problems],[false,['no one board named 机器人; near it: 机器人概念、人形机器人']])
+  // Another board's name is never put in its place, however alike: only a 概念 or 板块 at the end is let go.
+  for(const [asked,near] of [['人形机器人执行器','; near it: 机器人概念、人形机器人'],['酱香白酒','; near it: 白酒'],['固态电池','']]){
+    const unsure=await read.ta_screen_stocks({name:'x',scope:{boards:[asked]},where:[]})
+    assert.deepEqual([unsure.available,unsure.problems],[false,['no one board named '+asked+near]])
+  }
   assert.match((await read.ta_screen_stocks({name:'',scope:{},where:[]})).problems.join(),/name is 1 to 30.*needs a condition/)
 })
 
@@ -176,4 +181,103 @@ test('a rule run again under its name takes its own card\'s place, and an answer
   assert.deepEqual(kept.screens.map(s=>[s.name,s.result.total]),[['甲',3],['乙',2]])
   for(const name of ['丙','丁'])kept=withCards(kept,card(name,9))
   assert.deepEqual([kept.screens.map(s=>s.name),kept.evidence.length],[['乙','丙','丁'],1])
+})
+
+test('numbers chosen for a whole any are marked, and a bound is told as it is',()=>{
+  const {rule}=readRule({where:[{any:[{field:'pb',max:3},{field:'pe_ttm',max:20}],assumed:true}]})
+  assert.deepEqual(rule.where,[{any:[{field:'pb',max:3,assumed:true},{field:'pe_ttm',max:20,assumed:true}]}])
+  assert.equal(conditionText({field:'x',min:.004,max:.3},new Map()),'x 0.004 到 0.3')
+})
+
+test('what came and went is told against the session before, however often today is run and whatever was changed by hand',async t=>{
+  const on=(day,...rows)=>answer(rows,{day}), watched=['300001.SZ','300002.SZ']
+  const f=await store(t,{watched,results:[on('20261228',A,B),on('20261229',B,C),on('20261229',A,B)]})
+  const {saved:id}=await f.screens.save({name:'甲',rule:small}), rerun=async()=>(await f.screens.change({action:'screen_rerun',id})).screens.items[0]
+  assert.deepEqual((await rerun()).change.entered.map(s=>s.name),['丙'])
+  // The figures of the day were worked out again: the list is the first one's, and so nothing came or went.
+  const again=await rerun()
+  assert.deepEqual([again.change,'before' in again,'looked' in again],[{since:'2026-12-28',entered:[],left:[]},false,false])
+
+  // A stock put on the watchlist or taken off it did not come or go.
+  const own=await store(t,{watched,results:[on('20261228',A,B),on('20261229',B,C)]})
+  const kept=await own.screens.save({name:'自选',rule:{...small,scope:{watchlist:true}}})
+  watched.splice(0,2,'300002.SZ','600003.SH')
+  assert.deepEqual((await own.screens.change({action:'screen_rerun',id:kept.saved})).screens.items[0].change,{since:'2026-12-28',entered:[],left:[]})
+
+  // Held to other stocks it is another rule, though the watchlist is part of both.
+  const codes=code=>({...small,scope:{watchlist:true,codes:[code]}})
+  const two=await store(t,{watched:['300001.SZ','300002.SZ'],results:[on('20261228',A),on('20261229',B)]})
+  const first=await two.screens.save({name:'乙',rule:codes('300001.SZ')})
+  assert.equal((await two.screens.save({name:'乙',id:first.saved,rule:codes('300002.SZ')})).screens.items[0].change,undefined)
+})
+
+test('a rule changed while it ran keeps no result of the rule before',async t=>{
+  let go
+  const f=await store(t,{results:[answer([A])]})
+  const {saved:id}=await f.screens.save({name:'甲',rule:small})
+  const slow=createScreens({directory:f.directory,watched:async()=>[],screen:()=>new Promise(done=>{go=()=>done(screenResult(answer([A,B,C])))})})
+  const running=slow.change({action:'screen_rerun',id})
+  while(!go)await new Promise(done=>setTimeout(done,1))
+  await f.screens.save({name:'甲',id,rule:{scope:{},where:[{field:'total_mv',max:9}]}})
+  go()
+  assert.equal((await running).screens.items[0].result.total,1)
+})
+
+test('changes made at once are all kept, and what this version cannot read is not lost',async t=>{
+  const f=await store(t,{results:[answer([A])]}), path=join(f.directory,'screens.json')
+  await Promise.all(['甲','乙','丙'].map(name=>f.screens.save({name,rule:small})))
+  const file=JSON.parse(await readFile(path,'utf8'))
+  assert.deepEqual(file.items.map(i=>i.name).sort(),['丙','乙','甲'].sort())
+  const later={id:'later',name:'新版',rule:{scope:{region:'华东'},where:[]}}
+  await writeFile(path,JSON.stringify({version:1,items:[later,...file.items]}))
+  const seen=await f.screens.change({action:'screen_rename',id:file.items[0].id,name:'丁'})
+  assert.equal(seen.screens.items.length,3)
+  assert.deepEqual(JSON.parse(await readFile(path,'utf8')).items.at(-1),later)
+  for(const other of ['null','{"version":2,"items":[]}','[]']){
+    await writeFile(path,other)
+    await assert.rejects(f.screens.save({name:'戊',rule:small}))
+    assert.equal(await readFile(path,'utf8'),other)
+  }
+})
+
+test('the assistant is told when rules cannot be read, which account trouble it is, and no more than it can use',async()=>{
+  const words=await cloudClient({url:'https://cloud.test',fetch:async()=>new Response(JSON.stringify({code:0,data:vocabulary}))}).screenFields()
+  const unread=await tools({screenFields:async()=>words,screens:{view:async()=>{throw Error('x')}}}).ta_screen_fields({})
+  assert.match(unread.savedUnread,/Do not say there are none/)
+  const refused=await tools({screenFields:async()=>{throw failure('CLOUD_AUTH_FAILED')}}).ta_screen_fields({})
+  assert.match(refused.note,/登录已失效，读不到选股数据/)
+  const long={scope:{codes:Array.from({length:500},(_,i)=>String(600000+i)+'.SH')},where:[]}
+  const lines=savedLines([{name:'长',rule:long},...Array.from({length:29},(_,i)=>({name:'规则'+i,rule:small}))])
+  assert.deepEqual([lines[0],lines[1].rule],[{name:'长',tooLong:true},small])
+  assert.ok(Buffer.byteLength(JSON.stringify(savedLines(Array.from({length:30},()=>({name:'x',rule:{scope:{codes:long.scope.codes.slice(0,100)},where:[]}})))))<10_000)
+})
+
+test('the data route serves the rules and what they are made of to the owner, held to the watchlist kept beside them',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'ta-screen-route-'));t.after(()=>rm(dir,{recursive:true,force:true}))
+  let route
+  const sent=[], ctx={webServer:{register(r){if(r.path.endsWith('/data'))route=r}}}
+  const cloud=cloudClient({url:'https://cloud.test',fetch:async(url,options)=>{
+    if(url.endsWith('/v1/screen'))sent.push(JSON.parse(options.body))
+    return new Response(JSON.stringify({code:0,data:url.endsWith('/fields')?vocabulary:answer([A],{where:sent.at(-1).where.length})}))
+  }})
+  mountResearchRoute(ctx,{receiptDirectory:dir},undefined,undefined,undefined,cloud)
+  async function call(query,action,kind='owner'){
+    const text=JSON.stringify(action??null), res={writeHead(status){this.status=status},end(str){this.body=JSON.parse(str)}}
+    const req={method:action?'POST':'GET',url:'/api/tradingagents/data'+query,headers:{'content-type':'application/json','content-length':String(Buffer.byteLength(text))},async *[Symbol.asyncIterator](){yield Buffer.from(text)}}
+    await route.handler(req,res,{principal:{kind}})
+    return [res.status,res.body]
+  }
+  assert.deepEqual(await call('?screens=1'),[200,{ok:true,screens:{items:[],max:maxScreens}}])
+  assert.equal((await call('?screenFields=1'))[1].vocabulary.fields.length,3)
+  for(const query of ['?screens=1','?screenFields=1'])assert.equal((await call(query,undefined,'guest'))[0],403)
+  assert.equal((await call('',{action:'screen_run',rule:small},'guest'))[0],403)
+  assert.equal((await call('',{action:'screen_run',rule:small}))[1].result.total,1)
+  const own={scope:{watchlist:true},where:[]}
+  assert.equal((await call('',{action:'screen_run',rule:own}))[1].code,'SCREEN_NO_WATCHLIST')
+  await mkdir(join(dir,'data'),{recursive:true})
+  await writeFile(join(dir,'data','watchlist.json'),JSON.stringify({version:1,items:[{symbol:'300001.SZ',name:'甲',addedAt:'2026-12-29T17:04:18.668Z'}]}))
+  assert.equal((await call('',{action:'screen_run',rule:own}))[1].ok,true)
+  assert.deepEqual(sent.at(-1).scope,{codes:['300001.SZ']})
+  const [,saved]=await call('',{action:'screen_save',name:'甲',rule:small})
+  assert.deepEqual([(await call('?screens=1'))[1].screens.items.map(i=>i.name),(await call('',{action:'screen_remove',id:saved.saved}))[1].screens.items],[['甲'],[]])
 })

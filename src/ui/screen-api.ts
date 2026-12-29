@@ -1,5 +1,5 @@
 // The owner's screening rules: what the Host keeps and runs, and how the page words it.
-import {conditionText,maxConditions,orderText,readRule,scopeText} from '../host/screen-rule.mjs'
+import {conditionText,exact,maxConditions,orderText,readRule,scopeText} from '../host/screen-rule.mjs'
 import {DataRefusal} from './data-api.ts'
 
 export type Bound=Readonly<{field:string;min?:number;max?:number;/** The assistant chose the number: the owner's words gave none. */assumed?:true}>
@@ -15,9 +15,9 @@ export type Screened=Readonly<{rule:ScreenRule;result:ScreenResult}>
 type Stock=Readonly<{symbol:string;name:string}>
 export type ScreenChange=Readonly<{since:string;entered:readonly Stock[];left:readonly Stock[]}>
 export type SavedScreen=Readonly<{id:string;name:string;rule:ScreenRule;result?:ScreenResult;change?:ScreenChange}>
-export type Screens=Readonly<{items:readonly SavedScreen[];max:number}>
+export type Screens=Readonly<{items:readonly SavedScreen[];max:number;/** The rule just kept. */saved?:string}>
 export type Vocabulary=Readonly<{date:string;fields:readonly ScreenField[]}>
-export {conditionText,maxConditions,orderText,scopeText}
+export {conditionText,exact,maxConditions,orderText,scopeText}
 
 const obj=(v:unknown):Record<string,unknown>|undefined=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:undefined
 const list=(v:unknown):readonly unknown[]=>Array.isArray(v)?v:[]
@@ -39,7 +39,8 @@ const stocks=(raw:unknown)=>list(raw).flatMap((item):Stock[]=>{const s=obj(item)
 export function parseScreens(raw:unknown):Screens|null{
   const v=obj(obj(raw)?.screens)
   if(!v||!Array.isArray(v.items))return null
-  return {max:count(v.max)?v.max:v.items.length,items:v.items.flatMap((item):SavedScreen[]=>{
+  const kept=obj(raw)?.saved
+  return {...(typeof kept==='string'?{saved:kept}:{}),max:count(v.max)?v.max:v.items.length,items:v.items.flatMap((item):SavedScreen[]=>{
     const row=obj(item), rule=parseRule(row?.rule)
     if(!row||!rule||typeof row.id!=='string'||typeof row.name!=='string')return []
     const result=parseResult(row.result,rule), change=obj(row.change)
@@ -85,6 +86,7 @@ export function createScreenClient(request:typeof fetch=(url,options)=>fetch(url
     const deadline=AbortSignal.timeout(35_000)
     const response=await request('/api/tradingagents/data'+query,{credentials:'same-origin',cache:'no-store',signal:signal?AbortSignal.any([signal,deadline]):deadline,
       ...(action?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(action)}:{})})
+      .catch(error=>{throw signal?.aborted?error:new Error('DSH 没有响应，请稍后再试。')})
     if(response.status===401||response.status===403)throw new ScreenRefusal(response.status===401?'UNAUTHORIZED':'FORBIDDEN')
     const raw=obj(await response.json().catch(()=>null))
     if(raw?.ok!==true)throw new ScreenRefusal(typeof raw?.code==='string'?raw.code:'')

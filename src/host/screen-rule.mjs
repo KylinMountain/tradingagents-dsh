@@ -58,7 +58,8 @@ export function readRule(value){
   else for(const raw of value.where??[]){
     if(record(raw)&&Array.isArray(raw.any)&&raw.any.length){
       if(given(raw.field)||given(raw.min)||given(raw.max))problems.push('a condition is either a field with its bounds or any, not both')
-      const any=raw.any.map(bound).filter(Boolean)
+      // Marked as a whole, every number in it was chosen.
+      const any=raw.any.map(one=>bound(raw.assumed===true&&record(one)?{...one,assumed:true}:one)).filter(Boolean)
       if(any.length)where.push(any.length===1?any[0]:{any})
     }else{
       const one=bound(raw)
@@ -83,15 +84,20 @@ export function wireRule(rule,codes=[]){
   return {scope:{...scope,...(watchlist?{codes:scope.codes?scope.codes.filter(code=>codes.includes(code)):codes}:{})},where:rule.where.map(bare),...(rule.order?{order:rule.order}:{})}
 }
 
+/** Whether two rules look for the same thing; who chose a number makes no difference. */
+export const sameRule=(a,b)=>JSON.stringify([a.scope,wireRule(a).where,a.order])===JSON.stringify([b.scope,wireRule(b).where,b.order])
+
 export const figure=value=>String(Math.round(value*100)/100)
 const unit=field=>field?.unit?(field.unit==='%'?'%':' '+field.unit):''
 /** One figure of a row with its unit; a dash where the stock has none. */
 export const columnText=(value,field)=>typeof value==='number'?figure(value)+unit(field):'—'
+/** A bound as it was given: rounded, it would be another rule. */
+export const exact=value=>String(Number(value.toPrecision(12)))
 /** A condition in words. fields: what is known of each figure, by its key. */
 export function conditionText(condition,fields){
   if(condition.any)return condition.any.map(one=>conditionText(one,fields)).join('，或 ')
   const field=fields.get(condition.field), {min,max}=condition
-  return (field?.label??condition.field)+' '+(min===undefined?'不高于 '+figure(max):max===undefined?'不低于 '+figure(min):min===max?'等于 '+figure(min):figure(min)+' 到 '+figure(max))+unit(field)
+  return (field?.label??condition.field)+' '+(min===undefined?'不高于 '+exact(max):max===undefined?'不低于 '+exact(min):min===max?'等于 '+exact(min):exact(min)+' 到 '+exact(max))+unit(field)
 }
 export const assumes=condition=>condition.any?condition.any.some(one=>one.assumed):condition.assumed===true
 /** Which stocks a rule looks at, in words. */

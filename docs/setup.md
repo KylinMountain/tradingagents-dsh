@@ -678,8 +678,10 @@ without a figure does not meet a condition on it, and the page counts those.
 Rules are kept in `screens.json` in the data directory, at most 30, each with
 its last result. Run again on a later session, a rule tells which stocks came
 and went, unless the list is longer than the 100 stocks one answer holds.
-Nothing runs by itself. The data service is sent field names and numbers,
-never the owner's words or the rule's name. A run spends no unit; a person may
+Nothing runs by itself. The data service is sent the figures and numbers of the rule
+and what it is held to: names of boards and industries, or codes, which for a
+watchlist rule are the codes on the watchlist. It is never sent the owner's
+words or the rule's name. A run spends no unit; a person may
 make 20 a minute. A data service from before screening says so on the page.
 
 The panel reads `GET /api/tradingagents/data?screens=1` and `?screenFields=1`,

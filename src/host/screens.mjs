@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import { conditionText, orderText, readRule, scopeText, wireRule } from './screen-rule.mjs'
+import { columnText, conditionText, orderText, readRule, sameRule, scopeText, wireRule } from './screen-rule.mjs'
 
 // The owner's screening rules, kept on this computer with the last result of
-// each. The service runs a rule; it is sent field names and numbers, never what
-// the owner typed or called it. Nothing runs by itself, and no rule comes with
-// the plugin.
+// each. The service runs a rule; it is sent the fields, the numbers and what the
+// rule is held to (for the watchlist, the codes on it), never what the owner
+// typed or called it. Nothing runs by itself, and no rule comes with the plugin.
 export const maxScreens=30
 export const screenActions=['screen_run','screen_save','screen_rename','screen_rerun','screen_remove']
 const maxName=30
@@ -15,16 +15,18 @@ export const screenName=value=>{
   return name&&name.length<=maxName?name:undefined
 }
 const exact=(value,...keys)=>Object.keys(value).sort().join()===['action',...keys].sort().join()
-const same=(a,b)=>JSON.stringify(wireRule(a))===JSON.stringify(wireRule(b))&&!!a.scope.watchlist===!!b.scope.watchlist
 // A list cut short at the most one answer holds says nothing of what is missing from it.
-const whole=result=>result&&result.rows.length===result.total
+const found=(result,looked)=>result&&result.rows.length===result.total?{date:result.date,stocks:result.rows.map(([symbol,name])=>({symbol,name})),...(looked?{looked}:{})}:undefined
 
-/** Which stocks are new in a result and which are gone, against the rule's result of an earlier session. */
+/**
+ * Which stocks are new in a result and which are gone, against what the rule
+ * found on an earlier session. looked: the watched stocks it was held to, when
+ * it was; one the owner has since added or taken off neither came nor went.
+ */
 export function screenChange(before,after){
-  if(!whole(before)||!whole(after)||before.date>=after.date)return undefined
-  const stock=([symbol,name])=>({symbol,name}), codes=result=>new Set(result.rows.map(([symbol])=>symbol))
-  const had=codes(before), has=codes(after)
-  return {since:before.date,entered:after.rows.filter(([symbol])=>!had.has(symbol)).map(stock),left:before.rows.filter(([symbol])=>!has.has(symbol)).map(stock)}
+  if(!before||!after||before.date>=after.date)return undefined
+  const beyond=(rows,other)=>rows.filter(({symbol})=>!other.stocks.some(stock=>stock.symbol===symbol)&&(!other.looked||other.looked.includes(symbol)))
+  return {since:before.date,entered:beyond(after.stocks,before),left:beyond(before.stocks,after)}
 }
 
 /**
@@ -34,28 +36,33 @@ export function screenChange(before,after){
  */
 export function createScreens({directory,clock=Date.now,...deps}={}){
   const usable=typeof directory==='string'&&isAbsolute(directory), path=usable?join(directory,'screens.json'):undefined
-  let tail=Promise.resolve()
+  let tail=Promise.resolve(), unread=[]
   const queued=work=>{const next=tail.then(work,work);tail=next.catch(()=>{});return next}
   async function load(){
     if(!path)return []
     let raw
     try{raw=JSON.parse(await readFile(path,'utf8'))}
-    catch(error){if(error?.code==='ENOENT')return [];throw error}
-    return (Array.isArray(raw?.items)?raw.items:[]).flatMap(item=>{
+    catch(error){if(error?.code==='ENOENT'){unread=[];return []}throw error}
+    // Not a file of ours, or of a later version: written over, what is in it would be lost.
+    if(raw?.version!==1||!Array.isArray(raw.items))throw Error('SCREENS_UNREADABLE')
+    unread=[]
+    return raw.items.flatMap(item=>{
       const {rule}=readRule(item?.rule)
-      return rule&&typeof item.id==='string'&&screenName(item.name)?[{...item,rule}]:[]
+      if(rule&&typeof item.id==='string'&&screenName(item.name))return [{...item,rule}]
+      unread.push(item) // kept as it is, for a version that can read it
+      return []
     })
   }
   async function save(items){
     await mkdir(directory,{recursive:true,mode:0o700})
     const temp=path+'.'+randomUUID()+'.tmp'
     try{
-      await writeFile(temp,JSON.stringify({version:1,items}),{flag:'wx',mode:0o600})
+      await writeFile(temp,JSON.stringify({version:1,items:[...items,...unread]}),{flag:'wx',mode:0o600})
       await rename(temp,path)
     }finally{await unlink(temp).catch(()=>{})}
   }
-  const view=items=>({ok:true,screens:{items,max:maxScreens}})
-  /** One rule run now: {ok:true,rule,result} or {ok:false,code,problems?}. */
+  const view=items=>({ok:true,screens:{items:items.map(({looked:_,before:__,...item})=>item),max:maxScreens}})
+  /** One rule run now: {ok:true,rule,result,looked?} or {ok:false,code,problems?}. looked: the watched stocks it was held to. */
   async function run(value,signal){
     const {rule,problems}=readRule(value)
     if(!rule)return {ok:false,code:'SCREEN_BAD_RULE',problems}
@@ -67,27 +74,27 @@ export function createScreens({directory,clock=Date.now,...deps}={}){
     const sent=wireRule(rule,codes)
     // No stock is on both lists: left to the service, an empty list would be read as every stock.
     if(rule.scope.watchlist&&!sent.scope.codes.length)return {ok:false,code:'SCREEN_NO_WATCHLIST'}
-    try{return {ok:true,rule,result:await deps.screen(sent,signal)}}
+    try{return {ok:true,rule,result:await deps.screen(sent,signal),...(rule.scope.watchlist?{looked:sent.scope.codes}:{})}}
     catch(error){return {ok:false,code:/^(?:CLOUD|SCREEN)_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'CLOUD_UNAVAILABLE',...(error?.problems?{problems:error.problems}:{})}}
   }
   const now=()=>new Date(clock()).toISOString()
-  /** The item with a result just read: what changed is told against the result of an earlier session, and stays told for the rest of its own. */
-  const withResult=(item,result)=>{
-    const change=item.result?.date===result.date?item.change:screenChange(item.result,result)
-    const {change:_,...rest}=item
-    return {...rest,result,ranAt:now(),...(change?{change}:{})}
+  /** The item with a result just read. before is what it found on the session before this one, against which the change is told however often it runs today. */
+  const withResult=(item,{result,looked})=>{
+    const before=item.result?.date===result.date?item.before:found(item.result,item.looked), change=screenChange(before,found(result,looked))
+    const {change:_,before:__,looked:___,...rest}=item
+    return {...rest,result,ranAt:now(),...(looked?{looked}:{}),...(before?{before}:{}),...(change?{change}:{})}
   }
   /** Keep a rule under a name. With id it takes the place of that one; a name in use is refused, unless replace says it is that rule that is meant. */
-  async function keep({name:given,rule:value,id,replace,result},signal){
+  async function keep({name:given,rule:value,id,replace,result,looked},signal){
     const name=screenName(given)
     if(!name)return {ok:false,code:'SCREEN_NAME_INVALID'}
     const {rule,problems}=readRule(value)
     if(!rule)return {ok:false,code:'SCREEN_BAD_RULE',problems}
     // The rule is kept even when the service cannot run it now.
-    let made=result
+    let made=result?{result,looked}:undefined
     if(!made){
       const ran=await run(rule,signal)
-      if(ran.ok)made=ran.result
+      if(ran.ok)made=ran
       else if(ran.code==='SCREEN_BAD_RULE')return ran
     }
     return queued(async()=>{
@@ -96,7 +103,7 @@ export function createScreens({directory,clock=Date.now,...deps}={}){
       if(id!==undefined&&!old)return {ok:false,code:'SCREEN_NOT_FOUND'}
       if(namesake&&namesake!==old)return {ok:false,code:'SCREEN_NAME_TAKEN'}
       if(!old&&items.length>=maxScreens)return {ok:false,code:'SCREEN_FULL'}
-      const kept=old&&same(old.rule,rule)?old:{id:old?.id??randomUUID(),savedAt:now()}
+      const kept=old&&sameRule(old.rule,rule)?old:{id:old?.id??randomUUID(),savedAt:now()}
       const item={...kept,name,rule}, next=made?withResult(item,made):item
       await save(old?items.map(one=>one===old?next:one):[...items,next])
       return {...view(await load()),saved:next.id}
@@ -111,8 +118,8 @@ export function createScreens({directory,clock=Date.now,...deps}={}){
       const items=await load(), held=items.find(one=>one.id===id)
       if(!held)return {ok:false,code:'SCREEN_NOT_FOUND'}
       // Changed while it ran: the result is of the rule before, so it is not kept with this one.
-      if(!same(held.rule,item.rule))return view(items)
-      const next=items.map(one=>one===held?withResult(held,ran.result):one)
+      if(!sameRule(held.rule,item.rule))return view(items)
+      const next=items.map(one=>one===held?withResult(held,ran):one)
       await save(next)
       return view(next)
     })
@@ -153,8 +160,9 @@ export function createScreens({directory,clock=Date.now,...deps}={}){
 
 const byKey=fields=>new Map((fields??[]).map(field=>[field.key,field]))
 /** A rule and what it found, as lines for the conversation: every condition with its count, then the first stocks. */
-export function screenLines({rule,result},most=40){
+export function screenLines({rule,result},most=40,room=9000){
   const fields=byKey(result.fields)
+  let used=0
   return {session:result.date,scope:scopeText(rule.scope)+'：'+result.inScope+' 只',
     conditions:rule.where.map((condition,i)=>{
       const step=result.steps[i]
@@ -162,8 +170,15 @@ export function screenLines({rule,result},most=40){
     }),
     total:result.total,order:orderText(rule.order,fields),
     stocks:result.rows.slice(0,most).map(([code,name,industry,,...values])=>name+'（'+code+(industry?'，'+industry:'')+'）'+(values.length?'：'+values.map((value,i)=>
-      result.fields[i].label+' '+(value===null?'无':String(Math.round(value*100)/100)+(result.fields[i].unit==='%'?'%':' '+result.fields[i].unit))).join('，'):'')),
+      result.fields[i].label+' '+(value===null?'无':columnText(value,result.fields[i]))).join('，'):'')).filter(line=>(used+=Buffer.byteLength(line))<=room),
     ...(result.boardsAsOf?{membersAsOf:result.boardsAsOf}:{})}
 }
-/** A saved rule, for the conversation to find by its name and to run or change. */
-export const savedLine=item=>({name:item.name,rule:item.rule,...(item.result?{lastRun:{session:item.result.date,total:item.result.total}}:{})})
+/** The saved rules, for the conversation to find by name and to run or change. One that is long, or past the room there is, is given by its name alone. */
+export function savedLines(items,room=8000){
+  let left=room
+  return items.map(({name,rule,result})=>{
+    const size=Buffer.byteLength(JSON.stringify(rule)), fits=size<=2000&&size<=left
+    if(fits)left-=size
+    return {name,...(fits?{rule}:{tooLong:true}),...(result?{lastRun:{session:result.date,total:result.total}}:{})}
+  })
+}

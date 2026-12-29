@@ -10,7 +10,7 @@ export type ListGroup=Readonly<{name:string;lead:readonly ListRow[];trail:readon
 export type AnswerList=Readonly<{id:string;title:string;when:string;groups:readonly ListGroup[]}>
 export type AnswerStock=Readonly<{symbol:string;asOf:string;chart:TerminalChart|null;evidence:readonly TerminalEvidence[]}>
 export type AnswerCards=Readonly<{evidence:readonly TerminalEvidence[];stocks:readonly AnswerStock[];lists:readonly AnswerList[];screens?:readonly AnswerScreen[]}>
-export type AnswerScreen=Readonly<{name:string;screened:Screened}>
+export type AnswerScreen=Readonly<{name:string;screened:Screened;/** The saved rule it is, when it was kept with the answer. */saved?:string}>
 
 const record=(value:unknown)=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:undefined
 const array=(value:unknown):readonly unknown[]=>Array.isArray(value)?value:[]
@@ -42,7 +42,7 @@ export function parseAnswerCards(raw:unknown,chartOf:(raw:unknown,symbol:unknown
     })}
   const screens=array(v.screens).flatMap((item):AnswerScreen[]=>{
     const row=record(item), rule=parseRule(row?.rule), result=rule&&parseResult(row?.result,rule)
-    return row&&typeof row.name==='string'&&row.name&&rule&&result?[{name:row.name,screened:{rule,result}}]:[]
+    return row&&typeof row.name==='string'&&row.name&&rule&&result?[{name:row.name,screened:{rule,result},...(typeof row.saved==='string'&&row.saved?{saved:row.saved}:{})}]:[]
   })
   return value.evidence.length||value.stocks.length||value.lists.length||screens.length?{...value,...(screens.length&&{screens})}:null
 }

@@ -186,10 +186,11 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
   }
   function askFromPage(text:string){
     // A study asked for from a page is a message like any other, and the conversation is where it is answered.
-    if(!send(text))return
+    if(!send(text))return false
     if(transcript.current)setFollowing(transcript.current,true)
     setQuoted(undefined)
     setView('chat')
+    return true
   }
   function backToChat(){
     setView('chat')

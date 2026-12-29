@@ -72,14 +72,14 @@ export const terminalCss = `
   .queue-note{padding:0 5px 8px;font-size:12px;color:var(--accent)}.queue-note span{margin-left:auto}.research-complete{color:var(--accent);padding-bottom:6px;font-size:13px}
   .response{font-size:16px;line-height:1.75;margin-bottom:12px}
   .md{overflow-wrap:anywhere;>*{margin:0 0 10px}>:last-child{margin-bottom:0}p,blockquote{white-space:pre-wrap}
-    h3{font-size:18px;line-height:1.5;margin-top:18px}h4{font-size:16px;line-height:1.5;margin-top:14px}>:first-child{margin-top:0}strong{font-weight:650}
-    ul{list-style:none;padding:0;display:grid;gap:5px}li{position:relative;padding-left:18px;white-space:pre-wrap}li[data-depth]{margin-left:18px}
-    li::before{content:"";position:absolute;left:5px;top:.75em;width:5px;height:5px;border-radius:50%;background:var(--muted)}li[data-mark]{padding-left:26px}li[data-mark]::before{content:attr(data-mark);left:0;top:0;width:auto;height:auto;background:none;color:var(--muted)}
+    /* Its own headings and lists only: a card among the words keeps its own look. */
+    >h3{font-size:18px;line-height:1.5;margin-top:18px}>h4{font-size:16px;line-height:1.5;margin-top:14px}>:first-child{margin-top:0}strong{font-weight:650}
+    >ul{list-style:none;padding:0;display:grid;gap:5px}>ul>li{position:relative;padding-left:18px;white-space:pre-wrap}>ul>li[data-depth]{margin-left:18px}
+    >ul>li::before{content:"";position:absolute;left:5px;top:.75em;width:5px;height:5px;border-radius:50%;background:var(--muted)}>ul>li[data-mark]{padding-left:26px}>ul>li[data-mark]::before{content:attr(data-mark);left:0;top:0;width:auto;height:auto;background:none;color:var(--muted)}
     blockquote{padding-left:12px;border-left:2px solid var(--line);color:var(--muted)}hr{border:0;border-top:1px solid var(--line)}
     code{font:.9em var(--mono,monospace);padding:1px 5px;border-radius:4px;background:var(--line)}pre{overflow:auto;code{display:block;padding:10px 12px}}
     .md-table{overflow-x:auto;table{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}th,td{padding:5px 14px 5px 0;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-weight:500}[data-right]{text-align:right}}
-    /* A card among the words keeps its own look: no list dots, no room above its title. */
-    .stream{margin:14px 0 18px;font-size:14px;line-height:1.5;h3,h4{margin:0}li{padding-left:0;white-space:normal}li::before{content:none}}}
+    .stream{margin:14px 0 18px;font-size:14px;line-height:1.5}}
 .inline-control{font-size:13px;margin-left:6px}
   .status-copy[data-thinking=true]::before{content:"";width:11px;height:11px;display:inline-block;margin-right:8px;border:2px solid var(--accent);border-left-color:transparent;border-radius:50%;animation:ta-stage-spinner 1.1s linear infinite}
   .archived-phases{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}

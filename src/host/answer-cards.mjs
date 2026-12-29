@@ -4,7 +4,7 @@
  * model, so a card never shows a figure the answer was not given, and the
  * model neither chooses nor writes a card.
  *
- * {evidence:[{id,summary}], stocks:[{symbol,asOf,chart,evidence}], lists:[{id,title,when,groups:[{name,lead,trail}]}], screens?:[{name,rule,result}]}
+ * {evidence:[{id,summary}], stocks:[{symbol,asOf,chart,evidence}], lists:[{id,title,when,groups:[{name,lead,trail}]}], screens?:[{name,rule,result,saved?}]}
  * A row of a list is {name,text,value,note?}: value is what its bar is drawn from, text what it says.
  */
 const pct=value=>(value>=0?'+':'')+value.toFixed(2)+'%'
@@ -47,8 +47,8 @@ export function spotCards(id,title,rows,key){
 }
 export const stockCards=(symbol,got,evidence)=>({stocks:[{symbol,asOf:got.asOf,chart:got.chart??null,evidence:evidence.map(({id,text})=>({id,summary:text}))}]})
 
-/** A screening rule and what it found. The page may change its numbers and run it again; the card kept is what the answer was given. */
-export const screenCards=(name,rule,result)=>({screens:[{name,rule,result}]})
+/** A screening rule and what it found. The page may change its numbers and run it again; the card kept is what the answer was given. saved: the id it was kept under, when it was. */
+export const screenCards=(name,rule,result,saved)=>({screens:[{name,rule,result,...(saved?{saved}:{})}]})
 // A rule run again under its name is the same rule put right; an answer shows the last few of several.
 const screensShown=3
 

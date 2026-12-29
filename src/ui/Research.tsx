@@ -267,7 +267,7 @@ function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Det
  * a study (a sheet over it on a narrow window); as a page it is one of the
  * terminal's views, with the whole width to itself.
  */
-export function DetailRail({host,detail,close,narrow,ask,quote,signIn,page=false,inert}:{host:TerminalHost;detail:Detail;close:()=>void;narrow:boolean;ask?:(text:string)=>void
+export function DetailRail({host,detail,close,narrow,ask,quote,signIn,page=false,inert}:{host:TerminalHost;detail:Detail;close:()=>void;narrow:boolean;ask?:(text:string)=>boolean|void
   /** For a page: opens a stock's quote beside it. */quote?:OpenQuote;/** For a quote: goes to where one signs in. */signIn?:()=>void;page?:boolean;inert?:boolean}){
   const [path,setPath]=useState<Detail[]>([detail])
   const root=useRef<HTMLElement>(null)
