@@ -548,7 +548,9 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
           if(!row?.runId||row.status!=='failed'||row.code!=='NATIVE_RESEARCH_ENDED_WITHOUT_REPORT'||
             !Number.isSafeInteger(raw.version)||!service.resume)return reject(409,'NOT_RESUMABLE')
           if(store.active()||store.pending())return reject(409,'RESEARCH_BUSY')
-          if(!await authorizeModel(ctx,config))return reject(422,'AUTHORIZED_MODEL_UNAVAILABLE')
+          // The study's own model, which need not be the conversation's.
+          const unavailable=service.modelRefusal?await service.modelRefusal():await authorizeModel(ctx,config)?undefined:'AUTHORIZED_MODEL_UNAVAILABLE'
+          if(unavailable)return reject(422,unavailable)
           const ok=await service.resume(row.runId,row.jobId,raw.version,()=>!stop.signal.aborted&&store.claimResume(row))
           if(!ok)return reject(409,'NOT_RESUMABLE')
           store.move({...row,status:'starting'},'running')

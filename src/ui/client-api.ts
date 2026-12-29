@@ -15,6 +15,8 @@ const messages: Record<string,string> = {
   RECEIPT_STORE_UNCONFIGURED:'DSH 还没有设置研究记录的保存位置，请联系部署的人。',
   EVIDENCE_UNAVAILABLE:'这只股票这一天的资料没取到。',
   AUTHORIZED_MODEL_UNAVAILABLE:'DSH 还没有可用的研究模型，这次没有开始研究。',
+  STUDY_SETTINGS_UNREADABLE:'设置没读到，这次没有开始研究，请稍后再试。',
+  STUDY_MODEL_UNAVAILABLE:'设置里选的研究模型在 DSH 里没有了，这次没有开始研究。',
   START_RECONCILIATION_NEEDED:'已经收到这次提交，但还不能确认是否开始排队，稍后会自动再看。',
   UNAUTHORIZED:'当前会话没有权限。',
   FORBIDDEN:'当前会话没有权限。',
