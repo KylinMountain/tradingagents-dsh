@@ -15,8 +15,9 @@ const money=(value:number)=>value.toFixed(2)
  * and its figures replace the last one's. Red up, green down.
  * For a quote it draws every session it is given and the 10-day average too;
  * the day's price is the caller's, who says it above the chart.
+ * A study still being gathered takes its snapshot last, so nothing is said of it until then.
  */
-export function DeskChart({value,asOf,pinned,quote}:{value:TerminalChart;asOf?:string;pinned?:string;quote?:{live?:Spot}}){
+export function DeskChart({value,asOf,pinned,gathering,quote}:{value:TerminalChart;asOf?:string;pinned?:string;gathering?:boolean;quote?:{live?:Spot}}){
   const [visible,show]=useState(false)
   const own=useSpot('watch',value.symbol,!quote&&visible&&asOf===shanghaiDay()&&/\.(SH|SZ)$/.test(value.symbol))[0], spot=quote?quote.live:own
   const current=spot&&value.adjustment==='unadjusted'&&spot.trade_time.slice(0,10)>(value.bars.at(-1)?.date??'')?spot:undefined
@@ -95,9 +96,9 @@ export function DeskChart({value,asOf,pinned,quote}:{value:TerminalChart;asOf?:s
         {picked!==undefined&&<path className="cross" d={`M${x(at)} 4V${floor}`}/>}
       </svg>}
     </div>
-    {!quote&&<p className="muted">日线截至 {value.bars.at(-1)?.date} · {value.source} · {adjustmentLabel[value.adjustment]??value.adjustment}</p>}
+    {!quote&&<p className="muted">日线截至 {value.bars.at(-1)?.date} · {adjustmentLabel[value.adjustment]??value.adjustment}</p>}
     {spot&&!quote&&<p className="muted">{spotLabel(spot.trade_time)}　{money(spot.price)} 元（{spot.pct_chg>0?'+':''}{spot.pct_chg}%）{current?' · 虚线为当日快照':''}</p>}
     {pinned&&<p className="muted">研究采用的快照 · {pinned}</p>}
-    {spot&&!pinned&&!quote&&<p className="muted">当前报价未纳入本次研究</p>}
+    {spot&&!pinned&&!gathering&&!quote&&<p className="muted">当前报价未纳入本次研究</p>}
   </div>
 }
