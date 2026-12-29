@@ -49,6 +49,7 @@
     "src/host/usage-ping.mjs",
     "src/host/update-check.mjs",
     "src/host/watchlist.mjs",
+    "src/host/watch-auto.mjs",
     "bundle/cordis.patch.yml",
     "bundle/lib/client.js",
     "bundle/lib/cordis.patch.yml",

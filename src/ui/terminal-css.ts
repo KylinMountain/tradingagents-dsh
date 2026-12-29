@@ -115,6 +115,7 @@ export const terminalCss = `
   .movers-alert-text span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.movers-alert-text i{font-style:normal;color:var(--accent);font-size:12px;flex:none}
   .movers-alert[data-tone=up] .movers-alert-text span{color:var(--up)}.movers-alert[data-tone=down] .movers-alert-text span{color:var(--down)}
   .movers-alert .link-button{flex:none;margin-left:0}
+  .auto-alert{padding:0 clamp(14px,2.4vw,30px) 8px;background:var(--surface);border-bottom:1px solid var(--line)}
   .market-line{display:flex;flex-wrap:wrap;gap:2px 18px;margin:3px 0 0;font-size:12px;color:var(--muted)}
   .market-line div{display:flex;align-items:baseline;gap:5px}.market-line :is(dt,dd){margin:0}.market-line dd{color:var(--ink);font-weight:560}
   .index-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:6px;list-style:none;margin:6px 0 0;padding:0}
@@ -236,6 +237,8 @@ export const terminalCss = `
   .watch-matches{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.watch-matches button{border-radius:999px;font-size:12px;padding:4px 10px}
   .watch-note{color:var(--warning);font-size:12px;margin:4px 0}
   .watch-bar{display:flex;align-items:center;gap:10px;margin:10px 0 2px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+  .watch-auto{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;margin:8px 0 2px;font-size:13px;accent-color:var(--accent)}
+  .watch-auto label{display:flex;align-items:baseline;gap:6px;cursor:pointer}.watch-auto strong{font-weight:550}.watch-auto small{color:var(--muted);font-size:12px}.watch-auto .watch-note{flex-basis:100%;margin:0}
   .watch-row{border-bottom:1px solid var(--line);padding:12px 2px;display:grid;gap:5px}.watch-row[aria-busy=true]{opacity:.7}
   .watch-row header{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}.watch-row header strong{font-size:15px;white-space:nowrap}
   .watch-row header small{white-space:nowrap}.watch-state{margin-left:auto;font-size:12px;color:var(--muted)}

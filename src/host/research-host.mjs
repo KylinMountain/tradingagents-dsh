@@ -4,6 +4,7 @@ import { link, mkdir, open, unlink, readFile, readdir, rename, writeFile } from 
 import { isAbsolute, join } from 'node:path'
 import { createWatchlist, watchActions } from './watchlist.mjs'
 import { earningsCalendar } from './earnings.mjs'
+import { createWatchAuto } from './watch-auto.mjs'
 import { mountConversationRoute } from './conversation.mjs'
 import { seatStream, seatStreamPath } from './seat-stream.mjs'
 import { dayOf, shiftDay, standardClose, validBaoSymbol } from './market-days.mjs'
@@ -1984,6 +1985,10 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
   const watchlist=createWatchlist({directory:watchBase,resolve:query=>service.resolve(query),history:()=>service.historyForConversation(),
     read:runId=>service.read(runId),chart:(input,signal)=>data.recentChart(input,signal),
     evidence:(input,signal)=>data.autoEvidence(input,signal),cloudStatus:()=>data.cloudStatus?.(),lastClose:symbol=>data.lastClose(symbol)})
+  const watchAuto=createWatchAuto({directory:watchBase,watchlist,lastSession:async signal=>(await data.market(signal))?.date,
+    // The day's movers come from sweeps of a session under way and stay readable until midnight; a holiday has none.
+    traded:async signal=>(await data.movers(signal)).length>0})
+  const stopWatchAuto=watchAuto.start()
   const disposeData=ctx.webServer.register({kind:'exact',path:dataPath,auth:'required',async handler(req,res,peer){
     if(peer?.principal?.kind!=='owner')return respond(res,403,{ok:false,code:'OWNER_REQUIRED'})
     try{
@@ -2045,6 +2050,10 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
           const result=await earnings.onto(await watchlist.view())
           return respond(res,result.ok?200:422,result)
         }
+        if(params.size===1&&params.get('watchAuto')==='1'){
+          const result=await watchAuto.view()
+          return respond(res,result.ok?200:422,result)
+        }
         if(params.size){
           const symbol=params.get('symbol'),asOf=params.get('asOf')
           if(params.size!==2||!validBaoSymbol(symbol)||!validDate(asOf)||asOf>shanghaiToday())
@@ -2058,7 +2067,8 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
       if(req.method==='POST'){
         const input=await body(req,maxPacket+256)
         // A check gathers one stock's evidence for today, as a new study would.
-        const result=watchActions.includes(input?.action)?await earnings.onto(await watchlist.change(input,AbortSignal.timeout(90_000))):await data.change(input)
+        const result=watchActions.includes(input?.action)?await earnings.onto(await watchlist.change(input,AbortSignal.timeout(90_000)))
+          :['watch_auto','watch_auto_seen'].includes(input?.action)?await watchAuto.change(input):await data.change(input)
         return respond(res,result.ok?200:422,result)
       }
       return respond(res,405,{ok:false,code:'METHOD_NOT_ALLOWED'})
@@ -2130,7 +2140,7 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
       return respond(res,503,{ok:false,code:'HOST_STATE_UNAVAILABLE',retrySafe:false})
     }
   }})
-  return ()=>{service.stop()
+  return ()=>{service.stop();stopWatchAuto()
     void fullFlowSeats.dispose()
     seats.close()
     for(const dispose of disposeSeats)dispose?.()
