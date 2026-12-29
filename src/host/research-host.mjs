@@ -1685,7 +1685,8 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
                     reason:clip(reason,120),code:fault,seconds:Math.ceil(wait/1000)})
                   await persist()
                   waited++;attempt--
-                  await pause(wait,undefined,{signal})
+                  seats?.hold(seatChild,{runId,role:a.role})
+                  try{await pause(wait,undefined,{signal})}finally{seats?.unwatch(seatChild)}
                 }
                 task=await mutate(root,claimed,'release')
                 seatChild=randomUUID()

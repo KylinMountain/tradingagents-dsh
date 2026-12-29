@@ -10,6 +10,10 @@ test('a snapshot of working seats is read whole; anything of another shape is le
     {runId:'ta-0123',role:'bear_researcher',phase:'shouting',text:'x'},{runId:'../x',role:'bear_researcher',phase:'writing',text:'x'},
     {runId:'ta-0123',role:'bear_researcher',phase:'thinking',text:'   '},null,seat('news_analyst','先看公告','thinking')]})),
     [seat('bull_researcher','支持的证据'),seat('news_analyst','先看公告','thinking')])
+  // A seat may have said nothing yet, but then it says since when.
+  const since='2026-12-29T10:57:57.920Z', quiet={runId:'ta-0123',role:'desk_analyst',phase:'waiting',text:'',since}
+  assert.deepEqual(parseSeatUpdate(JSON.stringify({seats:[quiet,{...quiet,phase:'held'},{...quiet,since:'soon'},{...quiet,text:'x'},{...quiet,since:undefined}]})),
+    [quiet,{...quiet,phase:'held'}])
   for(const bad of ['','{}','[]','{"seats":{}}','{"requestId":"abcdefghijkl","text":"reply"}','not json'])assert.equal(parseSeatUpdate(bad),null)
 })
 
