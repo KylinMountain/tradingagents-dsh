@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {mkdtempSync,readFileSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {dirname,join} from 'node:path'
 
 const scratch=mkdtempSync(join(tmpdir(),'ta-pack-check-'))
 try {
@@ -15,7 +15,7 @@ try {
   const expected=[
     'LICENSE','PROVENANCE.md','README.md','README.en.md','package.json',
     'docs/licenses/APACHE-2.0.txt','docs/licenses/LUCIDE-LICENSE.txt','docs/licenses/OCTICONS-LICENSE.txt','docs/licenses/TradingAgents-AShare.txt',
-    'docs/setup.md','docs/research-roles.md','src/host/host.mjs','src/host/allowance.mjs','src/host/research-host.mjs','src/host/license.mjs','src/host/article.mjs','src/host/auto-evidence.mjs','src/host/bar-cache.mjs','src/host/chips.mjs','src/host/cloud.mjs','src/host/defaults.mjs','src/host/full-flow-seats.mjs','src/host/market-days.mjs','src/host/quote.mjs',
+    'docs/setup.md','docs/research-roles.md','src/host/host.mjs','src/host/allowance.mjs','src/host/answer-cards.mjs','src/host/research-host.mjs','src/host/license.mjs','src/host/article.mjs','src/host/auto-evidence.mjs','src/host/bar-cache.mjs','src/host/chips.mjs','src/host/cloud.mjs','src/host/defaults.mjs','src/host/full-flow-seats.mjs','src/host/market-days.mjs','src/host/quote.mjs',
     'src/host/research-scope.mjs','src/host/trading-facts.mjs','src/host/usage-ping.mjs','src/host/update-check.mjs','src/host/watchlist.mjs','src/host/conversation.mjs','src/host/conversation-reads.mjs','src/host/conversation-store.mjs','src/host/reply-stream.mjs','src/host/seat-stream.mjs','src/host/research-date.mjs','src/host/earnings.mjs','src/host/watch-auto.mjs','bundle/cordis.patch.yml',
     'bundle/lib/client.js','bundle/lib/cordis.patch.yml','bundle/lib/run-products.mjs',
   ].sort()
@@ -31,6 +31,10 @@ try {
   for(const entry of [...Object.values(manifest.exports),manifest.dsh.bundle.patch]){
     assert.ok(expected.includes(entry.replace(/^\.\//,'')),'Manifest target not packaged: '+entry)
   }
+  // A file the Host imports and the list above leaves out would keep the installed plugin from starting.
+  for(const path of actual.map(name=>name.slice('package/'.length)).filter(name=>name.endsWith('.mjs')))
+    for(const [,,target] of readFileSync(path,'utf8').matchAll(/(from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g))
+      assert.ok(expected.includes(join(dirname(path),target).replaceAll('\\','/')),path+' imports what is not packaged: '+target)
   for(const {path,size} of pack.files)assert.ok(size>0,'Empty package member: '+path)
   for(const path of ['LICENSE','docs/licenses/APACHE-2.0.txt','docs/licenses/LUCIDE-LICENSE.txt','docs/licenses/OCTICONS-LICENSE.txt','docs/licenses/TradingAgents-AShare.txt','PROVENANCE.md']){
     const bytes=execFileSync('tar',['-xOf',archive,'package/'+path])
