@@ -451,6 +451,17 @@ left out and whether signing in shows more. The conversation, asked for the
 prices of given stocks, says the same: how many were left out, and never that the
 market is closed for it.
 
+Under a stock stand the day its company plans to publish its next report, with
+the day it was planned for before when it was moved, and the latest forecast
+(业绩预告) or preliminary result (业绩快报) of the last 60 days, in the company's
+own category and figures with the day it was announced. The top of the list
+names the stocks that plan to report within 14 days. TradingAgents-AShare Cloud
+refreshes these once a day; reading them spends no research quota. The
+conversation answers from the same dates. A service without them, or one that
+does not answer within two seconds, leaves the list as it is. The day a plan
+was moved from is known only for moves made since the service began to keep
+them.
+
 **检查变化** (one stock) and **检查全部变化** gather the day's evidence for the
 stock exactly as a new study would, and compare it with the last finished
 study:

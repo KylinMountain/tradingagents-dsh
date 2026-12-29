@@ -6,6 +6,7 @@ import React,{useEffect,useRef,useState} from 'react'
 import {stanceNames,studyDay} from './research-activity'
 import {Loading} from './Loading'
 import {StockName,type OpenQuote} from './Quote'
+import {EarningsLine,EarningsStrip} from './EarningsCalendar'
 import {createWatchClient,findingLabel,leftOutText,updateRequest,watchCaveat,watchPrice,watchState,WatchAmbiguous,
   type WatchAction,type WatchItem,type WatchMatch,type Watchlist as List} from './watch-api'
 
@@ -79,6 +80,7 @@ export function Watchlist({open,ask,quote}:{open:(runId:string)=>void;ask?:(text
         <button type="button" disabled={working} onClick={()=>void checkAll(items)}>检查全部变化</button>
         <span className="muted" role="status">{progress?'正在检查 '+Math.min(progress.done+1,progress.total)+' / '+progress.total+'…':items.length+' / '+list.max+' 只'}</span>
       </div>
+      <EarningsStrip items={items}/>
       {left&&<p className="muted" data-left-out={left.count}>{leftOutText(left)}</p>}
       {items.map(item=>{
         const state=watchState(item), check=item.check
@@ -95,6 +97,7 @@ export function Watchlist({open,ask,quote}:{open:(runId:string)=>void;ask?:(text
             {price&&' · '+price}
             <button type="button" className="inline-control" onClick={()=>open(item.last!.runId)}>查看</button></p>}
           {!item.last&&price&&<p className="watch-price">{price}</p>}
+          <EarningsLine of={item.earnings}/>
           {!!check?.items.length&&<ul className="watch-findings">
             {check.items.slice(0,all.has(item.symbol)?undefined:findingsShown).map(f=><li key={f.id}><small>{findingLabel(f.kind)} · {f.date.slice(5)}</small>{f.text}</li>)}
           </ul>}

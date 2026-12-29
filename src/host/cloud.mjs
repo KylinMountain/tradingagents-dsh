@@ -194,7 +194,7 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
     if(response.status===429&&body?.code==='QUOTA_EXHAUSTED')throw fail('CLOUD_QUOTA_EXHAUSTED',{...quota,...refusalDetail(body)})
     if(networkEnded(response,body))throw fail('CLOUD_QUOTA_EXHAUSTED',{...refusalDetail(body),period:'day'})
     // What costs nothing says nothing of the allowance that ended.
-    const ok=()=>{if(spent()&&!unitPaths.has(path)&&path!=='/v1/account')return;if(quiet&&(path==='/v1/spot'||path==='/v1/movers'||path==='/v1/sponsors'))return;status={state:'ok',at:new Date(clock()).toISOString(),...quota}}
+    const ok=()=>{if(spent()&&!unitPaths.has(path)&&path!=='/v1/account')return;if(quiet&&(path==='/v1/spot'||path==='/v1/movers'||path==='/v1/sponsors'||path==='/v1/earnings_calendar'))return;status={state:'ok',at:new Date(clock()).toISOString(),...quota}}
     // No data for this symbol or window is an answer, not a failure.
     if(response.status===404&&body?.code==='NO_DATA'){ok();return {noData:true}}
     if(!response.ok||typeof body?.code==='number'&&body.code!==0)throw fail('CLOUD_UNAVAILABLE')
@@ -283,6 +283,15 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
       if(result.noData)return {rows:[]}
       const out=result.body?.data?.left_out
       return {rows:tableRows(result.body),...(Number.isSafeInteger(out)&&out>0?{left:{count:out,signIn:result.body.data.sign_in_raises===true}}:{})}
+    },
+    /**
+     * When the companies named report, and what they announced ahead of it, as
+     * of a day: {rows, refreshed?}, refreshed being the day (YYYYMMDD) the
+     * service last read its own source. At most 30 stocks; it spends no unit.
+     */
+    async calendar(symbols,asOf,signal) {
+      const result=await call('GET','/v1/earnings_calendar',{params:{ts_codes:symbols.join(','),end_date:compact(asOf)},signal,optional:true,quiet:true})
+      return result.noData?{rows:[]}:{rows:tableRows(result.body),refreshed:result.body.data.as_of}
     },
     /**
      * One stock's recent sessions and its price today: {data, allowance?},
