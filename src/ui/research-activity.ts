@@ -62,7 +62,7 @@ const cloudNotes:Record<string,string>={
 export const cloudNote=(code:string|undefined)=>code&&Object.hasOwn(cloudNotes,code)?cloudNotes[code]:'云端数据服务没能回答，部分资料没取到'
 // Why a seat gave nothing usable, in words. The host names it by a code; one this page has no words for is still a failed model call.
 const faultNotes:Record<string,string>={
-  MODEL_RATE_LIMIT:'模型限流或额度用完',MODEL_INVALID_REQUEST:'模型拒绝了这次请求',MODEL_TRANSPORT:'连不上模型服务',MODEL_FAILED:'模型调用失败',
+  MODEL_RATE_LIMIT:'模型限流或额度用完',MODEL_INVALID_REQUEST:'模型拒绝了这次请求',MODEL_TRANSPORT:'连不上模型服务',MODEL_PI_AI_ERROR:'模型服务报错',MODEL_FAILED:'模型调用失败',
   OUTPUT_LIMIT:'回答超出了模型的输出上限',OUTPUT_UNUSABLE:'回答不符合要求的格式',
 }
 export const faultNote=(code:string|undefined)=>!code?undefined:Object.hasOwn(faultNotes,code)?faultNotes[code]
@@ -87,6 +87,13 @@ function stageText(stage:string|undefined,round:number|undefined){
   const name=stage&&Object.hasOwn(stageNames,stage)?stageNames[stage]:'下一阶段'
   if(stage==='research'&&round)return round>1?'多空辩论第 '+round+' 轮':'多空辩论第 1 轮'
   return round&&round>1?name+'（第 '+round+' 次修订）':name
+}
+
+/** Whether a seat of the study is waiting for its model to answer again. */
+export function awaitsModel(run:TerminalRun){
+  const last=new Map<string,string>()
+  for(const e of run.timeline??[])if(e.role)last.set(e.role,e.kind)
+  return [...last.values()].includes('role_waiting')
 }
 
 /** Elapsed time as m:ss or h:mm:ss, never negative. */
@@ -123,6 +130,7 @@ export function activityLines(run:TerminalRun,label:(role:string)=>string,now=Da
       case 'role_published':text=who+' 已提交';break
       case 'study_resumed':text='从「'+stageText(e.stage,e.round)+'」继续，沿用原始资料和已完成的研究';break
       case 'role_restored':text=who+' 上次的提交已修复并通过校验';break
+      case 'role_waiting':text=who+' 等模型恢复'+(faultNote(e.code)?'（'+faultNote(e.code)+'）':'')+(e.seconds?'，'+e.seconds+' 秒后再试':'');break
       case 'role_correcting':text=who+' 正在按校验提示修正上次的提交';break
       case 'role_retried':text=who+' 没给出可用结果'+(faultNote(e.code)?'（'+faultNote(e.code)+'）':'')+'，重新作答';break
       case 'stage_completed':text=stageText(e.stage,e.round)+'完成';break
@@ -135,7 +143,7 @@ export function activityLines(run:TerminalRun,label:(role:string)=>string,now=Da
   if(run.live){
     const time=elapsed(run.live.since,now)
     lines.push({id:'live',at:run.live.since,live:true,tools:run.live.tools,
-      text:label(run.live.role)+' 正在工作'+(time?' · 已用 '+time:'')})
+      text:label(run.live.role)+(run.timeline?.findLast(e=>e.role===run.live!.role)?.kind==='role_waiting'?' 等模型恢复':' 正在工作')+(time?' · 已用 '+time:'')})
   }
   return lines
 }
@@ -206,8 +214,8 @@ export function reportMarkdown(run:TerminalRun,label:(role:string)=>string,outco
   return lines.join('\n')
 }
 
-/** `stopped` is a seat that was at work when the study ended without it. */
-export type RelaySeat={role:string;label:string;state:'done'|'live'|'wait'|'stopped'}
+/** `stopped` is a seat that was at work when the study ended without it; `awaiting`, a live one whose model does not answer for now. */
+export type RelaySeat={role:string;label:string;state:'done'|'live'|'wait'|'stopped';awaiting?:true}
 export type Relay={seats:RelaySeat[];current?:RelaySeat;gathering:boolean;finished:boolean;since?:string;
   lines:{id:string;text:string}[]}
 const teamAfterAnalysts:Record<string,readonly string[]>={
@@ -230,8 +238,11 @@ export function seatName(role:string,label:(role:string)=>string){
  * baton now, and the newest few things it did. Data gathering comes first.
  */
 export function relayOf(run:TerminalRun,label:(role:string)=>string):Relay{
-  const last=new Map<string,string>()
-  for(const e of run.timeline??[])if(e.role&&(e.kind==='role_claimed'||e.kind==='role_published'))last.set(e.role,e.kind)
+  const last=new Map<string,string>(), waiting=new Set<string>()
+  for(const e of run.timeline??[])if(e.role){
+    if(e.kind==='role_claimed'||e.kind==='role_published')last.set(e.role,e.kind)
+    if(e.kind==='role_waiting')waiting.add(e.role);else waiting.delete(e.role)
+  }
   const analysts=(run.analysts??[]).map(a=>a.role)
   const order=[...analysts,...teamAfterAnalysts[run.mode??'full'].filter(r=>!analysts.includes(r))]
   const finished=run.status==='completed'
@@ -242,7 +253,7 @@ export function relayOf(run:TerminalRun,label:(role:string)=>string):Relay{
     const state=finished?'done':role===liveRole?'live'
       :roster?.status==='completed'||last.get(role)==='role_published'?'done'
       :last.get(role)==='role_claimed'||roster&&['running','in_progress'].includes(roster.status)?over?'stopped':'live':'wait'
-    return {role,label:seatName(role,label),state}
+    return {role,label:seatName(role,label),state,...(state==='live'&&waiting.has(role)&&{awaiting:true as const})}
   })
   const current=seats.find(s=>s.role===liveRole)??seats.find(s=>s.state==='live')
   const started=seats.some(s=>s.state!=='wait')

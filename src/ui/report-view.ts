@@ -62,6 +62,9 @@ export function evidenceParts(summary:string):{title:string;meta:string;facts:st
   return {title:head[1].trim(),meta:head[2]?.trim()??'',facts:splitOutside(rest,'；')}
 }
 
+/** The day an item is of and what else its head says, without the name of the service that gave it. */
+export const evidenceDated=(item:TerminalEvidence)=>evidenceParts(item.summary).meta.split('，').filter(part=>part!=='TradingAgents-AShare Cloud').join('，')
+
 const clipped=(text:string,max:number)=>text.length>max?text.slice(0,max)+'…':text
 /** What a reader calls an item: its kind in plain words, and which one when a study has several. */
 export function evidenceLabel(item:TerminalEvidence,room=14):string{

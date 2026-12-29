@@ -11,10 +11,11 @@ import {Market} from './Market'
 import {StockQuote,type OpenQuote} from './Quote'
 import {Loading} from './Loading'
 import {Publications,Report} from './Report'
+import {EvidenceText} from './EvidenceViews'
 import {StudyStream} from './StudyStream'
 import {cardsOf,gatheredRun,type Gathered} from './study-stream'
 import type {SeatLive} from './seat-stream'
-import {activityLines,disclaimer,elapsed,missingKinds,relayOf,statusLabel,studyDay,teamFlow,toolLabel} from './research-activity'
+import {activityLines,awaitsModel,disclaimer,elapsed,missingKinds,relayOf,statusLabel,studyDay,teamFlow,toolLabel} from './research-activity'
 import {evidenceLabel,evidenceParts} from './report-view'
 
 const stages = [
@@ -104,7 +105,7 @@ function RelayStrip({run,running}:{run:TerminalRun;running:boolean}){
     <div className="relay-now" role="status" aria-live="polite">
       {handoff&&<p className="relay-handoff" key={handoff.n}><span>{handoff.from}</span><i aria-hidden="true"/><span>{handoff.to}</span></p>}
       {relay.gathering?<p className="relay-line" key="gathering"><span className="relay-live-dot" aria-hidden="true"/><strong>正在取资料</strong>：行情、财报、估值、资金流向、公告和新闻</p>
-        :relay.current?<p className="relay-line" key={relay.current.role}><span className="relay-live-dot" aria-hidden="true"/><strong>{relay.current.label}</strong>正在研究{time?<span className="muted"> · 已用 {time}</span>:'…'}</p>
+        :relay.current?<p className="relay-line" key={relay.current.role}><span className="relay-live-dot" aria-hidden="true"/><strong>{relay.current.label}</strong>{relay.current.awaiting?'等模型恢复':'正在研究'}{time?<span className="muted"> · 已用 {time}</span>:'…'}</p>
         :<p className="relay-line" key="between"><span className="relay-live-dot" aria-hidden="true"/>正在交给下一位…</p>}
       {!!relay.lines.length&&<ul className="relay-steps">{relay.lines.map(line=><li key={line.id}>{line.text}</li>)}</ul>}
     </div>
@@ -165,7 +166,7 @@ export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,re
     <div className="research-title" data-root-session-id={run.rootSessionId}>
       <strong>{run.name??run.symbol}</strong>{run.name&&<small className="stock-code">{run.symbol}</small>}<ResearchDate of={run}/>
       <span className="badge" role="status" data-status={visibleStatus}>
-        {running?(!pinned?status==='thinking'?'正在取资料':'正在准备研究':runningPhrases[run.stage]??'正在研究'):statusLabel(waiting?visibleStatus:run.outcome??visibleStatus)}
+        {running?awaitsModel(run)?'等模型恢复':(!pinned?status==='thinking'?'正在取资料':'正在准备研究':runningPhrases[run.stage]??'正在研究'):statusLabel(waiting?visibleStatus:run.outcome??visibleStatus)}
       </span>
     </div>
     {error&&<p role="status" className="muted">{error}</p>}
@@ -222,14 +223,11 @@ function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Det
   if(evidenceId){
     const found=run.evidence?.find(item=>item.id===evidenceId)
     if(!found)return <p className="report">暂时无法读取此证据。</p>
-    const parts=evidenceParts(found.summary)
+    const {meta}=evidenceParts(found.summary)
     return <article className="evidence-card" data-evidence-id={found.id}>
       <h3>{evidenceLabel(found)}</h3>
-      {parts.meta&&<p className="muted">{parts.meta}</p>}
-      {parts.facts.length>1?<ul className="evidence-facts">{parts.facts.map((fact,i)=><li key={i}>{fact}</li>)}</ul>
-        :<p className="report">{parts.facts[0]??found.summary}</p>}
-      {found.article&&<details><summary>分析师读过的原文</summary><p className="report">{found.article}</p></details>}
-      {parts.link&&<p><a href={parts.link} target="_blank" rel="noopener noreferrer">阅读原文</a></p>}
+      {meta&&<p className="muted">{meta}</p>}
+      <EvidenceText item={found}/>
       <small className="muted">编号 {found.id}</small>
     </article>
   }

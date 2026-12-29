@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type {Turn} from '../../src/ui/conversation.ts'
 import {createTerminalHost} from '../../src/ui/client-api.ts'
-import {liveReplyFor,liveThinkingFor,parseReplyUpdate,replyPhases,thinkingLine,type ReplyUpdate} from '../../src/ui/reply-stream.ts'
+import {liveReplyFor,liveThinkingFor,waitedSeconds,parseReplyUpdate,replyPhases,thinkingLine,type ReplyUpdate} from '../../src/ui/reply-stream.ts'
 
 const id='request_test_01'
 const first={requestId:id,text:'现金流'}
@@ -69,6 +69,13 @@ test('a stream cannot create a bubble, overwrite a different turn, or mask durab
     {...base,status:'failed'}, {...base,status:'running',runId:'run-a'}, {...base,status:'queued'},
     {...base,status:'reconciliation_needed'},
   ] as const satisfies readonly Turn[])assert.equal(liveReplyFor(row,first),undefined)
+})
+
+test('the wait for the first word is counted once it is long enough to say',()=>{
+  const at='2026-12-29T01:27:59.970Z', after=(ms:number)=>waitedSeconds(at,Date.parse(at)+ms)
+  assert.deepEqual([after(0),after(2999),after(3000),after(13_486)],[undefined,undefined,3,13])
+  // A clock that is behind, a message left from long ago, and a time that is none are not counted.
+  assert.deepEqual([after(-5000),after(3_600_000),waitedSeconds('',Date.now())],[undefined,undefined,undefined])
 })
 
 test('thinking is shown while a turn waits, as the end of it on running text, and is never the answer',()=>{

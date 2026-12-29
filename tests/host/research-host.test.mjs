@@ -908,7 +908,7 @@ test('a seat with no usable reply is asked once more in a fresh child, then the 
   assert.ok(actions.filter(a=>a==='release').length===2)
 })
 
-async function hostDriven(t,reply,{efforts,mode,rounds,stance,items,evidenceReading,license,horizons,registry}={}){
+async function hostDriven(t,reply,{efforts,mode,rounds,stance,items,evidenceReading,license,horizons,registry,busyWaits=[5],usual,chosen}={}){
   const domain=await import('../../src/research/run-products.mts')
   const {ctx,config,order}=await fixture(t,{mode,stance,items,horizons})
   if(rounds)config.debateRounds=rounds
@@ -933,7 +933,7 @@ async function hostDriven(t,reply,{efforts,mode,rounds,stance,items,evidenceRead
   ctx.sessionController.events=async()=>({records:[]})
   const started=[],options=[],prompts=[]
   let inFlight=0,maxInFlight=0
-  ctx.llm.resolveModelInfo=async()=>efforts?{reasoning:{efforts:efforts.map(id=>({id,name:id}))}}:{}
+  ctx.llm.resolveModelInfo=async()=>efforts?{reasoning:{efforts:efforts.map(id=>({id,name:id})),...(usual&&{defaultEffort:usual})}}:{}
   ctx.subagents={
     async startActivation(spec){
       const {assignment,symbol,evidence}=JSON.parse(spec.prompt[0].text.split('\n').at(-1))
@@ -972,7 +972,8 @@ async function hostDriven(t,reply,{efforts,mode,rounds,stance,items,evidenceRead
       return start(spec)
     }
   }
-  const service=createResearchService(ctx,row,{domain,fullFlowSeats})
+  if(chosen)root.model={current:()=>({provider:'local-fixed',model:'fixture',reasoningEffort:chosen})}
+  const service=createResearchService(ctx,row,{domain,fullFlowSeats,busyWaits})
   return {ctx,service,config,order,started,options,prompts,tasks,get maxInFlight(){return maxInFlight}}
 }
 async function settle(service,runId,done){
@@ -1051,11 +1052,13 @@ test('in a parallel batch one failing seat does not lose the others, and the run
   assert.ok(!f.started.some(a=>a.stage==='trader'||a.stage==='risk'))
 })
 
-test('analysts run at the lowest reasoning level the route offers; later seats keep the default',async t=>{
-  const f=await hostDriven(t,undefined,{efforts:['off','high']})
+test('analysts run at the lowest reasoning level the route offers and the debate at the lowest that reasons; later seats keep the default',async t=>{
+  const f=await hostDriven(t,undefined,{efforts:['off','low','high'],usual:'high'})
   const {receipt}=await f.service.start(request)
   await settle(f.service,receipt.runId,v=>v.status==='completed')
-  f.started.forEach((a,i)=>assert.deepEqual(f.options[i],a.stage==='analyst'?{reasoningEffort:'off'}:undefined,a.role))
+  const debates=a=>['bull_researcher','bear_researcher'].includes(a.role)
+  f.started.forEach((a,i)=>assert.deepEqual(f.options[i],a.stage==='analyst'?{reasoningEffort:'off'}:debates(a)?{reasoningEffort:'low'}:undefined,a.role))
+  assert.ok(f.started.some(debates)&&f.started.some(a=>a.role==='research_manager'))
   // no levels offered: nothing is passed to any seat
   const plain=await hostDriven(t)
   const second=await plain.service.start(request)
@@ -1066,6 +1069,88 @@ test('analysts run at the lowest reasoning level the route offers; later seats k
   const third=await low.service.start(request)
   await settle(low.service,third.receipt.runId,v=>v.status==='completed')
   assert.deepEqual(low.options[0],{reasoningEffort:'low'})
+  // The debate is never sent above the level the route would use by itself, whether its own or the one its owner chose. One that is not known is left alone.
+  for(const [usual,chosen,given] of [[undefined,undefined,undefined],['minimal',undefined,undefined],['medium',undefined,{reasoningEffort:'minimal'}],['high','off',undefined],['off','high',{reasoningEffort:'minimal'}]]){
+    const route=await hostDriven(t,undefined,{efforts:['off','minimal','medium','high'],usual,chosen})
+    await settle(route.service,(await route.service.start(request)).receipt.runId,v=>v.status==='completed')
+    assert.deepEqual(route.options[route.started.findIndex(debates)],given,usual+' '+chosen)
+  }
+})
+
+test('a model that is busy is waited for, longer each time, and the wait spends none of the seat\'s own tries',async t=>{
+  const busy={stopReason:'error',output:[],diagnostic:'Subagent failure (code: PI_AI_ERROR)'}
+  const bad={stopReason:'completed',output:[{type:'text',text:'not json'}]}
+  const kinds=(view,role)=>view.timeline.filter(e=>e.role===role&&/^role_(?:waiting|retried|published)$/.test(e.kind)).map(e=>[e.kind,e.seconds,e.code])
+  const says=replies=>{let n=0;return a=>a.role==='bear_researcher'?replies[n++]:undefined}
+  // Busy, then a reply of no use, then busy again: the study still ends with its report.
+  const f=await hostDriven(t,says([busy,bad,busy]),{mode:'standard',busyWaits:[5,1005]})
+  const {receipt}=await f.service.start(request)
+  const view=await settle(f.service,receipt.runId,v=>v.status==='completed')
+  assert.deepEqual(kinds(view,'bear_researcher'),[['role_waiting',1,'MODEL_PI_AI_ERROR'],['role_retried',undefined,'OUTPUT_UNUSABLE'],['role_waiting',2,'MODEL_PI_AI_ERROR'],['role_published',undefined,undefined]])
+  assert.equal(f.started.filter(a=>a.role==='bull_researcher').length,1)
+  // The seat after a wait is not told that its last reply was of no use.
+  const prompts=f.prompts.filter((_,i)=>f.started[i].role==='bear_researcher')
+  assert.deepEqual(prompts.map(p=>/previous attempt for this seat/.test(p)),[false,false,true,true])
+  // Busy to the last: the study stops with the reason, and its owner can go on with it.
+  const g=await hostDriven(t,a=>a.role==='bear_researcher'?busy:undefined,{mode:'standard',busyWaits:[5,5]})
+  const {receipt:{runId}}=await g.service.start(request)
+  const stopped=await settle(g.service,runId,v=>v.status==='failed')
+  assert.deepEqual(kinds(stopped,'bear_researcher').map(([kind])=>kind),['role_waiting','role_waiting'])
+  const [{fault,resumeVersion}]=await g.service.historyForConversation()
+  assert.deepEqual([fault,Number.isSafeInteger(resumeVersion)],['MODEL_PI_AI_ERROR',true])
+  // A fault that waiting does not mend is not waited for.
+  const h=await hostDriven(t,a=>a.role==='bear_researcher'?{stopReason:'error',output:[],diagnostic:'Subagent failure (code: QUOTA)'}:undefined,{mode:'standard',busyWaits:[60_000]})
+  const third=await h.service.start(request)
+  assert.deepEqual(kinds(await settle(h.service,third.receipt.runId,v=>v.status==='failed'),'bear_researcher'),[['role_retried',undefined,'MODEL_QUOTA']])
+})
+
+test('of a fault DSH has no code for, the HTTP status says whether to wait: a passing one all the way, a lasting one not at all, an unknown one twice',async t=>{
+  const waits=async(diagnostic,message)=>{
+    const f=await hostDriven(t,(a,_,{child})=>{
+      if(a.role!=='bear_researcher')return
+      child.session={snapshotEvents:()=>[{type:'turn/end',data:{turn:1,reason:{kind:'error',error:{message,code:'PI_AI_ERROR'}}}}]}
+      return {stopReason:'error',output:[],diagnostic:'Subagent failure (code: PI_AI_ERROR'+diagnostic+')'}
+    },{mode:'standard',busyWaits:[1,1,1,1]})
+    const view=await settle(f.service,(await f.service.start(request)).receipt.runId,v=>v.status==='failed')
+    assert.ok(!JSON.stringify(view).includes('secret'))
+    return ['role_waiting','role_retried'].map(kind=>view.timeline.filter(e=>e.kind===kind&&e.role==='bear_researcher').length)
+  }
+  assert.deepEqual(await waits('','secret: this model is busy right now. (HTTP 409, model_at_capacity, request id 402)'),[4,0])
+  assert.deepEqual(await waits('; HTTP status: 503','secret'),[4,0])
+  assert.deepEqual(await waits('','404 secret: no such model'),[0,1])
+  assert.deepEqual(await waits('; HTTP status: 402','secret'),[0,1])
+  assert.deepEqual(await waits('','secret'),[2,0])
+})
+
+test('a study cut short while it waits for its model can be gone on with after a restart',async t=>{
+  // Alone at its stage, one side of the debate with the other handed in, and both sides at once.
+  for(const roles of [['desk_analyst'],['bear_researcher'],['bull_researcher','bear_researcher']]){
+    let busy=true
+    const f=await hostDriven(t,a=>busy&&roles.includes(a.role)?{stopReason:'error',output:[],diagnostic:'Subagent failure (code: PI_AI_ERROR)'}:undefined,{mode:'standard',busyWaits:[60_000]})
+    const {receipt:{runId}}=await f.service.start(request)
+    const count=(v,kind)=>v.timeline.filter(e=>e.kind===kind&&/^(?:desk_analyst|bull_researcher|bear_researcher)$/.test(e.role)).length
+    await settle(f.service,runId,v=>count(v,'role_waiting')===roles.length&&count(v,'role_published')===(roles.length===2?1:roles[0]==='desk_analyst'?0:2))
+    f.service.stop()
+    await new Promise(r=>setTimeout(r,60))
+    const again=createResearchService(f.ctx,{...f.config,driver:'host'},{domain:await import('../../src/research/run-products.mts'),busyWaits:[1]})
+    assert.deepEqual(await again.settleStopped(runId),{status:'failed',code:'NATIVE_RESEARCH_ENDED_WITHOUT_REPORT'},roles.join())
+    const [{fault,resumeVersion}]=await again.historyForConversation()
+    assert.equal(fault,'MODEL_PI_AI_ERROR')
+    busy=false
+    assert.equal(await again.resume(runId,request.requestId,resumeVersion,()=>true),true)
+    await settle(again,runId,v=>v.status==='completed')
+  }
+})
+
+test('unloading the plugin ends a wait for the model at once',async t=>{
+  const f=await hostDriven(t,a=>a.stage==='analyst'?{stopReason:'error',output:[],diagnostic:'Subagent failure (code: PI_AI_ERROR)'}:undefined,{mode:'standard',busyWaits:[60_000]})
+  const {receipt:{runId}}=await f.service.start(request)
+  await settle(f.service,runId,v=>v.timeline.some(e=>e.kind==='role_waiting'))
+  assert.equal((await f.service.read(runId)).status,'running')
+  f.service.stop()
+  await new Promise(r=>setTimeout(r,60))
+  assert.equal(f.started.length,1)
+  assert.ok(!(await f.service.read(runId)).timeline.some(e=>e.kind==='native_ended_without_report'))
 })
 
 test('later seats read earlier products in full, and every seat is asked for a short report',async t=>{
@@ -2026,8 +2111,10 @@ test('a study a seat stops says why, on the retry and at its end, in a code and 
     const f=await hostDriven(t,a=>a.role==='bear_researcher'?reply:undefined,{mode:'standard'})
     const {receipt:{runId}}=await f.service.start(request)
     const view=await settle(f.service,runId,v=>v.status==='failed')
-    assert.deepEqual(view.timeline.filter(e=>['role_retried','native_ended_without_report'].includes(e.kind)).map(e=>[e.kind,e.code,e.reason]),
-      [['role_retried',code,reason],['native_ended_without_report',code,reason]])
+    // One the model may get over by itself is waited for; any other is asked again at once.
+    const again=['MODEL_RATE_LIMIT','MODEL_TRANSPORT'].includes(code)?'role_waiting':'role_retried'
+    assert.deepEqual(view.timeline.filter(e=>['role_waiting','role_retried','native_ended_without_report'].includes(e.kind)).map(e=>[e.kind,e.code,e.reason]),
+      [[again,code,reason],['native_ended_without_report',code,reason]])
     assert.equal((await f.service.historyForConversation())[0].fault,code)
   }
 })

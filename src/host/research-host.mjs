@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { constants as fsFlags } from 'node:fs'
 import { link, mkdir, open, unlink, readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
+import { setTimeout as pause } from 'node:timers/promises'
 import { createWatchlist, watchActions } from './watchlist.mjs'
 import { earningsCalendar } from './earnings.mjs'
 import { createWatchAuto } from './watch-auto.mjs'
@@ -997,7 +998,25 @@ const validReading=args=>object(args)&&Object.keys(args).every(key=>key==='kinds
   ['kinds','ids','articles'].every(key=>args[key]===undefined||Array.isArray(args[key])&&args[key].length<=60&&args[key].every(v=>typeof v==='string'&&v.length<=120))&&
   ((args.kinds?.length??0)+(args.ids?.length??0)+(args.articles?.length??0))>0
 
-export function createResearchService(ctx,config={}, {authorizeModel=permittedNativeModel,domain,data=createDataStore(config),clock=Date.now,seats,fullFlowSeats}={}) {
+// A model that is busy or out of reach is waited for, a little longer each time, before the study
+// stops and leaves the rest to its owner. DSH asks again by itself for some of these, within seconds;
+// a model at capacity it passes on at once, under PI_AI_ERROR, its code for what it does not know. That
+// covers a model that is gone as well, so there the HTTP status decides, and with none the waits are few.
+const modelWaits=[15_000,30_000,60_000,120_000,240_000]
+const passingFaults=new Set(['RATE_LIMIT','SERVER','TRANSPORT','TIMEOUT','STREAM_CLOSED','EMPTY_RESPONSE','PI_AI_ERROR'].map(code=>'MODEL_'+code))
+const passingStatus=status=>[408,409,425,429].includes(status)||status>=500&&status<600
+const unknownWaits=2
+/** The HTTP status of a seat's failed model call: DSH's diagnostic names it, or else the message the call ended with. Nothing else of that message is used. */
+function faultStatus(settled,child){
+  let said=/\bHTTP status: (\d{3})\b/.exec(settled.diagnostic??'')
+  if(!said)try{
+    const error=child?.session?.snapshotEvents?.().findLast(event=>event.type==='turn/end')?.data.reason?.error
+    said=/\bHTTP[ :]*(\d{3})\b|^(\d{3})\b|\bstatus(?: code)?[ :]+(\d{3})\b/i.exec(error?.message??'')
+  }catch{/* Not known. */}
+  return said?Number(said[1]??said[2]??said[3]):undefined
+}
+
+export function createResearchService(ctx,config={}, {authorizeModel=permittedNativeModel,domain,data=createDataStore(config),clock=Date.now,seats,fullFlowSeats,busyWaits=modelWaits}={}) {
   const dir=config.receiptDirectory
   const store=typeof dir==='string' && isAbsolute(dir) ? makeStore(dir) : undefined
   const ready=()=>store?.init()
@@ -1129,23 +1148,28 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
   const starting=new Map()
   // Analysts write observations from the pinned evidence; they need little
   // deliberation. When the route DSH uses offers reasoning levels, analysts
-  // run at the lowest one (off where offered); otherwise nothing is passed and
-  // the prompt's request for brevity is all there is. Later seats keep the
+  // run at the lowest one (off where offered). The two sides of the debate
+  // weigh what the analysts wrote: they run at the lowest level that still
+  // reasons, and never above the one the route would use. Where no levels are
+  // offered, or for the debate the route's own is not known, nothing is passed
+  // and the prompt's request for brevity is all there is. Later seats keep the
   // route's own setting.
-  const efforts=new Map()
-  async function lightReasoning(root){
+  const levels=new Map()
+  async function lightReasoning(root,a){
+    const debates=a.role==='bull_researcher'||a.role==='bear_researcher'
+    if(a.stage!=='analyst'&&!debates)return undefined
     const route=root.model?.current?.()
     if(!route?.provider||!route.model||typeof ctx.llm?.resolveModelInfo!=='function')return undefined
     const key=route.provider+'\0'+route.model
-    if(!efforts.has(key)){
-      let pick
-      try{
-        const levels=(await ctx.llm.resolveModelInfo(route.provider,route.model))?.reasoning?.efforts??[]
-        pick=(levels.find(e=>e.id==='off')??levels[0])?.id
-      }catch{pick=undefined}
-      efforts.set(key,typeof pick==='string'&&pick?pick:undefined)
+    if(!levels.has(key)){
+      let offered
+      try{offered=(await ctx.llm.resolveModelInfo(route.provider,route.model))?.reasoning}catch{/* none known */}
+      levels.set(key,{ids:(offered?.efforts??[]).map(e=>e.id).filter(id=>typeof id==='string'&&id),usual:offered?.defaultEffort})
     }
-    return efforts.get(key)
+    const {ids,usual}=levels.get(key)
+    if(!debates)return ids.includes('off')?'off':ids[0]
+    const pick=ids.find(id=>id!=='off'), now=ids.indexOf(route.reasoningEffort??usual)
+    return now>ids.indexOf(pick)?pick:undefined
   }
   // Host-driven runs (the default): this Host calls step() until the run
   // settles; the coordinator root stays the Team lead but gets no prompt.
@@ -1598,8 +1622,8 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
           try{
             // A seat that returns nothing usable (cut off at the output limit,
             // not JSON, or refused by validation) has published nothing yet.
-            const effort=a.stage==='analyst'?await lightReasoning(root):undefined
-            let correction,limit=2
+            const effort=await lightReasoning(root,a)
+            let correction,limit=2,waited=0,worker
             for(let attempt=1;;attempt++){
               // The owner may watch this child think and write until it hands in.
               const shown=seatChild
@@ -1619,6 +1643,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
               if(activation.childId!==seatChild)throw Error('Native role identity changed')
               const child=ctx.agents.get(seatChild)
               if(!child)throw Error('Native role unavailable for task claim')
+              worker=child
               claimed=await mutate(child,task,'claim')
               record(row,'role_claimed',{stage:a.stage,taskId:roleTask.id,role:a.role,revision:claimed.revision,round:a.revision})
               await persist()
@@ -1637,21 +1662,37 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
                 signal?.throwIfAborted()
                 const reason=error instanceof SyntaxError?'Invalid JSON. Check commas, quotes and closing brackets.':clip(error.message,240)
                 const fault=seatFault(settled).code
-                if(attempt>=limit)throw Object.assign(new SeatOutputError(reason),{fault})
+                // The model was not there to answer: that says nothing of the seat, whose own tries are not spent on it.
+                const status=fault==='MODEL_PI_AI_ERROR'?faultStatus(settled,worker):undefined
+                const waits=!passingFaults.has(fault)||status!==undefined&&!passingStatus(status)?[]
+                  :fault==='MODEL_PI_AI_ERROR'&&status===undefined?busyWaits.slice(0,unknownWaits):busyWaits
+                const wait=waits[waited]
+                if(wait===undefined&&(waits.length||attempt>=limit))throw Object.assign(new SeatOutputError(reason),{fault})
                 const blocks=Array.isArray(settled.output)?settled.output.filter(block=>block.type==='text'):[]
                 const draft=settled.stopReason==='completed'&&blocks?.length===1?blocks[0].text:undefined
-                correction=undefined
-                if(attempt===1&&typeof draft==='string'&&draft.includes('{')&&draft.length<=16000){
+                if(wait===undefined)correction=undefined
+                if(wait===undefined&&attempt===1&&typeof draft==='string'&&draft.includes('{')&&draft.length<=16000){
                   correction={error:reason,draft}
                   limit=3 // one targeted correction, then one fresh generation
                 }
                 await activation.dispose().catch(()=>{})
                 activation=undefined
+                if(wait!==undefined){
+                  // The task stays with the child that ended until the wait is over, as when a seat has used up its
+                  // tries: a study cut short here, by its owner quitting, can still be gone on with.
+                  bind({...entry(),waitsFor:fault})
+                  record(row,'role_waiting',{stage:a.stage,taskId:roleTask.id,role:a.role,round:a.revision,
+                    reason:clip(reason,120),code:fault,seconds:Math.ceil(wait/1000)})
+                  await persist()
+                  waited++;attempt--
+                  await pause(wait,undefined,{signal})
+                }
                 task=await mutate(root,claimed,'release')
                 seatChild=randomUUID()
                 row.roleTasks[a.key]={taskId:roleTask.id,role:a.role,childId:seatChild}
                 bind(entry())
-                record(row,correction?'role_correcting':'role_retried',{stage:a.stage,taskId:roleTask.id,role:a.role,round:a.revision,reason:clip(reason,120),code:fault})
+                if(wait===undefined)record(row,correction?'role_correcting':'role_retried',{stage:a.stage,taskId:roleTask.id,role:a.role,round:a.revision,
+                  reason:clip(reason,120),code:fault})
                 await persist()
               }
             }
@@ -1709,7 +1750,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         let commits=Promise.resolve(),updated=row.run
         const results=await Promise.allSettled(batch.map(a=>runSeat(a,entry=>{row.pendingChildren[a.key]=entry}).then(seat=>{
           const done=commits.then(()=>commit(seat,receipt=>{row.pendingChildren[a.key].validatedReceipt=receipt}))
-            .then(next=>{updated=next;delete row.pendingChildren[a.key]})
+            .then(next=>{updated=next;delete row.pendingChildren[a.key];return persist()})
           commits=done.catch(()=>{})
           return done
         })))
@@ -1759,6 +1800,18 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
           if(hash(latest??null)!==hash(row))return uncertain
           if(!await endStart(row))return uncertain
           return {status:'failed',code:startFailedCode}
+        }
+        // A study that was only waiting for its model when the Host stopped had no seat at work: it is over,
+        // for its owner to go on with.
+        const held=row.pendingChild?.batch?Object.values(row.pendingChildren??{}):[row.pendingChild]
+        if(row.status==='queued'&&held.length&&held.every(entry=>entry?.waitsFor)){
+          row.status='failed'
+          row.terminal={code:stoppedCode,driver:'host',exhausted:true}
+          record(row,'native_ended_without_report',{reason:'Stopped while waiting for the model',code:held[0].waitsFor})
+          if(checkpoint(row)===undefined)return uncertain
+          signal.throwIfAborted()
+          await store.write(runId,row)
+          return {status:'failed',code:stoppedCode}
         }
         if(row.status!=='queued'||!subjectBound(row)||!row.run||row.pendingChild||!domain||
           domain.readRunProducts(owner,runId,row.run).stage==='complete')return uncertain

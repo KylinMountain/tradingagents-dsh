@@ -1,6 +1,6 @@
 import React,{useMemo,useRef} from 'react'
 import {isResearchSendKey,researchRunIsLive,researchRunIsSettled} from './client-api'
-import {localTurn,turnLabel,type Turn} from './conversation'
+import {heldBack,localTurn,progressLabel,type Turn} from './conversation'
 import {DeskChart} from './DeskChart'
 import {DeskTeam} from './DeskTeam'
 import {answerPieces,citedFamilies,dayMoves,deskStudy,families,flowItem,gatheredFamilies,itemsOf,presentFamilies,studyAnswer,teamThreads,workingFamilies,type Family} from './desk-model'
@@ -79,7 +79,7 @@ export function Desk({host,rows,preview,seats,ready,question,setQuestion,send,op
   // Panels light up to point somewhere: not for a whole report, nor when everything is being read.
   const lit=new Set(own&&!reading||present.length>1&&named.length===present.length?[]:named)
   const writing=Object.fromEntries(seats.filter(seat=>seat.runId===study?.runId).map(seat=>[seat.role,seat.text]))
-  const status=turn&&!answer?turnLabel(turn):''
+  const status=turn&&!answer?progressLabel(turn,preview,heldBack(rows,turn)):''
   const steps=reading&&relayOf(run,label).gathering?activityLines(run,label).filter(line=>!line.live).slice(-3):[]
   const find=(code:string)=>root.current?.querySelector('[data-panel="'+code+'"]')?.scrollIntoView({block:'center',
     behavior:window.matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})

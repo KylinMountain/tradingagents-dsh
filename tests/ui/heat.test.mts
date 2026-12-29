@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {heatColor,raised,tiles} from '../../src/ui/heat.ts'
+import {heatColor,mapPage,raised,tiles} from '../../src/ui/heat.ts'
 
 test('treemap uses proportional area, covers the viewport without overlap and preserves every id',()=>{
   for(const [w,h] of [[310,620],[1600,600]]){
@@ -28,4 +28,10 @@ test('on one map of several hundred boards the smallest can still be pointed at,
   assert.equal(shown[0].weight,4200)
   // Without any figure at all nothing is divided by zero.
   assert.ok(raised([{weight:0},{weight:0}],.1).every(t=>t.weight===0))
+})
+
+test('the map shows the page of the stock picked, whatever a page holds, else the page turned to',()=>{
+  const ids=Array.from({length:200},(_,i)=>'s'+i)
+  assert.deepEqual([72,40,24].map(per=>mapPage(ids,per,1,'s100')),[1,2,4])
+  assert.deepEqual([mapPage(ids,72,1),mapPage(ids,72,9),mapPage(ids,72,1,'gone'),mapPage([],72,3),mapPage(ids,Infinity,0)],[1,2,1,0,0])
 })

@@ -24,6 +24,11 @@ export function raised<T extends {weight:number}>(items:readonly T[],least:numbe
   return items.map(t=>t.weight<floor?{...t,weight:floor}:t)
 }
 
+/** The page of a map to show: the one that holds the stock picked, however many a page takes at this width, else the one turned to. */
+export function mapPage(ids:readonly string[],per:number,page:number,selected?:string):number{
+  const at=selected?ids.indexOf(selected):-1
+  return at>=0?Math.floor(at/per):Math.min(Math.max(1,Math.ceil(ids.length/per))-1,page)
+}
 export function heatColor(value:number|undefined,cap:number){
   if(value===undefined||!Number.isFinite(value))return '#697484'
   if(!value)return '#536070'

@@ -32,7 +32,7 @@ export type TerminalProduct = Readonly<{
 }>
 export type TerminalAnalyst = Readonly<{role:string; status:string; taskId?:string; revision?:number}>
 export type TerminalEvent = Readonly<{id:string; kind:string; at:string; taskId?:string; role?:string; stage?:string;
-  round?:number; excerpt?:string; source?:string; bars?:number; through?:string; category?:string; outcome?:string; count?:number; code?:string}>
+  round?:number; excerpt?:string; source?:string; bars?:number; through?:string; category?:string; outcome?:string; count?:number; seconds?:number; code?:string}>
 export type TerminalToolCall = Readonly<{name:string; input:string; done:boolean}>
 export type TerminalLive = Readonly<{role:string; since?:string; tools:readonly TerminalToolCall[]}>
 export type ChartBar = Readonly<{date:string;open:number;high:number;low:number;close:number;volume:number}>

@@ -150,6 +150,11 @@ export const deskCss = `
   .shelf summary{cursor:pointer;min-height:32px;line-height:32px}
   .stream-body{padding:12px}.stream-body[data-split]{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:18px}
   .stream-view{min-width:0;display:flex;flex-direction:column;gap:12px}.stream-notes{min-width:0;display:flex;flex-direction:column;gap:12px;border-left:1px solid var(--line);padding-left:18px}
+  .original{max-height:240px;overflow:auto;display:grid;gap:12px;align-content:start;font-size:13px;line-height:1.65;color:var(--muted);overflow-wrap:anywhere}
+  .note+.original{max-height:170px;border-top:1px solid var(--line);padding-top:12px}
+  .original h4{margin:0 0 3px;font-size:12.5px;font-weight:600;color:var(--ink)}.original small{display:block;margin:0 0 3px;font-size:12px}.original p{margin:0;font-size:inherit;line-height:inherit;white-space:pre-line}.original summary{cursor:pointer}
+  .original .evidence-facts{margin:0;padding:0;list-style:none;display:grid;gap:3px}.original a{color:var(--accent)}
+  .stream-view :is(.news,.growth)>button[aria-pressed=true]:not(:only-child){background:color-mix(in srgb,var(--c,var(--accent)) 12%,transparent)}
   .desk-chart{grid-template-rows:auto 280px auto;flex:none}
   .note{animation:stream-in .4s ease-out both;font-size:14px;line-height:1.65}.note-by{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);margin-bottom:3px}
   .note-by strong,.speech header strong{color:var(--ink);font-weight:600}.role-icon{width:20px;height:20px;border-radius:5px}.role-icon svg{width:13px;height:13px}
