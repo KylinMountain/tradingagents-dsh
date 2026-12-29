@@ -222,14 +222,11 @@ function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Det
   if(evidenceId){
     const found=run.evidence?.find(item=>item.id===evidenceId)
     if(!found)return <p className="report">暂时无法读取此证据。</p>
-    const parts=evidenceParts(found.summary)
+    const {meta}=evidenceParts(found.summary)
     return <article className="evidence-card" data-evidence-id={found.id}>
       <h3>{evidenceLabel(found)}</h3>
-      {parts.meta&&<p className="muted">{parts.meta}</p>}
-      {parts.facts.length>1?<ul className="evidence-facts">{parts.facts.map((fact,i)=><li key={i}>{fact}</li>)}</ul>
-        :<p className="report">{parts.facts[0]??found.summary}</p>}
-      {found.article&&<details><summary>分析师读过的原文</summary><p className="report">{found.article}</p></details>}
-      {parts.link&&<p><a href={parts.link} target="_blank" rel="noopener noreferrer">阅读原文</a></p>}
+      {meta&&<p className="muted">{meta}</p>}
+      <EvidenceText item={found}/>
       <small className="muted">编号 {found.id}</small>
     </article>
   }

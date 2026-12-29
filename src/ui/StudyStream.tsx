@@ -1,16 +1,17 @@
 import React,{useEffect,useState} from 'react'
 import {DeskChart} from './DeskChart'
 import {DeskTeam} from './DeskTeam'
-import {flowItem,presentFamilies,teamThreads} from './desk-model'
-import {BoardView,ChipView,FigureText,FlowView,growthKey,HolderView,IndexView,NewsView,ResultsView,Source,ValuationView} from './EvidenceViews'
+import {presentFamilies,teamThreads} from './desk-model'
+import {BoardView,ChipView,EvidenceText,FigureText,FlowView,growthKey,HolderView,IndexView,NewsView,ResultsView,ValuationView} from './EvidenceViews'
 import type {OpenDetail} from './Research'
 import {horizonNames,type TeamFlow} from './research-activity'
+import {evidenceLabel} from './report-view'
 import {RoleIcon,roleLabels} from './role-icons'
 import {phaseNames,seatLine,type SeatLive} from './seat-stream'
-import {actsOf,askedFor,cardItems,cardNames,cardsOf,readingsOf,seenRun,unreadCards,type CardKind,type Reading,type Turnout} from './study-stream'
+import {actsOf,askedFor,cardNames,cardsOf,originalsOf,readingsOf,seenRun,unreadCards,type CardKind,type Reading,type Turnout} from './study-stream'
 import type {TerminalRun} from './terminal-model'
 
-const views:Readonly<Record<CardKind,React.ComponentType<{run:TerminalRun;open:OpenDetail}>>>={
+const views:Readonly<Record<CardKind,React.ComponentType<{run:TerminalRun;open:OpenDetail;pick?:(id:string)=>void;picked?:string}>>>={
   chart:({run})=>run.chart?<DeskChart value={run.chart} asOf={run.asOf} pinned={run.evidence?.find(e=>e.id.startsWith('spot-'))?.summary}/>:null,val:ValuationView,flow:FlowView,chip:ChipView,index:IndexView,board:BoardView,fin:ResultsView,hold:HolderView,news:NewsView}
 const roleName=(role:string)=>roleLabels[role]??role
 const shownAtFirst=3
@@ -38,21 +39,25 @@ function Note({reading,run,open}:{reading:Reading;run:TerminalRun;open:OpenDetai
   </article>
 }
 
-/** One kind of evidence as a picture, with the analysts' reading beside it, or under it where there is no room. */
+/** One kind of evidence as a picture, with the analysts' reading and the evidence's own text beside it, or under it where there is no room. */
 export function EvidenceCard({kind,run,open,readings,waiting=false,asked=false}:{kind:CardKind;run:TerminalRun;open:OpenDetail;readings?:readonly Reading[];waiting?:boolean;asked?:boolean}){
-  const [all,setAll]=useState(false)
+  const [all,setAll]=useState(false), [picked,pick]=useState<string>()
   const {code,name,family}=cardNames[kind], View=views[kind]
   const drafts=readings?.filter(reading=>reading.phase)??[], said=readings?.filter(reading=>!reading.phase)??[]
-  const shown=all?said:said.slice(0,shownAtFirst)
+  const shown=all?said:said.slice(0,shownAtFirst), originals=originalsOf(run,kind,picked), listed=kind==='news'||kind==='fin'
+  const beside=!!readings?.length||waiting||originals.length>0
   return <section className="stream-card" data-kind={kind} data-family={family} aria-label={name}>
-    <header><b>{code}</b><h3>{name}</h3>{asked&&<em>分析师取用</em>}<span>{kind==='fin'&&growthKey}<Source run={run} open={open} id={kind==='fin'||kind==='board'||kind==='news'?undefined:kind==='flow'?flowItem(run)?.id:cardItems(run,kind)[0]?.id}/></span></header>
-    <div className="stream-body" data-split={!!readings?.length||waiting||undefined}>
-      <div className="stream-view"><View run={run} open={open}/></div>
-      {(!!readings?.length||waiting)&&<div className="stream-notes">
+    <header><b>{code}</b><h3>{name}</h3>{asked&&<em>分析师取用</em>}<span>{kind==='fin'&&growthKey}</span></header>
+    <div className="stream-body" data-split={beside||undefined}>
+      <div className="stream-view"><View run={run} open={open} {...(listed&&{pick,picked:originals[0]?.id})}/></div>
+      {beside&&<div className="stream-notes">
         {shown.map((reading,i)=><Note key={reading.role+i} reading={reading} run={run} open={open}/>)}
         {said.length>shownAtFirst&&<button type="button" className="link-button" onClick={()=>setAll(value=>!value)}>{all?'收起':'再看 '+(said.length-shownAtFirst)+' 条'}</button>}
         {drafts.map(reading=><Note key={reading.role} reading={reading} run={run} open={open}/>)}
-        {!readings?.length&&<p className="muted">等分析师解读</p>}
+        {!readings?.length&&waiting&&<p className="muted">等分析师解读</p>}
+        {/* Its key takes it back to the top when another is picked. */}
+        {originals.length>0&&<div className="original" key={listed?originals[0].id:kind} tabIndex={0} role="region" aria-label={name+'原文'}>{originals.map(item=><article key={item.id} data-evidence-id={item.id}>
+          <h4>{evidenceLabel(item,40)}</h4><EvidenceText item={item} unfolded/></article>)}</div>}
       </div>}
     </div>
   </section>

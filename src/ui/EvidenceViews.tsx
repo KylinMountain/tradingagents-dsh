@@ -1,6 +1,6 @@
 import React,{useState} from 'react'
 import {answerPieces,chips,flowAmounts,flowDays,flowItem,holders,itemsOf,results,risers,valuation,type Piece} from './desk-model'
-import {evidenceLabel} from './report-view'
+import {evidenceLabel,evidenceParts} from './report-view'
 import {boardRows,cardItems,indexRows,indexSpans,marketFacts,newsOrder,newsShown} from './study-stream'
 import type {OpenDetail} from './Research'
 import {tradingFacts} from './trading-facts'
@@ -8,16 +8,26 @@ import {TradingFactsView} from './TradingFactsView'
 import type {TerminalEvidence,TerminalRun} from './terminal-model'
 
 /** Each kind of evidence drawn from the Host's own wording. An item worded another way is shown as its text. */
-type View={run:TerminalRun;open:OpenDetail}
+/** pick: where an item's text is shown beside the list, pressing its row puts it there. */
+type View={run:TerminalRun;open:OpenDetail;pick?:(id:string)=>void;picked?:string}
 export const tone=(value:number)=>value>0?'up':value<0?'down':undefined
-const opener=({run,open}:View,id:string)=>(event:React.MouseEvent<HTMLButtonElement>)=>open({kind:'run',runId:run.runId,evidenceId:id},event.currentTarget)
+const opener=({run,open,pick}:View,id:string)=>(event:React.MouseEvent<HTMLButtonElement>)=>pick?pick(id):open({kind:'run',runId:run.runId,evidenceId:id},event.currentTarget)
 
 /** A way to an item's own text. A study still being gathered has no record to open yet. */
 export function Source({id,...view}:View&{id?:string}){
   return id&&view.run.runId?<button type="button" className="source" data-evidence-id={id} onClick={opener(view,id)}>原文 ›</button>:null
 }
+/** An item's own text: its facts one by one, and the page the analyst read, where there is one. */
+export function EvidenceText({item,unfolded}:{item:TerminalEvidence;unfolded?:boolean}){
+  const {facts,link}=evidenceParts(item.summary)
+  return <>
+    {facts.length>1?<ul className="evidence-facts">{facts.map((fact,i)=><li key={i}>{fact}</li>)}</ul>:<p className="report">{facts[0]??item.summary}</p>}
+    {item.article&&<details open={unfolded}><summary>分析师读过的原文</summary><p className="report">{item.article}</p></details>}
+    {link&&<p><a href={link} target="_blank" rel="noopener noreferrer">阅读原文</a></p>}
+  </>
+}
 function Items({items,room,...view}:View&{items:readonly TerminalEvidence[];room?:number}){
-  return <div className="news">{items.map(item=>view.run.runId?<button type="button" key={item.id} data-evidence-id={item.id} onClick={opener(view,item.id)}>{evidenceLabel(item,room)}</button>:
+  return <div className="news">{items.map(item=>view.pick||view.run.runId?<button type="button" key={item.id} data-evidence-id={item.id} aria-pressed={view.pick&&view.picked===item.id} onClick={opener(view,item.id)}>{evidenceLabel(item,room)}</button>:
     <p key={item.id}>{evidenceLabel(item,room)}</p>)}</div>
 }
 
@@ -109,11 +119,11 @@ export function HolderView({run}:View){
 }
 
 export const growthKey=<><i data-bar="revenue"/>营收 <i data-bar="profit"/>归母净利</>
-export function ResultsView({run,open}:View){
+export function ResultsView({run,open,pick,picked}:View){
   const rows=results(run), items=itemsOf(run,'fin')
-  if(!rows.length)return items.length?<Items run={run} open={open} items={items}/>:null
+  if(!rows.length)return items.length?<Items {...{run,open,pick,picked}} items={items}/>:null
   const most=Math.max(...rows.flatMap(row=>[Math.abs(row.revenue??0),Math.abs(row.profit??0)]),1e-9)
-  return <div className="growth">{rows.map(row=><button type="button" key={row.id} data-evidence-id={row.id} disabled={!run.runId} onClick={opener({run,open},row.id)}>
+  return <div className="growth">{rows.map(row=><button type="button" key={row.id} data-evidence-id={row.id} aria-pressed={pick&&picked===row.id} disabled={!pick&&!run.runId} onClick={opener({run,open,pick},row.id)}>
     <span className="growth-bars">{([['revenue',row.revenue],['profit',row.profit]] as const).map(([name,number])=><span key={name} data-sign={number!==undefined&&number<0?'down':'up'}>
       {number===undefined?<small>无</small>:<><i data-bar={name} style={{height:Math.abs(number)/most*42+'px'}}/><small>{(number>0?'+':'')+number.toFixed(2)}%</small></>}</span>)}</span>
     <strong>{row.name}</strong></button>)}</div>
@@ -147,10 +157,10 @@ export function BoardView({run,open}:View){
     <Balance rows={[...rows].sort((a,b)=>b.value-a.value).slice(0,strongest).map(row=>({...row,note:row.rank&&'第 '+row.rank}))}/>
   </>
 }
-export function NewsView({run,open}:View){
+export function NewsView({run,open,pick,picked}:View){
   const [all,setAll]=useState(false), items=newsOrder(run)
   return items.length?<>
-    <Items run={run} open={open} items={all?items:items.slice(0,newsShown)} room={40}/>
+    <Items {...{run,open,pick,picked}} items={all?items:items.slice(0,newsShown)} room={40}/>
     {items.length>newsShown&&<button type="button" className="link-button" onClick={()=>setAll(value=>!value)}>{all?'收起':'再看 '+(items.length-newsShown)+' 条'}</button>}
   </>:null
 }

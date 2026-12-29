@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {actsOf,askedFor,boardRows,cardNames,cardOf,cardsOf,gatheredRun,indexRows,marketFacts,newsOrder,readingsOf,seenRun,unreadCards} from '../../src/ui/study-stream.ts'
+import {actsOf,askedFor,boardRows,cardNames,cardOf,cardsOf,gatheredRun,indexRows,marketFacts,newsOrder,originalsOf,readingsOf,seenRun,unreadCards} from '../../src/ui/study-stream.ts'
 import {parseGathered} from '../../src/ui/client-api.ts'
 import {teamFlow} from '../../src/ui/research-activity.ts'
 import {workingFamilies} from '../../src/ui/desk-model.ts'
@@ -133,4 +133,16 @@ test('indices and boards are read from the Host\'s wording',()=>{
   assert.deepEqual(boardRows(named).slice(0,2).map(r=>[r.name,r.rank]),[['国企改革（央企0）','1/379'],['概念1','2/379']])
   assert.equal(boardRows(named).length,40)
   assert.equal(marketFacts(day)[0],'涨幅不低于 9.8% 的 92 只、跌幅不低于 9.8% 的 3 只')
+})
+
+test('the text beside a card is all it was drawn from, and of a list the one picked',()=>{
+  const study=run({evidence:['market-1','bars-1','val-1','flow-1','flow-days-1','fin-2026-06-30','fin-2026-09-30','fin-2025-12-31','news-1','notice-1'].map(id=>item(id))})
+  const ids=(...args:[Parameters<typeof originalsOf>[1],string?])=>originalsOf(study,...args).map(i=>i.id)
+  assert.deepEqual(ids('chart'),['market-1'])
+  assert.deepEqual(ids('val'),['val-1'])
+  assert.deepEqual(ids('flow'),['flow-1','flow-days-1'])
+  assert.deepEqual([ids('fin'),ids('fin','fin-2025-12-31')],[['fin-2026-09-30'],['fin-2025-12-31']])
+  // One picked and no longer there gives way to the first.
+  assert.deepEqual([ids('news'),ids('news','notice-1'),ids('news','news-9')],[['news-1'],['notice-1'],['news-1']])
+  assert.deepEqual(ids('board'),[])
 })

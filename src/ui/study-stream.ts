@@ -53,6 +53,20 @@ export function gatheredRun(value:Gathered):TerminalRun{
     reading:{handed:evidence.filter(item=>item===results||cardOf(item.id)==='val').map(item=>item.id),read:[]}}
 }
 
+/**
+ * The items whose own text stands beside a card's picture. News and results
+ * are a list, and one of them is read at a time: the one picked, else the first
+ * of the news and the newest of the results. Of the bars it is their summary,
+ * which the chart does not say; the rest show all they were drawn from.
+ */
+export function originalsOf(run:Pick<TerminalRun,'evidence'|'products'>,kind:CardKind,picked?:string):TerminalEvidence[]{
+  const items=kind==='news'?newsOrder(run):cardItems(run,kind)
+  if(kind==='chart')return items.slice(0,1)
+  if(kind!=='news'&&kind!=='fin')return items
+  const first=kind==='news'?items[0]:items.reduce<TerminalEvidence|undefined>((newest,item)=>newest&&newest.id>item.id?newest:item,undefined)
+  return [items.find(item=>item.id===picked)??first].flatMap(item=>item??[])
+}
+
 export type Reading=Readonly<{role:string;text:string;evidenceIds:readonly string[];phase?:SeatLive['phase']|'reading';horizon?:Horizon}>
 // Where a seat writes while it has not said which evidence it means: the kind that is its own subject,
 // or the last card for the one analyst who reads every kind.
