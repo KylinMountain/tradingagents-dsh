@@ -4,7 +4,7 @@ import {signedPct,signedYi,type BoardSort} from './board-api'
 
 export type Tile={id:string;name:string;weight:number;value?:number;note:string}
 export function Heatmap({items,metric,area,open,stock,page=0,setPage=()=>{},selected}:{
-  items:Tile[];metric:BoardSort;area:string;stock:boolean;open:(id:string)=>void;page?:number;setPage?:(p:number)=>void;selected?:string
+  items:Tile[];metric:BoardSort;area:string;stock:boolean;open:(id:string,tile:HTMLButtonElement)=>void;page?:number;setPage?:(p:number)=>void;selected?:string
 }){
   const ref=useRef<HTMLDivElement>(null)
   const [width,resize]=useState(0)
@@ -37,7 +37,7 @@ export function Heatmap({items,metric,area,open,stock,page=0,setPage=()=>{},sele
         const label=t.name+'　'+fmt(t.value)+'　'+t.note
         return <button type="button" key={t.id} title={label} aria-label={label} data-tile={t.id}
           aria-pressed={stock?selected===t.id:undefined} onFocus={()=>point(t.id)} onBlur={()=>point('')} onMouseEnter={()=>point(t.id)}
-          onClick={()=>open(t.id)} style={{left:x,top:y,width:Math.max(1,w-2),height:Math.max(1,h-2),fontSize:size,background:heatColor(t.value,cap)}}>
+          onClick={event=>open(t.id,event.currentTarget)} style={{left:x,top:y,width:Math.max(1,w-2),height:Math.max(1,h-2),fontSize:size,background:heatColor(t.value,cap)}}>
           {(stock?h>=20&&w>=28:h>=16&&w>=26&&w*lines>=Math.min(5,t.name.length)*size*.8)&&<b data-lines={lines>1||undefined} style={{WebkitLineClamp:lines}}>{t.name}</b>}{valued&&<strong>{fmt(t.value)}</strong>}
           {w>145&&h>116&&<small>{t.note}</small>}
         </button>

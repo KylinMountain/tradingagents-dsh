@@ -8,6 +8,7 @@ import {watchlistChanged} from './useMovers'
 import {Loading} from './Loading'
 import {StockName,type OpenQuote} from './Quote'
 import {BoardTrend} from './BoardTrend'
+import {quotable} from './quote-api'
 
 const shownAtFirst=60
 
@@ -100,7 +101,11 @@ export function Boards({ask,quote}:{ask?:(text:string)=>void;quote?:OpenQuote}){
             <span>当日 {signedPct(chosen.pct)}</span>{live&&<small>{by==='day'?members.date+' 收盘统计':stamp&&spotLabel(stamp)}</small>}<span>5 日 {signedPct(chosen.ret5)}</span><span>20 日 {signedPct(chosen.ret20)}</span>
             {actions(chosen)}</>:<small>点选下方个股</small>}</div>
           <Heatmap stock metric={by} area={live?'当日成交额':'近 5 日主力净额绝对值'} page={childPage} setPage={n=>{setChildPage(n);select('')}}
-            selected={selected} open={select} items={filtered.map(m=>{
+            selected={selected} open={(id,tile)=>{
+              select(id)
+              const stock=filtered.find(m=>m.symbol===id)
+              if(quote&&stock&&quotable(id))quote({symbol:id,name:stock.name},tile)
+            }} items={filtered.map(m=>{
               const q=prices.get(m.symbol)
               return {id:m.symbol,name:m.name,value:metric(m),weight:Math.max(.001,live?q?.amount_yi??0:Math.abs(m.mainNet5??0)),
                 note:m.symbol.slice(0,6)+(q?' · '+q.price.toFixed(2)+' 元':'')}
