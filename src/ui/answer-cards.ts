@@ -78,7 +78,9 @@ export function placeCards(blocks:readonly Block[],cards:readonly AnswerCard[]):
   for(const card of cards){
     const own=card.kind&&card.run?.evidence?.filter(item=>cardOf(item.id)===card.kind)
     const names=card.list&&[...new Set(card.list.groups.flatMap(group=>[...group.lead,...group.trail]).map(row=>row.name))]
-    const home=sections.find(({text})=>own?.length?answerPieces(text,own).some(piece=>piece.evidenceIds)
+    // The close is stated by more than one item: the part that states what is this card's first comes before one that shares a figure with it.
+    const home=(own?.length?sections.find(({text})=>answerPieces(text,card.run!.evidence!).some(({evidenceIds})=>evidenceIds&&cardOf(evidenceIds[0])===card.kind)):undefined)
+      ??sections.find(({text})=>own?.length?answerPieces(text,own).some(piece=>piece.evidenceIds)
       :names?names.filter(name=>text.includes(name)).length>=Math.min(2,names.length):false)
     const at=home?.end??blocks.length-1
     out.set(at,[...(out.get(at)??[]),card])

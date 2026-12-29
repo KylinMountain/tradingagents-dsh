@@ -40,6 +40,11 @@ test('a card stands after the part of the answer that speaks of it',()=>{
   assert.deepEqual(at('## 大盘\n\n上证指数收 3562.50 点。\n\n再一段。\n\n## 概念\n\n电子身份证和网络安全靠前。'),[[2,['index']],[4,['list/boards']]])
   // A line all in bold heads a part as a heading does.
   assert.deepEqual(at('**大盘**\n\n上证指数收 3562.50 点。\n\n**概念**\n\n电子身份证和网络安全靠前。'),[[1,['index']],[3,['list/boards']]])
+  // The close stands in the chips' item too: its card waits for the part on the chips.
+  const evidence=[{id:'bar-2026-12-29',summary:'日线行情（2026-12-29）：最新收盘 1532.00。'},{id:'chip-2026-12-29',summary:'筹码分布（2026-12-29）：平均成本 1354.51，收盘 1532.00。'}]
+  const drawn=answerCards(cards({stocks:[{symbol:'600519.SH',asOf:'2026-12-29',chart:null,evidence}]}),'收盘 1532.00，平均成本 1354.51')
+  const chips=[...placeCards(markdownBlocks('**走势**\n\n收盘 1532.00 元。\n\n**筹码**\n\n平均成本 1354.51 元。'),drawn)].flatMap(([i,list])=>list.filter(card=>card.kind==='chip').map(()=>i))
+  assert.deepEqual(chips,[3])
   // Before a word is written they stand alone, and one the answer never speaks of comes last.
   assert.deepEqual(at(''),[[-1,['index','list/boards']]])
   assert.deepEqual(at('今天收涨。\n\n没有别的。'),[[1,['index','list/boards']]])
