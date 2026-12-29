@@ -43,7 +43,7 @@ function StudyModel({model,seats,available,run}:{model:ModelChoice;seats:readonl
             onChange={e=>run({action:'effort',effort:e.currentTarget.value},v=>'已保存：下次研究的思考强度为'+effortName(v.model?.effort??'auto'))}>{levels('自动')}</select></label>}
         </div>
         {model.missing&&<p role="alert" className="data-error">DSH 里没有这个模型了，请重新选。</p>}
-        {!model.missing&&!model.efforts.length&&<p className="data-meta">这个模型在 DSH 里没有设置思考档位</p>}
+        {!model.missing&&!model.efforts.length&&<p className="data-meta">{model.unread?'这个模型的思考档位暂时没读到':'这个模型在 DSH 里没有设置思考档位'}</p>}
       </div>
     </Setting>
     {model.efforts.length>0&&<Setting name="各席思考强度" data-seat-efforts>

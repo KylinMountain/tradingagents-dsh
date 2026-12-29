@@ -36,7 +36,7 @@ const within=(work,ms)=>{
 }
 /**
  * What the settings page shows of the choice. pinned: the operator fixed the model, and there is none to choose.
- * @returns view: {current, chosen, missing?, pinned?, providers, efforts, effort, seats}; offers: whether a model may be chosen.
+ * @returns view: {current, chosen, missing?, pinned?, unread? (its levels), providers, efforts, effort, seats}; offers: whether a model may be chosen.
  */
 export function studyModels(ctx,{pinned=false,patience=4_000}={}){
   const dsh=()=>{
@@ -59,15 +59,15 @@ export function studyModels(ctx,{pinned=false,patience=4_000}={}){
   }
   return {
     pinned,
-    offers:route=>pinned?false:routable(ctx,route),
-    efforts:async chosen=>(await effortsOf(ctx,(pinned?undefined:chosen)??dsh())).ids,
+    offers:async route=>!pinned&&within(routable(ctx,route),patience).catch(()=>false),
+    efforts:async chosen=>(await within(effortsOf(ctx,(pinned?undefined:chosen)??dsh()),patience).catch(()=>({ids:[]}))).ids,
     async view({model:stored,efforts}={}){
       const chosen=pinned?undefined:stored, current=dsh()
-      const [providers,{ids}]=await Promise.all([catalog(),within(effortsOf(ctx,chosen??current),patience).catch(()=>({ids:[]}))])
+      const [providers,{ids,unread}]=await Promise.all([catalog(),within(effortsOf(ctx,chosen??current),patience).catch(()=>({ids:[],unread:true}))])
       const from=chosen&&providers.find(p=>p.id===chosen.provider)
       return {current,chosen:chosen??null,
         ...(chosen&&!from?.unread&&!from?.models.some(m=>m.id===chosen.model)?{missing:true}:{}),
-        ...(pinned?{pinned:true}:{}),
+        ...(pinned?{pinned:true}:{}),...(unread?{unread:true}:{}),
         providers:providers.filter(p=>p.models.length).map(({id,name,models})=>({id,name,models})),
         // As this model has them: what is shown is what will be asked of it.
         efforts:ids,effort:levelFor(ids,efforts?.all)??'auto',

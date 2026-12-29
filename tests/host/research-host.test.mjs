@@ -2132,6 +2132,29 @@ test('a level is not sent to a model that has none, which would refuse it',async
   await settle(f.service,runId,v=>v.status==='completed')
   assert.ok(f.options.every(o=>o===undefined))
 })
+test('a study keeps the model chosen for it when DSH is set to another while it runs',async t=>{
+  // The model chosen is the one DSH is set to, and a session with none recorded follows DSH as it is changed.
+  let usual={provider:'local-fixed',model:'better',reasoningEffort:'high'}, recorded
+  const f=await ownModel(t,{reply:()=>{usual={provider:'local-fixed',model:'fixture'};return undefined}}), create=f.ctx.sessionController.create, ran=[]
+  f.ctx.sessionController.create=async p=>{
+    const made=await create(p), root=f.ctx.agents.get(p.sessionId)
+    root.model={current:()=>recorded??usual,select:next=>{recorded=next}}
+    return made
+  }
+  const start=f.ctx.subagents.startActivation.bind(f.ctx.subagents)
+  f.ctx.subagents.startActivation=(...args)=>{ran.push((recorded??usual).model);return start(...args)}
+  const {receipt:{runId}}=await f.service.start(request)
+  await settle(f.service,runId,v=>v.status==='completed')
+  assert.deepEqual([usual.model,ran],['fixture',Array(5).fill('better')])
+  // It is recorded with the level DSH had for it.
+  assert.equal(recorded.reasoningEffort,'high')
+})
+test('settings that cannot be read stop a study, which might otherwise go on a model not chosen',async t=>{
+  const f=await ownModel(t)
+  f.data.studyModel=async()=>{throw Error('unreadable')}
+  assert.equal((await f.service.start(request)).code,'STUDY_SETTINGS_UNREADABLE')
+  assert.deepEqual([f.order,f.selected],[[],[]])
+})
 test('a chosen model DSH no longer has stops the study before it starts, with no other in its place',async t=>{
   const f=await ownModel(t)
   f.listed.pop()

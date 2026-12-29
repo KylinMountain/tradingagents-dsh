@@ -57,6 +57,12 @@ test('a slow provider does not hold the settings page, and a DSH that lists noth
   const none=await store(t,{})
   assert.deepEqual((await none.view()).model,{current:null,chosen:null,providers:[],efforts:[],effort:'auto',seats:{}})
 })
+test('a DSH that never answers about its models holds no other setting up',async t=>{
+  const never=()=>new Promise(()=>{}), data=await store(t,dsh({listModels:never,resolveModelInfo:never}),{patience:20})
+  const [chosen,mode,effort]=await Promise.all([data.change({action:'model',model:{provider:'far',model:'other'}}),data.change({action:'mode',mode:'quick'}),
+    data.change({action:'effort',effort:'low'})])
+  assert.deepEqual([chosen.code,mode.ok,mode.model.unread,effort.code],['INVALID_MODEL',true,true,'INVALID_EFFORT'])
+})
 test('with a model fixed by the operator there is none to choose, and its levels still can be',async t=>{
   const data=await store(t,dsh(),{pinned:true})
   assert.equal((await data.view()).model.pinned,true)

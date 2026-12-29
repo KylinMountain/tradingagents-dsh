@@ -24,10 +24,10 @@ test('an action is sent as it is, and the view it answers with is read',async()=
 
 test('the choice of model is read as the Host gives it, and an older Host that has none offers none',()=>{
   assert.equal(parseDataView(state).model,undefined)
-  const raw={current:{provider:'near',model:'small'},chosen:{provider:'far',model:'gone',key:'discarded'},missing:true,
+  const raw={current:{provider:'near',model:'small'},chosen:{provider:'far',model:'gone',key:'discarded'},missing:true,unread:true,
     providers:[{id:'near',name:'Near',models:[{id:'small',name:'Small',path:'/discarded'},{name:'no id'}]},null],efforts:['off','low',3],effort:'max',seats:{desk_analyst:'off',reviewer:'max',trader:1}}
   const model=parseDataView({...state,model:raw}).model!
-  assert.deepEqual(model,{current:{provider:'near',model:'small'},chosen:{provider:'far',model:'gone'},missing:true,
+  assert.deepEqual(model,{current:{provider:'near',model:'small'},chosen:{provider:'far',model:'gone'},missing:true,unread:true,
     providers:[{id:'near',name:'Near',models:[{id:'small',name:'Small'}]}],efforts:['off','low'],effort:'auto',seats:{desk_analyst:'off'}})
   assert.deepEqual([modelName(model,model.current),modelName(model,model.chosen),modelName(model,null)],['Small','gone',''])
   assert.deepEqual(['auto','off','xhigh','constructor'].map(effortName),['自动','关闭','很高','constructor'])

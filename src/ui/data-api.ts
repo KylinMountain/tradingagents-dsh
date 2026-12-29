@@ -21,10 +21,10 @@ export type LicenseState={state:'granted'|'refused'|'unverified'|'unchecked';cod
 /** The version of the plugin that runs, and a newer one that can be installed when the Host has learned of one. off: the Host was told not to look. */
 export type UpdateState={current:string;latest?:string;off?:true}
 export type ModelRoute={provider:string;model:string}
-/** The model studies run on. current: the one DSH is set to; chosen: the owner's own, or null while studies follow DSH; missing: DSH no longer has it.
+/** The model studies run on. current: the one DSH is set to; chosen: the owner's own, or null while studies follow DSH; missing: DSH no longer has it; unread: its levels could not be read just now.
  * pinned: the operator fixed it. efforts: the reasoning levels DSH offers for the model a study would use, least first; none when DSH knows of none.
  * effort: the level for every seat, or auto; seats: the seats given one of their own. */
-export type ModelChoice={current:ModelRoute|null;chosen:ModelRoute|null;missing?:true;pinned?:true;
+export type ModelChoice={current:ModelRoute|null;chosen:ModelRoute|null;missing?:true;pinned?:true;unread?:true;
   providers:readonly {id:string;name:string;models:readonly {id:string;name:string}[]}[];efforts:readonly string[];effort:string;seats:Readonly<Record<string,string>>}
 export type DataView={configured:boolean;analysts:AnalystChoice;model?:ModelChoice;cloud:CloudState;license?:LicenseState;update?:UpdateState}
 export type DataAction={action:'horizons';selected:readonly OwnerHorizon[]}|{action:'debate';rounds:1|2}|{action:'mode';mode:ResearchMode}|{action:'model';model:ModelRoute|null}|{action:'effort';effort:string;seat?:string}|{action:'login_code';email:string}|{action:'login';email:string;code:string}|{action:'logout'}|{action:'cloud_key';key:string}
@@ -171,7 +171,7 @@ export function parseModel(raw:unknown):ModelChoice|undefined{
   if(!m||!Array.isArray(m.providers))return undefined
   const list=(v:unknown)=>(Array.isArray(v)?v:[]).flatMap(item=>{const o=obj(item);return o&&str(o.id)?[{id:o.id,name:str(o.name)?o.name:o.id,models:o.models}]:[]})
   const efforts=(Array.isArray(m.efforts)?m.efforts:[]).filter((e:unknown):e is string=>str(e)&&e.length<=32)
-  return {current:routeOf(m.current),chosen:routeOf(m.chosen),...(m.missing===true?{missing:true as const}:{}),...(m.pinned===true?{pinned:true as const}:{}),
+  return {current:routeOf(m.current),chosen:routeOf(m.chosen),...(m.missing===true?{missing:true as const}:{}),...(m.pinned===true?{pinned:true as const}:{}),...(m.unread===true?{unread:true as const}:{}),
     providers:list(m.providers).map(p=>({id:p.id,name:p.name,models:list(p.models).map(({id,name})=>({id,name}))})),
     efforts,effort:str(m.effort)&&efforts.includes(m.effort)?m.effort:'auto',
     seats:Object.fromEntries(Object.entries(obj(m.seats)??{}).filter((e):e is [string,string]=>str(e[1])&&efforts.includes(e[1])))}

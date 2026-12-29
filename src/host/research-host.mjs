@@ -829,7 +829,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
       catch{return validMode(config.mode,config)?config.mode:defaultMode}
     },
     /** The model the owner chose for studies; undefined while they follow DSH. */
-    async studyModel(){try{return chosenModel(await read())}catch{return undefined}},
+    async studyModel(){return chosenModel(await read())},
     /** How much the seats are to think, {all?, seats?}; undefined while each follows its own rule. */
     async studyEfforts(){try{return chosenEfforts(await read())}catch{return undefined}},
     async stockRows(){return (await read()).entries.map(({packet})=>({symbol:packet.symbol,asOf:packet.asOf}))},
@@ -851,7 +851,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
       if(!rows?.length)return null
       return {symbol,asOf:rows.at(-1).date,source:result.source,adjustment:result.adjustment,bars:rows}
     },
-    change(value){return queued(async()=>withModels(await change(value)))},
+    async change(value){return withModels(await queued(()=>change(value)))},
   }
 }
 const routeKeys=['allowedProvider','allowedModel','credentialRef']
@@ -1205,7 +1205,9 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
   // The model of the next study: the one the owner chose here, or the one DSH is set to.
   // A chosen one that DSH no longer has is a refusal, never another model in its place.
   async function studyRoute(){
-    const chosen=pinsRoute(config)?undefined:await data.studyModel?.()
+    let chosen
+    // Settings that cannot be read may name a model: a study does not go on another in the meantime.
+    try{chosen=pinsRoute(config)?undefined:await data.studyModel?.()}catch{return {code:'STUDY_SETTINGS_UNREADABLE'}}
     if(chosen)return await routable(ctx,chosen)?{chosen}:{code:'STUDY_MODEL_UNAVAILABLE'}
     return await authorizeModel(ctx,config)?{}:{code:'AUTHORIZED_MODEL_UNAVAILABLE'}
   }
@@ -1412,8 +1414,9 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         const actual = root.model.current()
         if(wanted.chosen){
           if(!await routable(ctx,wanted.chosen))throw Error('native route changed before admission')
-          // The seats take the root's model.
-          if(!sameRoute(actual,wanted.chosen))root.model.select({...wanted.chosen})
+          // The seats take the root's model, which follows DSH's default until one is recorded: recorded even when it is the
+          // same now, so that a default changed while the study runs does not move it. The same one keeps the level it has in DSH.
+          root.model.select(sameRoute(actual,wanted.chosen)?actual:{...wanted.chosen})
         }else if(!sameRoute(actual,ctx.agentDefaultModel.currentSelection())
           || !await authorizeModel(ctx,config)) throw Error('native route changed before admission')
         await ctx.agentTeams.setEnabled(root,true)
@@ -1476,8 +1479,8 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         if(!root||root.id!==row.rootSessionId||ctx.agents.get(root.id)!==root||!ctx.agentTeams.isEnabled(root)||
           (root.session&&ctx.get('agentPresets')?.presetForSession(root.session)!==coordinator)||
           (ctx.subagents.capacityOf&&ctx.subagents.capacityOf(root).running!==0))return false
-        const selected=wanted.chosen?{...wanted.chosen}:ctx.agentDefaultModel.currentSelection()
-        const switched=!sameRoute(root.model.current(),selected)
+        const now=root.model.current(), selected=wanted.chosen?sameRoute(now,wanted.chosen)?now:{...wanted.chosen}:ctx.agentDefaultModel.currentSelection()
+        const switched=!!wanted.chosen||!sameRoute(now,selected)
         const task=id=>ctx.agentTeams.getTask(root,id)
         if(!row.run.receipts.every(r=>task(row.roleTasks[r.assignment.key].taskId)?.status==='completed'))return false
         const remaining=domain.nextAssignments(row.run)
