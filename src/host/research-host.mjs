@@ -4,6 +4,7 @@ import { link, mkdir, open, unlink, readFile, readdir, rename, writeFile } from 
 import { isAbsolute, join } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
 import { createWatchlist, watchActions } from './watchlist.mjs'
+import { createScreens, screenActions } from './screens.mjs'
 import { earningsCalendar } from './earnings.mjs'
 import { createWatchAuto } from './watch-auto.mjs'
 import { mountConversationRoute } from './conversation.mjs'
@@ -532,7 +533,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
     await Promise.all([cloud.refreshAccount?.(AbortSignal.timeout(3_000)).catch(()=>{}),
       cloud.refreshOffer?.(AbortSignal.timeout(3_000)).catch(()=>{})])
   }
-  let briefCache, boardCache, marketCache, sponsorCache
+  let briefCache, boardCache, marketCache, sponsorCache, screenCache
   const quotes=quoteReader({cloud,clock})
   const memberCache=new Map(), seriesCache=new Map()
   // Bull/bear rounds for the next study: owner's choice, then the operator's
@@ -785,6 +786,19 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
       const missed=[sessions,closes,stated,followed].some(got=>got.status==='rejected'&&got.reason?.code!=='CLOUD_NOT_OFFERED')
       marketCache={until:clock()+(missed?30_000:300_000),view}
       return view
+    },
+    /** What a screening rule may be made of, read at most every five minutes; a service from before it refuses with CLOUD_NOT_OFFERED. */
+    async screenFields(signal){
+      if(!cloud?.configured?.())throw Object.assign(Error('CLOUD_NOT_CONFIGURED'),{code:'CLOUD_NOT_CONFIGURED'})
+      if(screenCache&&clock()-screenCache.at<300_000)return screenCache.view
+      const view=await cloud.screenFields(signal)
+      if(!view)throw Object.assign(Error('CLOUD_UNAVAILABLE'),{code:'CLOUD_UNAVAILABLE'})
+      screenCache={at:clock(),view}
+      return view
+    },
+    async screen(rule,signal){
+      if(!cloud?.configured?.())throw Object.assign(Error('CLOUD_NOT_CONFIGURED'),{code:'CLOUD_NOT_CONFIGURED'})
+      return cloud.screen(rule,signal)
     },
     async boardMembers(name,signal){
       if(!cloud?.configured?.())return null
@@ -2039,11 +2053,11 @@ async function body(req,max=8192) {
 }
 
 // What else the conversation may read: the readers the pages use, so it answers from what the owner sees.
-export const conversationDesk=(data,watchlist)=>({source:cloudSource,
+export const conversationDesk=(data,watchlist,screens)=>({source:cloudSource,
   boards:signal=>data.boards(signal),boardMembers:(name,signal)=>data.boardMembers(name,signal),
   boardSeries:(name,signal)=>data.boardSeries(name,signal),
   briefs:signal=>data.briefs(signal),spot:(scope,arg,signal)=>data.spot(scope,arg,signal),watch:(codes,signal)=>data.spotView('watch',codes,signal),movers:(signal,symbols)=>data.movers(signal,symbols),
-  watchlist,
+  watchlist,screens,screenFields:signal=>data.screenFields(signal),
   // A stock as a study would be given it today, through the same cache: a study of it that day asks the service for no more.
   async stock(symbol,signal){
     const asOf=shanghaiToday()
@@ -2085,7 +2099,10 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
       ...(history?{stateHistory:history}:{})}
   }
   const earnings=earningsCalendar({cloud})
-  const deskForConversation=conversationDesk(data,async()=>earnings.onto(await watchlist.view()))
+  // The owner's screening rules, beside the watched stocks; made here, for the conversation runs them too.
+  const screens=createScreens({directory:config?.dataDirectory??(typeof config?.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)?join(config.receiptDirectory,'data'):undefined),
+    screen:(rule,signal)=>data.screen(rule,signal),watched:async()=>((await watchlist.view())?.watchlist?.items??[]).map(item=>item.symbol)})
+  const deskForConversation=conversationDesk(data,async()=>earnings.onto(await watchlist.view()),screens)
   const disposeConversation=mountConversationRoute(ctx,config,service,{authorizeModel:permittedNativeModel,body,respond,market:marketForConversation,desk:deskForConversation})
   // The watched stocks live beside the data catalog and read studies through the service.
   const watchBase=config?.dataDirectory??(typeof config?.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)
@@ -2158,6 +2175,18 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
           const result=await earnings.onto(await watchlist.view())
           return respond(res,result.ok?200:422,result)
         }
+        if(params.size===1&&params.get('screens')==='1'){
+          const result=await screens.view()
+          return respond(res,result.ok?200:422,result)
+        }
+        // What a rule may be made of. Not offered is an ordinary answer: the page says so in place of its form.
+        if(params.size===1&&params.get('screenFields')==='1'){
+          try{return respond(res,200,{ok:true,vocabulary:await data.screenFields(AbortSignal.timeout(20_000))})}
+          catch(error){
+            const code=/^CLOUD_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'CLOUD_UNAVAILABLE'
+            return respond(res,code==='CLOUD_UNAVAILABLE'?503:200,{ok:false,code})
+          }
+        }
         if(params.size===1&&params.get('watchAuto')==='1'){
           const result=await watchAuto.view()
           return respond(res,result.ok?200:422,result)
@@ -2176,6 +2205,7 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
         const input=await body(req,maxPacket+256)
         // A check gathers one stock's evidence for today, as a new study would.
         const result=watchActions.includes(input?.action)?await earnings.onto(await watchlist.change(input,AbortSignal.timeout(90_000)))
+          :screenActions.includes(input?.action)?await screens.change(input,AbortSignal.timeout(30_000))
           :['watch_auto','watch_auto_seen'].includes(input?.action)?await watchAuto.change(input):await data.change(input)
         return respond(res,result.ok?200:422,result)
       }

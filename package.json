@@ -43,6 +43,8 @@
     "src/host/conversation-reads.mjs",
     "src/host/conversation-store.mjs",
     "src/host/reply-stream.mjs",
+    "src/host/screen-rule.mjs",
+    "src/host/screens.mjs",
     "src/host/seat-stream.mjs",
     "src/host/study-model.mjs",
     "src/host/research-date.mjs",

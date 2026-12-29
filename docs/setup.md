@@ -635,6 +635,8 @@ question needs; nothing is read unasked.
 | `ta_read_intraday` | snapshots of the session under way: the market, the boards, one board's members, or up to ten stocks; and the day's movers | no |
 | `ta_read_stock` | one stock as of today: price and volume, valuation, money flow, the trading facts, the chip estimate, the latest results, the holders, announcements and news, and its boards | one per stock per day |
 | `ta_read_watchlist` | the watched stocks and each one's latest study | no |
+| `ta_screen_fields` | the figures, markets, industries and boards a screening rule may use, and the saved rules | no |
+| `ta_screen_stocks` | the owner's own rule run over every stock at the last closed session | no |
 
 `ta_read_stock` gathers what a study of that stock would be given today,
 through the same cache, so a study of it on the same day asks the service for
@@ -653,6 +655,36 @@ A board also shows its own trend over its members: the last 120 sessions as one 
 
 The panel reads the owner-only data route: `GET /api/tradingagents/data?boards=1`,
 `?board=<name>` and `?boardSeries=<name>`.
+
+### Screening
+
+**选股** holds the owner's own rules. The owner says the conditions in the box
+there, or in the conversation, and the assistant puts them into a rule: which
+stocks to look at (the whole market, boards, industries, markets, the
+watchlist or symbols named), and conditions, each a figure with a lower or an
+upper bound. It adds no condition the owner did not state. Where the words
+give a direction and no number, it chooses one and the page marks it
+**未指定，按此计算**. Asked to pick good stocks with no condition, it runs
+nothing and asks for one.
+
+The rule stands beside the answer with how many stocks each condition leaves.
+Its numbers can be changed there and the rule run again, a condition taken
+out, and the rule saved under a name. The stocks are in the order of their
+codes unless the owner asks for another; nothing is scored, no rule comes
+with the plugin, and no past return of a rule is shown. Figures are those of
+the last session whose data is whole, not of a session under way. A stock
+without a figure does not meet a condition on it, and the page counts those.
+
+Rules are kept in `screens.json` in the data directory, at most 30, each with
+its last result. Run again on a later session, a rule tells which stocks came
+and went, unless the list is longer than the 100 stocks one answer holds.
+Nothing runs by itself. The data service is sent field names and numbers,
+never the owner's words or the rule's name. A run spends no unit; a person may
+make 20 a minute. A data service from before screening says so on the page.
+
+The panel reads `GET /api/tradingagents/data?screens=1` and `?screenFields=1`,
+and posts `screen_run`, `screen_save`, `screen_rename`, `screen_rerun` and
+`screen_remove` to the same owner-only route.
 
 ### Research progress
 

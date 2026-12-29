@@ -1,8 +1,10 @@
-import { boardsCards, membersCards, spotCards, stockCards } from './answer-cards.mjs'
+import { boardsCards, membersCards, screenCards, spotCards, stockCards } from './answer-cards.mjs'
 import { leftOutSentence, refusalSentence } from './allowance.mjs'
 import { boardMemberLines, boardRanking } from './auto-evidence.mjs'
 import { dueLines, earningsLines } from './earnings.mjs'
 import { dayOf, validBaoSymbol } from './market-days.mjs'
+import { assumes, readRule } from './screen-rule.mjs'
+import { savedLine, screenLines, screenName } from './screens.mjs'
 
 // What the conversation may read besides a study and the market. Each tool is
 // one of the Host's own readers, the same the pages use, worded by the Host:
@@ -20,6 +22,28 @@ const leftOutNote='The live prices the service gives this owner in a day are use
 const earningsNote='reportsDue is every planned report, the soonest first, and earnings is what one company said of its own reports. A planned day is the company\'s plan and can move: call it 预约披露日. A stock without one has no upcoming date known: say that, and not why. One marked earningsNotRead could not be read just now, which says nothing of whether it has a date or a forecast. A forecast\'s category (预增, 预减, …) is the company\'s word: give it with the figures and the day it was announced, and do not say whether it is good or bad, above or below expectations, or what follows from it.'
 const noEarningsNote='The report dates could not be read just now: if asked for them, say so.'
 const noSnapshot='No snapshot of a session under way just now: the market is closed, or the service does not offer them. Use the closed-session tool and say which session its figures are of.'
+
+const screenNote='The rule is the user\'s, and these stocks are only what meets it, in the order named: that is no ranking and no recommendation. Say how many are left and which condition took out most. Do not call any of them better, stronger or worth a look, do not pick some out, and do not say how such stocks did or will do. When none or too many are left, say which condition did it and ask what to change: change no number unasked.'
+const assumedNote=' For the conditions under assumed the user gave no number and you chose one: name each with its number, and say it can be changed.'
+const noScreen='Screening could not be reached just now. Say so, and name no stock from memory.'
+const screenRefusals={
+  CLOUD_NOT_OFFERED:'The data service does not offer screening yet. Say so, and name no stock from memory.',
+  CLOUD_RATE_LIMITED:'Too many rules were run within a minute. Say that it can be tried again in a minute.',
+  SCREEN_NO_WATCHLIST:'The watchlist has no stock this rule could look at. Say so.',
+}
+const kept={SCREEN_NAME_TAKEN:'Not saved: a rule of that name is there already. Ask whether to replace it or for another name; replace only when the user says so.',
+  SCREEN_FULL:'Not saved: the owner has as many rules as can be kept. One can be removed on the 选股 page.'}
+/** Board names as the service has them, and what is wrong with the rest. */
+function rightNames(rule,vocabulary){
+  const problems=[], boards=rule.scope?.boards?.map(asked=>{
+    const all=vocabulary.boards.map(name=>({name})), name=boardNamed(all,asked)
+    if(name)return name
+    const pairs=[...asked].slice(0,-1).map((c,i)=>c+asked[i+1]), near=vocabulary.boards.filter(n=>pairs.some(pair=>n.includes(pair))).slice(0,12)
+    problems.push('no one board named '+asked+(near.length?'; near it: '+near.join('、'):''))
+    return asked
+  })
+  return {rule:boards?{...rule,scope:{...rule.scope,boards:[...new Set(boards)]}}:rule,problems}
+}
 
 // The Host's own words when the service refuses a stock's data; the model passes them on.
 const refusals={
@@ -88,7 +112,7 @@ const ends=(rows,key,line,top,bottom)=>{
 }
 
 /**
- * @param desk  the Host's readers: boards, boardMembers, briefs, spot, watch, stock, watchlist, resolve; any may be absent
+ * @param desk  the Host's readers: boards, boardMembers, briefs, spot, watch, stock, watchlist, screens, screenFields, resolve; any may be absent
  * @returns the tools, each {name,description,properties,phase,read(args,{signal,text,turn,show})}; show is handed what the page may draw of a read
  */
 export function conversationReads(desk={},{source,maxStocks=3}={}){
@@ -218,14 +242,67 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
           note:items.length?'To say what a study found, read it with ta_read_research and its runId. The list itself says nothing of how a stock is doing. '+(calendar?earningsNote:noEarningsNote)
             :'The watchlist is empty. Stocks are added from a study, a board\'s members or the 自选 page.'}
       }},
+    {name:'ta_screen_fields',phase:'screen',properties:{},
+      description:'Read what a screening rule (选股条件) can be made of: every figure with its key, unit and meaning, the markets, industries and boards a rule may be held to, and the rules the owner has saved. Read it once before the first ta_screen_stocks of a conversation. Does not enqueue work.',
+      async read(){
+        const [got,saved]=await Promise.all([
+          Promise.resolve().then(()=>desk.screenFields?.(within(20_000))).then(value=>({value}),error=>({code:error?.code})),
+          Promise.resolve().then(()=>desk.screens?.view()).catch(()=>undefined)])
+        const v=got.value
+        if(!v)return missing(screenRefusals[got.code]??noScreen)
+        return {available:true,source,session:v.date,
+          fields:v.fields.map(f=>f.key+' '+f.label+(f.unit?'（'+f.unit+'）':'')+'：'+f.means+(v.stocks&&f.known<v.stocks*.9?'；'+f.known+' 只有数据':'')),
+          markets:v.markets,industries:v.industries.join('、'),boards:v.boards.join('、'),...(v.boardsAsOf?{boardMembersAsOf:v.boardsAsOf}:{}),
+          ...(saved?.ok&&saved.screens.items.length?{saved:saved.screens.items.map(savedLine)}:{}),
+          note:'These are all there is, as of the close of the session. For a condition none of them covers, such as revenue growth, say it is not available: put no other figure in its place.'}
+      }},
+    {name:'ta_screen_stocks',phase:'screen',
+      properties:{name:{type:'string',description:'A short name for the rule in the user\'s language, at most 30 characters. Keep the same name when you correct or adjust that rule.'},
+        scope:{type:'object',additionalProperties:false,description:'Which stocks to look at; {} for the whole market. The kinds given are combined with and.',properties:{
+          boards:{type:'array',items:{type:'string'},description:'Board names as ta_screen_fields gives them: in any of them.'},all_boards:{type:'boolean',description:'In every one of boards instead.'},
+          industries:{type:'array',items:{type:'string'}},markets:{type:'array',items:{type:'string'}},codes:{type:'array',items:{type:'string'},description:'Symbols such as 600519.SH, from another tool.'},
+          watchlist:{type:'boolean',description:'Only the owner\'s watchlist (自选股).'},exclude_st:{type:'boolean',description:'Leave out ST stocks and those being delisted.'}}},
+        where:{type:'array',description:'The conditions; all must hold. [] only when scope names boards, industries, codes or the watchlist.',items:{type:'object',additionalProperties:false,properties:{
+          field:{type:'string',description:'A key ta_screen_fields gives.'},min:{type:'number',description:'At least this, in the unit of the field.'},max:{type:'number',description:'At most this.'},
+          assumed:{type:'boolean',description:'true when the user gave no number for it and you chose one.'},
+          any:{type:'array',description:'Instead of field: conditions of which one is enough.',items:{type:'object',additionalProperties:false,properties:{
+            field:{type:'string'},min:{type:'number'},max:{type:'number'},assumed:{type:'boolean'}},required:['field']}}}}},
+        order:{type:'object',additionalProperties:false,description:'Only when the user asks for an order.',properties:{field:{type:'string'},desc:{type:'boolean'}},required:['field']},
+        save:{type:'boolean',description:'true only when the user asks to keep the rule.'},replace:{type:'boolean',description:'With save: true only when the user asks to change the saved rule of this name.'}},
+      required:['name','scope','where'],
+      description:'Run the user\'s own screening rule over every stock at the last closed session: how many meet each condition, and the stocks that meet all of them. Only for conditions the user stated. Costs no quota and does not enqueue work.',
+      async read({name:given,scope,where,order,save,replace},{show}={}){
+        const name=screenName(given), written=readRule({scope,where,order})
+        const wrong=problems=>({available:false,problems,note:'Put these right and call the tool again. If the user\'s words cannot be put into what ta_screen_fields offers, say what is missing instead.'})
+        if(!name||written.problems)return wrong([...(name?[]:['name is 1 to 30 characters']),...(written.problems??[])])
+        let rule=written.rule
+        if(rule.scope.boards){
+          const vocabulary=await Promise.resolve().then(()=>desk.screenFields?.(within(20_000))).catch(()=>undefined)
+          if(vocabulary){
+            const right=rightNames(rule,vocabulary)
+            if(right.problems.length)return wrong(right.problems)
+            rule=right.rule
+          }
+        }
+        const ran=await Promise.resolve().then(()=>desk.screens?.run(rule,within(20_000))).catch(()=>undefined)
+        if(!ran?.ok)return ran?.code==='SCREEN_BAD_RULE'?wrong(ran.problems??[]):missing(screenRefusals[ran?.code]??noScreen)
+        show?.(screenCards(name,ran.rule,ran.result))
+        const lines=screenLines(ran), assumed=lines.conditions.filter((_,i)=>assumes(ran.rule.where[i])).map(line=>line.split('：')[0])
+        const stored=save===true?await Promise.resolve().then(()=>desk.screens.save({name,rule:ran.rule,replace,result:ran.result})).catch(()=>undefined):undefined
+        return {available:true,source,name,...lines,...(ran.result.total>lines.stocks.length?{stocksShown:lines.stocks.length}:{}),...(assumed.length?{assumed}:{}),
+          ...(save===true?stored?.ok?{saved:true}:{saved:false,saving:kept[stored?.code]??'Not saved: the rules could not be written on this computer.'}:{}),
+          note:screenNote+(assumed.length?assumedNote:'')}
+      }},
   ]
 }
 
 /** The prompt's rules for the tools above, one paragraph. */
-export const readsPrompt='Besides those, five tools read what the pages show; call the one the question needs, then ta_respond({}) in its own tool step, and answer from what it returned only, naming the session or the time the figures are of. '+
+export const readsPrompt='Besides those, seven tools read what the pages show; call the one the question needs, then ta_respond({}) in its own tool step, and answer from what it returned only, naming the session or the time the figures are of. '+
   'ta_read_boards: any question about boards, sectors, concepts or industries (板块, 概念, 行业, 题材, 赛道), such as which did best lately or what is in one; with no arguments it ranks every board, with board it lists that board\'s members. The service holds either 概念 or 行业 boards, and its kind says which: when the user asks for the other kind, say which one the figures are. '+
   'ta_read_news: what is in the news for the market today (今日资讯, 新闻, 消息面), not one stock\'s own news. '+
   'ta_read_intraday: how the market, the boards or given stocks stand right now in a session under way (盘中, 现在, 实时); when it has none, read the closed session instead and say so, but when it gives leftOut the day\'s live prices are used up, which says nothing of whether the market is open: pass on its say; its scope movers is what moved sharply today (异动, 突然拉升, 放量, 涨停, 炸板), across the market or for given stocks. '+
   'ta_read_stock: a question of fact about one stock (its price, valuation, 筹码, 主力资金, 龙虎榜, 大宗交易, 融资融券, latest results, 股东, announcements or news, the boards it is in). It spends the owner\'s daily quota, so read only the stock asked about, never one to compare with unasked. A request to analyse, study or judge a stock (分析, 研究, 怎么看, 值不值得, 能不能买) is a new study, never ta_read_stock. '+
   'ta_read_watchlist: what is on the owner\'s 自选股, which of them report soon (谁快出财报, 财报日期, 披露日) and which announced a 业绩预告 or 业绩快报. '+
+  'ta_screen_fields and ta_screen_stocks: the user wants the stocks that meet conditions of their own (选股, 筛选, 找出…的股票, 哪些股票满足…). Read ta_screen_fields first, then put the user\'s words into a rule and run it. The rule is the user\'s: add no condition they did not state, not even leaving out ST stocks. Where they gave a direction and no number (小市值, 放量, 低估值), choose a plain number and mark that condition assumed. When they give no condition at all (帮我选几只好股票, 推荐几只), run nothing: say that the rule is theirs to set, name the kinds of condition there are, and ask for theirs. '+
+  'The other tools help to set the scope: ta_read_boards for boards that lead or trail, ta_read_intraday for what moved today, ta_read_news for the boards the news is about; then give those boards or symbols as scope. For their watchlist set scope.watchlist. To change a rule, run it again with every condition, the changed one included, under the same name. A rule they saved is under saved in ta_screen_fields. '+
   'From all of these report what happened and rank or compare when asked; name no board or stock as one to buy, sell or watch, and forecast nothing, in any wording, even if asked. When a tool says it is not available, say so in a sentence; never fill in from memory.'

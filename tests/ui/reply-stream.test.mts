@@ -110,5 +110,5 @@ test('the message at work is shown with what is done and thought about it, until
 test('every state the host names while it reads is a state the panel knows',()=>{
   for(const phase of replyPhases)
     assert.deepEqual(parseReplyUpdate(JSON.stringify({requestId:id,phase})),{kind:'preview',reply:{requestId:id,text:'',phase}})
-  assert.deepEqual([...replyPhases],['reading','market','boards','news','intraday','stock','watchlist','gathering','writing'])
+  assert.deepEqual([...replyPhases],['reading','market','boards','news','intraday','stock','watchlist','screen','gathering','writing'])
 })

@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { screenCards, withCards } from '../../src/host/answer-cards.mjs'
+import { cloudClient } from '../../src/host/cloud.mjs'
+import { conversationReads, readsPrompt } from '../../src/host/conversation-reads.mjs'
+import { conditionText, orderText, readRule, scopeText, screenResult, wireRule } from '../../src/host/screen-rule.mjs'
+import { createScreens, maxScreens, screenChange } from '../../src/host/screens.mjs'
+
+const field=(key,label,unit)=>({key,label,unit,group:'组',means:label+'的意思',as_of:'20261229',known:5000})
+const mv=field('total_mv','总市值','亿元'), ratio=field('amount_ratio','放量倍数','倍'), ups=field('limit_ups_20','20 日涨停次数','次')
+const vocabulary={trade_date:'20261229',stocks:5216,fields:[mv,{...ratio,known:3000},ups],markets:['主板','创业板'],industries:['银行'],boards:['机器人概念','人形机器人','白酒'],boards_as_of:'20260921'}
+const answer=(rows,{day='20261229',total=rows.length,where=1}={})=>({trade_date:day,stocks:5216,in_scope:310,total,columns:[mv],boards_as_of:'20260921',
+  steps:Array.from({length:where},(_,i)=>({met:200-i,left:rows.length,unknown:i})),fields:['ts_code','name','industry','market','total_mv'],items:rows.map(([code,name,value=60])=>[code,name,'机械','主板',value])})
+const small={scope:{},where:[{field:'total_mv',max:200}]}
+const A=['300001.SZ','甲'], B=['300002.SZ','乙'], C=['600003.SH','丙']
+
+test('a rule is read into one form, and everything wrong with it is told at once',()=>{
+  const {rule}=readRule({scope:{boards:['白酒','白酒'],industries:[],markets:null,exclude_st:false,watchlist:true},where:[{field:'total_mv',min:50,max:200,assumed:true,any:null},
+    {any:[{field:'amount_ratio',min:1.5},{field:'limit_ups_20',min:1,assumed:false}]},{any:[{field:'pb',max:3}]}],order:{field:'total_mv'}})
+  assert.deepEqual(rule,{scope:{boards:['白酒'],watchlist:true},where:[{field:'total_mv',min:50,max:200,assumed:true},{any:[{field:'amount_ratio',min:1.5},{field:'limit_ups_20',min:1}]},{field:'pb',max:3}],order:{field:'total_mv',desc:false}})
+  assert.deepEqual(readRule(rule).rule,rule)
+  const {problems}=readRule({scope:{codes:['600519'],boards:'白酒'},where:[{field:'pb'},{field:'pe_ttm',min:9,max:1},{field:'pb',min:'3'},{field:'Pb',min:1}],order:{by:'pb'}})
+  assert.equal(problems.length,8)
+  assert.match(problems.join('\n'),/list of names[\s\S]*600519\.SH[\s\S]*pb needs min[\s\S]*min above max[\s\S]*pb min must be a number/)
+  for(const empty of [{},{scope:{exclude_st:true},where:[]},{scope:{markets:['主板']}}])assert.match(readRule(empty).problems[0],/needs a condition/)
+  assert.match(readRule({where:Array.from({length:21},()=>({field:'pb',max:1}))}).problems[0],/21 conditions, at most 20/)
+  assert.ok(readRule(null).problems)
+})
+
+test('the service is sent field names and numbers, and nothing this computer keeps to itself',()=>{
+  const rule={scope:{watchlist:true,codes:['600003.SH','300001.SZ'],exclude_st:true},where:[{field:'total_mv',max:200,assumed:true},{any:[{field:'pb',max:3,assumed:true},{field:'pb',min:9}]}]}
+  assert.deepEqual(wireRule(rule,['300001.SZ','300002.SZ']),{scope:{codes:['300001.SZ'],exclude_st:true},where:[{field:'total_mv',max:200},{any:[{field:'pb',max:3},{field:'pb',min:9}]}]})
+  assert.deepEqual(wireRule({scope:{watchlist:true},where:[]},['300001.SZ']).scope,{codes:['300001.SZ']})
+})
+
+test('conditions, scope and order in words',()=>{
+  const fields=new Map([mv,ratio].map(f=>[f.key,f]))
+  assert.equal(conditionText({field:'total_mv',min:50,max:200},fields),'总市值 50 到 200 亿元')
+  assert.equal(conditionText({any:[{field:'amount_ratio',min:1.5},{field:'x',max:3}]},fields),'放量倍数 不低于 1.5 倍，或 x 不高于 3')
+  assert.equal(scopeText({}),'全部 A 股')
+  assert.equal(scopeText({boards:['白酒','机器人概念'],markets:['主板'],exclude_st:true}),'白酒、机器人概念（任一） · 主板 · 不含 ST')
+  assert.equal(scopeText({watchlist:true,boards:['白酒'],all_boards:true}),'自选股 · 白酒')
+  assert.equal(orderText(undefined,fields),'按代码')
+  assert.equal(orderText({field:'total_mv',desc:true},fields),'按总市值从高到低')
+})
+
+test('the cloud runs a rule: its answer strictly read, a wrong rule with what is wrong, and the service\'s state untouched',async()=>{
+  const sent=[]
+  let reply=[200,{code:0,data:answer([A])}]
+  const cloud=cloudClient({url:'https://cloud.test',fetch:async(url,options)=>{sent.push([url,options.method,options.body]);return new Response(JSON.stringify(reply[1]),{status:reply[0]})}})
+  const got=await cloud.screen(small)
+  assert.deepEqual(got.rows,[['300001.SZ','甲','机械','主板',60]])
+  assert.deepEqual([got.date,got.total,got.steps[0],got.boardsAsOf],['2026-12-29',1,{met:200,left:1,unknown:0},'2026-09-21'])
+  assert.deepEqual(sent[0],['https://cloud.test/v1/screen','POST',JSON.stringify(small)])
+  assert.equal(cloud.status().state,'unused')
+  const fails=async(status,body,code)=>{reply=[status,body];await assert.rejects(cloud.screen(small),error=>{assert.equal(error.code,code);return true})}
+  await fails(400,{code:'BAD_RULE',problems:['no field "x"',7]},'SCREEN_BAD_RULE')
+  await cloud.screen(small).catch(error=>assert.deepEqual(error.problems,['no field "x"']))
+  await fails(429,{code:'RATE_LIMITED'},'CLOUD_RATE_LIMITED')
+  await fails(404,{},'CLOUD_NOT_OFFERED')
+  await fails(503,{code:'UNAVAILABLE'},'CLOUD_UNAVAILABLE')
+  await fails(200,{code:0,data:answer([A],{where:2})},'CLOUD_UNAVAILABLE')
+  await fails(200,{code:0,data:{...answer([A]),columns:[{key:7}]}},'CLOUD_UNAVAILABLE')
+  assert.equal(cloud.status().state,'unused')
+  reply=[200,{code:0,data:vocabulary}]
+  assert.deepEqual((await cloud.screenFields()).fields.map(f=>f.key),['total_mv','amount_ratio','limit_ups_20'])
+})
+
+async function store(t,{results,watched=[]}){
+  const directory=await mkdtemp(join(tmpdir(),'ta-screens-'))
+  t.after(()=>rm(directory,{recursive:true,force:true}))
+  const asked=[]
+  const make=()=>createScreens({directory,clock:()=>Date.parse('2026-12-30T01:00:00Z'),watched:async()=>watched,
+    screen:async rule=>{asked.push(rule);const next=results.length>1?results.shift():results[0];if(next instanceof Error)throw next;return screenResult(next)}})
+  return {directory,asked,make,screens:make()}
+}
+const failure=(code,more)=>Object.assign(Error(code),{code,...more})
+
+test('a rule is kept with its result, told of what came and went on a later session, and changed or removed',async t=>{
+  const day=(rows,day)=>answer(rows,{day})
+  const f=await store(t,{results:[day([A,B],'20261228'),day([B,C],'20261229'),day([B,C],'20261229'),day([C],'20261229')]})
+  const saved=await f.screens.change({action:'screen_save',name:' 小市值 ',rule:small})
+  const [item]=saved.screens.items
+  assert.deepEqual([item.name,item.rule,item.result.date,item.change,saved.screens.max],['小市值',small,'2026-12-28',undefined,maxScreens])
+  const later=(await f.screens.change({action:'screen_rerun',id:item.id})).screens.items[0]
+  assert.deepEqual(later.change,{since:'2026-12-28',entered:[{symbol:'600003.SH',name:'丙'}],left:[{symbol:'300001.SZ',name:'甲'}]})
+  // Run again the same day it still tells of the day before, not of itself.
+  assert.deepEqual((await f.screens.change({action:'screen_rerun',id:item.id})).screens.items[0].change,later.change)
+  // It is on disk, for its owner alone to read.
+  assert.deepEqual((await f.make().view()).screens.items[0].change,later.change)
+  assert.equal((await f.screens.change({action:'screen_save',name:'小市值',rule:small})).code,'SCREEN_NAME_TAKEN')
+  // Another rule under the old id is not compared with what the old one found.
+  const other={scope:{},where:[{field:'total_mv',max:100}]}
+  const changed=(await f.screens.change({action:'screen_save',id:item.id,name:'小市值',rule:other})).screens.items
+  assert.deepEqual([changed.length,changed[0].id,changed[0].rule,changed[0].change,changed[0].result.total],[1,item.id,other,undefined,1])
+  assert.equal((await f.screens.change({action:'screen_rename',id:item.id,name:'微盘'})).screens.items[0].name,'微盘')
+  assert.equal((await f.screens.change({action:'screen_rename',id:item.id,name:' '})).code,'SCREEN_NAME_INVALID')
+  assert.deepEqual((await f.screens.change({action:'screen_remove',id:item.id})).screens.items,[])
+  assert.equal((await f.screens.change({action:'screen_rerun',id:item.id})).code,'SCREEN_NOT_FOUND')
+  for(const bad of [{action:'screen_save',name:'x',rule:small,extra:1},{action:'screen_remove'},{action:'screen_run',id:'x'},{action:'other'},null])
+    assert.equal((await f.screens.change(bad)).code,'INVALID_INPUT')
+})
+
+test('a list cut short is not compared, and the service failing neither loses nor stops a rule',async t=>{
+  assert.equal(screenChange(screenResult(answer([A],{day:'20261228',total:300})),screenResult(answer([B]))),undefined)
+  const f=await store(t,{results:[failure('CLOUD_UNAVAILABLE')]})
+  const saved=await f.screens.save({name:'甲',rule:small})
+  assert.deepEqual([saved.ok,saved.screens.items[0].result],[true,undefined])
+  assert.deepEqual(await f.screens.change({action:'screen_rerun',id:saved.saved}),{ok:false,code:'CLOUD_UNAVAILABLE'})
+  assert.equal((await f.screens.view()).screens.items.length,1)
+  const wrong=await store(t,{results:[failure('SCREEN_BAD_RULE',{problems:['no field']})]})
+  assert.deepEqual(await wrong.screens.save({name:'甲',rule:small}),{ok:false,code:'SCREEN_BAD_RULE',problems:['no field']})
+  // A file that cannot be read is not taken for an empty one and written over.
+  await writeFile(join(f.directory,'screens.json'),'{broken')
+  await assert.rejects(f.screens.save({name:'乙',rule:small}))
+  assert.equal(await readFile(join(f.directory,'screens.json'),'utf8'),'{broken')
+})
+
+test('there are only so many, and the watchlist is looked up each time a rule runs',async t=>{
+  const f=await store(t,{results:[answer([A])],watched:['300001.SZ']})
+  for(let i=0;i<maxScreens;i++)assert.equal((await f.screens.save({name:'规则'+i,rule:small})).ok,true)
+  assert.equal((await f.screens.save({name:'再来一条',rule:small})).code,'SCREEN_FULL')
+  await f.screens.run({scope:{watchlist:true},where:[]})
+  assert.deepEqual(f.asked.at(-1),{scope:{codes:['300001.SZ']},where:[]})
+  const count=f.asked.length
+  assert.equal((await f.screens.run({scope:{watchlist:true,codes:['600003.SH']},where:[]})).code,'SCREEN_NO_WATCHLIST')
+  assert.equal(f.asked.length,count)
+  assert.equal((await (await store(t,{results:[answer([A])]})).screens.run({scope:{watchlist:true},where:[]})).code,'SCREEN_NO_WATCHLIST')
+})
+
+const tools=desk=>Object.fromEntries(conversationReads(desk,{source:'TradingAgents-AShare Cloud'}).map(tool=>[tool.name,tool.read]))
+test('the assistant reads what there is, runs the owner\'s rule and is told each condition\'s part in it',async t=>{
+  const f=await store(t,{results:[answer([A,B],{where:2})]})
+  const words=(await cloudClient({url:'https://cloud.test',fetch:async()=>new Response(JSON.stringify({code:0,data:vocabulary}))}).screenFields())
+  const desk={screenFields:async()=>words,screens:f.screens}, read=tools(desk)
+  const listed=await read.ta_screen_fields({})
+  assert.deepEqual(listed.fields.slice(0,2),['total_mv 总市值（亿元）：总市值的意思','amount_ratio 放量倍数（倍）：放量倍数的意思；3000 只有数据'])
+  assert.deepEqual([listed.session,listed.boards,listed.saved],['2026-12-29','机器人概念、人形机器人、白酒',undefined])
+  assert.match(listed.note,/put no other figure in its place/)
+  let cards
+  const ask={name:'小市值',scope:{boards:['白酒概念']},where:[{field:'total_mv',max:200},{field:'total_mv',min:20,assumed:true}],save:true}
+  const got=await read.ta_screen_stocks(ask,{show:made=>{cards=made}})
+  assert.deepEqual(got.conditions,['总市值 不高于 200 亿元：单独满足 200 只，到这一条还剩 2 只','总市值 不低于 20 亿元：单独满足 199 只，到这一条还剩 2 只，1 只没有这项数据'])
+  assert.deepEqual([got.scope,got.total,got.order,got.stocks[0],got.assumed,got.saved],['白酒：310 只',2,'按代码','甲（300001.SZ，机械）：总市值 60 亿元',['总市值 不低于 20 亿元'],true])
+  assert.match(got.note,/no ranking and no recommendation[\s\S]*you chose one/)
+  assert.deepEqual(f.asked[0].scope.boards,['白酒'])
+  assert.deepEqual([cards.screens[0].name,cards.screens[0].rule.where[1].assumed],['小市值',true])
+  assert.deepEqual((await read.ta_screen_fields({})).saved.map(s=>[s.name,s.lastRun.total]),[['小市值',2]])
+  // The name is taken: nothing is written over unless the owner asked for that.
+  assert.match((await read.ta_screen_stocks(ask)).saving,/Ask whether to replace it/)
+  assert.equal((await read.ta_screen_stocks({...ask,replace:true})).saved,true)
+  assert.equal((await f.screens.view()).screens.items.length,1)
+  // 机器 is in two names: neither is guessed at.
+  const unsure=await read.ta_screen_stocks({name:'x',scope:{boards:['机器人']},where:[]})
+  assert.deepEqual([unsure.available,unsure.problems],[false,['no one board named 机器人; near it: 机器人概念、人形机器人']])
+  assert.match((await read.ta_screen_stocks({name:'',scope:{},where:[]})).problems.join(),/name is 1 to 30.*needs a condition/)
+})
+
+test('screening that is not there is said to be so, and no stock is named from memory',async()=>{
+  const old=tools({screenFields:async()=>{throw failure('CLOUD_NOT_OFFERED')},screens:{run:async()=>({ok:false,code:'CLOUD_NOT_OFFERED'}),view:async()=>({ok:false})}})
+  for(const got of [await old.ta_screen_fields({}),await old.ta_screen_stocks({name:'x',scope:{},where:small.where})])
+    assert.match(got.note,/does not offer screening yet.*name no stock from memory/)
+  assert.equal((await tools({}).ta_screen_stocks({name:'x',scope:{},where:small.where})).available,false)
+  assert.match(readsPrompt,/add no condition they did not state/)
+  assert.match(readsPrompt,/When they give no condition at all .*run nothing/)
+})
+
+test('a rule run again under its name takes its own card\'s place, and an answer keeps the last three',()=>{
+  const card=(name,total)=>screenCards(name,small,{total})
+  let kept=withCards(undefined,{evidence:[{id:'mkt',summary:'大盘'}]})
+  assert.equal('screens' in kept,false)
+  for(const [name,total] of [['甲',1],['乙',2],['甲',3]])kept=withCards(kept,card(name,total))
+  assert.deepEqual(kept.screens.map(s=>[s.name,s.result.total]),[['甲',3],['乙',2]])
+  for(const name of ['丙','丁'])kept=withCards(kept,card(name,9))
+  assert.deepEqual([kept.screens.map(s=>s.name),kept.evidence.length],[['乙','丙','丁'],1])
+})

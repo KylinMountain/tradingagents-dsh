@@ -851,7 +851,7 @@ test('a question about the whole market is answered from the day\'s figures, rea
   assert.equal((await f.send(question)).turn.status,'thinking')
   await until(()=>f.prompts.length===1)
   const text=f.prompts[0].content[0].text
-  assert.match(text,/Your only available tools are ta_read_research, ta_read_market, ta_read_boards, ta_read_news, ta_read_intraday, ta_read_stock, ta_read_watchlist, ta_respond and ta_enqueue_research/)
+  assert.match(text,/Your only available tools are ta_read_research, ta_read_market, ta_read_boards, ta_read_news, ta_read_intraday, ta_read_stock, ta_read_watchlist, ta_screen_fields, ta_screen_stocks, ta_respond and ta_enqueue_research/)
   assert.match(text,/call ta_read_market, then ta_respond\(\{\}\) in its own tool step/)
   assert.match(text,/forecast nothing: no view of where the market goes next/)
   // The owner is told what is being read while there is nothing to show yet.
@@ -938,7 +938,7 @@ test('the conversation reads what the pages show: each tool says what is being r
   assert.deepEqual(read,[true])
   assert.deepEqual(live.values.at(-1),{requestId:question.requestId,phase:'boards'})
   for(const [name,args,phase] of [['ta_read_news',{},'news'],['ta_read_intraday',{scope:'market'},'intraday'],
-    ['ta_read_stock',{symbol:target.symbol},'stock'],['ta_read_watchlist',{},'watchlist']]){
+    ['ta_read_stock',{symbol:target.symbol},'stock'],['ta_read_watchlist',{},'watchlist'],['ta_screen_fields',{},'screen'],['ta_screen_stocks',{name:'小市值',scope:{},where:[{field:'total_mv',max:50}]},'screen']]){
     const got=await f.exec(name,args)
     assert.equal(typeof got.available,'boolean',name)
     assert.deepEqual(live.values.at(-1),{requestId:question.requestId,phase},name)

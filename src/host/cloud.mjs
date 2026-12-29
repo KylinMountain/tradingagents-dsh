@@ -4,6 +4,7 @@ import { isAbsolute, join } from 'node:path'
 import { refusalDetail } from './allowance.mjs'
 import { chipDistribution } from './chips.mjs'
 import { dayOf, validBaoSymbol, validDay } from './market-days.mjs'
+import { screenResult, screenVocabulary } from './screen-rule.mjs'
 import { tradingFactsRow } from './trading-facts.mjs'
 
 // TradingAgents-AShare Cloud data service. Its contract is kept with the service.
@@ -187,6 +188,10 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
     // evidence, not a problem with the service.
     if(optional&&(response.status===404&&body?.code!=='NO_DATA'||response.status===403&&body?.code==='PLAN_REQUIRED'))
       throw Object.assign(Error('Not offered'),{code:response.status===404?'CLOUD_NOT_OFFERED':'CLOUD_PLAN_REQUIRED'})
+    // What is wrong with a rule is for whoever wrote it, and too many in a minute is no outage.
+    if(path==='/v1/screen'&&response.status===400&&body?.code==='BAD_RULE')
+      throw Object.assign(Error('Bad rule'),{code:'SCREEN_BAD_RULE',problems:(Array.isArray(body.problems)?body.problems:[]).filter(line=>typeof line==='string').map(line=>line.slice(0,200)).slice(0,20)})
+    if(path==='/v1/screen'&&response.status===429&&body?.code==='RATE_LIMITED'&&!networkEnded(response,body))throw fail('CLOUD_RATE_LIMITED')
     if(response.status===403&&body?.code==='PLAN_REQUIRED')throw fail('CLOUD_PLAN_REQUIRED',quota)
     if(response.status===403&&body?.code==='DEVICE_LIMIT')throw fail('CLOUD_DEVICE_LIMIT')
     if(response.status===403&&body?.code==='BLOCKED')throw fail('CLOUD_BLOCKED',refusalDetail(body))
@@ -194,7 +199,7 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
     if(response.status===429&&body?.code==='QUOTA_EXHAUSTED')throw fail('CLOUD_QUOTA_EXHAUSTED',{...quota,...refusalDetail(body)})
     if(networkEnded(response,body))throw fail('CLOUD_QUOTA_EXHAUSTED',{...refusalDetail(body),period:'day'})
     // What costs nothing says nothing of the allowance that ended.
-    const ok=()=>{if(spent()&&!unitPaths.has(path)&&path!=='/v1/account')return;if(quiet&&(path==='/v1/spot'||path==='/v1/movers'||path==='/v1/sponsors'||path==='/v1/earnings_calendar'))return;status={state:'ok',at:new Date(clock()).toISOString(),...quota}}
+    const ok=()=>{if(spent()&&!unitPaths.has(path)&&path!=='/v1/account')return;if(quiet&&(path==='/v1/spot'||path==='/v1/movers'||path==='/v1/sponsors'||path==='/v1/earnings_calendar'||path.startsWith('/v1/screen')))return;status={state:'ok',at:new Date(clock()).toISOString(),...quota}}
     // No data for this symbol or window is an answer, not a failure.
     if(response.status===404&&body?.code==='NO_DATA'){ok();return {noData:true}}
     if(!response.ok||typeof body?.code==='number'&&body.code!==0)throw fail('CLOUD_UNAVAILABLE')
@@ -292,6 +297,17 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
     async calendar(symbols,asOf,signal) {
       const result=await call('GET','/v1/earnings_calendar',{params:{ts_codes:symbols.join(','),end_date:compact(asOf)},signal,optional:true,quiet:true})
       return result.noData?{rows:[]}:{rows:tableRows(result.body),refreshed:result.body.data.as_of}
+    },
+    /** What a screening rule may be made of: its figures, markets, industries and boards. */
+    async screenFields(signal) {
+      const result=await call('GET','/v1/screen/fields',{signal,optional:true,quiet:true})
+      return screenVocabulary(result.body?.data)
+    },
+    /** A rule run over the last session held whole. It spends no unit. What is wrong with a rule is thrown as SCREEN_BAD_RULE with its problems. */
+    async screen(rule,signal) {
+      const result=await call('POST','/v1/screen',{json:rule,signal,optional:true,quiet:true}), value=screenResult(result.body?.data)
+      if(!value||value.steps.length!==rule.where.length)throw Object.assign(Error('CLOUD_UNAVAILABLE'),{code:'CLOUD_UNAVAILABLE'})
+      return value
     },
     /**
      * One stock's recent sessions and its price today: {data, allowance?},

@@ -1,6 +1,7 @@
 import {answerPieces} from './desk-model.ts'
 import {blockText,type Block} from './markdown.ts'
 import {cardOf,cardsOf,type CardKind} from './study-stream.ts'
+import {parseResult,parseRule,type Screened} from './screen-api.ts'
 import type {TerminalChart,TerminalEvidence,TerminalRun} from './terminal-model.ts'
 
 /** What the Host read for an answer, to be drawn beside it. */
@@ -8,7 +9,8 @@ export type ListRow=Readonly<{name:string;text:string;value:number;note?:string}
 export type ListGroup=Readonly<{name:string;lead:readonly ListRow[];trail:readonly ListRow[]}>
 export type AnswerList=Readonly<{id:string;title:string;when:string;groups:readonly ListGroup[]}>
 export type AnswerStock=Readonly<{symbol:string;asOf:string;chart:TerminalChart|null;evidence:readonly TerminalEvidence[]}>
-export type AnswerCards=Readonly<{evidence:readonly TerminalEvidence[];stocks:readonly AnswerStock[];lists:readonly AnswerList[]}>
+export type AnswerCards=Readonly<{evidence:readonly TerminalEvidence[];stocks:readonly AnswerStock[];lists:readonly AnswerList[];screens?:readonly AnswerScreen[]}>
+export type AnswerScreen=Readonly<{name:string;screened:Screened}>
 
 const record=(value:unknown)=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:undefined
 const array=(value:unknown):readonly unknown[]=>Array.isArray(value)?value:[]
@@ -38,7 +40,11 @@ export function parseAnswerCards(raw:unknown,chartOf:(raw:unknown,symbol:unknown
       })
       return row&&typeof row.id==='string'&&typeof row.title==='string'&&typeof row.when==='string'&&groups.length?[{id:row.id,title:row.title,when:row.when,groups}]:[]
     })}
-  return value.evidence.length||value.stocks.length||value.lists.length?value:null
+  const screens=array(v.screens).flatMap((item):AnswerScreen[]=>{
+    const row=record(item), rule=parseRule(row?.rule), result=rule&&parseResult(row?.result,rule)
+    return row&&typeof row.name==='string'&&row.name&&rule&&result?[{name:row.name,screened:{rule,result}}]:[]
+  })
+  return value.evidence.length||value.stocks.length||value.lists.length||screens.length?{...value,...(screens.length&&{screens})}:null
 }
 
 /** The evidence as a study with nothing written, which is what the cards draw from. It has no record to open. */
@@ -47,7 +53,7 @@ const asRun=(evidence:readonly TerminalEvidence[],stock?:AnswerStock):TerminalRu
 /** What an answer's figures may be traced to: with several stocks an equal figure could be any one's. */
 export const answerRun=(value:AnswerCards):TerminalRun=>asRun([...value.evidence,...(value.stocks.length===1?value.stocks[0].evidence:[])],value.stocks.length===1?value.stocks[0]:undefined)
 
-export type AnswerCard=Readonly<{key:string;list?:AnswerList;kind?:CardKind;run?:TerminalRun;stock?:string}>
+export type AnswerCard=Readonly<{key:string;list?:AnswerList;screen?:AnswerScreen;kind?:CardKind;run?:TerminalRun;stock?:string}>
 /**
  * The cards of an answer: the market's and each list as read; of a stock its
  * bars and valuation, and of the rest what the answer states figures of.
@@ -62,7 +68,8 @@ export function answerCards(value:AnswerCards,text:string):AnswerCard[]{
       const cited=new Set(stated.filter((kind,i)=>kind!=='board'||stated.indexOf(kind)!==i))
       return cardsOf(run).filter(kind=>kind==='chart'||kind==='val'||cited.has(kind)).map(kind=>({key:stock.symbol+'/'+kind,kind,run,...(several&&{stock:stock.symbol})}))
     }),
-    ...value.lists.map(list=>({key:'list/'+list.id,list}))]
+    ...value.lists.map(list=>({key:'list/'+list.id,list})),
+    ...(value.screens??[]).map(screen=>({key:'screen/'+screen.name,screen}))]
 }
 
 /** After which block each card stands: the end of the first section that states its figures or names two of its rows, else the end. */

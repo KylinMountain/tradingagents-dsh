@@ -10,6 +10,7 @@ import {themeCss} from './theme-css'
 import {deskCss} from './desk-css'
 import {sheetCss} from './sheet-css'
 import {quoteCss} from './quote-css'
+import {screenCss} from './screen-css'
 import type {OpenQuote} from './Quote'
 import type {QuoteSubject} from './quote-api'
 import {Desk} from './Desk'
@@ -35,10 +36,10 @@ export type * from './terminal-model'
 // so a study goes on and the reader's place is kept; the desk is the same conversation as a board
 // of the newest study; the rest are pages with the whole width.
 // The desk (个股终端) is not offered for now: it repeats much of the conversation. Listing it here brings it back.
-type Page='market'|'watchlist'|'boards'|'briefs'|'history'
+type Page='market'|'watchlist'|'boards'|'screens'|'briefs'|'history'
 type View='chat'|'desk'|Page|'settings'
 const views:readonly {id:'chat'|'desk'|Page;name:string}[]=[
-  {id:'chat',name:'研究'},{id:'market',name:'大盘'},{id:'boards',name:'板块'},{id:'briefs',name:'今日资讯'},{id:'watchlist',name:'自选股'},{id:'history',name:'历史研究'}]
+  {id:'chat',name:'研究'},{id:'market',name:'大盘'},{id:'boards',name:'板块'},{id:'screens',name:'选股'},{id:'briefs',name:'今日资讯'},{id:'watchlist',name:'自选股'},{id:'history',name:'历史研究'}]
 
 const examples=['分析一下贵州茅台 600519','宁德时代 300750 的基本面怎么样','平安银行 000001 最近有什么风险']
 
@@ -152,7 +153,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     window.requestAnimationFrame(()=>{const opener=railOpener.current;(opener?.isConnected?opener:composer.current)?.focus({preventScroll:true})})
   }
   const open:OpenDetail=(detail,trigger)=>{
-    if(rail?.kind==='run'&&detail.kind==='run'&&rail.runId===detail.runId&&rail.stage===detail.stage&&rail.role===detail.role&&rail.evidenceId===detail.evidenceId){
+    if(rail?.kind==='quote'&&detail.kind==='quote'&&rail.symbol===detail.symbol||rail?.kind==='run'&&detail.kind==='run'&&rail.runId===detail.runId&&rail.stage===detail.stage&&rail.role===detail.role&&rail.evidenceId===detail.evidenceId){
       closeRail();return
     }
     railOpener.current=trigger
@@ -260,7 +261,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
       target.closest('dialog,[role="dialog"],[role="alertdialog"],[popover],select,input,textarea,[contenteditable="true"]'))return
     event.preventDefault();event.stopPropagation();backToChat()
   }}>
-    <style>{themeCss+terminalCss+deskCss+sheetCss+quoteCss}</style>
+    <style>{themeCss+terminalCss+deskCss+sheetCss+quoteCss+screenCss}</style>
     <div className="masthead">
     <header className="command-bar" inert={narrow&&((!away||shown==='desk')&&!!rail||!!quote)}>
       <b className="mark"><Bull size={22}/></b><strong>TradingAgents-AShare</strong>
@@ -361,7 +362,8 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
           <p className="footer">仅为研究参考，不构成投资建议，也不会替你下单。</p>
         </div></div>
       </main>
-      {host&&rail&&!forbidden&&!away&&<DetailRail key={JSON.stringify(rail)} host={host} detail={rail} close={closeRail} narrow={narrow}/>}
+      {host&&rail&&!forbidden&&!away&&<DetailRail key={JSON.stringify(rail)} host={host} detail={rail} close={closeRail} narrow={narrow}
+        ask={text=>{setRail(null);askFromPage(text)}} signIn={()=>{setRail(null);setSigningIn(true);setView('settings')}}/>}
     </div>
   </div>
 }

@@ -78,7 +78,8 @@ export const terminalCss = `
     blockquote{padding-left:12px;border-left:2px solid var(--line);color:var(--muted)}hr{border:0;border-top:1px solid var(--line)}
     code{font:.9em var(--mono,monospace);padding:1px 5px;border-radius:4px;background:var(--line)}pre{overflow:auto;code{display:block;padding:10px 12px}}
     .md-table{overflow-x:auto;table{border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}th,td{padding:5px 14px 5px 0;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-weight:500}[data-right]{text-align:right}}
-    .stream{margin:14px 0 18px;font-size:14px;line-height:1.5}}
+    /* A card among the words keeps its own look: no list dots, no room above its title. */
+    .stream{margin:14px 0 18px;font-size:14px;line-height:1.5;h3,h4{margin:0}li{padding-left:0;white-space:normal}li::before{content:none}}}
 .inline-control{font-size:13px;margin-left:6px}
   .status-copy[data-thinking=true]::before{content:"";width:11px;height:11px;display:inline-block;margin-right:8px;border:2px solid var(--accent);border-left-color:transparent;border-radius:50%;animation:ta-stage-spinner 1.1s linear infinite}
   .archived-phases{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}

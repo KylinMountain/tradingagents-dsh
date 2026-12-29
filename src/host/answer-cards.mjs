@@ -4,7 +4,7 @@
  * model, so a card never shows a figure the answer was not given, and the
  * model neither chooses nor writes a card.
  *
- * {evidence:[{id,summary}], stocks:[{symbol,asOf,chart,evidence}], lists:[{id,title,when,groups:[{name,lead,trail}]}]}
+ * {evidence:[{id,summary}], stocks:[{symbol,asOf,chart,evidence}], lists:[{id,title,when,groups:[{name,lead,trail}]}], screens?:[{name,rule,result}]}
  * A row of a list is {name,text,value,note?}: value is what its bar is drawn from, text what it says.
  */
 const pct=value=>(value>=0?'+':'')+value.toFixed(2)+'%'
@@ -47,6 +47,11 @@ export function spotCards(id,title,rows,key){
 }
 export const stockCards=(symbol,got,evidence)=>({stocks:[{symbol,asOf:got.asOf,chart:got.chart??null,evidence:evidence.map(({id,text})=>({id,summary:text}))}]})
 
+/** A screening rule and what it found. The page may change its numbers and run it again; the card kept is what the answer was given. */
+export const screenCards=(name,rule,result)=>({screens:[{name,rule,result}]})
+// A rule run again under its name is the same rule put right; an answer shows the last few of several.
+const screensShown=3
+
 /** What one more read adds, each list under what it is of, so that two boards read for one answer both stay: the same item, stock or list read again takes the place of the first. */
 export function withCards(kept,added){
   const merge=(name,key)=>{
@@ -54,5 +59,5 @@ export function withCards(kept,added){
     for(const item of added[name]??[])rows.set(item[key],item)
     return [...rows.values()]
   }
-  return {evidence:merge('evidence','id'),stocks:merge('stocks','symbol'),lists:merge('lists','id')}
+  return {evidence:merge('evidence','id'),stocks:merge('stocks','symbol'),lists:merge('lists','id'),...(kept?.screens||added.screens?{screens:merge('screens','name').slice(-screensShown)}:{})}
 }

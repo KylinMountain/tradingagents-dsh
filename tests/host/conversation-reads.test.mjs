@@ -307,10 +307,10 @@ test('ta_read_watchlist answers which watched stock reports next, from the plans
   assert.match(without.note,/could not be read just now/)
 })
 
-test('the tools are the five, each with a waiting state, and the prompt forbids advice from them',()=>{
+test('the tools are the seven, each with a waiting state, and the prompt forbids advice from them',()=>{
   const tools=conversationReads()
   assert.deepEqual(tools.map(t=>[t.name,t.phase]),[['ta_read_boards','boards'],['ta_read_news','news'],['ta_read_intraday','intraday'],
-    ['ta_read_stock','stock'],['ta_read_watchlist','watchlist']])
+    ['ta_read_stock','stock'],['ta_read_watchlist','watchlist'],['ta_screen_fields','screen'],['ta_screen_stocks','screen']])
   for(const t of tools){
     assert.match(readsPrompt,new RegExp(t.name))
     assert.match(t.description,/[Dd]oes not enqueue work/)
@@ -318,5 +318,5 @@ test('the tools are the five, each with a waiting state, and the prompt forbids 
   assert.match(readsPrompt,/name no board or stock as one to buy, sell or watch, and forecast nothing/)
   assert.match(readsPrompt,/is a new study, never ta_read_stock/)
   // What the model is told cites the service by the one name the Host gives it.
-  assert.equal(conversationReads({boards:async()=>null},{source:'TradingAgents-AShare Cloud'}).length,5)
+  assert.equal(conversationReads({boards:async()=>null},{source:'TradingAgents-AShare Cloud'}).length,7)
 })

@@ -4,6 +4,7 @@ import {answerPieces} from './desk-model'
 import {Balance,Figures} from './EvidenceViews'
 import {inlines,markdownBlocks,type Block} from './markdown'
 import type {OpenDetail} from './Research'
+import {ScreenCard} from './Screen'
 import {EvidenceCard} from './StudyStream'
 import {cardOf,cardsOf} from './study-stream'
 import type {TerminalHost,TerminalRun} from './terminal-model'
@@ -94,7 +95,8 @@ export function Answer({text,study,cards,open,live}:{text:string;study?:Terminal
   },[cards,study,text])
   const places=useMemo(()=>placeCards(blocks,shown),[blocks,shown])
   const draw=(card:AnswerCard)=><div className="stream" data-answer key={card.key}>{card.stock&&card.kind==='chart'&&<p className="muted">{card.stock}</p>}
-    {card.list?<ListCard list={card.list}/>:<EvidenceCard kind={card.kind!} run={card.run!} open={open}/>}</div>
+    {card.screen?<ScreenCard name={card.screen.name} screened={card.screen.screened} open={(stock,trigger)=>open({kind:'quote',symbol:stock.symbol,name:stock.name},trigger)}/>:
+      card.list?<ListCard list={card.list}/>:<EvidenceCard kind={card.kind!} run={card.run!} open={open}/>}</div>
   return <div className="response md" data-live-reply={live||undefined}>
     {(places.get(-1)??[]).map(draw)}
     {blocks.flatMap((block,i)=>[<Drawn key={'block/'+i} block={block} run={run} open={open} live={live&&i===blocks.length-1}/>,...(places.get(i)??[]).map(draw)])}

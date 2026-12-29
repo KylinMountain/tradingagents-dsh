@@ -1,3 +1,4 @@
+import {Screens} from './Screen'
 import React, {useEffect,useRef,useState} from 'react'
 import {RoleIcon,roleLabels,roleName} from './role-icons'
 import {historyDisplayState,researchPhaseIsRunning,researchRunIsSettled} from './client-api'
@@ -33,7 +34,7 @@ const runningPhrases:Record<string,string>={analyst:'分析师在看资料',rese
 const nativeTitles:Record<string,string>={analyst:'Analysis',research:'Research',trader:'Proposal',risk:'Risk review'}
 const stateDot=(status:string)=>status==='completed'?'done':status==='running'||status==='in_progress'?'live':'idle'
 
-export type Detail = {kind:'history'} | {kind:'briefs'} | {kind:'market'} | {kind:'watchlist'} | {kind:'boards'} | {kind:'quote';symbol:string;name:string} | {
+export type Detail = {kind:'history'} | {kind:'briefs'} | {kind:'market'} | {kind:'watchlist'} | {kind:'boards'} | {kind:'screens'} | {kind:'quote';symbol:string;name:string} | {
   kind:'run'; runId:string; stage?:string; role?:string; evidenceId?:string; fromHistory?:boolean
 }
 export type OpenDetail=(next:Detail,trigger:HTMLButtonElement)=>void
@@ -299,7 +300,7 @@ export function DetailRail({host,detail,close,narrow,ask,quote,signIn,page=false
     return ()=>document.removeEventListener('keydown',keyboard)
   },[narrow,close,page,deep])
   const select=(next:Detail)=>setPath(old=>[...old,next])
-  const title=panel.kind==='history'?'历史研究':panel.kind==='briefs'?'今日资讯':panel.kind==='market'?'大盘':panel.kind==='watchlist'?'自选股':panel.kind==='boards'?'板块':panel.kind==='quote'?panel.name:panel.evidenceId?'资料':panel.role?roleLabels[panel.role]??panel.role:
+  const title=panel.kind==='history'?'历史研究':panel.kind==='briefs'?'今日资讯':panel.kind==='market'?'大盘':panel.kind==='watchlist'?'自选股':panel.kind==='boards'?'板块':panel.kind==='screens'?'选股':panel.kind==='quote'?panel.name:panel.evidenceId?'资料':panel.role?roleLabels[panel.role]??panel.role:
     panel.stage?stageNames[panel.stage]:'研究详情'
   const content=<>
     <div className="rail-top">
@@ -315,6 +316,7 @@ export function DetailRail({host,detail,close,narrow,ask,quote,signIn,page=false
         panel.kind==='market'?<Market ask={ask} quote={quote}/>:
         panel.kind==='watchlist'?<Watchlist ask={ask} quote={quote} open={runId=>select({kind:'run',runId,fromHistory:true})}/>:
         panel.kind==='boards'?<Boards ask={ask} quote={quote}/>:
+        panel.kind==='screens'?<Screens ask={ask} quote={quote}/>:
         panel.kind==='quote'?<StockQuote stock={panel} ask={ask} signIn={signIn}/>:
         <ResearchDetail host={host} panel={panel} select={select}/>}
     </div>
