@@ -20,6 +20,8 @@ export type ConversationTurn = Message & Readonly<{
   asOf?:string
   createdAt?:string
   code?:string
+  /** How many reads have brought something to draw beside the answer. */
+  cards?:number
 }>
 export type LocalTurn = Message & Readonly<{
   status:'sending'|'unknown'|'refused'
@@ -47,7 +49,7 @@ export function localTurn(turn:Turn):turn is LocalTurn {
 const string=(value:unknown):value is string=>typeof value==='string'&&value.trim().length>0
 export function parseTurn(value:unknown):ConversationTurn {
   if(!value||typeof value!=='object')throw Error('消息格式不正确')
-  const {requestId,text,status,reply,runId,resumeVersion,fault,position,symbol,asOf,code,createdAt}=value as Record<string,unknown>
+  const {requestId,text,status,reply,runId,resumeVersion,fault,position,symbol,asOf,code,createdAt,cards}=value as Record<string,unknown>
   if(!string(requestId)||requestId.length>250||!string(text)||!statuses.some(s=>s===status)||
      (runId!=null&&(!string(runId)||runId.length>250))||
      (status==='answered'&&!string(reply)))throw Error('消息或回复不完整')
@@ -60,6 +62,7 @@ export function parseTurn(value:unknown):ConversationTurn {
     symbol:string(symbol)&&/^\d{6}\.(SH|SZ|BJ)$/.test(symbol)?symbol:undefined,
     asOf:string(asOf)&&/^\d{4}-\d\d-\d\d$/.test(asOf)?asOf:undefined,
     createdAt:string(createdAt)&&Number.isFinite(Date.parse(createdAt))?createdAt:undefined,
+    ...(typeof cards==='number'&&Number.isSafeInteger(cards)&&cards>0&&{cards}),
   }
 }
 

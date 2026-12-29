@@ -4,12 +4,13 @@ import {heldBack,localTurn,progressLabel,type Turn} from './conversation'
 import {DeskChart} from './DeskChart'
 import {DeskTeam} from './DeskTeam'
 import {answerPieces,citedFamilies,dayMoves,deskStudy,families,flowItem,gatheredFamilies,itemsOf,presentFamilies,studyAnswer,teamThreads,workingFamilies,type Family} from './desk-model'
-import {Breadth,Figures,FlowView,growthKey,HolderView,NewsView,ResultsView,Source,tone,ValuationView} from './EvidenceViews'
+import {Breadth,FlowView,growthKey,HolderView,NewsView,ResultsView,Source,tone,ValuationView} from './EvidenceViews'
 import {liveReplyFor,type ReplyPreview} from './reply-stream'
 import {evidenceLabel} from './report-view'
 import type {OpenDetail} from './Research'
 import {activityLines,missingKinds,relayOf,studyDay,teamFlow} from './research-activity'
 import {roleLabels} from './role-icons'
+import {AnswerText} from './Answer'
 import {AssistantTicker,SeatTicker} from './SeatTicker'
 import type {SeatLive} from './seat-stream'
 import {indexRows,seenRun} from './study-stream'
@@ -120,7 +121,7 @@ export function Desk({host,rows,preview,seats,ready,question,setQuestion,send,op
           <SeatTicker seats={seats.filter(seat=>seat.runId===run.runId)}/>
           {steps.map(step=><p className="step" key={step.id}>{step.text}</p>)}
           {!steps.length&&!seats.length&&<p role="status">{status||'研究进行中'}</p>}
-        </>:answer?<p className="answer" data-live={!turn?.reply&&!published||undefined}><Figures run={run??unread} open={open} pieces={pieces}/></p>:
+        </>:answer?<div className="answer md" data-live={!turn?.reply&&!published||undefined}><AnswerText text={answer} run={run??unread} open={open} live={!turn?.reply&&!published}/></div>:
           turn&&atWork(rows,preview)?.turn===turn?<AssistantTicker rows={rows} preview={preview}/>:status&&<p role="status">{status}{turn!.status==='refused'&&localTurn(turn!)&&<button type="button" onClick={()=>send(turn!.text,turn!.requestId)}>重试发送</button>}</p>}
         {!turn&&<>{ready?<div className="desk-examples">{examples.map(text=><button type="button" key={text} onClick={()=>send(text)}>{text}</button>)}</div>:<p role="status">正在恢复上次对话…</p>}</>}
         {present.length>0&&<div className="tags"><small>{reading?'正在看':named.length?'数字见于':'资料'}</small>{families.filter(f=>present.includes(f.id)).map(f=>

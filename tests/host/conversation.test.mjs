@@ -120,6 +120,7 @@ async function fixture(t,extra={}) {
   }
   mount()
   t.after(async()=>{dispose();await rm(dir,{recursive:true,force:true})})
+  const cards=(id,kind='owner')=>routes.get(conversationPath).handler({method:'GET',url:conversationPath+'?cards='+id},{},{principal:{kind}})
   const send=(value,kind='owner')=>routes.get(conversationPath).handler({method:value?'POST':'GET',value},{},{principal:{kind}})
   const turns=async()=>(await send()).turns
   const exec=(name,args,override={})=>tools.get(name).execute(args,{agent:currentAgent,concludeTurn(){},...override})
@@ -153,7 +154,7 @@ async function fixture(t,extra={}) {
     const result=routes.get(replyStreamPath).handler({method:'GET'},res,{principal:{kind},signal})
     return {values,res,result}
   }
-  return {dir,ctx,rows,starts,prompts,creates,events,service,send,turns,exec,finish,mount,ptc,inspections,
+  return {dir,ctx,rows,starts,prompts,creates,events,service,send,cards,turns,exec,finish,mount,ptc,inspections,
     arm,frame,subscribe,committed,event,request,
     set modelNotice(on){modelNotice=on},
     get agent(){return currentAgent},get position(){return {turn,step}},get masked(){return masked}}
@@ -883,6 +884,28 @@ test('a question about the whole market is answered from the day\'s figures, rea
     assert.match(none.note,/do not answer about the market from memory/)
   }
   live.res.end()
+})
+
+test('what was read for an answer is kept with it for the page to draw, and stays after the answer',async t=>{
+  const view={date:'2026-01-02',source:'TradingAgents-AShare Cloud',facts:['上涨 62.10%，涨跌中位数 +0.41%'],indices:'指数（2026-01-02）：上证指数收 3533.79 点，当日 +0.83%。'}
+  const boards={date:'2026-01-02',sessions:20,kind:'concept',boards:[{name:'白酒',count:20,medianPct:1,median5:2,median20:3}]}
+  const f=await fixture(t,{market:async()=>view,desk:{boards:async()=>boards}})
+  const question={requestId:'market-question-0009',text:'今天大盘怎么样，哪些概念强？'}
+  await f.send(question)
+  await until(()=>f.prompts.length===1)
+  assert.match(f.prompts[0].content[0].text,/The page itself draws what .* So write no table/)
+  const turn=async()=>(await f.send()).turns.at(-1)
+  assert.equal((await turn()).cards,undefined)
+  await f.exec('ta_read_market',{})
+  assert.equal((await turn()).cards,1)
+  await f.exec('ta_read_boards',{})
+  assert.equal((await turn()).cards,2)
+  const got=(await f.cards(question.requestId)).cards
+  assert.deepEqual(got.evidence.map(item=>item.id),['mkt-2026-01-02','mkt-idx-2026-01-02'])
+  assert.equal(got.lists[0].groups[0].name,'当日')
+  // Another message has none, and only the owner may ask.
+  assert.equal((await f.cards('market-question-0000')).cards,null)
+  assert.equal((await f.cards(question.requestId,'guest')).code,'OWNER_REQUIRED')
 })
 
 test('without a market to read the tool says so; outside an open owner message it is refused',async t=>{

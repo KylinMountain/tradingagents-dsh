@@ -23,10 +23,8 @@ import {useSeatStream} from './useSeatStream'
 import {AssistantTicker,SeatTicker} from './SeatTicker'
 import type {SeatLive} from './seat-stream'
 import {DetailRail, ResearchCard, type Detail, type OpenDetail} from './Research'
-import {answerPieces,deskStudy} from './desk-model'
-import {Figures} from './EvidenceViews'
-import {EvidenceCard} from './StudyStream'
-import {cardOf,cardsOf} from './study-stream'
+import {Answer,useAnswerCards} from './Answer'
+import {deskStudy} from './desk-model'
 import {useGathered} from './useGathered'
 import {useResearch} from './useResearch'
 import type {TerminalHost,TerminalRun} from './terminal-model'
@@ -44,14 +42,6 @@ const views:readonly {id:'chat'|'desk'|Page;name:string}[]=[
 
 const examples=['分析一下贵州茅台 600519','宁德时代 300750 的基本面怎么样','平安银行 000001 最近有什么风险']
 
-/** An answer about the study before it: the figures its evidence states are marked, and the cards they are from follow. */
-function Answer({text,run,open,live}:{text:string;run?:TerminalRun;open:OpenDetail;live:boolean}){
-  const pieces=run?answerPieces(text,run.evidence??[]):[{text}]
-  const cited=new Set(pieces.flatMap(piece=>(piece.evidenceIds??[]).slice(0,1).map(cardOf)))
-  return <><p className="report response" data-live-reply={live||undefined}>{run?<Figures run={run} open={open} pieces={pieces}/>:text}</p>
-    {run&&cited.size>0&&<div className="stream" data-answer>{cardsOf(run).filter(kind=>cited.has(kind)).map(kind=><EvidenceCard key={kind} kind={kind} run={run} open={open}/>)}</div>}</>
-}
-
 function TurnView({host,turn,study,newest,rail,open,fresh,arrived,held,inBar,reveal,seats,onRetry,onRefresh,preview}:{
   host:TerminalHost;turn:Turn;study?:TerminalRun;newest:boolean;rail:Detail|null;open:OpenDetail;fresh:boolean;arrived:boolean;held:boolean;inBar:boolean;reveal:(node:HTMLElement)=>void
   seats:readonly SeatLive[];onRetry:()=>void;onRefresh:()=>void;preview:ReplyPreview|null
@@ -63,6 +53,7 @@ function TurnView({host,turn,study,newest,rail,open,fresh,arrived,held,inBar,rev
   const status=turn.status
   const hasRun=!!turn.runId
   const gathered=useGathered(host,turn)
+  const cards=useAnswerCards(host,turn.requestId,hasRun||localTurn(turn)?undefined:turn.cards)
   const partial=liveReplyFor(turn,preview)
   const response=turn.reply??partial
   // Each thing is said once: the bar above the question box says what the assistant does about this message, and a study's card what the study does.
@@ -73,10 +64,10 @@ function TurnView({host,turn,study,newest,rail,open,fresh,arrived,held,inBar,rev
   </section>
   return <section className="thread-turn" data-request-id={turn.requestId} data-conversation-run-id={turn.runId}>
     <div className="question-bubble"><small>你</small><p className="report">{turn.text}</p></div>
-    {(response||label||turn.runId||gathered)&&<section className="overview" data-run-id={turn.runId}>
+    {(response||label||turn.runId||gathered||cards)&&<section className="overview" data-run-id={turn.runId}>
       <div className="assistant"><b className="mark"><Bull size={22}/></b><div className="assistant-body">
         <div className="byline"><strong>TradingAgents-AShare</strong></div>
-        {response&&<Answer text={response} run={hasRun?undefined:study} open={open} live={partial!==undefined}/>}
+        {(response||cards)&&<Answer text={response??''} study={hasRun?undefined:study} cards={cards} open={open} live={!turn.reply&&partial!==undefined}/>}
         {label&&(!hasRun||unreadable||status==='reconciliation_needed'||status==='failed')&&<p className="status-copy"
           role="status" data-submission-state={status} data-thinking={fresh&&status==='thinking'}>
           {label}{status==='refused'&&<button type="button" className="inline-control" onClick={onRetry}>重试发送</button>}

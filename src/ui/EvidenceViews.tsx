@@ -33,16 +33,18 @@ function Items({items,room,...view}:View&{items:readonly TerminalEvidence[];room
 
 /** Text with the figures the study's evidence states marked in the colour of their kind; pressing one opens its source. */
 export function Figures({pieces,...view}:View&{pieces:readonly Piece[]}){
-  return <>{pieces.map((piece,i)=>piece.evidenceIds?
+  // An answer's own cards have no record to open: its figures are marked and no more.
+  const seen=(piece:Piece)=>'这个数字见于：'+piece.evidenceIds!.map(id=>evidenceLabel(view.run.evidence!.find(item=>item.id===id)!)).join('、')
+  return <>{pieces.map((piece,i)=>piece.evidenceIds&&!view.run.runId?<span className="figure" key={i} data-family={piece.family} title={seen(piece)}>{piece.text}</span>:piece.evidenceIds?
     <button type="button" className="figure" key={i} data-family={piece.family}
-      title={'这个数字见于：'+piece.evidenceIds.map(id=>evidenceLabel(view.run.evidence!.find(item=>item.id===id)!)).join('、')}
+      title={seen(piece)}
       onClick={opener(view,piece.evidenceIds[0])}>{piece.text}</button>:<span key={i}>{piece.text}</span>)}</>
 }
 /** cited: the items the text says it rests on, whose figures are then looked for in them alone. */
 export const FigureText=({text,cited,...view}:View&{text:string;cited?:readonly string[]})=><Figures {...view} pieces={answerPieces(text,view.run.evidence??[],cited)}/>
 
 /** Bars either side of zero, the longest filling its side. */
-function Balance({rows}:{rows:readonly {name:string;text:string;value:number;note?:string}[]}){
+export function Balance({rows}:{rows:readonly {name:string;text:string;value:number;note?:string}[]}){
   const most=Math.max(...rows.map(row=>Math.abs(row.value)),1e-9)
   return <dl className="balance">{rows.map(row=><div key={row.name}><dt>{row.name}{row.note&&<small>{row.note}</small>}</dt>
     <dd><i data-tone={tone(row.value)} style={{width:Math.abs(row.value)/most*50+'%',left:row.value<0?50-Math.abs(row.value)/most*50+'%':'50%'}}/></dd>

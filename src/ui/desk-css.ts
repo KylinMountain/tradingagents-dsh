@@ -39,8 +39,8 @@ export const deskCss = `
   .panel>header>span{margin-left:auto;font-size:12px;color:var(--muted);text-align:right}
   .panel-body{flex:1;display:flex;flex-direction:column;gap:10px;padding:11px 12px 12px}
   .asked{color:var(--muted);font-family:var(--mono);font-size:13px;overflow-wrap:anywhere}.asked::before{content:"> ";color:var(--accent)}
-  .answer{font-size:16px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto}
-  .answer[data-live]::after{content:"";display:inline-block;width:8px;height:1em;margin-left:3px;vertical-align:-2px;background:var(--accent);animation:ta-caret 1s step-end infinite}
+  .answer{font-size:16px;line-height:1.7;overflow-wrap:anywhere;max-height:360px;overflow:auto}
+  .answer[data-live]>:last-child::after{content:"";display:inline-block;width:8px;height:1em;margin-left:3px;vertical-align:-2px;background:var(--accent);animation:ta-caret 1s step-end infinite}
   .step{color:var(--muted);font-size:13px}.step:last-of-type{color:var(--ink)}
   .ticker{margin:0;border-radius:4px}
   .desk-examples{display:flex;flex-wrap:wrap;gap:8px}.desk-examples button{padding:10px 14px}
@@ -162,6 +162,8 @@ export const deskCss = `
   .note-by strong,.speech header strong{color:var(--ink);font-weight:600}.role-icon{width:20px;height:20px;border-radius:5px}.role-icon svg{width:13px;height:13px}
   :is(.note-by,.speech header)>span:not(.role-icon){color:var(--accent)}
   .draft{color:color-mix(in srgb,var(--ink) 74%,var(--surface))}.draft i{display:inline-block;width:7px;height:1em;margin-left:2px;vertical-align:-2px;background:var(--accent);animation:ta-caret 1s step-end infinite}
+  .list-spans{display:flex;flex-wrap:wrap;gap:6px;button{padding:3px 10px;font-size:12.5px;border:1px solid var(--line);color:var(--muted)}button[aria-pressed=true]{color:var(--ink);border-color:var(--c)}}
+  .list-sides{display:grid;gap:12px 28px}.list-sides[data-both]{grid-template-columns:repeat(2,minmax(0,1fr))}.list-sides p{margin:0 0 8px;font-size:12.5px}.list-sides .balance div{grid-template-columns:112px minmax(0,1fr) 78px}
   .stream-act>.eyebrow{margin:4px 0 7px}.stream-act[data-kind=debate]>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
   .speech{padding:11px 14px 13px;font-size:14px;line-height:1.7;overflow-wrap:anywhere}.speech header{display:flex;align-items:center;gap:8px;margin-bottom:5px;font-size:12.5px}
   .speech[data-role=bull_researcher]{border-top:3px solid var(--up)}.speech[data-role=bear_researcher]{border-top:3px solid var(--down)}.speech .source{margin-left:auto}
@@ -170,7 +172,7 @@ export const deskCss = `
 }
 @keyframes stream-in{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
 @container stream (max-width:700px){.ta-terminal .stream{
-  .stream-body[data-split],.stream-act[data-kind=debate]>div{grid-template-columns:minmax(0,1fr)}
+  .stream-body[data-split],.list-sides[data-both],.stream-act[data-kind=debate]>div{grid-template-columns:minmax(0,1fr)}
   .stream-notes{border-left:0;border-top:1px solid var(--line);padding:12px 0 0}
   .stream-card[data-kind=team]>header>span{display:none}
   .holder-counts ol{gap:2px}.holder-counts li{font-size:10px}

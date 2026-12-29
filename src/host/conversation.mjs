@@ -4,6 +4,7 @@ import { conversationReads, readsPrompt } from './conversation-reads.mjs'
 import { conversationStore } from './conversation-store.mjs'
 import { licenseOf, statesStance } from './license.mjs'
 import { resolveStudyDate, studyDatePolicy, studyDateReply } from './research-date.mjs'
+import { marketCards, withCards } from './answer-cards.mjs'
 import { desktopHeader, maxReplyLength, replyStream, replyStreamPath, toolFreeHeader } from './reply-stream.mjs'
 
 export const conversationPath='/api/tradingagents/conversation'
@@ -185,7 +186,7 @@ async function stream(service,store) {
   const versions=new Map(history.filter(h=>h.resumeVersion).map(h=>[h.runId,h.resumeVersion]))
   const faults=new Map(history.filter(h=>h.fault).map(h=>[h.runId,h.fault]))
   const spots=new Map(history.filter(h=>h.spot).map(h=>[h.runId,h.spot]))
-  const old=legacyRuns(history,rows)
+  const old=legacyRuns(history,rows), cards=store.cardReads()
   const unreadable=new Set(history.filter(row=>row.code===unreadableCode).map(row=>row.runId))
   let position=0
   return [
@@ -196,7 +197,7 @@ async function stream(service,store) {
     })),
     ...rows.map(row=>({...publicTurn(unreadable.has(row.runId)?{...row,code:unreadableCode,
       status:terminal(row.status)?row.status:'reconciliation_needed'}:row,row.status==='queued'?++position:undefined),
-      ...(spots.has(row.runId)&&{spot:spots.get(row.runId)}),
+      ...(spots.has(row.runId)&&{spot:spots.get(row.runId)}),...(!row.symbol&&cards.has(row.requestId)&&{cards:cards.get(row.requestId)}),
       ...(row.status==='failed'&&row.code==='NATIVE_RESEARCH_ENDED_WITHOUT_REPORT'&&versions.has(row.runId)&&{resumeVersion:versions.get(row.runId),
         ...(faults.has(row.runId)&&{fault:faults.get(row.runId)})})})),
   ]
@@ -229,6 +230,9 @@ function evidenceView(view) {
 const stateNote=' state is a name a fixed rule gives the closes up to its session: give the rule and its figures with the name, and say nothing of what the market does next.'
 const historyNote=' stateHistory counts what followed that state in past sessions. Report it only as history and with its sample (历史上处于这个状态的 N 段里…), never as what will happen or how likely it is; where it says the sample is too small or the difference is within the error, say so.'
 
+// The page draws what the tools read, so an answer that lists it again says everything twice.
+const cardsPrompt='The page itself draws what ta_read_market, ta_read_boards, ta_read_intraday and ta_read_stock returned as charts and rankings beside your answer. So write no table and do not go through their figures one by one: say in a few short paragraphs or points what stands out, on each side, with the figures that show it, and keep every caution these rules ask for. Simple Markdown is shown as such: headings (##), **bold**, lists and links.'
+
 async function foregroundPrompt(service,store,row,statesStance) {
   const {text,createdAt}=row
   const researchDate=studyDatePolicy(text,createdAt)
@@ -242,6 +246,7 @@ async function foregroundPrompt(service,store,row,statesStance) {
     'For a clear new study, call ta_enqueue_research with its unambiguous symbol. The Host binds researchDate.selected when the user gave a clear cutoff, even without asOf. Otherwise it binds researchDate.today, the Shanghai date at message acceptance. Omit asOf normally; never supply a different day. The latest local data date is availability, NEVER the requested date. If researchDate.code is non-null, address the date problem once instead of guessing or starting research. Do not ask the user for the data source: use the authorized sources already configured. Do not wait for the study or claim completion.',
     'For a question about the whole market and no one stock (大盘, 指数, 涨跌家数, 市场情绪, 大盘趋势), call ta_read_market, then ta_respond({}) in its own tool step. Answer from its figures only and name the session they are of: how many stocks rose and fell, the stocks at their price limit and the runs of limit-ups, the turnover against its own means, and where the indices stand against their means and their recent high. Say what the figures show on each side, call the market neither strong nor weak beyond them, and forecast nothing: no view of where the market goes next, in any wording, even if asked. If it has no figures, say they could not be read; never answer about the market from memory. A question that also names a stock is about that stock.',
     readsPrompt,
+    cardsPrompt,
     'When ready to answer or clarify, call ta_respond with EMPTY arguments, alone. In the next step write only the final reply directly as assistant text. Do not publish internal reasoning, drafts, tool arguments or JSON. Text written before ta_respond is not shown. Do not call any tools after ta_respond.',
     statesStance?'Describe any directional view only as 偏多, 中性 or 偏空 (bullish, neutral or bearish) with its basis and risks. Never give buy, sell or hold calls, price targets, position sizes or stop-loss levels, even if asked. When you summarize a study, end with: 仅为研究参考，不构成投资建议。'
       :'Give no directional view of a stock and no forecast of its price, in any wording, even if asked: report what a study found for and against, and leave the conclusion to the user. In a study without a stance, basis holds the points in favour and risks the points against with the risks: name them 有利的论据 and 不利的论据和风险, never by field name. When a study states a stance of its own, report it as that study\'s. Never give buy, sell or hold calls, price targets, position sizes or stop-loss levels, even if asked. When you summarize a study, end with: 仅为研究参考，不构成投资建议。',
@@ -396,6 +401,11 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
       throw Error('No open owner message')
     return {row,rpcId,turn}
   }
+  // The figures a read brought, for the page to draw. They are display only: losing them never costs the answer.
+  function show(row,cards){
+    if(!cards)return
+    try{store.saveCards(row.requestId,withCards(store.cards(row.requestId),cards))}catch{/* The answer goes on without them. */}
+  }
   function tool(name,description,properties,execute,required=Object.keys(properties)){
     const keys=Object.keys(properties)
     return ctx.tools?.register({name,description,
@@ -430,6 +440,7 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
         liveReplies.phase(row.requestId,'market')
         const view=await Promise.resolve().then(()=>market?.(AbortSignal.timeout(20_000))).catch(()=>undefined)
         check()
+        show(row,marketCards(view))
         if(!view?.date||!view.facts?.length&&!view.indices)return {available:false,note:'The market figures could not be read just now. Say so, and do not answer about the market from memory.'}
         return JSON.parse(JSON.stringify({available:true,session:view.date,source:view.source,market:view.facts??[],indices:view.indices,state:view.state,stateHistory:view.stateHistory,
           note:'Closed sessions only: these are the figures of '+view.date+', not of a session still under way.'+(view.state?stateNote:'')+(view.stateHistory?historyNote:'')}))
@@ -437,8 +448,10 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
     ...conversationReads({...desk,resolve:text=>service.resolve(text)},{source:desk.source}).map(({name,description,properties,required=[],phase,read})=>
       tool(name,description,properties,async(args,{row,rpcId},check)=>{
         liveReplies.phase(row.requestId,phase)
-        const value=await read(args,{text:row.text,turn:rpcId})
+        let cards
+        const value=await read(args,{text:row.text,turn:rpcId,show:made=>{cards=made}})
         check()
+        show(row,cards)
         return JSON.parse(JSON.stringify(value))
       },required)),
     tool('ta_respond','Call with no arguments, alone, to open a public reply step. Then write the final answer directly, without tools.',
@@ -523,7 +536,11 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
       const reject=(status,code,retrySafe=false)=>respond(res,status,{ok:false,code,retrySafe})
       if(peer?.principal?.kind!=='owner')return reject(403,'OWNER_REQUIRED')
       try{
-        if(req.method==='GET')return respond(res,200,{ok:true,turns:await stream(service,store)})
+        if(req.method==='GET'){
+          const params=new URL(req.url??conversationPath,'http://localhost').searchParams
+          if(params.has('cards'))return respond(res,200,{ok:true,cards:store.cards(params.get('cards'))??null})
+          return respond(res,200,{ok:true,turns:await stream(service,store)})
+        }
         if(req.method!=='POST')return reject(405,'METHOD_NOT_ALLOWED')
         const raw=await body(req)
         if(exact(raw,['action','requestId','version'])&&raw.action==='resume'){

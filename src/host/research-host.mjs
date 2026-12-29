@@ -1998,7 +1998,7 @@ export const conversationDesk=(data,watchlist)=>({source:cloudSource,
     const auto=await data.autoEvidence({symbol,asOf,chart},signal).catch(()=>undefined)
     const status=data.cloudStatus?.()
     // Refused, there may still be the bars kept here: they go with the refusal, or the rest would seem to be missing by chance.
-    if(auto?.items?.length)return {asOf,items:auto.items,...(auto.refused?{code:auto.refused,...(status?.code===auto.refused?{refusal:status}:{})}:{})}
+    if(auto?.items?.length)return {asOf,chart,items:auto.items,...(auto.refused?{code:auto.refused,...(status?.code===auto.refused?{refusal:status}:{})}:{})}
     return status?.state==='error'?{code:status.code,refusal:status}:{code:undefined}
   }})
 

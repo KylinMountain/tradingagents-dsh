@@ -1,5 +1,6 @@
 import type {ConversationPort} from './conversation'
 import type {Gathered} from './study-stream'
+import type {AnswerCards} from './answer-cards'
 export type TerminalReceipt = Readonly<{runId:string; rootSessionId:string; messageId?:string; status?:string}>
 /** The session's price a study froze when it was asked for: the exchange's own time in Beijing, 元 and the percentage against the previous close. */
 export type SpotSnapshot = Readonly<{at:string; price:number; pct:number}>
@@ -59,4 +60,6 @@ export type TerminalHost = ConversationPort & {
   read(runId:string): Promise<TerminalRun | null>;
   /** What a study asked for by this message has gathered so far; null when nothing is being gathered. */
   gathered?(requestId:string): Promise<Gathered | null>;
+  /** What was read for the answer to this message, to be drawn beside it. */
+  answerCards?(requestId:string): Promise<AnswerCards | null>;
 }

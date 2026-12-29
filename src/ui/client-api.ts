@@ -1,3 +1,4 @@
+import {parseAnswerCards} from './answer-cards.ts'
 import {parseTranscript, parseTurn} from './conversation.ts'
 import {readReplyStream} from './reply-stream.ts'
 import {readSeatStream} from './seat-stream.ts'
@@ -254,6 +255,11 @@ export function createTerminalHost(
     async gathered(requestId){
       const raw=await call(endpoint+'?gathering='+encodeURIComponent(requestId))
       return raw.ok===true?parseGathered(raw.gathered):null
+    },
+    async answerCards(requestId){
+      const raw=await call(conversationEndpoint+'?cards='+encodeURIComponent(requestId))
+      if(raw.ok!==true)throw new TerminalRequestError(stringValue(raw.code)??'UNAVAILABLE',true)
+      return parseAnswerCards(raw.cards,readRunChart)
     },
     async resolve(question,signal):Promise<readonly TerminalSubject[]>{
       const v=await call(endpoint+'/resolve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:question}),signal})
