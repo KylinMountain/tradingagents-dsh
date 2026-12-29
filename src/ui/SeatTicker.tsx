@@ -1,4 +1,7 @@
-import React,{useRef} from 'react'
+import React,{useEffect,useRef,useState} from 'react'
+import {Bull} from './Bull'
+import {atWork,turnLabel,type Turn} from './conversation'
+import {waitedSeconds,type ReplyPreview} from './reply-stream'
 import {RoleIcon,roleLabels} from './role-icons'
 import {phaseNames,steadySeat,type SeatLive} from './seat-stream'
 
@@ -27,4 +30,35 @@ export function SeatTicker({seats}:{seats:readonly SeatLive[]}){
     {/* Streamed word by word: read aloud it would never stop, so it is for the eye only. */}
     <div className="ticker-text" aria-hidden="true"><p key={key}>{seat.text}<i/></p></div>
   </section>
+}
+
+/**
+ * What the assistant itself is thinking about a message, in the same place
+ * and the same way as a seat at work. It is there from the moment the message
+ * is sent, and what was thought stays while it reads, until it thinks again
+ * or its answer begins.
+ */
+export function AssistantTicker({rows,preview}:{rows:readonly Turn[];preview:ReplyPreview|null}){
+  const work=atWork(rows,preview), id=work?.turn.requestId
+  const last=useRef<{id?:string;since?:string}>({})
+  // A message held behind another waits for the model only from when that one is done.
+  if(last.current.id!==id)last.current={id,since:last.current.id&&id?new Date().toISOString():work?.turn.createdAt}
+  if(!work)return null
+  const {phase,thinking}=work
+  return <section className="ticker" aria-label="助手正在做什么" data-phase="thinking" data-thinking-for={id}>
+    <header>
+      <b className="mark"><Bull size={14}/></b>
+      <strong>助手</strong>
+      <span className="ticker-phase">{phase?turnLabel({...work.turn,status:'thinking'} as Turn,phase).replace(/…$/,''):thinking?'思考中':<>等模型回应<Waited key={id} since={last.current.since}/></>}</span>
+    </header>
+    <div className="ticker-text" aria-hidden="true"><p key={id}>{thinking}<i/></p></div>
+  </section>
+}
+
+/** How long the model has said nothing, once that is worth saying. */
+function Waited({since}:{since?:string}){
+  const [now,tick]=useState(Date.now)
+  useEffect(()=>{const timer=window.setInterval(()=>tick(Date.now()),1000);return ()=>window.clearInterval(timer)},[])
+  const seconds=since===undefined?undefined:waitedSeconds(since,now)
+  return seconds===undefined?null:<span aria-hidden="true">{' '+seconds+' 秒'}</span>
 }

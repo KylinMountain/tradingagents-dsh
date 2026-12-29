@@ -15,12 +15,12 @@ import type {QuoteSubject} from './quote-api'
 import {Desk} from './Desk'
 import {Bull} from './Bull'
 import {isResearchSendKey} from './client-api'
-import {abandonable,heldBack,localTurn,pendingConfirmation,progressLabel,unreadableHistory,unreadableStudy,unreadableStudyMessage,type Turn} from './conversation'
+import {abandonable,atWork,heldBack,localTurn,pendingConfirmation,progressLabel,unreadableHistory,unreadableStudy,unreadableStudyMessage,type Turn} from './conversation'
 import {followAfterScroll,scrollPosition} from './conversation-scroll'
-import {liveReplyFor,liveThinkingFor,waitedSeconds,type ReplyPreview} from './reply-stream'
+import {liveReplyFor,type ReplyPreview} from './reply-stream'
 import {useConversation} from './useConversation'
 import {useSeatStream} from './useSeatStream'
-import {SeatTicker} from './SeatTicker'
+import {AssistantTicker,SeatTicker} from './SeatTicker'
 import type {SeatLive} from './seat-stream'
 import {DetailRail, ResearchCard, type Detail, type OpenDetail} from './Research'
 import {answerPieces,deskStudy} from './desk-model'
@@ -63,13 +63,8 @@ function TurnView({host,turn,study,newest,rail,open,fresh,arrived,held,reveal,se
   const status=turn.status
   const hasRun=!!turn.runId
   const gathered=useGathered(host,turn)
-  // A message held behind another is the model's to answer only from when that one is done.
-  const wasHeld=useRef(held), begun=useRef<string>(undefined)
-  if(wasHeld.current&&!held)begun.current=new Date().toISOString()
-  wasHeld.current=held
   const partial=liveReplyFor(turn,preview)
   const response=turn.reply??partial
-  const thinking=partial?undefined:liveThinkingFor(turn,preview)
   const label=partial||gathered&&status==='thinking'?'':progressLabel(turn,preview,held)
   const unreadable=!localTurn(turn)&&unreadableStudy(turn)
   if(unreadableHistory(turn))return <section className="thread-turn" data-request-id={turn.requestId} data-conversation-run-id={turn.runId}>
@@ -83,7 +78,7 @@ function TurnView({host,turn,study,newest,rail,open,fresh,arrived,held,reveal,se
         {response&&<Answer text={response} run={hasRun?undefined:study} open={open} live={partial!==undefined}/>}
         {label&&(!hasRun||unreadable||status==='reconciliation_needed'||status==='failed')&&<p className="status-copy"
           role="status" data-submission-state={status} data-thinking={fresh&&status==='thinking'}>
-          {label}{status==='thinking'&&!held&&!preview?.phase&&!thinking&&<Waited since={begun.current??turn.createdAt}/>}{status==='refused'&&<button type="button" className="inline-control" onClick={onRetry}>重试发送</button>}
+          {label}{status==='refused'&&<button type="button" className="inline-control" onClick={onRetry}>重试发送</button>}
           {resumeVersion&&host.resume&&<><button type="button" className="inline-control" disabled={resuming||!fresh}
             onClick={async()=>{
               setResuming(true);setResumeError('')
@@ -97,20 +92,11 @@ function TurnView({host,turn,study,newest,rail,open,fresh,arrived,held,reveal,se
           {host.abandon&&abandonable(turn)&&<button type="button" className="inline-control" disabled={abandoning}
             onClick={()=>{setAbandoning(true);void host.abandon!(turn.requestId).catch(()=>{}).finally(()=>{setAbandoning(false);onRefresh()})}}>放弃这次研究</button>}
         </p>}
-        {thinking&&label&&!hasRun&&<p className="thinking-flow" aria-hidden="true" data-thinking-for={turn.requestId}><span>{thinking}</span></p>}
         {(turn.runId||gathered)&&!unreadable&&<ResearchCard host={host} gathered={gathered} newest={newest} runId={turn.runId} status={status} rail={rail}
           open={open} fresh={fresh} arrived={arrived} reveal={reveal} seats={seats}/>}
       </div></div>
     </section>
   </section>
-}
-
-/** How long the model has said nothing, once that is worth saying. Not read aloud at every second. */
-function Waited({since}:{since:string}){
-  const [now,tick]=useState(Date.now)
-  useEffect(()=>{const timer=window.setInterval(()=>tick(Date.now()),1000);return ()=>window.clearInterval(timer)},[])
-  const seconds=waitedSeconds(since,now)
-  return seconds===undefined?null:<span aria-hidden="true">{' '+seconds+' 秒'}</span>
 }
 
 export function TradingTerminal({host}: {host?:TerminalHost}) {
@@ -361,7 +347,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
         </div>
         <div className="composer"><div className="composer-inner">
           {completed&&!error&&<p className="research-complete" role="status">{completed.symbol?completed.symbol+' ':''}的研究完成了，已翻到报告开头。</p>}
-          {!error&&<SeatTicker seats={seats}/>}
+          {!error&&(atWork(rows,preview)?<AssistantTicker rows={rows} preview={preview}/>:<SeatTicker seats={seats}/>)}
           {error?<div role="alert" className="feedback">{error} <button type="button" onClick={refresh}>刷新</button></div>:
             queueHint&&<div className="queue-note" role="status">{queueHint}
               {queued>0&&<span>还有 {queued} 项在排队</span>}</div>}

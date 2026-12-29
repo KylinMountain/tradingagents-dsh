@@ -813,6 +813,19 @@ test('an everyday word that is also a padded stock name does not block the stock
   assert.equal(f.starts[0].input.symbol,target.symbol)
 })
 
+test('what was thought before a study is asked for stays while its evidence is gathered, however briefly it was thought',async t=>{
+  const f=await fixture(t),sub=f.subscribe()
+  await f.send({requestId:'thinking-study-0001',text:'分析一下贵州茅台'})
+  await until(()=>f.prompts.length===1)
+  // All at once, and the tool is called before the interval between two frames is over.
+  f.frame({type:'start',...f.position,attemptId:'own',revision:1})
+  for(const [index,text] of ['用户要','研究','贵州茅台。'].entries())
+    f.frame({type:'chunk',attemptId:'own',revision:index+2,index,chunk:{type:'reasoning-delta',text}})
+  await f.exec('ta_enqueue_research',{symbol:target.symbol})
+  assert.deepEqual(sub.values.filter(value=>value.phase),[{requestId:'thinking-study-0001',phase:'gathering',thinking:'用户要研究贵州茅台。'}])
+  sub.res.end()
+})
+
 test('a message says what is being done until its first words: reading a study, then writing',async t=>{
   const f=await fixture(t),sub=f.subscribe()
   await f.send(follow)
@@ -940,9 +953,9 @@ test('thinking before the reply is shown as its end only, the conversation\'s ow
   chunk('own',2,'reasoning-delta','AFTER_GAP_SENTINEL')
   await wait(90)
   assert.equal(live.values.length,before)
-  // Reading replaces the thinking with what is being read, and the next step thinks afresh.
+  // What is being read is said beside what was thought, which stays to be read; the next step thinks afresh.
   await f.exec('ta_read_market',{})
-  assert.deepEqual(live.values.at(-1),{requestId:question.requestId,phase:'market'})
+  assert.deepEqual(live.values.at(-1),{requestId:question.requestId,phase:'market',thinking:'长'.repeat(600)})
   f.frame({type:'start',...f.position,attemptId:'second',revision:9})
   chunk('second',0,'reasoning-delta','数据读不到，如实说。')
   assert.deepEqual(live.values.at(-1),{requestId:question.requestId,thinking:'数据读不到，如实说。'})

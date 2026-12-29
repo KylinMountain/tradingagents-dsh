@@ -77,7 +77,7 @@ export const terminalCss = `
   .assistant{display:flex;gap:12px}.assistant-body{flex:1;min-width:0}.byline{display:flex;gap:15px;align-items:baseline;flex-wrap:wrap;margin:3px 0 12px}
   .byline strong{font-weight:560}.overview h1{font-size:30px;line-height:1.25;margin-bottom:7px}
   .status-copy{font-size:16px;margin-bottom:10px}
-.thinking-flow{display:flex;flex-direction:column;justify-content:flex-end;max-height:4.8em;margin:-4px 0 10px;padding-left:10px;border-left:2px solid var(--line);overflow:hidden;color:var(--muted);font-size:13px;line-height:1.6;overflow-wrap:anywhere}.status-copy+button{margin-left:8px}
+  .status-copy+button{margin-left:8px}
   .phases,.receipts{margin-top:14px}
   .eyebrow{color:var(--accent);letter-spacing:.05em;font-size:11px}
   .phases{display:grid}
@@ -171,6 +171,7 @@ export const terminalCss = `
   .ticker header{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);min-width:0}
   .ticker header strong{color:var(--ink);font-weight:580;font-size:13px;white-space:nowrap}
   .ticker header .role-icon{width:20px;height:20px;border-radius:6px;flex:none}.ticker header .role-icon svg{width:13px;height:13px}
+  .ticker header .mark{width:20px;height:20px;flex:none}
   .ticker-phase{color:var(--accent);white-space:nowrap}
   .ticker-phase::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent);margin-right:5px;vertical-align:1px;animation:ta-pulse 1.2s ease-in-out infinite}
   .ticker-note{margin-left:auto;white-space:nowrap}

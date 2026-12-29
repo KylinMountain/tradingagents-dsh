@@ -479,6 +479,7 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
           return {queued:false,code:effective.code}
         }
         const {asOf}=effective
+        liveReplies.phase(row.requestId,'gathering')
         const pin=await service.pin({requestId:row.jobId,question:row.text,symbol,asOf},{watchedAs:row.requestId})
         check()
         if(!pin.ok){

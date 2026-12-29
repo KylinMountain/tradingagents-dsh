@@ -107,13 +107,25 @@ export function abandonable(turn:Turn):boolean {
     !turn.requestId.startsWith('legacy:')&&!unreadableStudy(turn)
 }
 const phaseLabels:Readonly<Record<ReplyPhase,string>>={reading:'正在读研究报告…',market:'正在读大盘数据…',boards:'正在读板块数据…',news:'正在读今日资讯…',
-  intraday:'正在读盘中行情…',stock:'正在读个股数据…',watchlist:'正在读自选股…',writing:'正在写回答…'}
+  intraday:'正在读盘中行情…',stock:'正在读个股数据…',watchlist:'正在读自选股…',gathering:'正在取资料…',writing:'正在写回答…'}
 /** Whether an earlier message is still being answered: the model takes them one at a time. */
 export const heldBack=(rows:readonly Turn[],turn:Turn)=>turn.status==='thinking'&&rows.slice(0,Math.max(0,rows.indexOf(turn))).some(row=>row.status==='thinking')
+/**
+ * The message the assistant is at work on and has no answer to show for yet,
+ * with what it is doing and what it thinks. The live preview says which one
+ * it is; without it, the oldest still open.
+ */
+export function atWork(rows:readonly Turn[],reply:ReplyPreview|null):{turn:Turn;phase?:ReplyPhase;thinking?:string}|undefined{
+  const open=rows.filter(row=>(row.status==='thinking'||row.status==='sending')&&!row.reply&&!row.runId)
+  const named=open.find(row=>row.requestId===reply?.requestId)
+  const turn=named??open.find(row=>row.status==='thinking')??open[0]
+  if(!turn||named&&reply!.text)return
+  return {turn,...(named&&{phase:reply!.phase,thinking:reply!.thinking})}
+}
 /** What is being done about a turn now. `reply` is the live preview, of whichever message it is. */
 export function progressLabel(turn:Turn,reply:ReplyPreview|null,held=false):string{
   const own=reply?.requestId===turn.requestId?reply:undefined
-  if(own?.thinking&&turn.status==='thinking')return '正在思考…'
+  if(own?.thinking&&!own.phase&&turn.status==='thinking')return '正在思考…'
   return held&&!own?'已收到，等上一条答完。':turnLabel(turn,own?.phase)
 }
 export function turnLabel(turn:Turn,phase?:ReplyPhase):string {

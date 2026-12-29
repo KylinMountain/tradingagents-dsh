@@ -10,7 +10,7 @@ import {evidenceLabel} from './report-view'
 import type {OpenDetail} from './Research'
 import {activityLines,missingKinds,relayOf,studyDay,teamFlow} from './research-activity'
 import {roleLabels} from './role-icons'
-import {SeatTicker} from './SeatTicker'
+import {AssistantTicker,SeatTicker} from './SeatTicker'
 import type {SeatLive} from './seat-stream'
 import {indexRows,seenRun} from './study-stream'
 import type {TerminalHost,TerminalRun} from './terminal-model'
@@ -121,7 +121,7 @@ export function Desk({host,rows,preview,seats,ready,question,setQuestion,send,op
           {steps.map(step=><p className="step" key={step.id}>{step.text}</p>)}
           {!steps.length&&!seats.length&&<p role="status">{status||'研究进行中'}</p>}
         </>:answer?<p className="answer" data-live={!turn?.reply&&!published||undefined}><Figures run={run??unread} open={open} pieces={pieces}/></p>:
-          status&&<p role="status">{status}{turn!.status==='refused'&&localTurn(turn!)&&<button type="button" onClick={()=>send(turn!.text,turn!.requestId)}>重试发送</button>}</p>}
+          turn&&atWork(rows,preview)?.turn===turn?<AssistantTicker rows={rows} preview={preview}/>:status&&<p role="status">{status}{turn!.status==='refused'&&localTurn(turn!)&&<button type="button" onClick={()=>send(turn!.text,turn!.requestId)}>重试发送</button>}</p>}
         {!turn&&<>{ready?<div className="desk-examples">{examples.map(text=><button type="button" key={text} onClick={()=>send(text)}>{text}</button>)}</div>:<p role="status">正在恢复上次对话…</p>}</>}
         {present.length>0&&<div className="tags"><small>{reading?'正在看':named.length?'数字见于':'资料'}</small>{families.filter(f=>present.includes(f.id)).map(f=>
           <button type="button" key={f.id} data-family={f.id} data-lit={named.includes(f.id)||undefined} aria-label={'看'+f.name+(named.includes(f.id)?reading?'，正在看':'，回答里的数字见于这里':'')} onClick={()=>find(f.code)}>{f.name}</button>)}</div>}
