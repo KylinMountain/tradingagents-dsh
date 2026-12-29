@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {Bull} from './Bull'
-import {atWork,localTurn,turnLabel,type Turn} from './conversation'
+import {askedOf,atWork,turnLabel,type Asked,type Turn} from './conversation'
 import {waitedSeconds,type ReplyPreview} from './reply-stream'
 import {RoleIcon,roleLabels} from './role-icons'
 import {phaseNames,steadySeat,type SeatLive} from './seat-stream'
@@ -29,24 +29,27 @@ export function SeatTicker({seats}:{seats:readonly SeatLive[]}){
   </section>
 }
 
+/** Kept by the page and not by the bar, which goes while an answer is written and comes back for the next message. */
+export function useAsked(rows:readonly Turn[]):Asked{
+  const asked=useRef<Asked>({})
+  return asked.current=askedOf(asked.current,rows,new Date().toISOString())
+}
+
 /**
  * What the assistant itself is thinking about a message, in the same place
  * and the same way as a seat at work. It is there from the moment the message
  * is sent, and what was thought stays while it reads, until it thinks again
  * or its answer begins.
  */
-export function AssistantTicker({rows,preview}:{rows:readonly Turn[];preview:ReplyPreview|null}){
+export function AssistantTicker({rows,preview,asked}:{rows:readonly Turn[];preview:ReplyPreview|null;asked:Asked}){
   const work=atWork(rows,preview), id=work?.turn.requestId
-  const last=useRef<{id?:string;since?:string}>({})
-  // A message held behind another waits for the model only from when that one is done.
-  if(last.current.id!==id)last.current={id,since:last.current.id&&id?new Date().toISOString():work&&!localTurn(work.turn)?work.turn.createdAt:undefined}
   if(!work)return null
   const {phase,thinking}=work
   return <section className="ticker" aria-label="助手正在做什么" data-phase="thinking" data-thinking-for={id}>
     <header>
       <b className="mark"><Bull size={14}/></b>
       <strong>助手</strong>
-      <span className="ticker-phase" role="status">{phase?turnLabel({...work.turn,status:'thinking'} as Turn,phase).replace(/…$/,''):thinking?'思考中':<>等模型回应<Waited key={id} since={last.current.since}/></>}</span>
+      <span className="ticker-phase" role="status">{phase?turnLabel({...work.turn,status:'thinking'} as Turn,phase).replace(/…$/,''):thinking?'思考中':<>等模型回应<Waited key={id} since={asked.id===id?asked.since:undefined}/></>}</span>
     </header>
     <div className="ticker-text" aria-hidden="true"><p key={id}>{thinking}<i/></p></div>
   </section>
