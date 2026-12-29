@@ -87,7 +87,7 @@ test('the message at work is shown with what is done and thought about it, until
   assert.deepEqual(atWork([turn],read({thinking:'想'})),{turn,phase:undefined,thinking:'想'})
   // What was thought stays while the assistant reads.
   assert.deepEqual(atWork([turn],read({phase:'gathering',thinking:'想'})),{turn,phase:'gathering',thinking:'想'})
-  assert.equal(progressLabel(turn,read({phase:'gathering',thinking:'想'})),'正在取资料…')
+  assert.equal(progressLabel(turn,read({phase:'gathering',thinking:'想'})),'正在发起研究…')
   assert.equal(liveReplyFor(turn,read({thinking:'想'})),undefined)
   assert.equal(atWork([turn],read({text:'正文'})),undefined)
   // A message just sent counts; one answered or already a study does not.

@@ -49,7 +49,7 @@ export function AssistantTicker({rows,preview}:{rows:readonly Turn[];preview:Rep
     <header>
       <b className="mark"><Bull size={14}/></b>
       <strong>助手</strong>
-      <span className="ticker-phase">{phase?turnLabel({...work.turn,status:'thinking'} as Turn,phase).replace(/…$/,''):thinking?'思考中':<>等模型回应<Waited key={id} since={last.current.since}/></>}</span>
+      <span className="ticker-phase" role="status">{phase?turnLabel({...work.turn,status:'thinking'} as Turn,phase).replace(/…$/,''):thinking?'思考中':<>等模型回应<Waited key={id} since={last.current.since}/></>}</span>
     </header>
     <div className="ticker-text" aria-hidden="true"><p key={id}>{thinking}<i/></p></div>
   </section>

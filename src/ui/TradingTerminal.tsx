@@ -52,8 +52,8 @@ function Answer({text,run,open,live}:{text:string;run?:TerminalRun;open:OpenDeta
     {run&&cited.size>0&&<div className="stream" data-answer>{cardsOf(run).filter(kind=>cited.has(kind)).map(kind=><EvidenceCard key={kind} kind={kind} run={run} open={open}/>)}</div>}</>
 }
 
-function TurnView({host,turn,study,newest,rail,open,fresh,arrived,held,reveal,seats,onRetry,onRefresh,preview}:{
-  host:TerminalHost;turn:Turn;study?:TerminalRun;newest:boolean;rail:Detail|null;open:OpenDetail;fresh:boolean;arrived:boolean;held:boolean;reveal:(node:HTMLElement)=>void
+function TurnView({host,turn,study,newest,rail,open,fresh,arrived,held,inBar,reveal,seats,onRetry,onRefresh,preview}:{
+  host:TerminalHost;turn:Turn;study?:TerminalRun;newest:boolean;rail:Detail|null;open:OpenDetail;fresh:boolean;arrived:boolean;held:boolean;inBar:boolean;reveal:(node:HTMLElement)=>void
   seats:readonly SeatLive[];onRetry:()=>void;onRefresh:()=>void;preview:ReplyPreview|null
 }){
   const [abandoning,setAbandoning]=useState(false)
@@ -65,14 +65,15 @@ function TurnView({host,turn,study,newest,rail,open,fresh,arrived,held,reveal,se
   const gathered=useGathered(host,turn)
   const partial=liveReplyFor(turn,preview)
   const response=turn.reply??partial
-  const label=partial||gathered&&status==='thinking'?'':progressLabel(turn,preview,held)
+  // Each thing is said once: the bar above the question box says what the assistant does about this message, and a study's card what the study does.
+  const label=partial||inBar||gathered&&(status==='thinking'||status==='starting')?'':progressLabel(turn,preview,held)
   const unreadable=!localTurn(turn)&&unreadableStudy(turn)
   if(unreadableHistory(turn))return <section className="thread-turn" data-request-id={turn.requestId} data-conversation-run-id={turn.runId}>
     <p className="muted" role="status">{unreadableStudyMessage}</p>
   </section>
   return <section className="thread-turn" data-request-id={turn.requestId} data-conversation-run-id={turn.runId}>
     <div className="question-bubble"><small>你</small><p className="report">{turn.text}</p></div>
-    <section className="overview" data-run-id={turn.runId}>
+    {(response||label||turn.runId||gathered)&&<section className="overview" data-run-id={turn.runId}>
       <div className="assistant"><b className="mark"><Bull size={22}/></b><div className="assistant-body">
         <div className="byline"><strong>TradingAgents-AShare</strong></div>
         {response&&<Answer text={response} run={hasRun?undefined:study} open={open} live={partial!==undefined}/>}
@@ -95,7 +96,7 @@ function TurnView({host,turn,study,newest,rail,open,fresh,arrived,held,reveal,se
         {(turn.runId||gathered)&&!unreadable&&<ResearchCard host={host} gathered={gathered} newest={newest} runId={turn.runId} status={status} rail={rail}
           open={open} fresh={fresh} arrived={arrived} reveal={reveal} seats={seats}/>}
       </div></div>
-    </section>
+    </section>}
   </section>
 }
 
@@ -259,8 +260,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
   const waiting=rows.some(pendingConfirmation)||(queued>0&&rows.some(unreadableHistory))
   // What the working seats think and write, live; only while a study is under way.
   const seats=useSeatStream(forbidden?undefined:host,active||starting)
-  const queueHint=waiting?'正在确认研究进度，可以继续提问':active?'研究进行中，可以继续提问':
-    starting?'正在准备研究，可以继续提问':queued>0?'等前一项研究结束后开始':null
+  const queueHint=waiting?'正在确认研究进度，可以继续提问':active||starting?'可以继续提问':queued>0?'等前一项研究结束后开始':null
   return <div className="ta-terminal" ref={shell} data-theme={theme} data-narrow={narrow} onKeyDown={event=>{
     if(shown!=='settings'||event.key!=='Escape'||event.defaultPrevented||event.nativeEvent.isComposing)return
     const target=event.target
@@ -327,7 +327,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
               setFirstVisible(rows[Math.max(0,first-20)].requestId)
             }}>显示更早的消息</button>}
             {host&&displayed.map(turn=><TurnView key={turn.requestId} host={host} turn={turn} study={rows.indexOf(turn)>after?study:undefined} newest={rows.indexOf(turn)>=after} rail={rail} open={open}
-              fresh={!error} held={heldBack(rows,turn)} arrived={completed?.requestId===turn.requestId} reveal={reveal} seats={seats} preview={preview?.requestId===turn.requestId?preview:null} onRetry={()=>send(turn.text,turn.requestId)} onRefresh={refresh}/>)}
+              fresh={!error} held={heldBack(rows,turn)} inBar={!error&&atWork(rows,preview)?.turn===turn} arrived={completed?.requestId===turn.requestId} reveal={reveal} seats={seats} preview={preview?.requestId===turn.requestId?preview:null} onRetry={()=>send(turn.text,turn.requestId)} onRefresh={refresh}/>)}
             {!displayed.length&&<div className="overview welcome">
               <b className="mark"><Bull size={34}/></b>
               <h1>想研究哪只股票？</h1>
