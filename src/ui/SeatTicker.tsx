@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {Bull} from './Bull'
-import {atWork,turnLabel,type Turn} from './conversation'
+import {atWork,localTurn,turnLabel,type Turn} from './conversation'
 import {waitedSeconds,type ReplyPreview} from './reply-stream'
 import {RoleIcon,roleLabels} from './role-icons'
 import {phaseNames,steadySeat,type SeatLive} from './seat-stream'
@@ -42,7 +42,7 @@ export function AssistantTicker({rows,preview}:{rows:readonly Turn[];preview:Rep
   const work=atWork(rows,preview), id=work?.turn.requestId
   const last=useRef<{id?:string;since?:string}>({})
   // A message held behind another waits for the model only from when that one is done.
-  if(last.current.id!==id)last.current={id,since:last.current.id&&id?new Date().toISOString():work?.turn.createdAt}
+  if(last.current.id!==id)last.current={id,since:last.current.id&&id?new Date().toISOString():work&&!localTurn(work.turn)?work.turn.createdAt:undefined}
   if(!work)return null
   const {phase,thinking}=work
   return <section className="ticker" aria-label="助手正在做什么" data-phase="thinking" data-thinking-for={id}>
