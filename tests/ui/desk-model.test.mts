@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {chips,closeLine,coverFacts,answerPieces,citedFamilies,dayMoves,deskStudy,families,familyOf,flowAmounts,flowDays,flowItem,gatheredFamilies,holders,movingAverage,presentFamilies,priceTicks,readsOf,results,risers,studyAnswer,teamThreads,valuation,workingFamilies} from '../../src/ui/desk-model.ts'
+import {chips,closeLine,coverFacts,answerPieces,citedFamilies,dayMoves,deskStudy,families,familyOf,flowAmounts,flowDays,flowItem,gatheredFamilies,holders,movingAverage,presentFamilies,priceTicks,readsOf,results,risers,studyAnswer,teamThreads,uncitedFamilies,valuation,workingFamilies} from '../../src/ui/desk-model.ts'
 import {teamFlow} from '../../src/ui/research-activity.ts'
 import type {TerminalRun} from '../../src/ui/terminal-model.ts'
 // The items are built by the Host's own writers, so a change of wording there fails here.
@@ -87,6 +87,15 @@ test('threads carry what a seat has before it, then only what it cited',()=>{
   assert.deepEqual(threads.filter(t=>t.to==='market_analyst').map(t=>t.from+' '+t.state),['market done'])
   assert.deepEqual(between('fundamentals_analyst','bull_researcher'),['fin flowing','val flowing'])
   assert.deepEqual(between('fundamentals_analyst','bear_researcher'),['fin idle','val idle'])
+  // A kind that every analyst has left out is named as such, and only once they are all through.
+  const kinds=presentFamilies(live), through=run({analysts:[],products:[product('market_analyst',[market.id])]}), flow=teamFlow(through,label)
+  const one={columns:[{...flow.columns[0],nodes:[{role:'market_analyst',label:'',stage:'analyst',state:'done'}]}]} as typeof flow
+  assert.deepEqual(uncitedFamilies(kinds,one,[{family:'market',from:'market',to:'market_analyst',state:'done'}]),kinds.filter(f=>f!=='market'))
+  assert.deepEqual(uncitedFamilies(kinds,teamFlow(live,label),threads),[])
+  // What the seats before it left out still comes to a seat that cited it, from the evidence itself.
+  const ruled=run({status:'completed',analysts:[{role:'market_analyst',status:'completed'}],
+    products:[...['market_analyst','bull_researcher','bear_researcher'].map(role=>product(role,[market.id])),product('research_manager',[market.id,val.id])]}), late=teamThreads(ruled,teamFlow(ruled,label))
+  assert.deepEqual(late.filter(t=>t.to==='research_manager'&&t.family==='val').map(t=>t.from+' '+t.state),['val done'])
   // A quick study has the director alone, who reads everything.
   const quick=run({mode:'quick',analysts:[]})
   assert.equal(teamThreads(quick,teamFlow(quick,label)).length,families.length)

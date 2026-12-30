@@ -77,7 +77,8 @@ export type Thread=Readonly<{family:Family;from:string;to:string;state:'idle'|'f
 /**
  * Each kind of evidence as it passes through the team, column to column. A
  * seat that has handed in passes on the kinds it cited; one that has not, the
- * kinds it has before it. A kind the seats before a seat dropped stops there.
+ * kinds it has before it. A kind the seats before a seat dropped stops there,
+ * unless a later seat cited it all the same: then it comes to that seat from the evidence itself.
  */
 export function teamThreads(run:TerminalRun,flow:TeamFlow):Thread[]{
   const present=presentFamilies(run)
@@ -101,10 +102,20 @@ export function teamThreads(run:TerminalRun,flow:TeamFlow):Thread[]{
         carries.add(family)
         threads.push({family,from:from.id,to:node.role,state:!from.done||node.state==='wait'||node.state==='stopped'?'idle':node.state==='live'?'flowing':'done'})
       }
+      if(node.state==='done')for(const family of present)if(own?.has(family)&&!carries.has(family)){
+        carries.add(family)
+        threads.push({family,from:family,to:node.role,state:'done'})
+      }
       return {id:node.role,done:node.state==='done',carries}
     })
   }
   return threads
+}
+
+/** The kinds no seat has cited so far, once the first of them are through: no thread leaves them, which the page says instead of leaving them loose. */
+export function uncitedFamilies(present:readonly Family[],flow:TeamFlow,threads:readonly Thread[]):readonly Family[]{
+  const first=flow.columns[0]?.nodes??[]
+  return first.length&&first.every(node=>node.state==='done')?present.filter(family=>!threads.some(thread=>thread.from===family)):[]
 }
 
 /** The mean close of `days` bars ending at each bar; undefined until there are that many. */
