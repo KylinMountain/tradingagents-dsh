@@ -117,7 +117,7 @@ const ends=(rows,key,line,top,bottom)=>{
 
 /**
  * @param desk  the Host's readers: boards, boardMembers, briefs, spot, watch, stock, watchlist, screens, screenFields, resolve; any may be absent
- * @returns the tools, each {name,description,properties,phase,read(args,{signal,text,turn,show})}; show is handed what the page may draw of a read
+ * @returns the tools, each {name,description,properties,phase,read(args,{signal,text,turn,check,show})}; check throws once the message is no longer being answered, show is handed what the page may draw of a read
  */
 export function conversationReads(desk={},{source,maxStocks=3}={}){
   const within=ms=>AbortSignal.timeout(ms)
@@ -258,11 +258,11 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
           fields:v.fields.map(f=>f.key+' '+f.label+(f.unit?'（'+f.unit+'）':'')+'：'+f.means+(v.stocks&&f.known<v.stocks*.9?'；'+f.known+' 只有数据':'')),
           markets:v.markets,industries:v.industries.join('、'),boards:v.boards.join('、'),...(v.boardsAsOf?{boardMembersAsOf:v.boardsAsOf}:{}),
           ...(!saved?.ok?{savedUnread:'The rules the owner has saved could not be read. Do not say there are none.'}:saved.screens.items.length?{saved:savedLines(saved.screens.items)}:{}),
-          note:'These are all there is, as of the close of the session. For a condition none of them covers, such as revenue growth, say it is not available: put no other figure in its place.'}
+          note:'These are all there is, as of the close of the session, and of Shanghai and Shenzhen A shares only: when the user asks for stocks listed in Beijing (北交所), say they are not covered. For a condition none of them covers, such as revenue growth, say it is not available: put no other figure in its place.'}
       }},
     {name:'ta_screen_stocks',phase:'screen',
       properties:{name:{type:'string',description:'A short name for the rule in the user\'s language, at most 30 characters. Keep the same name when you correct or adjust that rule.'},
-        scope:{type:'object',additionalProperties:false,description:'Which stocks to look at; {} for the whole market. The kinds given are combined with and.',properties:{
+        scope:{type:'object',additionalProperties:false,description:'Which stocks to look at; {} for every Shanghai and Shenzhen A share. The kinds given are combined with and.',properties:{
           boards:{type:'array',items:{type:'string'},description:'Board names as ta_screen_fields gives them: in any of them.'},all_boards:{type:'boolean',description:'In every one of boards instead.'},
           industries:{type:'array',items:{type:'string'}},markets:{type:'array',items:{type:'string'}},codes:{type:'array',items:{type:'string'},description:'Symbols such as 600519.SH, from another tool.'},
           watchlist:{type:'boolean',description:'Only the owner\'s watchlist (自选股).'},exclude_st:{type:'boolean',description:'Leave out ST stocks and those being delisted.'}}},
@@ -274,8 +274,8 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
         order:{type:'object',additionalProperties:false,description:'Only when the user asks for an order.',properties:{field:{type:'string'},desc:{type:'boolean'}},required:['field']},
         save:{type:'boolean',description:'true only when the user asks to keep the rule.'},replace:{type:'boolean',description:'With save: true only when the user asks to change the saved rule of this name.'}},
       required:['name','scope','where'],
-      description:'Run the user\'s own screening rule over every stock at the last closed session: how many meet each condition, and the stocks that meet all of them. Only for conditions the user stated. Costs no quota and does not enqueue work.',
-      async read({name:given,scope,where,order,save,replace},{show}={}){
+      description:'Run the user\'s own screening rule over every Shanghai and Shenzhen A share at the last closed session (stocks listed in Beijing, 北交所, are not covered): how many meet each condition, and the stocks that meet all of them. Only for conditions the user stated. Costs no quota and does not enqueue work.',
+      async read({name:given,scope,where,order,save,replace},{check,show}={}){
         const name=screenName(given), written=readRule({scope,where,order})
         const wrong=problems=>({available:false,problems,note:'Put these right and call the tool again. If the user\'s words cannot be put into what ta_screen_fields offers, say what is missing instead.'})
         if(!name||written.problems)return wrong([...(name?[]:['name is 1 to 30 characters']),...(written.problems??[])])
@@ -291,6 +291,8 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
         const ran=await Promise.resolve().then(()=>desk.screens?.run(rule,within(20_000))).catch(()=>undefined)
         if(!ran?.ok)return ran?.code==='SCREEN_BAD_RULE'?wrong(ran.problems??[]):missing(screenRefused(ran?.code))
         const lines=screenLines(ran), assumed=lines.conditions.filter((_,i)=>assumes(ran.rule.where[i])).map(line=>line.split('：')[0])
+        // Nothing is written for a message that ended while the rule ran.
+        if(save===true)check?.()
         const stored=save===true?await Promise.resolve().then(()=>desk.screens.save({name,rule:ran.rule,replace,result:ran.result,looked:ran.looked})).catch(()=>undefined):undefined
         show?.(screenCards(name,ran.rule,ran.result,stored?.ok?stored.saved:undefined))
         return {available:true,source,name,...lines,...(ran.result.total>lines.stocks.length?{stocksShown:lines.stocks.length}:{}),...(assumed.length?{assumed}:{}),

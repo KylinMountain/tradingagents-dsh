@@ -449,7 +449,7 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
       tool(name,description,properties,async(args,{row,rpcId},check)=>{
         liveReplies.phase(row.requestId,phase)
         let cards
-        const value=await read(args,{text:row.text,turn:rpcId,show:made=>{cards=made}})
+        const value=await read(args,{text:row.text,turn:rpcId,check,show:made=>{cards=made}})
         check()
         show(row,cards)
         return JSON.parse(JSON.stringify(value))

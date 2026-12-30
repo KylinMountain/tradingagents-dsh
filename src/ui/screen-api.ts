@@ -75,12 +75,16 @@ export function changeText(change:ScreenChange):string{
 }
 
 const messages:Record<string,string>={SCREEN_BAD_RULE:'这条规则现在不能运行，请改一下条件。',SCREEN_NO_WATCHLIST:'自选股里没有可以筛选的股票。',SCREEN_NAME_INVALID:'名字要在 1 到 30 个字之间。',
-  SCREEN_NAME_TAKEN:'已经有同名的规则了，换个名字。',SCREEN_FULL:'保存的规则已满，请先删除一些。',SCREEN_NOT_FOUND:'这条规则已经不在了。',CLOUD_NOT_OFFERED:'数据服务还不支持选股。',
+  SCREEN_NAME_TAKEN:'已经有同名的规则了，换个名字。',SCREEN_FULL:'保存的规则已满，请先删除一些。',SCREEN_NOT_FOUND:'这条规则已经不在了。',SCREEN_CHANGED:'保存的规则后来改过，没有覆盖。可以换个名字另存。',CLOUD_NOT_OFFERED:'数据服务还不支持选股。',
   CLOUD_RATE_LIMITED:'筛选太频繁了，请一分钟后再试。',INVALID_INPUT:'提交内容无效。'}
 export class ScreenRefusal extends Error {readonly code:string
   constructor(code:string){super(Object.hasOwn(messages,code)?messages[code]:new DataRefusal(code).message);this.code=code}
 }
-export type ScreenAction={action:'screen_save';name:string;rule:ScreenRule;id?:string}|{action:'screen_rename';id:string;name:string}|{action:'screen_rerun'|'screen_remove';id:string}
+export type ScreenAction={action:'screen_save';name:string;rule:ScreenRule}
+  /** In the place of one kept: without a name it keeps its own; was is the rule it was last known by. */|{action:'screen_save';id:string;rule:ScreenRule;name?:string;was?:ScreenRule}|{action:'screen_rename';id:string;name:string}|{action:'screen_rerun'|'screen_remove';id:string}
+// Told of the saved rules each time one is changed on the page: a card in the conversation may be of one of them.
+const listeners=new Set<(saved:Screens)=>void>()
+export const onScreens=(tell:(saved:Screens)=>void)=>{listeners.add(tell);return ()=>{listeners.delete(tell)}}
 export function createScreenClient(request:typeof fetch=(url,options)=>fetch(url,options)){
   async function call(query:string,action:unknown,signal?:AbortSignal):Promise<Record<string,unknown>>{
     const deadline=AbortSignal.timeout(35_000)
@@ -95,7 +99,7 @@ export function createScreenClient(request:typeof fetch=(url,options)=>fetch(url
   const saved=(raw:unknown)=>{const value=parseScreens(raw);if(!value)throw new Error('DSH 未确认这次操作。');return value}
   return {
     async read(signal?:AbortSignal){return saved(await call('?screens=1',undefined,signal))},
-    async act(action:ScreenAction,signal?:AbortSignal){return saved(await call('',action,signal))},
+    async act(action:ScreenAction,signal?:AbortSignal){const now=saved(await call('',action,signal));listeners.forEach(tell=>tell(now));return now},
     async run(rule:ScreenRule,signal?:AbortSignal):Promise<Screened>{
       const raw=await call('',{action:'screen_run',rule},signal), made=parseRule(raw.rule), result=made&&parseResult(raw.result,made)
       if(!made||!result)throw new Error('DSH 未确认这次操作。')

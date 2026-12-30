@@ -4,7 +4,7 @@ import {tone} from './board-api'
 import {isResearchSendKey} from './client-api'
 import {Loading} from './Loading'
 import {StockName,type OpenQuote} from './Quote'
-import {boundsOf,changeText,createScreenClient,exact,orderText,sameBound,scopeText,typed,withBounds,ScreenRefusal,
+import {boundsOf,changeText,createScreenClient,exact,onScreens,orderText,sameBound,scopeText,typed,withBounds,ScreenRefusal,
   type Bound,type SavedScreen,type ScreenField,type ScreenRule,type Screened,type Screens as Saved,type ScreenResult,type Vocabulary} from './screen-api'
 import {watchlistChanged} from './useMovers'
 import {createWatchClient} from './watch-api'
@@ -49,10 +49,15 @@ export function ScreenRuleView({rule:given,result:first,words,open,changed,child
   const [draft,setDraft]=useState<Record<number,{min:string;max:string}|null>>({})
   const [busy,setBusy]=useState(false), [note,setNote]=useState('')
   const stop=useRef<AbortController>()
-  useEffect(()=>{stop.current=new AbortController();return ()=>stop.current?.abort()},[])
   // By what they hold: the same rule read again is no reason to drop what the owner is typing.
   const mark=useMemo(()=>JSON.stringify([given,first]),[given,first])
-  useEffect(()=>{setShown({rule:given,result:first});setDraft({});setNote('')},[mark])
+  // A run still under way is of the rule before: its answer is not waited for.
+  useEffect(()=>{
+    const controller=new AbortController()
+    stop.current=controller
+    setShown({rule:given,result:first});setDraft({});setNote('');setBusy(false)
+    return ()=>controller.abort()
+  },[mark])
   const {rule,result}=shown
   const fields=useMemo(()=>new Map<string,ScreenField>([...words??[],...result?.fields??[]].map(f=>[f.key,f])),[words,result])
   const bounds=boundsOf(rule), edited=Object.keys(draft).length>0
@@ -71,12 +76,14 @@ export function ScreenRuleView({rule:given,result:first,words,open,changed,child
       const made={field:bound.field,...(min===undefined?{}:{min}),...(max===undefined?{}:{max})}
       next.push(sameBound(made,bound)?bound:made)
     }
+    const signal=stop.current!.signal
     setBusy(true);setNote('')
     try{
-      const now=await client.run(withBounds(rule,next),stop.current?.signal)
+      const now=await client.run(withBounds(rule,next),signal)
+      if(signal.aborted)return
       setShown(now);setDraft({});changed?.(now)
-    }catch(error){if(!stop.current?.signal.aborted)setNote(said(error))}
-    finally{setBusy(false)}
+    }catch(error){if(!signal.aborted)setNote(said(error))}
+    finally{if(!signal.aborted)setBusy(false)}
   }
   return <form className="screen-rule" aria-busy={busy} onSubmit={event=>{event.preventDefault();void run()}}>
     <ol className="screen-steps">
@@ -113,20 +120,40 @@ export function ScreenCard({name,screened,saved,open}:{name:string;screened:Scre
   const [state,setState]=useState<'saving'|'saved'|undefined>(saved?'saved':undefined), [note,setNote]=useState('')
   // The rule on the page, and whether a save is under way: one that ends after the rule has changed says nothing of the new one.
   const shown=useRef(screened), saving=useRef(false)
+  // The saved rule as the card last knew it: one changed elsewhere since is not written over, and a name not touched here is left as it is.
+  const known=useRef({name,rule:screened.rule})
   const show=(next:Screened,kept?:string)=>{shown.current=next;setNow(next);setState(kept?'saved':undefined);setNote('')}
   // The assistant ran it again under the same name.
   const mark=useMemo(()=>JSON.stringify([screened,saved]),[screened,saved]), first=useRef(mark)
-  useEffect(()=>{if(first.current===mark)return;first.current=mark;if(saved)setId(saved);show(screened,saved)},[mark])
+  useEffect(()=>{if(first.current===mark)return;first.current=mark;if(saved){setId(saved);setTitle(name);known.current={name,rule:screened.rule}}show(screened,saved)},[mark])
+  useEffect(()=>{
+    if(!id)return
+    const controller=new AbortController()
+    // Deleted or renamed on the page of the saved rules.
+    const told=({items}:Saved)=>{
+      const kept=items.find(item=>item.id===id)
+      if(!kept){setId(undefined);setState(old=>old==='saved'?undefined:old);return}
+      const before=known.current.name
+      known.current={...known.current,name:kept.name}
+      setTitle(old=>old===before?kept.name:old)
+    }
+    void client.read(controller.signal).then(now=>{if(!controller.signal.aborted)told(now)}).catch(()=>{/* What the card says stays. */})
+    const off=onScreens(told)
+    return ()=>{controller.abort();off()}
+  },[id])
   async function save(){
     if(saving.current||!title.trim())return
     const rule=now
     saving.current=true;setState('saving');setNote('')
     try{
-      const kept=(await client.act({action:'screen_save',name:title.trim(),rule:rule.rule,...(id?{id}:{})})).saved
+      const wanted=title.trim()
+      const made=await client.act(id?{action:'screen_save',id,rule:rule.rule,was:known.current.rule,...(wanted===known.current.name?{}:{name:wanted})}:{action:'screen_save',name:wanted,rule:rule.rule})
+      const kept=made.saved
+      known.current={name:made.items.find(item=>item.id===kept)?.name??wanted,rule:rule.rule}
       setId(kept);setState(shown.current===rule?'saved':undefined)
     }catch(error){
-      // Removed since: the next save keeps it as a new one.
-      if(error instanceof ScreenRefusal&&error.code==='SCREEN_NOT_FOUND')setId(undefined)
+      // Removed or changed since: the next save keeps it as a new one.
+      if(error instanceof ScreenRefusal&&['SCREEN_NOT_FOUND','SCREEN_CHANGED'].includes(error.code))setId(undefined)
       setState(undefined);setNote(said(error))
     }finally{saving.current=false}
   }

@@ -37,6 +37,8 @@ export function screenChange(before,after){
 export function createScreens({directory,clock=Date.now,...deps}={}){
   const usable=typeof directory==='string'&&isAbsolute(directory), path=usable?join(directory,'screens.json'):undefined
   let tail=Promise.resolve(), unread=[]
+  // The last runs, the newest first: a rule kept right after it ran keeps what the page shows of it, and is not run a second time.
+  const recent=[], most=20
   const queued=work=>{const next=tail.then(work,work);tail=next.catch(()=>{});return next}
   async function load(){
     if(!path)return []
@@ -74,7 +76,11 @@ export function createScreens({directory,clock=Date.now,...deps}={}){
     const sent=wireRule(rule,codes)
     // No stock is on both lists: left to the service, an empty list would be read as every stock.
     if(rule.scope.watchlist&&!sent.scope.codes.length)return {ok:false,code:'SCREEN_NO_WATCHLIST'}
-    try{return {ok:true,rule,result:await deps.screen(sent,signal),...(rule.scope.watchlist?{looked:sent.scope.codes}:{})}}
+    try{
+      const made={ok:true,rule,result:await deps.screen(sent,signal),...(rule.scope.watchlist?{looked:sent.scope.codes}:{})}
+      recent.splice(0,recent.length,made,...recent.filter(one=>!sameRule(one.rule,rule)).slice(0,most-1))
+      return made
+    }
     catch(error){return {ok:false,code:/^(?:CLOUD|SCREEN)_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'CLOUD_UNAVAILABLE',...(error?.problems?{problems:error.problems}:{})}}
   }
   const now=()=>new Date(clock()).toISOString()
@@ -84,23 +90,25 @@ export function createScreens({directory,clock=Date.now,...deps}={}){
     const {change:_,before:__,looked:___,...rest}=item
     return {...rest,result,ranAt:now(),...(looked?{looked}:{}),...(before?{before}:{}),...(change?{change}:{})}
   }
-  /** Keep a rule under a name. With id it takes the place of that one; a name in use is refused, unless replace says it is that rule that is meant. */
-  async function keep({name:given,rule:value,id,replace,result,looked},signal){
-    const name=screenName(given)
-    if(!name)return {ok:false,code:'SCREEN_NAME_INVALID'}
+  /** Keep a rule under a name. With id it takes the place of that one; a name in use is refused, unless replace says it is that rule that is meant.
+   * Also with id: no name leaves it the one it has, and was is the rule the page last knew it by, so that one changed since is not written over. */
+  async function keep({name:given,rule:value,id,was,replace,result,looked},signal){
+    const named=screenName(given), seen=was===undefined?undefined:readRule(was).rule
+    if(!named&&(id===undefined||given!==undefined))return {ok:false,code:'SCREEN_NAME_INVALID'}
     const {rule,problems}=readRule(value)
     if(!rule)return {ok:false,code:'SCREEN_BAD_RULE',problems}
     // The rule is kept even when the service cannot run it now.
-    let made=result?{result,looked}:undefined
+    let made=result?{result,looked}:recent.find(one=>sameRule(one.rule,rule))
     if(!made){
       const ran=await run(rule,signal)
       if(ran.ok)made=ran
       else if(ran.code==='SCREEN_BAD_RULE')return ran
     }
     return queued(async()=>{
-      const items=await load(), namesake=items.find(item=>item.name===name)
-      const old=id===undefined?replace===true?namesake:undefined:items.find(item=>item.id===id)
+      const items=await load(), own=id===undefined?undefined:items.find(item=>item.id===id), name=named??own?.name, namesake=items.find(item=>item.name===name)
+      const old=id===undefined?replace===true?namesake:undefined:own
       if(id!==undefined&&!old)return {ok:false,code:'SCREEN_NOT_FOUND'}
+      if(was!==undefined&&!(seen&&sameRule(seen,old.rule))&&!sameRule(old.rule,rule))return {ok:false,code:'SCREEN_CHANGED'}
       if(namesake&&namesake!==old)return {ok:false,code:'SCREEN_NAME_TAKEN'}
       if(!old&&items.length>=maxScreens)return {ok:false,code:'SCREEN_FULL'}
       const kept=old&&sameRule(old.rule,rule)?old:{id:old?.id??randomUUID(),savedAt:now()}
@@ -132,7 +140,7 @@ export function createScreens({directory,clock=Date.now,...deps}={}){
       const invalid={ok:false,code:'INVALID_INPUT'}
       if(input?.action==='screen_run')return exact(input,'rule')?run(input.rule,signal):invalid
       if(!usable)return {ok:false,code:'DATA_NOT_CONFIGURED'}
-      if(input?.action==='screen_save')return exact(input,'name','rule')||exact(input,'name','rule','id')&&typeof input.id==='string'?keep({name:input.name,rule:input.rule,id:input.id},signal):invalid
+      if(input?.action==='screen_save')return exact(input,'name','rule')||typeof input.id==='string'&&exact(input,'id','rule',...['name','was'].filter(key=>Object.hasOwn(input,key)))?keep({name:input.name,rule:input.rule,id:input.id,was:input.was},signal):invalid
       if(typeof input?.id!=='string')return invalid
       if(input.action==='screen_rerun')return exact(input,'id')?rerun(input.id,signal):invalid
       if(input.action==='screen_remove')return exact(input,'id')?queued(async()=>{

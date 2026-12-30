@@ -108,7 +108,7 @@ export function scopeText(scope){
     ...(scope.industries?[scope.industries.join('、')+'行业']:[]),
     ...(scope.markets?[scope.markets.join('、')]:[]),
     ...(scope.codes?['指定的 '+scope.codes.length+' 只']:[])]
-  return (parts.length?parts.join(' · '):'全部 A 股')+(scope.exclude_st?' · 不含 ST':'')
+  return (parts.length?parts.join(' · '):'沪深 A 股')+(scope.exclude_st?' · 不含 ST':'')
 }
 export const orderText=(order,fields)=>order?'按'+(fields.get(order.field)?.label??order.field)+(order.desc?'从高到低':'从低到高'):'按代码'
 

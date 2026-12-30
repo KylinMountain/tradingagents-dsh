@@ -636,7 +636,7 @@ question needs; nothing is read unasked.
 | `ta_read_stock` | one stock as of today: price and volume, valuation, money flow, the trading facts, the chip estimate, the latest results, the holders, announcements and news, and its boards | one per stock per day |
 | `ta_read_watchlist` | the watched stocks and each one's latest study | no |
 | `ta_screen_fields` | the figures, markets, industries and boards a screening rule may use, and the saved rules | no |
-| `ta_screen_stocks` | the owner's own rule run over every stock at the last closed session | no |
+| `ta_screen_stocks` | the owner's own rule run over every Shanghai and Shenzhen A share at the last closed session | no |
 
 `ta_read_stock` gathers what a study of that stock would be given today,
 through the same cache, so a study of it on the same day asks the service for
@@ -660,7 +660,7 @@ The panel reads the owner-only data route: `GET /api/tradingagents/data?boards=1
 
 **选股** holds the owner's own rules. The owner says the conditions in the box
 there, or in the conversation, and the assistant puts them into a rule: which
-stocks to look at (the whole market, boards, industries, markets, the
+stocks to look at (every Shanghai and Shenzhen A share, boards, industries, markets, the
 watchlist or symbols named), and conditions, each a figure with a lower or an
 upper bound. It adds no condition the owner did not state. Where the words
 give a direction and no number, it chooses one and the page marks it

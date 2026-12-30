@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {answerCards,parseAnswerCards,placeCards} from '../../src/ui/answer-cards.ts'
 import {markdownBlocks} from '../../src/ui/markdown.ts'
-import {boundsOf,changeText,createScreenClient,parseResult,parseScreens,typed,withBounds,type ScreenRule} from '../../src/ui/screen-api.ts'
+import {boundsOf,changeText,createScreenClient,onScreens,parseResult,parseScreens,typed,withBounds,type ScreenRule} from '../../src/ui/screen-api.ts'
 
 const rule:ScreenRule={scope:{},where:[{field:'total_mv',max:200,assumed:true},{any:[{field:'pb',max:3},{field:'amount_ratio',min:2}]}]}
 const field=(key:string)=>({key,label:key,unit:'倍',means:'',group:''})
@@ -48,4 +48,13 @@ test('a rule an answer ran stands after the words, and one alone is enough for c
   const drawn=answerCards(cards,'')
   assert.deepEqual(drawn.map(card=>card.key),['screen/小市值'])
   assert.deepEqual([...placeCards(markdownBlocks('剩 1 只。\n\n可以再改。',false),drawn).keys()],[1])
+})
+
+test('whoever shows a saved rule is told when one is changed on the page, and no more once it is gone',async()=>{
+  const client=createScreenClient(async()=>new Response(JSON.stringify({ok:true,screens:{max:30,items:[{id:'a',name:'新名',rule}]}}))), told:string[]=[]
+  const off=onScreens(({items})=>told.push(items.map(i=>i.name).join()))
+  await client.act({action:'screen_rename',id:'a',name:'新名'})
+  off()
+  await client.act({action:'screen_remove',id:'b'})
+  assert.deepEqual(told,['新名'])
 })

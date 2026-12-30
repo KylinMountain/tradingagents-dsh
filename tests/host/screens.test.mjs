@@ -41,7 +41,7 @@ test('conditions, scope and order in words',()=>{
   const fields=new Map([mv,ratio].map(f=>[f.key,f]))
   assert.equal(conditionText({field:'total_mv',min:50,max:200},fields),'总市值 50 到 200 亿元')
   assert.equal(conditionText({any:[{field:'amount_ratio',min:1.5},{field:'x',max:3}]},fields),'放量倍数 不低于 1.5 倍，或 x 不高于 3')
-  assert.equal(scopeText({}),'全部 A 股')
+  assert.equal(scopeText({}),'沪深 A 股')
   assert.equal(scopeText({boards:['白酒','机器人概念'],markets:['主板'],exclude_st:true}),'白酒、机器人概念（任一） · 主板 · 不含 ST')
   assert.equal(scopeText({watchlist:true,boards:['白酒'],all_boards:true}),'自选股 · 白酒')
   assert.equal(orderText(undefined,fields),'按代码')
@@ -280,4 +280,37 @@ test('the data route serves the rules and what they are made of to the owner, he
   assert.deepEqual(sent.at(-1).scope,{codes:['300001.SZ']})
   const [,saved]=await call('',{action:'screen_save',name:'甲',rule:small})
   assert.deepEqual([(await call('?screens=1'))[1].screens.items.map(i=>i.name),(await call('',{action:'screen_remove',id:saved.saved}))[1].screens.items],[['甲'],[]])
+})
+
+test('a card of an older answer changes only the rule it knew, and leaves the name the owner has since given it',async t=>{
+  const f=await store(t,{results:[answer([A])]}), max=n=>({scope:{},where:[{field:'total_mv',max:n}]}), save=input=>f.screens.change({action:'screen_save',...input})
+  const {saved:id}=await save({name:'旧名',rule:max(1)})
+  await f.screens.change({action:'screen_rename',id,name:'新名'})
+  // Its numbers are as the card knew them: the change is kept, under the name it has now.
+  assert.deepEqual((await save({id,rule:max(2),was:max(1)})).screens.items.map(i=>[i.name,i.rule]),[['新名',max(2)]])
+  // Changed since the card last knew it: refused, and nothing is written. The same change made again is no conflict.
+  assert.deepEqual(await save({id,rule:max(3),was:max(1)}),{ok:false,code:'SCREEN_CHANGED'})
+  assert.deepEqual((await f.screens.view()).screens.items.map(i=>[i.name,i.rule]),[['新名',max(2)]])
+  assert.equal((await save({id,rule:max(2),was:max(1)})).ok,true)
+  assert.equal((await save({id,name:'再改',rule:max(3),was:max(2)})).screens.items[0].name,'再改')
+  assert.equal((await save({id,rule:max(4),was:null})).code,'SCREEN_CHANGED')
+  assert.equal((await save({id:'gone',rule:max(4)})).code,'SCREEN_NOT_FOUND')
+  assert.equal((await save({id,name:' ',rule:max(4)})).code,'SCREEN_NAME_INVALID')
+  assert.equal((await save({rule:max(4),was:max(3)})).code,'INVALID_INPUT')
+})
+
+test('a rule saved after it ran keeps what it found, though the service would not run it again',async t=>{
+  const f=await store(t,{results:[answer([A]),answer([A,B]),failure('CLOUD_RATE_LIMITED')]}), other={scope:{},where:[{field:'total_mv',max:100}]}
+  const {saved:id}=await f.screens.save({name:'甲',rule:small})
+  assert.equal((await f.screens.change({action:'screen_run',rule:other})).result.total,2)
+  assert.equal((await f.screens.change({action:'screen_save',id,rule:other,was:small})).screens.items[0].result.total,2)
+  assert.equal(f.asked.length,2)
+})
+
+test('nothing is saved for a message that ended while its rule ran',async t=>{
+  const f=await store(t,{results:[answer([A])]}), read=tools({screens:f.screens}), ask={name:'甲',scope:{},where:small.where}
+  const check=()=>{throw Error('Conversation turn changed')}
+  await assert.rejects(read.ta_screen_stocks({...ask,save:true},{check}),/turn changed/)
+  assert.deepEqual((await f.screens.view()).screens.items,[])
+  assert.equal((await read.ta_screen_stocks({...ask,save:true},{check(){}})).saved,true)
 })
