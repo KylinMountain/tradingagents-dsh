@@ -1,17 +1,24 @@
 import {bullBox,bullShapes} from './bull-path.ts'
-import {reportFile} from './research-activity.ts'
-import {palette,shareContent,shareLayout,shareScale,type ShareMark} from './share-layout.ts'
+import type {Brief} from './data-api.ts'
+import {briefContent,palette,shareContent,shareLayout,shareScale,type BriefContent,type ShareContent,type ShareMark} from './share-layout.ts'
 import type {TerminalRun} from './terminal-model.ts'
 
-/** The report's picture on a canvas, and its two ways out: the clipboard and a file. */
+/** A report's or a digest's picture on a canvas, and its two ways out: the clipboard and a file. */
 
 function draw(ctx:CanvasRenderingContext2D,mark:ShareMark){
   switch(mark.kind){
     case 'cover':{
       const wash=ctx.createLinearGradient(mark.x,mark.y+mark.h*.1,mark.x+mark.w,mark.y+mark.h*.9)
-      palette.cover.forEach((color,i)=>wash.addColorStop([0,.55,1][i],color))
+      ;(mark.sky?.wash??palette.cover).forEach((color,i)=>wash.addColorStop([0,.55,1][i],color))
       ctx.fillStyle=wash
       ctx.fillRect(mark.x,mark.y,mark.w,mark.h)
+      if(mark.sky){
+        // The hour's light, as the page has it: brightest in its middle and gone at its rim.
+        const {x,y,r,color}=mark.sky.sun, light=ctx.createRadialGradient(x,y,0,x,y,r)
+        for(const [at,alpha] of [[0,'bb'],[.24,'88'],[.54,'44'],[1,'00']] as const)light.addColorStop(at,color+alpha)
+        ctx.fillStyle=light
+        ctx.fillRect(mark.x,mark.y,mark.w,mark.h)
+      }
       break
     }
     case 'box':{
@@ -59,9 +66,11 @@ function draw(ctx:CanvasRenderingContext2D,mark:ShareMark){
   }
 }
 
-/** The report as a PNG, drawn at twice its size so its text is sharp on a phone. */
-export async function drawReport(run:TerminalRun):Promise<Blob>{
-  const content=shareContent(run), canvas=document.createElement('canvas'), ctx=canvas.getContext('2d',{alpha:false})
+export const drawReport=async(run:TerminalRun)=>drawPicture(shareContent(run))
+export const drawBrief=async(brief:Brief)=>drawPicture(briefContent(brief))
+/** What is shared as a PNG, drawn at twice its size so its text is sharp on a phone. */
+async function drawPicture(content:ShareContent|BriefContent|null):Promise<Blob>{
+  const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d',{alpha:false})
   if(!content||!ctx)throw new Error('NO_PICTURE')
   const layout=shareLayout(content,(text,font)=>{ctx.font=font;return ctx.measureText(text).width})
   // Sizing a canvas clears it, and its scale with it.
@@ -93,22 +102,22 @@ async function saveImage(blob:Blob,name:string):Promise<Saved>{
   finally{URL.revokeObjectURL(url)}
 }
 const copyImage=async(image:Promise<Blob>)=>navigator.clipboard.write([new ClipboardItem({'image/png':image})])
-/** Whether it was done in time. A clipboard may wait for a leave nobody gives, and the file must not wait with it. */
+/** Whether it was done in time: a clipboard may wait for a leave nobody gives. */
 const doneWithin=(work:Promise<void>,ms:number)=>new Promise<boolean>(settle=>{
   const timer=setTimeout(()=>settle(false),ms)
   work.then(()=>settle(true),()=>settle(false)).finally(()=>clearTimeout(timer))
 })
 const savedNames:Readonly<Record<Saved,string>>={saved:'已保存到“下载”',unsaved:'没有保存',handed:'正在保存'}
 
+export type SharedPicture=Readonly<{name:string;image:Promise<Blob>;copied:Promise<boolean>}>
 /**
- * One press: the picture goes to the clipboard where that is allowed, and to a file always.
- * The clipboard comes first and is handed the picture while it is still being drawn: it is
- * granted to the page in front, at the press, and saving may bring up a window of its own.
- * The answer claims no more than is known.
+ * A picture on its way to the clipboard. To be called at the press itself: the clipboard is
+ * granted to a press, and is handed the picture while it is still being drawn.
  */
-export async function shareReport(run:TerminalRun,{draw=drawReport,copy=copyImage,save=saveImage,copyWithin=5000}={}):Promise<string>{
-  const drawn=draw(run), copied=await doneWithin(copy(drawn),copyWithin), image=await drawn.catch(()=>null)
-  if(!image)return '图片没有生成'
-  const saved=await save(image,reportFile(run).replace(/\.md$/,'.png')).catch(():Saved=>'unsaved')
-  return (copied?'图片已复制，':'这里不能复制图片，')+savedNames[saved]
+export function sharePicture(name:string,image:Promise<Blob>,{copy=copyImage,copyWithin=5000}={}):SharedPicture{
+  // A clipboard that refuses at once never looks at the picture: one that then fails is still answered for.
+  image.catch(()=>{})
+  return {name,image,copied:doneWithin(copy(image),copyWithin)}
 }
+/** Saves the picture, and claims no more of how that ended than is known. */
+export const savePicture=async({name,image}:SharedPicture,save=saveImage)=>savedNames[await image.then(blob=>save(blob,name)).catch(():Saved=>'unsaved')]

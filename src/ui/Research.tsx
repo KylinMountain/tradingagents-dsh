@@ -278,6 +278,8 @@ export function DetailRail({host,statusOf,detail,close,narrow,ask,quote,signIn,p
   useEffect(()=>{(back.current??exit.current)?.focus()},[panel])
   useEffect(()=>{
     function keyboard(e:KeyboardEvent){
+      // A window over the page has the keys to itself: Escape closes that, not what is under it.
+      if(document.querySelector('dialog:modal'))return
       const inside=root.current?.contains(document.activeElement)
       if(e.key==='Escape'&&!e.defaultPrevented){
         if(page){

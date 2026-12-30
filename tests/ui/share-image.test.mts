@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import test from 'node:test'
 import {disclaimer} from '../../src/ui/research-activity.ts'
-import {drawReport,shareReport,type Saved} from '../../src/ui/share-image.ts'
-import {continued,madeWith,maxHeight,mixed,pitch,shareContent,shareLayout,shareWidth,summaryContinued,website,type ShareLayout,type ShareMark} from '../../src/ui/share-layout.ts'
+import {drawBrief,drawReport,savePicture,sharePicture,type Saved} from '../../src/ui/share-image.ts'
+import {briefContent,briefContinued,briefFile,continued,madeWith,maxHeight,mixed,pitch,scanHint,shareContent,shareLayout,shareWidth,summaryContinued,website,type ShareLayout,type ShareMark} from '../../src/ui/share-layout.ts'
 import {wrapText} from '../../src/ui/share-text.ts'
 import {quietZone,siteCode} from '../../src/ui/site-code.ts'
 import type {TerminalProduct,TerminalRun,TerminalView} from '../../src/ui/terminal-model.ts'
@@ -197,26 +197,63 @@ test('colours mix as the page mixes them',()=>{
   assert.equal(mixed('#ff5c6b','#212429',0),'#212429')
 })
 
-const study=run(proposal(viewsOf('short')))
-const draw=async()=>new Blob(['png'],{type:'image/png'})
-test('one press copies, then saves, and claims no more than it knows',async()=>{
-  const order:string[]=[], names:string[]=[]
-  const copy=async(image:Promise<Blob>)=>{await image;order.push('copy')}
-  const save=(outcome:Saved)=>async(_:Blob,name:string)=>{order.push('save');names.push(name);return outcome}
-  assert.equal(await shareReport(study,{draw,copy,save:save('saved')}),'图片已复制，已保存到“下载”')
-  assert.deepEqual(order,['copy','save'])
-  assert.equal(await shareReport(study,{draw,copy,save:save('unsaved')}),'图片已复制，没有保存')
-  assert.equal(await shareReport(study,{draw,copy,save:save('handed')}),'图片已复制，正在保存')
-  assert.equal(await shareReport(study,{draw,copy,save:async()=>{throw new Error('disk')}}),'图片已复制，没有保存')
-  assert.equal(await shareReport(study,{draw,save:save('handed'),copy:async()=>{throw new Error('denied')}}),'这里不能复制图片，正在保存')
-  assert.deepEqual(names,Array(4).fill('宁德时代-2026-12-28.png'))
-  const broken=async()=>{throw new Error('NO_PICTURE')}
-  assert.equal(await shareReport(study,{draw:broken,copy,save:save('saved')}),'图片没有生成')
-  assert.equal(names.length,4)
+const digest=(content:string,slot='2026-12-30 11:40',kind='午间快报')=>({slot,kind,title:kind,content})
+const noon=digest('一、要闻\n· 央行开展3000亿元逆回购操作，利率维持不变，市场资金面保持平稳，机构预计月末仍有投放。\n· 沪指收涨0.52%。\n二、公司与行业\n· 甲公司预计全年净利润同比增长20%至30%，主要受益于订单增加和原材料价格回落。\n三、宏观与市场\n· 隔夜美股三大指数收跌，纳指跌1.20%，大型科技股普遍走弱，中概股表现分化。')
+test('a digest\'s picture says what the digest says, with its edition, its time and the code to scan',()=>{
+  const layout=shareLayout(briefContent(noon)!,measure), all=words(layout).replaceAll('\n','')
+  tidy(layout)
+  for(const text of ['午间快报','11:40','2026.12.30 / 周三','要闻 2 条','公司与行业 1 条','宏观与市场 1 条','机构预计月末仍有投放','沪指收涨0.52%','订单增加和原材料价格回落','中概股表现分化',
+    'TradingAgents-AShare',website,scanHint,pitch,madeWith,disclaimer])assert.ok(all.includes(text),text)
+  assert.equal(layout.truncated,false)
+  assert.ok(layout.marks.some(mark=>mark.kind==='code'&&mark.rows===siteCode))
+  assert.equal(briefFile(noon),'午间快报-2026-12-30-1140.png')
+})
+test('each of the day\'s digests has a sky of its own, and text of another shape lays out too',()=>{
+  const washes=['08:30','11:40','15:30','21:30'].map(time=>{
+    const layout=shareLayout(briefContent(digest(noon.content,'2026-12-30 '+time,'一份名字特别特别长的资讯'))!,measure), cover=layout.marks[0]
+    tidy(layout)
+    assert.ok(cover.kind==='cover'&&cover.sky&&words(layout).includes(time))
+    return cover.sky!.wash.join()
+  })
+  assert.equal(new Set(washes).size,4)
+  const plain=shareLayout(briefContent(digest('今天没有分节的一段话。'))!,measure)
+  tidy(plain)
+  assert.match(words(plain),/今天没有分节的一段话/)
+  assert.equal(briefContent(digest('一、要闻')),null)
+})
+test('a digest too tall for a canvas ends at a whole item and says where the rest is',()=>{
+  const item='主力净流出18.93亿元，'+'各概念成员中位数同步走弱，'.repeat(12)+'尾', layout=shareLayout(briefContent(digest(['一、要闻','二、公司与行业'].map(title=>title+('\n· '+item).repeat(12)).join('\n')))!,measure)
+  tidy(layout)
+  const all=words(layout).replaceAll('\n','')
+  assert.ok(layout.truncated&&layout.height<=maxHeight&&all.includes(briefContinued)&&all.includes(website))
+  const shown=all.split('主力净流出').length-1
+  assert.ok(shown>1&&shown<24&&all.split('同步走弱，尾').length-1===shown)
 })
 
-test('a clipboard that never answers does not keep the file waiting',{timeout:2000},async()=>{
-  assert.equal(await shareReport(study,{draw,copyWithin:20,copy:()=>new Promise<void>(()=>{}),save:async()=>'saved'}),'这里不能复制图片，已保存到“下载”')
+const study=run(proposal(viewsOf('short')))
+const drawn=async()=>new Blob(['png'],{type:'image/png'})
+test('sharing copies the picture and saves nothing until it is asked to',async t=>{
+  page(t,{document:{createElement(){throw new Error('no file yet')}},window:{}})
+  const copied:Blob[]=[], picture=sharePicture('甲.png',drawn(),{copy:async image=>{copied.push(await image)}})
+  assert.equal(await picture.copied,true)
+  assert.equal(copied[0],await picture.image)
+  assert.equal(await sharePicture('甲.png',drawn(),{copy:async()=>{throw new Error('denied')}}).copied,false)
+  const broken=sharePicture('甲.png',Promise.reject(new Error('NO_PICTURE')),{copy:async image=>{await image}})
+  assert.equal(await broken.copied,false)
+  await assert.rejects(broken.image,/NO_PICTURE/)
+  assert.equal(await savePicture(broken),'没有保存')
+})
+test('saving claims no more than it knows',async()=>{
+  const picture=sharePicture('甲.png',drawn(),{copy:async()=>{}}), names:string[]=[]
+  const save=(outcome:Saved)=>async(_:Blob,name:string)=>{names.push(name);return outcome}
+  assert.equal(await savePicture(picture,save('saved')),'已保存到“下载”')
+  assert.equal(await savePicture(picture,save('unsaved')),'没有保存')
+  assert.equal(await savePicture(picture,save('handed')),'正在保存')
+  assert.equal(await savePicture(picture,async()=>{throw new Error('disk')}),'没有保存')
+  assert.deepEqual(names,Array(3).fill('甲.png'))
+})
+test('a clipboard that never answers is given up on',{timeout:2000},async()=>{
+  assert.equal(await sharePicture('甲.png',drawn(),{copyWithin:20,copy:()=>new Promise<void>(()=>{})}).copied,false)
 })
 
 /** Stands in for the parts of a page the picture touches, for the length of one test. */
@@ -234,13 +271,13 @@ test('the desktop app saves the file itself, and only its own word counts as sav
   let answer:()=>Promise<unknown>=async()=>({status:'saved',path:'/x.png'})
   page(t,{document:{createElement(){throw new Error('no anchor in the app')}},
     window:{dshDesktop:{protocolVersion:1,fileActions:{save(request:{url:string}){asked.push(request);during.push(live.has(request.url));return answer()}}}}})
-  const copy=async()=>{}
-  assert.equal(await shareReport(study,{draw,copy}),'图片已复制，已保存到“下载”')
+  const picture=sharePicture('宁德时代-2026-12-28.png',drawn(),{copy:async()=>{}})
+  assert.equal(await savePicture(picture),'已保存到“下载”')
   assert.deepEqual(asked,[{url:'blob:x',name:'宁德时代-2026-12-28.png',mediaType:'image/png',mode:'download'}])
   answer=async()=>({status:'cancelled'})
-  assert.equal(await shareReport(study,{draw,copy}),'图片已复制，没有保存')
+  assert.equal(await savePicture(picture),'没有保存')
   answer=async()=>{throw new Error('File download interrupted')}
-  assert.equal(await shareReport(study,{draw,copy}),'图片已复制，没有保存')
+  assert.equal(await savePicture(picture),'没有保存')
   assert.deepEqual([during,live.size],[[true,true,true],0])
 })
 test('a browser is handed the file and nothing is said of how that ended',async t=>{
@@ -248,7 +285,7 @@ test('a browser is handed the file and nothing is said of how that ended',async 
   const clicked:string[]=[]
   // The app's shell pages and older apps carry the object without file actions.
   page(t,{window:{dshDesktop:{protocolVersion:1}},document:{body:{append(){}},createElement:()=>({href:'',download:'',click(){clicked.push(this.download)},remove(){}})}})
-  assert.equal(await shareReport(study,{draw,copy:async()=>{}}),'图片已复制，正在保存')
+  assert.equal(await savePicture(sharePicture('宁德时代-2026-12-28.png',drawn(),{copy:async()=>{}})),'正在保存')
   assert.deepEqual(clicked,['宁德时代-2026-12-28.png'])
 })
 
@@ -256,7 +293,7 @@ test('a browser is handed the file and nothing is said of how that ended',async 
 function canvasPage(){
   const drawn={words:[] as string[],modules:0,size:[0,0]}
   const target={font:'10px x',fillStyle:'',measureText:(text:string)=>({width:measure(text,target.font)}),
-    fillText:(text:string)=>{drawn.words.push(text)},fillRect:(_x:number,_y:number,w:number,h:number)=>{if(w===8&&h===8)drawn.modules++},createLinearGradient:()=>({addColorStop(){}})}
+    fillText:(text:string)=>{drawn.words.push(text)},fillRect:(_x:number,_y:number,w:number,h:number)=>{if(w===8&&h===8)drawn.modules++},createLinearGradient:()=>({addColorStop(){}}),createRadialGradient:()=>({addColorStop(){}})}
   const ctx=new Proxy(target as Record<string,unknown>,{get:(on,name)=>name in on?on[name as string]:()=>{}})
   const canvas={width:0,height:0,getContext:()=>ctx,toBlob(done:(blob:Blob)=>void){drawn.size=[canvas.width,canvas.height];done(new Blob(['png'],{type:'image/png'}))}}
   return {drawn,parts:{document:{createElement:()=>canvas},Path2D:class{addPath(){}},DOMMatrix:class{}}}
@@ -271,4 +308,9 @@ test('a short report and one past the cap are drawn to the footer',async t=>{
     assert.ok(drawn.size[0]===shareWidth*2&&drawn.size[1]>2000&&drawn.size[1]<=16384,drawn.size.join())
   }
   await assert.rejects(drawReport({...study,report:null}),/NO_PICTURE/)
+  const {drawn,parts}=canvasPage()
+  page(t,parts)
+  assert.equal((await drawBrief(noon)).type,'image/png')
+  for(const text of ['午间快报',website,scanHint])assert.ok(drawn.words.includes(text),text)
+  await assert.rejects(drawBrief(digest('一、要闻')),/NO_PICTURE/)
 })
