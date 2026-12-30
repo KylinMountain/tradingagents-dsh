@@ -5,10 +5,10 @@ import {isResearchSendKey} from './client-api'
 import {Loading} from './Loading'
 import {StockName,type OpenQuote} from './Quote'
 import {useSeenHere,askToNotify} from './auto-store'
-import {boundsOf,changeText,createScreenClient,exact,maxPlan,noticeText,noticeTimes,onScreens,orderText,parts,sameBound,scopeText,typed,withBounds,ScreenRefusal,
+import {boundsOf,changeText,createScreenClient,exact,maxPlan,noticeText,noticeTimes,olderFigures,onScreens,orderText,parts,sameBound,scopeText,typed,withBounds,ScreenRefusal,
   type Bound,type Plan,type SavedScreen,type ScreenField,type ScreenRule,type Screened,type Screens as Saved,type ScreenResult,type Vocabulary} from './screen-api'
 import {runText,type ScreenRun} from './screen-auto'
-import {markScreensSeen,useScreenAuto} from './ScreenAuto'
+import {AllowNotices,markScreensSeen,useScreenAuto} from './ScreenAuto'
 import {watchlistChanged} from './useMovers'
 import {createWatchClient} from './watch-api'
 
@@ -54,7 +54,7 @@ export function ScreenRuleView({rule:given,result:first,fresh,words,open,changed
   const [busy,setBusy]=useState(false), [note,setNote]=useState('')
   const stop=useRef<AbortController>()
   // By what they hold: the same rule read again is no reason to drop what the owner is typing.
-  const mark=useMemo(()=>JSON.stringify([given,first]),[given,first])
+  const mark=useMemo(()=>JSON.stringify(given),[given]), found=useMemo(()=>JSON.stringify([given,first]),[given,first])
   // A run still under way is of the rule before: its answer is not waited for.
   useEffect(()=>{
     const controller=new AbortController()
@@ -62,7 +62,9 @@ export function ScreenRuleView({rule:given,result:first,fresh,words,open,changed
     setShown({rule:given,result:first});setDraft({});setNote('');setBusy(false)
     return ()=>controller.abort()
   },[mark])
-  const {rule,result}=shown, came=shown.ran?undefined:fresh
+  // The same rule run elsewhere, as its daily run does: what it found is new, what is being typed or was run here stays.
+  useEffect(()=>setShown(old=>old.ran?old:{rule:given,result:first}),[found])
+  const {rule,result}=shown, came=shown.ran?undefined:fresh, older=result&&olderFigures(result)
   const fields=useMemo(()=>new Map<string,ScreenField>([...words??[],...result?.fields??[]].map(f=>[f.key,f])),[words,result])
   const bounds=boundsOf(rule), edited=Object.keys(draft).length>0
   const text=(bound:Bound)=>({min:bound.min===undefined?'':exact(bound.min),max:bound.max===undefined?'':exact(bound.max)})
@@ -110,7 +112,7 @@ export function ScreenRuleView({rule:given,result:first,fresh,words,open,changed
     {note&&<p role="alert" className="watch-note">{note}</p>}
     {result&&<>
       <p className="muted screen-caption">{result.date} 收盘 · 共 {result.total} 只{result.total>result.rows.length&&'，列出前 '+result.rows.length+' 只'} · {!!came?.length&&'新进的在前，'}{orderText(rule.order,fields)}
-        {result.boardsAsOf&&' · 板块成分截至 '+result.boardsAsOf}</p>
+        {result.boardsAsOf&&' · 板块成分截至 '+result.boardsAsOf}{older&&' · '+older}</p>
       <Rows key={result.date+JSON.stringify(rule)} result={result} open={open} fresh={came}/>
     </>}
     {!edited&&!busy&&children}
@@ -120,7 +122,7 @@ export function ScreenRuleView({rule:given,result:first,fresh,words,open,changed
 /** The rule an answer ran, beside it: to be read, changed and kept. */
 export function ScreenCard({name,screened,saved,open}:{name:string;screened:Screened;/** The saved rule it is already. */saved?:string;open?:OpenQuote}){
   const [client]=useState(createScreenClient)
-  const [now,setNow]=useState(screened), [title,setTitle]=useState(name), [id,setId]=useState(saved)
+  const [now,setNow]=useState(screened), [title,setTitle]=useState(name), [id,setId]=useState(saved), [daily,setDaily]=useState(false)
   const [state,setState]=useState<'saving'|'saved'|undefined>(saved?'saved':undefined), [note,setNote]=useState('')
   // The rule on the page, and whether a save is under way: one that ends after the rule has changed says nothing of the new one.
   const shown=useRef(screened), saving=useRef(false)
@@ -128,7 +130,7 @@ export function ScreenCard({name,screened,saved,open}:{name:string;screened:Scre
   const known=useRef({name,rule:screened.rule})
   const show=(next:Screened,kept?:string)=>{shown.current=next;setNow(next);setState(kept?'saved':undefined);setNote('')}
   // The assistant ran it again under the same name.
-  const mark=useMemo(()=>JSON.stringify([screened,saved]),[screened,saved]), first=useRef(mark)
+  const what=useMemo(()=>JSON.stringify(screened),[screened]), mark=what+'/'+(saved??''), first=useRef(mark)
   useEffect(()=>{if(first.current===mark)return;first.current=mark;if(saved){setId(saved);setTitle(name);known.current={name,rule:screened.rule}}show(screened,saved)},[mark])
   useEffect(()=>{
     if(!id)return
@@ -136,6 +138,7 @@ export function ScreenCard({name,screened,saved,open}:{name:string;screened:Scre
     // Deleted or renamed on the page of the saved rules.
     const told=({items}:Saved)=>{
       const kept=items.find(item=>item.id===id)
+      setDaily(!!kept?.auto)
       if(!kept){setId(undefined);setState(old=>old==='saved'?undefined:old);return}
       const before=known.current.name
       known.current={...known.current,name:kept.name}
@@ -164,10 +167,10 @@ export function ScreenCard({name,screened,saved,open}:{name:string;screened:Scre
   return <section className="stream-card" data-kind="screen" data-family="val" aria-label={'选股：'+name}>
     <header><b>SCR</b><h3>{name}</h3><span>{now.result.total} 只</span></header>
     <div className="stream-body"><div className="stream-view">
-      <ScreenRuleView rule={screened.rule} result={screened.result} open={open} changed={next=>show(next)}>
+      <ScreenRuleView key={what} rule={screened.rule} result={screened.result} open={open} changed={next=>show(next)}>
         <div className="screen-acts">{state==='saved'?<span role="status">已保存到「选股」</span>:<>
           <label><span className="sr-only">策略名字</span><input value={title} maxLength={30} onChange={e=>setTitle(e.currentTarget.value)} onKeyDown={e=>{if(e.key!=='Enter')return;if(enter(e))void save();e.preventDefault()}}/></label>
-          <button type="button" disabled={state==='saving'||!title.trim()} onClick={()=>void save()}>{id?'保存修改':'保存策略'}</button></>}</div>
+          <button type="button" disabled={state==='saving'||!title.trim()} onClick={()=>void save()}>{id?'保存修改':'保存策略'}</button></>}{id&&daily&&<AllowNotices/>}</div>
         {note&&<p role="alert" className="watch-note">{note}</p>}
       </ScreenRuleView>
     </div></div>
@@ -194,11 +197,15 @@ function SavedRule({item,run:last,words,open,act}:{item:SavedScreen;/** Its last
   const [now,setNow]=useState<Screened>(), [title,setTitle]=useState<string>(), [removing,setRemoving]=useState(false)
   const run=async(work:Parameters<typeof act>[0],then?:()=>void)=>{
     setBusy(true);setNote('')
+    await writing.current
     const wrong=await act(work)
     setBusy(false)
     if(wrong)setNote(wrong);else then?.()
   }
-  const mark=useMemo(()=>JSON.stringify([item.rule,item.result]),[item.rule,item.result])
+  // Leaving a part of the plan writes it, and what was pressed to leave it comes after: nothing is held back meanwhile, or that press would be lost.
+  const writing=useRef<Promise<void>>()
+  const write=(plan:Plan)=>{writing.current=Promise.resolve(writing.current).then(()=>act(c=>c.act({action:'screen_plan',id:item.id,plan}))).then(wrong=>setNote(wrong??''))}
+  const mark=useMemo(()=>JSON.stringify(item.rule),[item.rule])
   useEffect(()=>setNow(undefined),[mark])
   const show=(next:boolean)=>{setShown(next);if(next)setOpened(true)}
   const auto=item.auto, ran=auto&&runText(last), turn=(next:SavedScreen['auto']|null)=>void run(c=>c.act({action:'screen_auto',id:item.id,auto:next??null}))
@@ -220,13 +227,14 @@ function SavedRule({item,run:last,words,open,act}:{item:SavedScreen;/** Its last
       <label><input type="checkbox" checked={!!auto} disabled={busy} onChange={e=>{const on=e.currentTarget.checked;if(on)askToNotify();turn(on?{time:'close'}:null)}}/>每天自动筛选</label>
       {auto&&<><select aria-label="通知时间" value={auto.time} disabled={busy} onChange={e=>turn({...auto,time:e.currentTarget.value})}>{noticeTimes(auto.time).map(time=><option key={time} value={time}>{noticeText(time)}</option>)}</select>
         <select aria-label="什么时候通知" value={auto.daily?'daily':'new'} disabled={busy} onChange={e=>turn({time:auto.time,...(e.currentTarget.value==='daily'?{daily:true}:{})})}><option value="new">有新进股票时通知</option><option value="daily">每天都通知</option></select></>}
+      {auto&&<AllowNotices/>}
       {ran&&<small data-trouble={ran.trouble}>{ran.text}</small>}
     </div>
     {item.change&&<p className="muted">{changeText(item.change)}</p>}
     {note&&<p role="alert" className="watch-note">{note}</p>}
-    {opened&&<div hidden={!shown}><PlanFields plan={item.plan} save={plan=>void run(c=>c.act({action:'screen_plan',id:item.id,plan}))}/>
+    {opened&&<div hidden={!shown}><PlanFields plan={item.plan} save={write}/>
       <ScreenRuleView key={round} rule={item.rule} result={item.result} fresh={item.change?.entered.map(stock=>stock.symbol)} words={words} open={open} changed={setNow}>
-      {now&&<div className="screen-acts"><button type="button" disabled={busy} onClick={()=>void run(c=>c.act({action:'screen_save',id:item.id,name:item.name,rule:now.rule}))}>保存修改</button></div>}
+      {now&&<div className="screen-acts"><button type="button" disabled={busy} onClick={()=>void run(c=>c.act({action:'screen_save',id:item.id,name:item.name,rule:now.rule}),()=>setNow(undefined))}>保存修改</button></div>}
     </ScreenRuleView></div>}
   </article>
 }

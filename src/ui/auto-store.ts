@@ -77,7 +77,20 @@ export function autoStore<T extends WithNews>({name,read,seen,note}:{name:string
 }
 /** In a browser the system's notifications need a yes, and the press that turns something on is the moment to ask. */
 export function askToNotify(){
-  if('Notification' in window&&Notification.permission==='default')void Promise.resolve(Notification.requestPermission()).catch(()=>{})
+  if('Notification' in window&&Notification.permission==='default')void Promise.resolve(Notification.requestPermission()).catch(()=>{}).then(()=>window.dispatchEvent(new Event(answered)))
+}
+const answered='tradingagents:notification-answered'
+const permission=()=>'Notification' in window?Notification.permission:'unsupported'
+/** Whether the system's notifications may be shown, as it is now. */
+export function useNotifyPermission(){
+  const [state,setState]=useState(permission)
+  useEffect(()=>{
+    const look=()=>setState(permission())
+    look()
+    window.addEventListener(answered,look);window.addEventListener('focus',look)
+    return ()=>{window.removeEventListener(answered,look);window.removeEventListener('focus',look)}
+  },[])
+  return state
 }
 /** Where the news is on screen it counts as seen; a page left open in a window nobody looks at has not been. */
 export function useSeenHere(at:string|undefined,mark:(at:string)=>Promise<void>){

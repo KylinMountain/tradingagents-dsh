@@ -1,5 +1,5 @@
 // The owner's screening rules: what the Host keeps and runs, and how the page words it.
-import {conditionText,exact,maxConditions,maxPlan,noticeText,noticeTime,orderText,planParts,readPlan,readRule,scopeText} from '../host/screen-rule.mjs'
+import {conditionText,exact,maxConditions,maxPlan,noticeText,noticeTime,olderFigures,orderText,planParts,readPlan,readRule,scopeText} from '../host/screen-rule.mjs'
 import {DataRefusal} from './data-api.ts'
 
 export type Bound=Readonly<{field:string;min?:number;max?:number;/** The assistant chose the number: the owner's words gave none. */assumed?:true}>
@@ -21,7 +21,7 @@ export type Daily=Readonly<{time:string;daily?:boolean}>
 export type SavedScreen=Readonly<{id:string;name:string;rule:ScreenRule;plan?:Plan;auto?:Daily;result?:ScreenResult;change?:ScreenChange}>
 export type Screens=Readonly<{items:readonly SavedScreen[];max:number;/** The rule just kept. */saved?:string}>
 export type Vocabulary=Readonly<{date:string;fields:readonly ScreenField[]}>
-export {conditionText,exact,maxConditions,maxPlan,noticeText,orderText,scopeText}
+export {conditionText,exact,maxConditions,maxPlan,noticeText,olderFigures,orderText,scopeText}
 export const parts=planParts as readonly (readonly [keyof Plan,string])[]
 
 const obj=(v:unknown):Record<string,unknown>|undefined=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:undefined
@@ -35,7 +35,7 @@ export function parseResult(raw:unknown,rule:ScreenRule):ScreenResult|undefined{
   const v=obj(raw), steps=list(v?.steps), fields=list(v?.fields)
   if(!v||!day(v.date)||!count(v.stocks)||!count(v.inScope)||!count(v.total)||steps.length!==rule.where.length||
     !steps.every(step=>{const s=obj(step);return count(s?.met)&&count(s.left)&&count(s.unknown)})||
-    !fields.every(field=>{const f=obj(field);return !!f&&['key','label','unit'].every(key=>typeof f[key]==='string')}))return undefined
+    !fields.every(field=>{const f=obj(field);return !!f&&['key','label','unit'].every(key=>typeof f[key]==='string')&&(f.asOf===undefined||day(f.asOf))}))return undefined
   return {date:v.date,stocks:v.stocks,inScope:v.inScope,total:v.total,...(day(v.boardsAsOf)?{boardsAsOf:v.boardsAsOf}:{}),steps:steps as ScreenStep[],fields:fields as ScreenField[],
     rows:list(v.rows).filter(row=>Array.isArray(row)&&row.length===4+fields.length&&symbol(row[0])&&row.slice(1,4).every(x=>typeof x==='string')&&
       row.slice(4).every(x=>x===null||typeof x==='number')) as unknown as ScreenRow[]}

@@ -149,6 +149,12 @@ export function screenResult(data){
 }
 const dashed=value=>typeof value==='string'&&/^\d{8}$/.test(value)?value.slice(0,4)+'-'+value.slice(4,6)+'-'+value.slice(6):undefined
 const text=value=>typeof value==='string'?value:''
+/** What a result rests on that is of an earlier day than its session, in words: some lists come in later than the close. Nothing when there is none. */
+export function olderFigures({date,fields}){
+  const days=new Map()
+  for(const {label,asOf} of fields)if(asOf&&asOf<date)days.set(asOf,[...days.get(asOf)??[],label])
+  return [...days].map(([day,labels])=>labels.join('、')+'截至 '+day.slice(5)).join('，')
+}
 /** The figures a rule may use, as the service tells of them. */
 export const screenFields=rows=>(Array.isArray(rows)?rows:[]).filter(row=>record(row)&&typeof row.key==='string'&&text(row.label)).map(row=>({key:row.key,label:row.label,unit:text(row.unit),
   group:text(row.group),means:text(row.means),...(dashed(row.as_of)?{asOf:dashed(row.as_of)}:{}),...(Number.isSafeInteger(row.known)?{known:row.known}:{})}))

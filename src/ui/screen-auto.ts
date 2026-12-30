@@ -5,7 +5,7 @@ import {ScreenRefusal} from './screen-api.ts'
 import {checkedAt} from './watch-auto.ts'
 
 /** One rule's news. entered and left are missing when there was nothing to compare with; cut: it found more than one answer lists; late: caught up with after its time. */
-export type ScreenNews=Readonly<{id:string;name:string;at:string;session:string;total:number;entered?:number;left?:number;cut?:true;late?:true}>
+export type ScreenNews=Readonly<{id:string;name:string;at:string;session:string;total:number;entered?:number;left?:number;cut?:true;late?:true;/** The figures it rests on that are of an earlier day. */older?:string}>
 /** A rule's last run by itself; code: why it was not run. */
 export type ScreenRun=Readonly<{id:string;at:string;session?:string;late?:true;code?:string}>
 export type ScreenAuto=Readonly<{runs:readonly ScreenRun[];news?:Readonly<{at:string;rules:readonly ScreenNews[]}>}>
@@ -21,7 +21,7 @@ export function parseScreenAuto(raw:unknown):ScreenAuto|null{
   const auto=obj(obj(raw)?.auto), news=obj(auto?.news)
   if(!auto||!Array.isArray(auto.runs))return null
   const rules=list(news?.rules).flatMap((r):ScreenNews[]=>text(r.id)&&text(r.name)&&instant(r.at)&&day(r.session)&&count(r.total)
-    ?[{id:r.id,name:r.name,at:r.at,session:r.session,total:r.total,...(count(r.entered)&&count(r.left)?{entered:r.entered,left:r.left}:{}),...(r.cut===true?{cut:true}:{}),...(r.late===true?{late:true}:{})}]:[])
+    ?[{id:r.id,name:r.name,at:r.at,session:r.session,total:r.total,...(count(r.entered)&&count(r.left)?{entered:r.entered,left:r.left}:{}),...(r.cut===true?{cut:true}:{}),...(r.late===true?{late:true}:{}),...(text(r.older)&&r.older?{older:r.older}:{})}]:[])
   return {runs:list(auto.runs).flatMap((r):ScreenRun[]=>text(r.id)&&instant(r.at)&&(day(r.session)||text(r.code))?[{id:r.id,at:r.at,...(day(r.session)?{session:r.session}:{}),...(r.late===true?{late:true}:{}),...(text(r.code)?{code:r.code}:{})}]:[]),
     ...(instant(news?.at)&&rules.length?{news:{at:news!.at as string,rules}}:{})}
 }
@@ -37,7 +37,7 @@ export function createScreenAutoClient(request:typeof fetch=(url,options)=>fetch
 }
 
 /** 选出 6 只，新进 2 只，离开 1 只. Counts and nothing made of them. */
-export const newsText=(row:ScreenNews)=>(row.total?'选出 '+row.total+' 只':'没有选出股票')+(row.cut?'，超过一次能列出的数量，可以收窄条件':row.entered===undefined?'':'，新进 '+row.entered+' 只，离开 '+row.left+' 只')
+export const newsText=(row:ScreenNews)=>(row.total?'选出 '+row.total+' 只':'没有选出股票')+(row.cut?'，超过一次能列出的数量，可以收窄条件':row.entered===undefined?'':'，新进 '+row.entered+' 只，离开 '+row.left+' 只')+(row.older?'（'+row.older+'）':'')
 const session=(on:string)=>Number(on.slice(5,7))+' 月 '+Number(on.slice(8))+' 日收盘'
 const titleOf=(rows:readonly ScreenNews[])=>{
   const same=rows.every(row=>row.session===rows[0].session), late=rows.every(row=>row.late)
@@ -60,6 +60,7 @@ export function screenAlert(auto:ScreenAuto|undefined):{at:string;name?:string;t
 export function runText(run:ScreenRun|undefined,now=Date.now()):{text:string;trouble?:true}|null{
   if(!run)return null
   const when=checkedAt(run.at,now)
+  if(run.code==='SCREEN_NO_FIGURES'&&run.session)return {text:run.session.slice(5)+' 没有收盘数据，没有筛'}
   return run.code?{text:run.code==='SCREEN_NO_CLOSE'?when+' 没等到收盘数据，没有筛':when+' 没能筛选：'+new ScreenRefusal(run.code).message,trouble:true}
     :{text:when+(run.late?' 补筛 ':' 已筛 ')+run.session!.slice(5)+' 收盘'}
 }

@@ -27,12 +27,12 @@ async function fixture(t,{on='2026-03-02 09:00',holidays=[],late={},lists={},tot
       const code=f.fail?.shift()
       if(code)throw Object.assign(Error(code),{code})
       const day=figures(), rows=lists[day]??[A,B]
-      return screenResult({trade_date:day.replaceAll('-',''),stocks:5000,in_scope:5000,total:total??rows.length,columns:[{key:'total_mv',label:'总市值',unit:'亿元'}],
+      return screenResult({trade_date:day.replaceAll('-',''),stocks:5000,in_scope:5000,total:total??rows.length,columns:[{key:'total_mv',label:'总市值',unit:'亿元',...(f.asOf?{as_of:f.asOf}:{})}],
         steps:[{met:9,left:rows.length,unknown:0}],items:rows.map(code=>[code,names[code],'机械','主板',60])})
     }})
     const auto=createScreenAuto({directory:dir,screens,clock:()=>f.now,wait:async ms=>{f.waits.push(ms)},
       figures:async()=>{if(f.down)throw Object.assign(Error(f.down),{code:f.down});return figures()},
-      lastSession:async()=>newest(day=>day+' 16:01'),traded:async()=>{const day=isoDay(f.now);return !weekend(day)&&!holidays.includes(day)}})
+      lastSession:async()=>newest(day=>f.nowhere?.[day]??day+' 16:01'),traded:async()=>{const day=isoDay(f.now);return !weekend(day)&&!holidays.includes(day)}})
     return {screens,auto}
   }
   Object.assign(f,make())
@@ -106,6 +106,46 @@ test('figures that are late are waited for, and a day they never come is said to
   const [run]=(await f.view()).runs
   assert.deepEqual([run.code,run.session,f.asked.length],['SCREEN_NO_CLOSE',undefined,before+1])
   assert.ok(retryMinutes.reduce((a,b)=>a+b)<7.5*60)
+})
+
+test('a session whose figures are late everywhere is waited for the next morning and past midnight, not taken for a holiday',async t=>{
+  const came='2026-03-04 07:55', f=await fixture(t,{on:'2026-03-02 17:00',late:{'2026-03-03':came},lists:{'2026-03-03':[C]}})
+  f.nowhere={'2026-03-03':came}
+  await f.rule('早上',{time:'07:30'})
+  await f.evening('2026-03-03','07:00')
+  assert.deepEqual(await f.news(),['早上 03-02 2  '])
+  await f.evening('2026-03-04','07:00','07:54')
+  assert.deepEqual(await f.news(),['早上 03-02 2  '])
+  await f.evening('2026-03-04','07:55','09:00')
+  assert.deepEqual([await f.news(),(await f.view()).runs[0].late],[['早上 03-03 1 1 2'],undefined])
+  // Seen trading in the evening, it is known for a session after midnight too.
+  const never='2026-03-09 12:00', g=await fixture(t,{on:'2026-03-02 17:00',late:{'2026-03-03':never}})
+  g.nowhere={'2026-03-03':never}
+  await g.rule('夜里',{time:'22:00'});await g.rule('早上',{time:'07:30'})
+  await g.evening('2026-03-02','17:00');await g.evening('2026-03-03','07:00')
+  await g.evening('2026-03-04','00:00','12:30')
+  assert.deepEqual((await g.view()).runs.map(run=>[run.code,run.session]),[['SCREEN_NO_CLOSE',undefined],['SCREEN_NO_FIGURES','2026-03-03']])
+})
+
+test('the older session missed is told at once, and the newest is still waited for',async t=>{
+  const came='2026-03-05 10:15', f=await fixture(t,{on:'2026-03-02 17:00',late:{'2026-03-04':came},lists:{'2026-03-03':[C],'2026-03-04':[A,C]}})
+  f.nowhere={'2026-03-04':came}
+  await f.rule('甲')
+  await f.at('2026-03-05 10:00')
+  assert.deepEqual([await f.news(),(await f.view()).runs[0].late],[['甲 03-03 1 1 2'],true])
+  await f.evening('2026-03-05','10:01','10:30')
+  assert.deepEqual(await f.news(),['甲 03-04 2 1 0'])
+})
+
+test('news that rests on figures of an earlier day says which',async t=>{
+  const f=await fixture(t,{on:'2026-03-02 17:00',lists:{'2026-03-03':[C]}})
+  await f.rule('甲')
+  f.asOf='20260302'
+  await f.at('2026-03-03 16:15')
+  assert.equal((await f.view()).news.rules[0].older,'总市值截至 03-02')
+  f.asOf='20260304'
+  await f.at('2026-03-04 16:15')
+  assert.equal((await f.view()).news.rules[0].older,undefined)
 })
 
 test('on a holiday nothing is run and nothing said, whatever the time chosen',async t=>{

@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { refusalCodes } from './allowance.mjs'
 import { dayOf, shiftDay, validDay } from './market-days.mjs'
-import { closeTime, nextMorning } from './screen-rule.mjs'
+import { closeTime, nextMorning, olderFigures } from './screen-rule.mjs'
 
 // The owner's saved rules run by themselves once a trading day, each at the
 // time its owner chose, over that day's closed session. It presses the page's
@@ -18,6 +18,8 @@ const lateAfter=10*60_000
 // The service takes 20 rules a minute.
 const rateWait=61_000
 const noClose='SCREEN_NO_CLOSE'
+// No figures of that day, and nothing to tell a holiday from figures that never came.
+const noFigures='SCREEN_NO_FIGURES'
 const stops=code=>refusalCodes.has(code)||code==='CLOUD_NOT_CONFIGURED'||code==='CLOUD_NOT_OFFERED'
 // Trouble of the one rule, which trying again does not mend.
 const ofRule=code=>code==='SCREEN_BAD_RULE'||code==='SCREEN_NO_WATCHLIST'
@@ -38,12 +40,12 @@ const instant=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))
 const list=value=>Array.isArray(value)?value:[]
 const runOf=run=>instant(run?.at)?{run:{at:run.at,...(validDay(run.session)?{session:run.session,total:count(run.total)}:{}),...(run.late===true?{late:true}:{}),...(typeof run.code==='string'?{code:run.code}:{})}}:{}
 const newsOf=row=>typeof row?.id==='string'&&instant(row.at)&&validDay(row.session)
-  ?[{id:row.id,at:row.at,session:row.session,total:count(row.total),...(Number.isSafeInteger(row.entered)?{entered:count(row.entered),left:count(row.left)}:{}),...(row.cut===true?{cut:true}:{}),...(row.late===true?{late:true}:{})}]:[]
+  ?[{id:row.id,at:row.at,session:row.session,total:count(row.total),...(Number.isSafeInteger(row.entered)?{entered:count(row.entered),left:count(row.left)}:{}),...(row.cut===true?{cut:true}:{}),...(row.late===true?{late:true}:{}),...(typeof row.older==='string'&&row.older?{older:row.older}:{})}]:[]
 /** How far each rule has got, as far as the file is well formed. */
 function stateOf(raw){
   const rules=raw?.rules!==null&&typeof raw?.rules==='object'?raw.rules:{}
   return {version:1,news:list(raw?.news).flatMap(newsOf),rules:Object.fromEntries(Object.entries(rules).filter(([,row])=>instant(row?.since)).map(([id,row])=>
-    [id,{since:row.since,settled:count(row.settled),slot:count(row.slot),tries:count(row.tries),nextTry:count(row.nextTry),ran:validDay(row.ran)?row.ran:'',...(row.late===true?{late:true}:{}),...runOf(row.run)}]))}
+    [id,{since:row.since,settled:count(row.settled),slot:count(row.slot),tries:count(row.tries),nextTry:count(row.nextTry),ran:validDay(row.ran)?row.ran:'',...(validDay(row.traded)?{traded:row.traded}:{}),...(row.late===true?{late:true}:{}),...runOf(row.run)}]))}
 }
 
 /**
@@ -76,9 +78,9 @@ export function createScreenAuto({directory,screens,figures,lastSession,traded,c
   const asked=async work=>{try{return {value:await work()}}catch(error){return {code:error?.code??'CLOUD_UNAVAILABLE'}}}
 
   /** Over with until it is due again. code: why it was not run. */
-  const settle=(row,code)=>{
+  const settle=(row,code,session)=>{
     row.settled=row.slot
-    if(code)row.run={at:now(),code}
+    if(code)row.run={at:now(),...(session?{session,total:0}:{}),code}
   }
   /** Puts a rule off for a while; past the last try it is let go with the code. */
   const later=(row,code)=>{
@@ -119,18 +121,26 @@ export function createScreenAuto({directory,screens,figures,lastSession,traded,c
       // Its figures are gone already: those of the newer session are told at their own time.
       else if(day>session)settle(row)
       else{
-        const held=validDay(closed)&&closed>=session||session===today&&open
-        if((held||session===today||!validDay(closed))&&row.tries<retryMinutes.length)later(row)
+        // Known on the day only, and kept for the tries that go on past midnight.
+        if(session===today&&open)row.traded=session
+        const held=validDay(closed)&&closed>=session||row.traded===session
+        // Not known to be a session: a holiday, or figures that are late everywhere. The session before it is caught up with
+        // when it was missed and closed after the switch was turned on, and the wait for this one goes on all the same.
+        const missed=!held&&session!==today&&validDay(closed)&&row.ran<day&&at(day,closeTime)>=since
+        if(missed)run.push({...one,missed})
+        else if(row.tries<retryMinutes.length)later(row)
         else if(held)settle(row,noClose)
-        // A holiday, as far as anybody knows. The session before it is caught up with when it was missed and closed after the switch was turned on.
-        else if(row.ran<day&&at(day,closeTime)>=since)run.push({...one,missed:true})
-        else settle(row)
+        // No live reading of today by now: a holiday, of which there is nothing to say.
+        else if(session===today){
+          if(row.ran<day&&at(day,closeTime)>=since)run.push({...one,missed:true,over:true})
+          else settle(row)
+        }else settle(row,noFigures,session)
       }
     }
     // Written before any is run: a state that cannot be kept would have the same rules run again every minute.
     await save()
     const told=[]
-    for(const {id,row,since,missed} of run){
+    for(const {id,row,since,missed,over} of run){
       const press=()=>screens.change({action:'screen_rerun',id},AbortSignal.any([signal,AbortSignal.timeout(35_000)])).catch(()=>undefined)
       let got=await press()
       if(got?.code==='CLOUD_RATE_LIMITED'){
@@ -148,13 +158,13 @@ export function createScreenAuto({directory,screens,figures,lastSession,traded,c
       if(Date.parse(auto?.since)!==since)continue
       // Changed while it ran, or the service went on to another session.
       if(result?.date!==day){later(row,'CLOUD_UNAVAILABLE');continue}
-      const late=missed||row.late, cut=result.total>result.rows.length
-      settle(row)
+      const late=missed||row.late, cut=result.total>result.rows.length, older=olderFigures(result)
+      if(missed&&!over)later(row);else settle(row)
       row.ran=day
       row.run={at:now(),session:day,total:result.total,...(late?{late:true}:{})}
       // Nothing to compare with, or a list too long to compare: the number it found is all there is to tell.
       if(auto.daily||(change?change.entered.length:result.total))
-        told.push({id,session:day,total:result.total,...(change?{entered:change.entered.length,left:change.left.length}:{}),...(cut?{cut:true}:{}),...(late?{late:true}:{})})
+        told.push({id,session:day,total:result.total,...(change?{entered:change.entered.length,left:change.left.length}:{}),...(cut?{cut:true}:{}),...(late?{late:true}:{}),...(older?{older}:{})})
     }
     if(told.length){
       // One time for all that were due together, later than all before it and than what the owner has put away, whatever the computer's clock did.

@@ -710,9 +710,16 @@ where the assistant asks first and turns it on only after a further message.
   many stocks the rule found, and how many came and went. By default only when a
   stock came in; it can be every day. Rules due together make one notification.
   Of a list longer than one answer holds only its length is told.
-- Figures that are late are waited for, for about four and a half hours. If they
-  do not come the page says so; an older session is never passed off as the
-  day's. On a holiday nothing runs.
+- Figures that are late are waited for, for about four and a half hours, past
+  midnight and the next morning too. If they do not come the page says so; an
+  older session is never passed off as the day's. On a holiday nothing runs. The
+  next morning a holiday cannot be told from figures that are late, so the page
+  says that the day has none.
+- Some figures, such as the 龙虎榜 and margin balances, come in later than the
+  close. Where a result rests on those of an earlier day, the page, the
+  notification and the assistant give that day.
+- A browser shows the system's notifications only once it was allowed to. Beside a
+  daily run, on the page and on its card in the conversation, a button asks.
 - DSH must be open. When it was closed at the time, the newest session is caught
   up with after it opens, and is marked 补筛. Sessions before that are not.
 

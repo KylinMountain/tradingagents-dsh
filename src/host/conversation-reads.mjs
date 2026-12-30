@@ -25,6 +25,7 @@ const noSnapshot='No snapshot of a session under way just now: the market is clo
 
 const screenNote='The rule is the user\'s, and these stocks are only what meets it, in the order named: that is no ranking and no recommendation. Say how many are left and which condition took out most. Do not call any of them better, stronger or worth a look, do not pick some out, and do not say how such stocks did or will do. When none or too many are left, say which condition did it and ask what to change: change no number unasked.'
 const assumedNote=' For the conditions under assumed the user gave no number and you chose one: name each with its number, and say it can be changed.'
+const olderNote=' The figures under olderFigures are of the earlier day given there, for the session\'s own come in later: say so.'
 const noScreen='Screening could not be reached just now. Say so, and name no stock from memory.'
 const screenRefusals={
   CLOUD_NOT_OFFERED:'The data service does not offer screening yet. Say so, and name no stock from memory.',
@@ -330,7 +331,7 @@ export function conversationReads(desk={},{source,maxStocks=3,agreedStocks=10}={
           ...(stored?.ok&&timed?{runsDaily:at==='off'?'Turned off.':on?'On: '+when+'. It runs while DSH is open; missed while DSH was closed, the newest session is caught up with when it opens. Say both.'
             :'Not on yet. Say it is saved, repeat this and ask the user to confirm it: '+when+'. After their yes, make this same call again.'}:{}),
           ...(save===true?stored?.ok?{saved:true}:{saved:false,saving:kept[stored?.code]??'Not saved: the rules could not be written on this computer.'}:{}),
-          note:screenNote+(assumed.length?assumedNote:'')+(plan.buy||plan.exit?planNote:'')}
+          note:screenNote+(lines.olderFigures?olderNote:'')+(assumed.length?assumedNote:'')+(plan.buy||plan.exit?planNote:'')}
       }},
   ]
 }

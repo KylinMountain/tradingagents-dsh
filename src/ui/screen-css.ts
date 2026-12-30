@@ -35,6 +35,7 @@ export const screenCss=`
     >p{margin:0;font-size:12.5px}}
   .screen-daily{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:12.5px;color:var(--muted);&[data-on]>label{color:var(--ink)}
     label{display:flex;align-items:center;gap:6px}select{font:inherit;padding:2px 6px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px}small{font-size:12px;&[data-trouble]{color:var(--warning)}}}
+  .screen-allow{font-size:12px;padding:2px 10px}
   .screen-plan{display:grid;gap:6px;margin:2px 0 12px;label{display:grid;grid-template-columns:84px minmax(0,1fr);gap:10px;align-items:start;font-size:13px;>span{color:var(--muted);line-height:28px}}
     textarea{font:inherit;font-size:13px;line-height:1.5;padding:4px 9px;min-height:28px;resize:vertical;field-sizing:content;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;&::placeholder{color:var(--muted)}}}
   .screen-new{font-style:normal;font-size:11px;font-weight:400;color:var(--accent);border:1px solid currentColor;border-radius:999px;padding:0 6px;margin-left:6px}

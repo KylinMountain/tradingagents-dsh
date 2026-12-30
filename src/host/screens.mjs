@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import { columnText, conditionText, noticeText, noticeTime, orderText, readPlan, readRule, sameRule, scopeText, wireRule } from './screen-rule.mjs'
+import { columnText, conditionText, noticeText, noticeTime, olderFigures, orderText, readPlan, readRule, sameRule, scopeText, wireRule } from './screen-rule.mjs'
 
 // The owner's screening rules, kept on this computer with the last result of
 // each. The service runs a rule; it is sent the fields, the numbers and what the
@@ -199,7 +199,7 @@ export function createScreens({directory,clock=Date.now,...deps}={}){
 const byKey=fields=>new Map((fields??[]).map(field=>[field.key,field]))
 /** A rule and what it found, as lines for the conversation: every condition with its count, then the first stocks. */
 export function screenLines({rule,result},most=40,room=9000){
-  const fields=byKey(result.fields)
+  const fields=byKey(result.fields), older=olderFigures(result)
   let used=0
   return {session:result.date,scope:scopeText(rule.scope)+'：'+result.inScope+' 只',
     conditions:rule.where.map((condition,i)=>{
@@ -209,7 +209,7 @@ export function screenLines({rule,result},most=40,room=9000){
     total:result.total,order:orderText(rule.order,fields),
     stocks:result.rows.slice(0,most).map(([code,name,industry,,...values])=>name+'（'+code+(industry?'，'+industry:'')+'）'+(values.length?'：'+values.map((value,i)=>
       result.fields[i].label+' '+(value===null?'无':columnText(value,result.fields[i]))).join('，'):'')).filter(line=>(used+=Buffer.byteLength(line))<=room),
-    ...(result.boardsAsOf?{membersAsOf:result.boardsAsOf}:{})}
+    ...(result.boardsAsOf?{membersAsOf:result.boardsAsOf}:{}),...(older?{olderFigures:older}:{})}
 }
 /** The saved rules, for the conversation to find by name and to run or change, each with its plan and when it runs by itself. One that is long, or past the room there is, is given by its name alone. */
 export function savedLines(items,room=8000){

@@ -11,6 +11,7 @@ test('the news states the session and the counts, and nothing made of them',()=>
   assert.deepEqual(screenNotification(news(row()),''),{at,title:'策略「华为回调」 · 12 月 30 日收盘',body:'选出 6 只，新进 2 只，离开 1 只'})
   assert.deepEqual([newsText(row({total:0,entered:0,left:3})),newsText(row({entered:undefined,left:undefined}))],['没有选出股票，新进 0 只，离开 3 只','选出 6 只'])
   assert.equal(newsText(row({total:300,entered:undefined,left:undefined,cut:true})),'选出 300 只，超过一次能列出的数量，可以收窄条件')
+  assert.equal(newsText(row({older:'20 日上龙虎榜天数截至 12-29'})),'选出 6 只，新进 2 只，离开 1 只（20 日上龙虎榜天数截至 12-29）')
   assert.equal(screenNotification(news(row({late:true})),'')!.title,'策略「华为回调」 · 12 月 30 日收盘（补筛）')
 })
 
@@ -27,12 +28,13 @@ test('beside the switch stands when it last ran, or why it did not',()=>{
   const now=Date.parse('2026-12-30T12:00:00Z'), run={id:'a',at,session:'2026-12-30'}
   assert.deepEqual([runText(undefined),runText(run,now),runText({...run,late:true},now)],[null,{text:'今天 16:16 已筛 12-30 收盘'},{text:'今天 16:16 补筛 12-30 收盘'}])
   assert.deepEqual(runText({id:'a',at,code:'SCREEN_NO_CLOSE'},now),{text:'今天 16:16 没等到收盘数据，没有筛',trouble:true})
+  assert.deepEqual(runText({id:'a',at,session:'2026-12-29',code:'SCREEN_NO_FIGURES'},now),{text:'12-29 没有收盘数据，没有筛'})
   assert.match(runText({id:'a',at,code:'SCREEN_NO_WATCHLIST'},now)!.text,/没能筛选：自选股里没有/)
 })
 
 test('the Host\'s state is strictly read, and a run without a session or a code says nothing false',async()=>{
-  const got=parseScreenAuto({auto:{runs:[{id:'a',at,session:'2026-12-30',total:6},{id:'b',at,code:'SCREEN_NO_CLOSE'},{id:'c',at},{id:7}],news:{at,rules:[row(),{id:'x'}]}}})!
-  assert.deepEqual([got.runs.map(run=>run.id),got.news!.rules],[['a','b'],[row()]])
+  const got=parseScreenAuto({auto:{runs:[{id:'a',at,session:'2026-12-30',total:6},{id:'b',at,code:'SCREEN_NO_CLOSE'},{id:'c',at},{id:7}],news:{at,rules:[row({older:'甲截至 12-29'}),{id:'x'}]}}})!
+  assert.deepEqual([got.runs.map(run=>run.id),got.news!.rules],[['a','b'],[row({older:'甲截至 12-29'})]])
   assert.equal(parseScreenAuto({auto:{}}),null)
   assert.equal(parseScreenAuto({auto:{runs:[],news:{at,rules:[]}}})!.news,undefined)
   const sent:unknown[]=[], client=createScreenAutoClient(async(url,options)=>{sent.push([url,options?.body]);return new Response(JSON.stringify({ok:true,auto:{runs:[]}}))})
