@@ -977,7 +977,7 @@ async function hostDriven(t,reply,{efforts,mode,rounds,stance,items,evidenceRead
   }
   if(chosen)root.model={current:()=>({provider:'local-fixed',model:'fixture',reasoningEffort:chosen})}
   const service=createResearchService(ctx,row,{domain,fullFlowSeats,busyWaits})
-  return {ctx,service,config,order,started,options,prompts,tasks,get maxInFlight(){return maxInFlight}}
+  return {ctx,root,service,config,order,started,options,prompts,tasks,get maxInFlight(){return maxInFlight}}
 }
 async function settle(service,runId,done){
   for(let i=0;i<400;i++){
@@ -1125,6 +1125,19 @@ test('of a fault DSH has no code for, the HTTP status says whether to wait: a pa
   assert.deepEqual(await waits('','secret'),[2,0])
 })
 
+// DSH's write lock on a session: one holder at a time, of this process or another.
+function writeLock(ctx){
+  const lock={held:false,opened:0,closed:0}
+  const get=ctx.get
+  ctx.get=name=>name==='sessionPersistence'?{async open(id,access){
+    assert.equal(access,'write')
+    if(lock.held)throw Error('Session already owned')
+    lock.held=true;lock.opened++
+    return {async close(){lock.held=false;lock.closed++}}
+  }}:get(name)
+  return lock
+}
+
 test('a study cut short while it waits for its model can be gone on with after a restart',async t=>{
   // Alone at its stage, one side of the debate with the other handed in, and both sides at once.
   for(const roles of [['desk_analyst'],['bear_researcher'],['bull_researcher','bear_researcher']]){
@@ -1142,6 +1155,114 @@ test('a study cut short while it waits for its model can be gone on with after a
     busy=false
     assert.equal(await again.resume(runId,request.requestId,resumeVersion,()=>true),true)
     await settle(again,runId,v=>v.status==='completed')
+  }
+})
+
+test('a study whose Host stopped while a seat was at work can be gone on with, once nobody holds it any more',async t=>{
+  for(const roles of [['desk_analyst'],['bear_researcher'],['bull_researcher','bear_researcher']]){
+    const quit=Promise.withResolvers()
+    let at=0,quitting=true
+    const f=await hostDriven(t,async a=>{
+      if(!quitting||!roles.includes(a.role))return
+      at++
+      await quit.promise
+      return {stopReason:'aborted',output:[]}
+    },{mode:'standard'})
+    const {receipt:{runId}}=await f.service.start(request)
+    const published=(v,role)=>v.timeline.some(e=>e.kind==='role_published'&&e.role===role)
+    await settle(f.service,runId,v=>at===roles.length&&(roles[0]!=='bear_researcher'||published(v,'bull_researcher')))
+    f.service.stop()
+    const again=createResearchService(f.ctx,{...f.config,driver:'host'},{domain:await import('../../src/research/run-products.mts')})
+    const kept=async()=>(await again.historyForConversation())[0].status
+    // Its seats are still being put away here.
+    assert.equal((await again.settleStopped(runId)).status,'reconciliation_needed')
+    quit.resolve()
+    await new Promise(r=>setTimeout(r,60))
+    // Another DSH has the study open: it may be at work on it.
+    const {get}=f.ctx.agents
+    let cold=true
+    f.ctx.agents.get=id=>cold&&id===f.root.id?undefined:get(id)
+    const lock=writeLock(f.ctx)
+    lock.held=true
+    assert.equal((await again.settleStopped(runId)).status,'reconciliation_needed')
+    assert.equal(await kept(),'queued')
+    lock.held=false
+    f.order.length=0
+    assert.deepEqual(await again.settleStopped(runId),{status:'failed',code:'NATIVE_RESEARCH_ENDED_WITHOUT_REPORT'},roles.join())
+    // The root was not opened, and its lock was given back: the owner may go on in another DSH.
+    assert.deepEqual([lock.opened,lock.closed,lock.held],[1,1,false])
+    assert.ok(!f.order.some(([kind])=>kind==='resolve'))
+    cold=false
+    const [{fault,resumeVersion}]=await again.historyForConversation()
+    assert.equal(fault,'HOST_STOPPED')
+    quitting=false
+    const before=f.started.length
+    assert.equal(await again.resume(runId,request.requestId,resumeVersion,()=>true),true)
+    const view=await settle(again,runId,v=>v.status==='completed')
+    // Only what had not been handed in is asked for again.
+    assert.equal(f.started.slice(before).some(a=>a.role==='desk_analyst'),roles.includes('desk_analyst'))
+    assert.equal(f.started.slice(before).some(a=>a.role==='bull_researcher'),roles[0]!=='bear_researcher')
+    assert.equal(view.report.kind,'published')
+  }
+})
+
+test('a study is not settled while the driver of the plugin loaded before is still writing',async t=>{
+  const quit=Promise.withResolvers()
+  let at=0,quitting=true
+  const f=await hostDriven(t,async a=>{
+    if(!quitting||a.stage!=='research')return
+    at++
+    await quit.promise
+    return {stopReason:'aborted',output:[]}
+  },{mode:'standard'})
+  const {receipt:{runId}}=await f.service.start(request)
+  await settle(f.service,runId,()=>at===2)
+  f.service.stop()
+  // The seats' children are gone already; the old driver has yet to hear of it.
+  const {get}=f.ctx.agents
+  f.ctx.agents.get=id=>id===f.root.id?f.root:undefined
+  const again=createResearchService(f.ctx,{...f.config,driver:'host'},{domain:await import('../../src/research/run-products.mts')})
+  assert.equal((await again.settleStopped(runId)).status,'reconciliation_needed')
+  quit.resolve()
+  await new Promise(r=>setTimeout(r,60))
+  f.ctx.agents.get=get
+  assert.equal((await again.settleStopped(runId)).status,'failed')
+  await new Promise(r=>setTimeout(r,60))
+  const [{status,resumeVersion}]=await again.historyForConversation()
+  assert.equal(status,'failed')
+  quitting=false
+  assert.equal(await again.resume(runId,request.requestId,resumeVersion,()=>true),true)
+  await settle(again,runId,v=>v.status==='completed')
+})
+
+test('a study whose Host stopped around the claim of a task can be gone on with',async t=>{
+  // before: the task was not taken yet; after: it was, and the receipt does not say so. At a first attempt, and at a second.
+  for(const when of ['before','after'])for(const attempt of [1,2])for(const role of ['desk_analyst','bear_researcher']){
+    const quit=Promise.withResolvers()
+    let claims=0,held=false,quitting=true
+    const f=await hostDriven(t,a=>quitting&&a.role===role?{stopReason:'completed',output:[{type:'text',text:'not JSON'}]}:undefined,{mode:'standard'})
+    const {updateTask}=f.ctx.agentTeams
+    f.ctx.agentTeams.updateTask=async(actor,change)=>{
+      const mine=quitting&&actor!==f.root&&change.action==='claim'&&f.tasks.find(task=>task.id===change.taskId).subject===role
+      if(!mine||++claims!==attempt)return updateTask(actor,change)
+      if(when==='after')await updateTask(actor,change)
+      held=true
+      await quit.promise
+      throw Error('unloaded')
+    }
+    const label=[when,attempt,role].join()
+    const {receipt:{runId}}=await f.service.start(request)
+    await settle(f.service,runId,v=>held&&(role==='desk_analyst'||v.timeline.some(e=>e.kind==='role_published'&&e.role==='bull_researcher')))
+    f.service.stop()
+    quit.resolve()
+    await new Promise(r=>setTimeout(r,60))
+    quitting=false
+    const again=createResearchService(f.ctx,{...f.config,driver:'host'},{domain:await import('../../src/research/run-products.mts')})
+    assert.equal((await again.settleStopped(runId))?.status,'failed',label)
+    const [{resumeVersion}]=await again.historyForConversation()
+    assert.equal(await again.resume(runId,request.requestId,resumeVersion,()=>true),true,label)
+    const view=await settle(again,runId,v=>v.status==='completed')
+    assert.equal(view.report.kind,'published',label)
   }
 })
 

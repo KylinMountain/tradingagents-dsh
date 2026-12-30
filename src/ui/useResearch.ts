@@ -1,9 +1,12 @@
-import {useEffect, useState} from 'react'
-import {nextResearchPoll, TerminalRequestError} from './client-api'
+import {useEffect, useMemo, useState} from 'react'
+import {closedRun, nextResearchPoll, TerminalRequestError} from './client-api'
 import type {TerminalHost, TerminalRun} from './terminal-model'
 
-/** Pinned read: changing history selection or closing the rail cannot retarget a live card. */
-export function useResearch(host:TerminalHost|undefined,id:string|undefined,revision?:string){
+/**
+ * Pinned read: changing history selection or closing the rail cannot retarget a live card.
+ * `status` is what the conversation says of the study: it is read again when that changes.
+ */
+export function useResearch(host:TerminalHost|undefined,id:string|undefined,status?:string){
   const [frame,setFrame]=useState<{id:string;run?:TerminalRun;error?:string}>()
   const [epoch,setEpoch]=useState(0)
   useEffect(()=>{
@@ -40,7 +43,8 @@ export function useResearch(host:TerminalHost|undefined,id:string|undefined,revi
     }
     void poll()
     return ()=>{active=false;window.clearTimeout(timer)}
-  },[host,id,epoch,revision])
+  },[host,id,epoch,status])
   const current=frame?.id===id?frame:undefined
-  return {run:current?.run,error:current?.error,reload:()=>setEpoch(e=>e+1)}
+  const read=current?.run, run=useMemo(()=>read&&closedRun(read,status),[read,status])
+  return {run,error:current?.error,reload:()=>setEpoch(e=>e+1)}
 }

@@ -33,6 +33,9 @@ const stoppedBy=row=>{
   return last?.kind==='native_ended_without_report'&&typeof last.code==='string'?last.code:undefined
 }
 const coordinator = 'ta-coordinator'
+// The studies a driver of this process is still at, by record folder and run. A plugin loaded again
+// shares it with the instance before, whose driver may still write its last lines after it was stopped.
+const driversHere=globalThis[Symbol.for('tradingagents-dsh.drivers')]??=new Set()
 const stages = Object.freeze(['Analysis', 'Research', 'Proposal', 'Risk review'])
 const stageNames={analyst:stages[0],research:stages[1],trader:stages[2],risk:stages[3]}
 // A quick study is the research director alone, so its board has one stage.
@@ -1228,6 +1231,14 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
     return {code:'MODEL_'+(code??'FAILED'),said:code?' ('+code+(http?', HTTP '+http:'')+')':''}
   }
   const driving=new Map() // runId -> {stop: AbortController, ended: Promise}
+  const driverKey=runId=>dir+'\n'+runId
+  // DSH lets one process at a time write a session. Holding the root's write lock says that no other DSH
+  // drives the study; closing the handle lets another one open the root again. No event is written.
+  async function lockRoot(id,signal){
+    const opening=Promise.resolve(ctx.get('sessionPersistence')?.open?.(id,'write',{signal}))
+    try{return await interruptible(opening,signal)}
+    catch{void opening.then(handle=>handle?.close()).catch(()=>{});return}
+  }
   const unreadableStart=input=>({ok:false,code:unreadableCode,retrySafe:false,
     receipt:{...unreadable(runFor(input.requestId)),requestId:input.requestId}})
   async function endStart(row){
@@ -1239,7 +1250,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       return true
     }catch{return false}
   }
-  // Only an exhausted, settled output validation failure is resumable. A lost
+  // Only an exhausted, settled output validation failure, or a study that stopped with its Host, is resumable. A lost
   // activation, uncertain task mutation or interrupted commit must stay stopped.
   function checkpoint(row){
     if(!hostDriven||!domain||row?.status!=='failed'||row.terminal?.driver!=='host'||
@@ -1286,6 +1297,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
   function drive(runId,root){
     const stop=new AbortController(), ended=Promise.withResolvers()
     driving.set(runId,{stop,ended:ended.promise})
+    driversHere.add(driverKey(runId))
     void (async()=>{
       try{
         // Let start() hand its receipt back before the first seat begins.
@@ -1304,7 +1316,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
           record(row,'native_ended_without_report',{reason:clip(String(error?.message??error),120),...(error?.fault&&{code:error.fault})})
           await store.write(runId,row)
         }catch{/* Leave it for reconciliation. */}
-      }finally{driving.delete(runId);ended.resolve()}
+      }finally{driving.delete(runId);driversHere.delete(driverKey(runId));ended.resolve()}
     })()
   }
   const replay=(row,input)=>{
@@ -1466,7 +1478,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       // before it lets go. Wait for that driver; one still at work is refused.
       const driver=driving.get(runId)
       if(driver&&!starting.has(runId)&&!active.has(runId)&&(await store.read(runId))?.status==='failed')await driver.ended
-      if(starting.has(runId)||active.has(runId)||driving.has(runId)||reconciling.has(runId))return false
+      if(starting.has(runId)||active.has(runId)||driving.has(runId)||reconciling.has(runId)||driversHere.has(driverKey(runId)))return false
       const fence=Promise.withResolvers()
       starting.set(runId,fence.promise)
       try{
@@ -1488,8 +1500,13 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
           const link=row.roleTasks[a.key], failed=task(link.taskId)
           const stage=stageNames[a.stage]+(a.revision>1?' r'+a.revision:'')
           const last=row.timeline.findLast(e=>e.kind==='role_claimed'&&e.taskId===link.taskId)
-          if(task(row.stageTasks[stage])?.status!=='in_progress'||failed?.status!=='in_progress'||
-            !last||failed.revision!==last.revision||failed.ownerId&&failed.ownerId!==link.childId)return false
+          // The board is as this study left it: the seat at work on its task; or, stopped between two writes,
+          // the task not taken yet (new, or released for another try), or taken without the receipt saying so.
+          const known=last?.revision
+          const asLeft=failed?.status==='in_progress'?(!failed.ownerId||failed.ownerId===link.childId)&&
+              (failed.revision===known||failed.ownerId===link.childId&&failed.revision===(known===undefined?2:known+2))
+            :failed?.status==='pending'&&!failed.ownerId&&failed.revision===(known===undefined?1:known+1)
+          if(task(row.stageTasks[stage])?.status!=='in_progress'||!asLeft)return false
         }
         if(checkpoint(await store.read(runId))!==version)return false
         // The study goes on with the model the owner has chosen now, often because the last one failed it. Its seats take the root's.
@@ -1520,6 +1537,8 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       if(ctx.agents.get(root.id)!==root)throw Error('Unavailable research root')
       if(active.has(runId))throw Error('Research step is already in progress')
       active.add(runId)
+      // Receipt writes are serialized; each write stores the row as it is then.
+      let writes=Promise.resolve()
       try{
         const row=await store.read(runId)
         if(row?.rootSessionId!==root.id || row.status!=='queued' || !row.run || !ctx.agentTeams.isEnabled(root))
@@ -1556,8 +1575,6 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
           record(row,'stage_claimed',{stage:assignment.stage,taskId:stageId,revision:stageTask.revision,round:assignment.revision})
         }
         if(stageTask.status!=='in_progress')throw Error('Native stage does not admit work')
-        // Receipt writes are serialized; each write stores the row as it is then.
-        let writes=Promise.resolve()
         const persist=()=>(writes=writes.then(()=>store.write(runId,row)))
         // Runs one seat to a validated product: its own task, a fresh child,
         // a targeted correction when possible, then a fresh attempt. `bind`
@@ -1572,12 +1589,12 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
           if(previous){
             bind({...previous,key:a.key})
             await persist()
-            product=await priorProposal(row,a,previous)
+            if(task.status==='in_progress')product=await priorProposal(row,a,previous)
             if(product){
               record(row,'role_restored',{stage:a.stage,role:a.role,taskId:roleTask.id})
               return {a,roleTask,claimed:roleTask,product}
             }
-            task=await mutate(root,roleTask,'release')
+            if(task.status==='in_progress')task=await mutate(root,roleTask,'release')
           }
           const entry=()=>({taskId:roleTask.id,childId:seatChild,role:a.role,key:a.key})
           row.roleTasks[a.key]={taskId:roleTask.id,role:a.role,childId:seatChild}
@@ -1818,7 +1835,10 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         }
         await finish(updated)
         return {status:'accepted',roles:batch.map(a=>a.role)}
-      }finally{active.delete(runId)}
+      }finally{
+        await writes.catch(()=>{}) // Nothing of this step is written once it is over.
+        active.delete(runId)
+      }
     },
     /**
      * A reading of a study's evidence by a seat that is at work on it now. The seat is known by its
@@ -1839,7 +1859,9 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       const uncertain={status:'reconciliation_needed'}
       const signal=AbortSignal.timeout(1500)
       const inspect=work=>interruptible(work,signal)
+      let lock
       try{
+        if(driversHere.has(driverKey(runId)))return uncertain
         const row=await inspect(store.read(runId))
         if(!row||row.code===unreadableCode)return {...uncertain,code:unreadableCode}
         if(row.status==='failed')return {status:'failed',code:terminalCode(row)}
@@ -1856,13 +1878,24 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
           if(!await endStart(row))return uncertain
           return {status:'failed',code:startFailedCode}
         }
-        // A study that was only waiting for its model when the Host stopped had no seat at work: it is over,
-        // for its owner to go on with.
+        // A study its Host drove ends with that Host: when DSH quits, restarts or loads the plugin again,
+        // nothing takes up the seats that were waiting for their model or at work. It is over, for its
+        // owner to go on with; a seat that was at work is asked again.
         const held=row.pendingChild?.batch?Object.values(row.pendingChildren??{}):[row.pendingChild]
-        if(row.status==='queued'&&held.length&&held.every(entry=>entry?.waitsFor)){
+        if(hostDriven&&row.status==='queued'&&held.length&&held.every(entry=>entry?.childId&&entry.taskId&&!entry.validatedReceipt)){
+          const waiting=held.every(entry=>entry.waitsFor)
+          if(!waiting){
+            // With the root loaded or locked here, no other DSH is driving the study. The lock is kept until
+            // the receipt is written, and then given back: the owner may go on with the study in another DSH.
+            const root=ctx.agents.get(row.rootSessionId)
+            if(!root)lock=await lockRoot(row.rootSessionId,signal)
+            if(!root&&!lock||held.some(entry=>ctx.agents.get(entry.childId))||root&&(ctx.subagents.capacityOf?.(root).running??0)!==0||
+              hash(await inspect(store.read(runId))??null)!==hash(row))return uncertain
+          }
           row.status='failed'
           row.terminal={code:stoppedCode,driver:'host',exhausted:true}
-          record(row,'native_ended_without_report',{reason:'Stopped while waiting for the model',code:held[0].waitsFor})
+          record(row,'native_ended_without_report',waiting?{reason:'Stopped while waiting for the model',code:held[0].waitsFor}
+            :{reason:'Stopped with its Host while a seat was at work',code:'HOST_STOPPED'})
           if(checkpoint(row)===undefined)return uncertain
           signal.throwIfAborted()
           await store.write(runId,row)
@@ -1909,7 +1942,10 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
         await store.write(runId,row)
         return {status:'failed',code:stoppedCode}
       }catch{return uncertain}
-      finally{reconciling.delete(runId);fence.resolve()}
+      finally{
+        await lock?.close().catch(()=>{})
+        reconciling.delete(runId);fence.resolve()
+      }
     },
     async read(runId) {
       if(!store || typeof runId!=='string' || !runPattern.test(runId))return undefined
