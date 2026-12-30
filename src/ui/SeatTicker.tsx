@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {Bull} from './Bull'
-import {askedOf,atWork,turnLabel,type Asked,type Turn} from './conversation'
+import {askedOf,atWork,localTurn,turnLabel,type Asked,type Turn} from './conversation'
 import {waitedSeconds,type ReplyPreview} from './reply-stream'
 import {RoleIcon,roleLabels} from './role-icons'
 import {phaseNames,steadySeat,type SeatLive} from './seat-stream'
@@ -53,6 +53,14 @@ export function AssistantTicker({rows,preview,asked}:{rows:readonly Turn[];previ
     </header>
     <div className="ticker-text" aria-hidden="true"><p key={id}>{thinking}<i/></p></div>
   </section>
+}
+
+/** What the assistant has read and run about a message, in its order, and what came of each. */
+export function AgentSteps({turn}:{turn:Turn}){
+  const steps=localTurn(turn)?undefined:turn.steps
+  if(!steps?.length)return null
+  return <ol className="agent-steps" aria-label="助手做了什么">{steps.map((step,i)=><li key={i} data-state={step.state}>
+    <span>{step.text}{step.state==='doing'&&'…'}</span>{step.found&&<small>{step.found}</small>}</li>)}</ol>
 }
 
 /** How long the model has said nothing, once that is worth saying. */

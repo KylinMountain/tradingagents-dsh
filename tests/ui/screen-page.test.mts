@@ -100,3 +100,41 @@ test('a daily run whose notifications were never allowed offers to, and says so 
   notices.permission='denied';heard.dispatchEvent(new Event('focus'))
   assert.equal(draw().props.children,'系统通知未允许')
 })
+
+test('a strategy is said, followed and answered on the page, and a rule the assistant kept is read at once',async t=>{
+  const page=await load(t), sent:string[]=[]
+  let reads=0
+  const real=globalThis.fetch
+  Object.assign(globalThis,{document:{hidden:false,addEventListener(){},removeEventListener(){}}})
+  t.after(()=>{globalThis.fetch=real;delete (globalThis as {document?:unknown}).document})
+  globalThis.fetch=(async(url:string)=>{if(url.endsWith('?screens=1'))reads++;return new Response(JSON.stringify({ok:true,screens:{max:30,items:[]}}))}) as typeof fetch
+  const tick=()=>new Promise(done=>setTimeout(done,5))
+  let screening:Record<string,unknown>={ask:(text:string)=>{sent.push(text);return true},busy:false}
+  page.fresh()
+  const draw=()=>{page.rewind();const all=elements(page.Screens({screening}));page.settle();return all}
+  const submit=()=>draw().find(e=>e.props.className==='screen-ask')!.props.onSubmit({preventDefault(){}})
+  const box=()=>draw().find(e=>e.type==='textarea')!, button=()=>draw().find(e=>e.props['data-primary'])!.props
+  draw();await tick()
+  box().props.onChange({currentTarget:{value:' 市值不超过 200 亿 '}})
+  submit()
+  assert.deepEqual([sent,box().props.value],[['选股：市值不超过 200 亿'],''])
+  // While it is answered another may be typed, and is sent once the first is done.
+  screening={...screening,busy:true,mark:'a/thinking/0',answer:'WORK'}
+  box().props.onChange({currentTarget:{value:'放宽到 300 亿'}})
+  assert.deepEqual([button().disabled,button().children],[true,'筛选中…'])
+  submit()
+  assert.equal(sent.length,1)
+  await tick();const before=reads
+  draw();await tick()
+  assert.equal(reads,before)
+  screening={...screening,busy:false,mark:'a/answered/1'}
+  draw();await tick()
+  assert.deepEqual([reads,button().disabled],[before+1,false])
+  submit()
+  assert.equal(sent.at(-1),'选股：放宽到 300 亿')
+  // One that was not sent stays in the box.
+  screening={...screening,ask:()=>false}
+  box().props.onChange({currentTarget:{value:'再来'}})
+  submit()
+  assert.equal(box().props.value,'再来')
+})

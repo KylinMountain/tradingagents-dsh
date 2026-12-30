@@ -26,6 +26,7 @@
   "files": [
     "src/host/host.mjs",
     "src/host/allowance.mjs",
+    "src/host/agent-steps.mjs",
     "src/host/answer-cards.mjs",
     "src/host/article.mjs",
     "src/host/auto-evidence.mjs",

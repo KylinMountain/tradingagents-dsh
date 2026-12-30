@@ -169,3 +169,10 @@ test('a message says what the model does with it, and one behind another that it
   assert.equal(progressLabel(a,{requestId:a.requestId,text:'',phase:'market'}),'正在读大盘数据…')
   assert.equal(progressLabel(a,null),'收到，等模型回应…')
 })
+
+test('what the assistant did is read line by line, and a line that is not one is left out',()=>{
+  const row={requestId:'r',text:'选股：小市值',status:'thinking'}
+  assert.equal(parseTurn(row).steps,undefined)
+  assert.deepEqual(parseTurn({...row,steps:[{text:'查看可用的条件',state:'done',found:'86 项'},{text:'x',state:'odd'},null,{text:'读自选股',state:'doing',found:3}]}).steps,
+    [{text:'查看可用的条件',state:'done',found:'86 项'},{text:'读自选股',state:'doing'}])
+})

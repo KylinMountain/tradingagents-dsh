@@ -12,17 +12,18 @@ import {deskCss} from './desk-css'
 import {sheetCss} from './sheet-css'
 import {quoteCss} from './quote-css'
 import {screenCss} from './screen-css'
+import {screenAsk} from './Screen'
 import type {OpenQuote} from './Quote'
 import type {QuoteSubject} from './quote-api'
 import {Desk} from './Desk'
 import {Bull} from './Bull'
 import {isResearchSendKey} from './client-api'
-import {abandonable,atWork,heldBack,localTurn,pendingConfirmation,progressLabel,unreadableHistory,unreadableStudy,unreadableStudyMessage,type Turn} from './conversation'
+import {abandonable,atWork,heldBack,localTurn,pendingConfirmation,progressLabel,settledTurn,unreadableHistory,unreadableStudy,unreadableStudyMessage,type Turn} from './conversation'
 import {followAfterScroll,scrollPosition} from './conversation-scroll'
 import {liveReplyFor,type ReplyPreview} from './reply-stream'
 import {useConversation} from './useConversation'
 import {useSeatStream} from './useSeatStream'
-import {AssistantTicker,SeatTicker,useAsked} from './SeatTicker'
+import {AgentSteps,AssistantTicker,SeatTicker,useAsked} from './SeatTicker'
 import type {SeatLive} from './seat-stream'
 import {DetailRail, ResearchCard, type Detail, type OpenDetail} from './Research'
 import {Answer,useAnswerCards} from './Answer'
@@ -44,9 +45,9 @@ const views:readonly {id:'chat'|'desk'|Page;name:string}[]=[
 
 const examples=['分析一下贵州茅台 600519','宁德时代 300750 的基本面怎么样','平安银行 000001 最近有什么风险']
 
-function TurnView({host,turn,study,newest,rail,open,fresh,arrived,held,inBar,reveal,seats,onRetry,onRefresh,preview}:{
+function TurnView({host,turn,study,newest,rail,open,fresh,arrived,held,inBar,reveal,seats,onRetry,onRefresh,preview,work}:{
   host:TerminalHost;turn:Turn;study?:TerminalRun;newest:boolean;rail:Detail|null;open:OpenDetail;fresh:boolean;arrived:boolean;held:boolean;inBar:boolean;reveal:(node:HTMLElement)=>void
-  seats:readonly SeatLive[];onRetry:()=>void;onRefresh:()=>void;preview:ReplyPreview|null
+  seats:readonly SeatLive[];onRetry:()=>void;onRefresh:()=>void;preview:ReplyPreview|null;/** What the assistant does about it, above its answer. */work?:React.ReactNode
 }){
   const [abandoning,setAbandoning]=useState(false)
   const [resuming,setResuming]=useState(false)
@@ -66,9 +67,10 @@ function TurnView({host,turn,study,newest,rail,open,fresh,arrived,held,inBar,rev
   </section>
   return <section className="thread-turn" data-request-id={turn.requestId} data-conversation-run-id={turn.runId}>
     <div className="question-bubble"><small>你</small><p className="report">{turn.text}</p></div>
-    {(response||label||turn.runId||gathered||cards)&&<section className="overview" data-run-id={turn.runId}>
+    {(response||label||turn.runId||gathered||cards||work)&&<section className="overview" data-run-id={turn.runId}>
       <div className="assistant"><b className="mark"><Bull size={22}/></b><div className="assistant-body">
         <div className="byline"><strong>TradingAgents-AShare</strong></div>
+        {work}
         {(response||cards)&&<Answer text={response??''} study={hasRun?undefined:study} cards={cards} open={open} live={!turn.reply&&partial!==undefined}/>}
         {label&&(!hasRun||unreadable||status==='reconciliation_needed'||status==='failed')&&<p className="status-copy"
           role="status" data-submission-state={status} data-thinking={fresh&&status==='thinking'}>
@@ -104,6 +106,8 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
   const [signingIn,setSigningIn]=useState(false)
   const [narrow,setNarrow]=useState(false)
   const [sponsoring,setSponsoring]=useState(false)
+  // What was asked on the page of the screening rules is answered there: the last of it, by its words.
+  const [screening,setScreening]=useState<string>()
   useWatchlistWanted(()=>setView('watchlist'))
   useScreensWanted(()=>setView('screens'))
   const [theme,setTheme]=useState<string|undefined>()
@@ -194,6 +198,12 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     setView('chat')
     return true
   }
+  function askToScreen(text:string){
+    if(!send(text))return false
+    if(transcript.current)setFollowing(transcript.current,true)
+    setScreening(text)
+    return true
+  }
   function backToChat(){
     setView('chat')
     window.requestAnimationFrame(()=>composer.current?.focus({preventScroll:true}))
@@ -257,6 +267,9 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
   const waiting=rows.some(pendingConfirmation)||(queued>0&&rows.some(unreadableHistory))
   // What the working seats think and write, live; only while a study is under way.
   const seats=useSeatStream(forbidden?undefined:host,active||starting)
+  const screened=rows.findLast(row=>screening?row.text===screening:row.text.startsWith(screenAsk)&&!settledTurn(row))
+  // One found at work when the panel opened stays when it is answered.
+  useEffect(()=>{if(!screening&&screened)setScreening(screened.text)},[screening,screened?.text])
   const queueHint=waiting?'正在确认研究进度，可以继续提问':active||starting?'可以继续提问':queued>0?'等前一项研究结束后开始':null
   return <div className="ta-terminal" ref={shell} data-theme={theme} data-narrow={narrow} onKeyDown={event=>{
     if(shown!=='settings'||event.key!=='Escape'||event.defaultPrevented||event.nativeEvent.isComposing)return
@@ -298,7 +311,18 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     </div>}
     {host&&shown!=='chat'&&shown!=='desk'&&shown!=='settings'&&<div className="workspace" data-quote={quote?.symbol}>
       <DetailRail key={shown} page host={host} statusOf={statusOf} detail={{kind:shown}} close={quote?closeQuote:backToChat} narrow={false} inert={narrow&&!!quote}
-        ask={askFromPage} quote={openQuote}/>
+        ask={askFromPage} quote={openQuote} screening={shown==='screens'?{ask:askToScreen,busy:!!screened&&!settledTurn(screened),
+          mark:screened&&[screened.requestId,screened.status,localTurn(screened)?0:screened.cards].join('/'),
+          answer:screened&&<section className="screen-asked" aria-label="这次筛选">
+            <div className="screen-tools"><button type="button" className="subtle" onClick={backToChat}>完整对话 ›</button>
+              {settledTurn(screened)&&<button type="button" className="subtle" onClick={()=>setScreening(undefined)}>收起</button>}</div>
+            {error&&<div role="alert" className="feedback">{error} <button type="button" onClick={refresh}>刷新</button></div>}
+            <TurnView key={screened.requestId} host={host} turn={{...screened,text:screened.text.slice(screenAsk.length)}} newest rail={null}
+              open={(detail,trigger)=>{if(detail.kind==='quote')openQuote({symbol:detail.symbol,name:detail.name},trigger);else{setView('chat');open(detail,trigger)}}}
+              fresh={!error} held={heldBack(rows,screened)} inBar={!error&&atWork(rows,preview)?.turn===screened} arrived={false} reveal={reveal} seats={seats}
+              preview={preview?.requestId===screened.requestId?preview:null} onRetry={()=>send(screened.text,screened.requestId)} onRefresh={refresh}
+              work={<><AgentSteps turn={screened}/>{!error&&atWork(rows,preview)?.turn===screened&&<AssistantTicker asked={asked} rows={rows} preview={preview}/>}</>}/>
+          </section>}:undefined}/>
       {quote&&<DetailRail key={quote.symbol} host={host} detail={{kind:'quote',symbol:quote.symbol,name:quote.name}} close={closeQuote} narrow={narrow}
         ask={askFromPage} signIn={()=>{setQuoted(undefined);setSigningIn(true);setView('settings')}}/>}
     </div>}

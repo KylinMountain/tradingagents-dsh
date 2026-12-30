@@ -4,6 +4,7 @@ import { conversationReads, readsPrompt } from './conversation-reads.mjs'
 import { conversationStore } from './conversation-store.mjs'
 import { licenseOf, statesStance } from './license.mjs'
 import { resolveStudyDate, studyDatePolicy, studyDateReply } from './research-date.mjs'
+import { agentSteps } from './agent-steps.mjs'
 import { marketCards, withCards } from './answer-cards.mjs'
 import { desktopHeader, maxReplyLength, replyStream, replyStreamPath, toolFreeHeader } from './reply-stream.mjs'
 
@@ -180,7 +181,7 @@ function legacyRuns(history,rows) {
   const known=new Set(rows.flatMap(row=>[row.jobId,row.runId]).filter(Boolean))
   return history.filter(row=>!known.has(row.runId)&&!known.has(row.requestId))
 }
-async function stream(service,store) {
+async function stream(service,store,steps) {
   const rows=store.turns()
   const history=await service.historyForConversation()
   const versions=new Map(history.filter(h=>h.resumeVersion).map(h=>[h.runId,h.resumeVersion]))
@@ -197,7 +198,7 @@ async function stream(service,store) {
     })),
     ...rows.map(row=>({...publicTurn(unreadable.has(row.runId)?{...row,code:unreadableCode,
       status:terminal(row.status)?row.status:'reconciliation_needed'}:row,row.status==='queued'?++position:undefined),
-      ...(spots.has(row.runId)&&{spot:spots.get(row.runId)}),...(!row.symbol&&cards.has(row.requestId)&&{cards:cards.get(row.requestId)}),
+      ...(spots.has(row.runId)&&{spot:spots.get(row.runId)}),...(!row.symbol&&cards.has(row.requestId)&&{cards:cards.get(row.requestId)}),...(!row.symbol&&steps?.of(row.requestId)&&{steps:steps.of(row.requestId)}),
       ...(row.status==='failed'&&row.code==='NATIVE_RESEARCH_ENDED_WITHOUT_REPORT'&&versions.has(row.runId)&&{resumeVersion:versions.get(row.runId),
         ...(faults.has(row.runId)&&{fault:faults.get(row.runId)})})})),
   ]
@@ -326,6 +327,7 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
   const store=conversationStore(config.receiptDirectory)
   const stop=new AbortController()
   // The open owner message the conversation's own agent is at work on; any other agent's thinking is a study's.
+  const steps=agentSteps()
   const liveReplies=replyStream({turnOf(agent){
     if(stop.signal.aborted||!owned(ctx,agent,store.session()))return
     const rpcId=nativeTurn(agent.session.snapshotEvents())?.rpcId
@@ -417,9 +419,14 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
         if(!args||typeof args!=='object'||Array.isArray(args)||!Object.keys(args).every(k=>keys.includes(k))||
           !required.every(k=>Object.hasOwn(args,k)))throw Error('Invalid conversation arguments')
         const binding=ticket(exec)
-        return execute(args,binding,()=>{
-          if(ticket(exec).rpcId!==binding.rpcId)throw Error('Conversation turn changed')
-        },exec)
+        const end=steps.start(binding.row.requestId,name,args)
+        try{
+          const value=await execute(args,binding,()=>{
+            if(ticket(exec).rpcId!==binding.rpcId)throw Error('Conversation turn changed')
+          },exec)
+          end(value)
+          return value
+        }catch(error){end();throw error}
       },
     })
   }
@@ -542,7 +549,7 @@ export function mountConversationRoute(ctx,config={},service,{authorizeModel,bod
         if(req.method==='GET'){
           const params=new URL(req.url??conversationPath,'http://localhost').searchParams
           if(params.has('cards'))return respond(res,200,{ok:true,cards:store.cards(params.get('cards'))??null})
-          return respond(res,200,{ok:true,turns:await stream(service,store)})
+          return respond(res,200,{ok:true,turns:await stream(service,store,steps)})
         }
         if(req.method!=='POST')return reject(405,'METHOD_NOT_ALLOWED')
         const raw=await body(req)

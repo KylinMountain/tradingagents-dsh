@@ -27,6 +27,15 @@ export const screenCss=`
     td button{font-size:12px;padding:3px 9px}
     [data-tone=up]{color:var(--up)}[data-tone=down]{color:var(--down)}}
   .screen-ask{display:flex;gap:8px;align-items:stretch;margin:6px 0 10px;label{flex:1;min-width:0}textarea{display:block;width:100%;min-height:52px;resize:vertical;font:inherit;font-size:14px;line-height:1.5;padding:9px 12px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px}textarea::placeholder{color:var(--muted)}button{min-width:76px}}
+  .screen-asked{position:relative;margin:0 0 18px;padding:12px 14px 14px;border:1px solid var(--line);border-radius:12px;>.screen-tools{position:absolute;right:12px;top:10px;margin:0}
+    .question-bubble{margin:0 0 12px;max-width:calc(100% - 170px);padding:6px 14px;font-size:14px;border-radius:14px;small{display:none}}
+    .ticker{margin:0 0 10px;header :is(.mark,strong){display:none}}
+    .agent-steps:has(>[data-state=doing])+.ticker header{display:none}}
+  .agent-steps{margin:0 0 10px;padding:0;list-style:none;display:grid;gap:5px;font-size:13px;
+    li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;&::before{content:"✓";width:14px;text-align:center;color:var(--accent)}
+      &[data-state=failed]::before{content:"–";color:var(--muted)}
+      &[data-state=doing]::before{content:"";width:6px;height:6px;margin:0 4px;align-self:center;border-radius:50%;background:var(--accent);animation:ta-pulse 1.2s ease-in-out infinite}}
+    small{font-size:12.5px;color:var(--muted)}}
   .screen-words{font-size:12.5px;margin-bottom:14px;summary{color:var(--muted);cursor:pointer}
     dl{margin:8px 0 0;display:grid;gap:7px}dl>div{display:grid;grid-template-columns:84px minmax(0,1fr);gap:10px}dt{color:var(--muted)}dd{margin:0;display:flex;flex-wrap:wrap;gap:3px 12px}}
   .screen-head{font-size:16px;margin:16px 0 2px;small{font-size:12px;font-weight:400;color:var(--muted)}}

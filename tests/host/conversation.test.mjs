@@ -920,6 +920,8 @@ test('what was read for an answer is kept with it for the page to draw, and stay
   assert.equal((await turn()).cards,1)
   await f.exec('ta_read_boards',{})
   assert.equal((await turn()).cards,2)
+  // Beside them, what the assistant did, for the owner to follow.
+  assert.deepEqual((await turn()).steps,[{text:'读大盘数据',state:'done'},{text:'读板块排名',state:'done'}])
   const got=(await f.cards(question.requestId)).cards
   assert.deepEqual(got.evidence.map(item=>item.id),['mkt-2026-01-02','mkt-idx-2026-01-02'])
   assert.equal(got.lists[0].groups[0].name,'当日')

@@ -671,6 +671,12 @@ give a direction and no number, it chooses one and the page marks it
 **未指定，按此计算**. Asked to pick good stocks with no condition, it runs
 nothing and asks for one.
 
+What is said in that box is answered on the same page: each thing the assistant
+reads or runs is a line with what came of it, under it what it is thinking, and
+then the answer with the rule and its stocks. The next message in the box goes
+on from there. It is the same conversation as on 研究, where 完整对话 leads. The
+lines are kept only while DSH runs; the answer stays in the conversation.
+
 The rule stands beside the answer with how many stocks each condition leaves.
 Its numbers can be changed there and the rule run again, a condition taken
 out, and the rule saved under a name. The stocks are in the order of their
