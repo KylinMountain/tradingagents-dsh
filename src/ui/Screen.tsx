@@ -192,7 +192,7 @@ function PlanFields({plan,save}:{plan?:Plan;save:(plan:Plan)=>void}){
     <textarea rows={1} maxLength={maxPlan} value={draft[key]??''} placeholder="未填" onChange={e=>setDraft({...draft,[key]:e.currentTarget.value})} onBlur={keep}/></label>)}</div>
 }
 
-function SavedRule({item,run:last,words,newest,open,act}:{item:SavedScreen;/** Its last run by itself. */run?:ScreenRun;words?:readonly ScreenField[];/** The newest session there are figures of. */newest?:string;open?:OpenQuote;act:(run:(client:ReturnType<typeof createScreenClient>)=>Promise<Saved>)=>Promise<string|undefined>}){
+function SavedRule({item,run:last,words,newest,open,act}:{item:SavedScreen;/** Its last run by itself. */run?:ScreenRun;words?:readonly ScreenField[];/** Asks for the newest session there are figures of. */newest:()=>Promise<string|undefined>;open?:OpenQuote;act:(run:(client:ReturnType<typeof createScreenClient>)=>Promise<Saved>)=>Promise<string|undefined>}){
   const [shown,setShown]=useState(false), [opened,setOpened]=useState(false), [round,setRound]=useState(0), [busy,setBusy]=useState(false), [note,setNote]=useState('')
   const [now,setNow]=useState<Screened>(), [title,setTitle]=useState<string>(), [removing,setRemoving]=useState(false)
   const run=async(work:Parameters<typeof act>[0],then?:()=>void)=>{
@@ -209,16 +209,24 @@ function SavedRule({item,run:last,words,newest,open,act}:{item:SavedScreen;/** I
   useEffect(()=>setNow(undefined),[mark])
   const show=(next:boolean)=>{setShown(next);if(next)setOpened(true)}
   const rerun=(then?:()=>void)=>void run(c=>c.act({action:'screen_rerun',id:item.id}),()=>{setNow(undefined);setRound(n=>n+1);then?.()})
-  // Pressed, it shows its stocks as of the newest session: one that has not been run on it is run first.
-  const press=()=>{
+  // Pressed, it shows its stocks as of the newest session: one that has not been run on it is run first. The page may have been open since before that
+  // session's figures came in, so which it is is asked at the press. What is typed or run here meanwhile stays: only 重新筛选 begins the numbers anew.
+  const latest=useRef({busy,now,item}), asking=useRef(false)
+  latest.current={busy,now,item}
+  const press=async()=>{
     show(!shown)
-    if(!shown&&!busy&&!now&&(!item.result||newest!==undefined&&item.result.date<newest))rerun()
+    if(shown||busy||now||asking.current)return
+    asking.current=true
+    const day=item.result&&await newest()
+    asking.current=false
+    const {result}=latest.current.item
+    if(!latest.current.busy&&!latest.current.now&&(!result||day!==undefined&&result.date<day))void run(c=>c.act({action:'screen_rerun',id:item.id}))
   }
   const auto=item.auto, ran=auto&&runText(last), turn=(next:SavedScreen['auto']|null)=>void run(c=>c.act({action:'screen_auto',id:item.id,auto:next??null}))
   const rename=()=>{const name=title!.trim();if(name===item.name)setTitle(undefined);else if(name)void run(c=>c.act({action:'screen_rename',id:item.id,name}),()=>setTitle(undefined))}
   return <article className="screen-saved" data-screen={item.id} aria-busy={busy}>
     <header>
-      {title===undefined?<button type="button" className="screen-name" aria-expanded={shown} onClick={press}>{item.name}</button>
+      {title===undefined?<button type="button" className="screen-name" aria-expanded={shown} onClick={()=>void press()}>{item.name}</button>
         :<label><span className="sr-only">策略名字</span><input autoFocus value={title} maxLength={30} onChange={e=>setTitle(e.currentTarget.value)}
           onKeyDown={e=>{if(e.nativeEvent.isComposing)return;if(e.key==='Enter'){e.preventDefault();if(enter(e)&&!busy)rename()}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setTitle(undefined)}}}/></label>}
       {item.result&&<span className="muted">{item.result.date.slice(5)} 收盘 · {item.result.total} 只</span>}
@@ -270,6 +278,8 @@ export function Screens({say,quote}:{say?:(text:string)=>void;quote?:OpenQuote})
     void client.read(stop.current?.signal).then(setSaved).catch(()=>{/* What is on screen stays. */})
   },[!auto,ranAt])
   const act=async(run:(c:typeof client)=>Promise<Saved>)=>{try{setSaved(await run(client));return undefined}catch(error){return stop.current?.signal.aborted?undefined:said(error)}}
+  // A read that could not be made leaves the session known before.
+  const newest=()=>{const signal=stop.current?.signal;return client.vocabulary(signal).then(now=>{setWords(now);return now.date},()=>signal?.aborted?undefined:words?.date)}
   const groups=[...new Set(words?.fields.map(f=>f.group))]
   return <>
     {off?<p className="muted">数据服务还不支持选股。</p>:<div className="screen-top">
@@ -277,7 +287,7 @@ export function Screens({say,quote}:{say?:(text:string)=>void;quote?:OpenQuote})
       {saved&&say&&<button type="button" data-primary onClick={()=>say('选股：')}>新建策略</button>}</div>}
     {note&&<p role="status" className="watch-note">{note}</p>}
     {!saved?!note&&<Loading label="正在读取选股策略…"/>:!saved.items.length?<p className="muted">还没有保存的策略。</p>:
-      saved.items.map(item=><SavedRule key={item.id} item={item} run={auto?.runs.find(run=>run.id===item.id)} words={words?.fields} newest={words?.date} open={quote} act={act}/>)}
+      saved.items.map(item=><SavedRule key={item.id} item={item} run={auto?.runs.find(run=>run.id===item.id)} words={words?.fields} newest={newest} open={quote} act={act}/>)}
     {words&&<details className="screen-words"><summary>可用的条件 {words.fields.length} 项 · {words.date} 收盘</summary><dl>
       {groups.map(group=><div key={group}><dt>{group}</dt><dd>{words.fields.filter(f=>f.group===group).map(f=><span key={f.key} title={f.means}>{f.label}</span>)}</dd></div>)}</dl></details>}
   </>

@@ -21,9 +21,9 @@ export const useEffect=(run,on)=>{const i=slot(()=>({}));const held=slots[i],key
 export const useLayoutEffect=()=>{}
 export const useCallback=f=>f
 export const Fragment='fragment'
-export const jsx=(type,props)=>({type,props}), jsxs=jsx
+export const jsx=(type,props,key)=>({type,props,key}), jsxs=jsx
 export default {Fragment}`
-type Element={type:unknown;props:Record<string,any>}
+type Element={type:unknown;key?:unknown;props:Record<string,any>}
 const elements=(node:unknown):Element[]=>Array.isArray(node)?node.flatMap(elements):!node||typeof node!=='object'?[]:[node as Element,...elements((node as Element).props.children)]
 async function load(t:TestContext){
   const dir=await mkdtemp(join(tmpdir(),'ta-screen-'))
@@ -122,7 +122,7 @@ test('a strategy pressed is run on the newest session, once, and one already run
   assert.deepEqual(said,['选股：'])
   const press=async(newest?:string,times=1)=>{
     page.fresh()
-    const draw=()=>{page.rewind();const all=elements((saved.type as (props:object)=>unknown)({...saved.props,newest}));page.settle();return all}
+    const draw=()=>{page.rewind();const all=elements((saved.type as (props:object)=>unknown)({...saved.props,newest:async()=>newest}));page.settle();return all}
     for(let i=0;i<times;i++){draw().find(e=>e.props.className==='screen-name')!.props.onClick();await tick()}
     return draw().find(e=>e.props.className==='screen-name')!.props['aria-expanded']
   }
@@ -130,6 +130,48 @@ test('a strategy pressed is run on the newest session, once, and one already run
   assert.deepEqual([await press('2026-12-30'),sent],[true,['screen_rerun']])
   // Closing it runs nothing.
   assert.deepEqual([await press('2026-12-30',2),sent.length],[false,2])
+})
+
+test('a press asks which session is the newest, and what was typed or run here meanwhile stays',async t=>{
+  const page=await load(t), sent:string[]=[], real=globalThis.fetch
+  t.after(()=>{globalThis.fetch=real})
+  Object.assign(globalThis,{document:{hidden:false,addEventListener(){},removeEventListener(){}}})
+  t.after(()=>{delete (globalThis as {document?:unknown}).document})
+  const tick=()=>new Promise(done=>setTimeout(done,5))
+  const screens={ok:true,screens:{max:30,items:[{id:'a',name:'甲',rule,result:result('2026-12-29')}]}}
+  let day='2026-12-29', down=false
+  globalThis.fetch=(async(url:string,options?:RequestInit)=>{
+    if(options?.body){sent.push(JSON.parse(String(options.body)).action);return new Response(JSON.stringify(screens))}
+    if(!url.includes('screenFields'))return new Response(JSON.stringify(screens))
+    return new Response(JSON.stringify(down?{ok:false,code:'CLOUD_UNAVAILABLE'}:{ok:true,vocabulary:{date:day,fields:[{key:'pb',label:'市净率',unit:'',group:'估值',means:''}]}}))
+  }) as typeof fetch
+  page.fresh()
+  const list=()=>{page.rewind();const all=elements(page.Screens({}));page.settle();return all}
+  list();await tick()
+  const saved=()=>list().find(e=>e.props.item)!
+  // The page has been open since before the figures came in.
+  day='2026-12-30'
+  assert.equal(await saved().props.newest(),'2026-12-30')
+  down=true
+  assert.equal(await saved().props.newest(),'2026-12-30')
+  const held=saved()
+  let answer:(day:string)=>void=()=>{}
+  const open=()=>{page.fresh();return ()=>{page.rewind();const all=elements((held.type as (props:object)=>unknown)({...held.props,newest:()=>new Promise(done=>{answer=done})}));page.settle();return all}}
+  const name=(all:Element[])=>all.find(e=>e.props.className==='screen-name')!, view=(all:Element[])=>all.find(e=>e.type===page.ScreenRuleView)!
+  // Run by the press, the view is the same one, with what is typed in it; run by its button, it begins anew.
+  let draw=open()
+  name(draw()).props.onClick()
+  const key=view(draw()).key
+  answer('2026-12-30');await tick()
+  assert.deepEqual([sent,view(draw()).key===key],[['screen_rerun'],true])
+  draw().find(e=>e.props['data-primary'])!.props.onClick();await tick()
+  assert.deepEqual([sent.length,view(draw()).key===key],[2,false])
+  // Other numbers were run here before the answer came.
+  draw=open()
+  name(draw()).props.onClick()
+  view(draw()).props.changed({rule,result:result('2026-12-30')});draw()
+  answer('2026-12-30');await tick()
+  assert.equal(sent.length,2)
 })
 
 test('what the assistant did is a list while it works, folded away once it has answered, and said once',async t=>{
