@@ -705,6 +705,15 @@ test('the owner can abandon a study that needs reconciliation; nothing is relaun
   assert.equal((await f.send({action:'abandon',requestId:study.requestId})).status,409)
   await wait(30)
   assert.equal(f.starts.length,1)
+  // The study's own record was never closed; the assistant is told that it is over, and why.
+  f.rows.get(C).status='reconciliation_needed'
+  await f.send({requestId:'ask-to-go-on-01',text:'继续研究'})
+  await until(()=>f.prompts.length===2)
+  const {status,abandoned,canContinue}=await f.exec('ta_read_research',{runId:C})
+  assert.deepEqual({status,abandoned,canContinue},{status:'failed',abandoned:true,canContinue:false})
+  assert.equal('abandoned' in await f.exec('ta_read_research',{runId:A}),false)
+  assert.match(f.prompts[1].content[0].text,/with abandoned true that the user gave it up/)
+  f.finish()
 })
 
 test('an older run whose coordinator is not loaded here does not hold up a new study',async t=>{

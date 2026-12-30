@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createTerminalHost, TerminalRequestError, historyDisplayState, isResearchSendKey, researchRunIsSettled, researchRunIsLive, nextResearchPoll, researchPhaseIsRunning, researchSubmissionLabel, initialResearchRunId } from '../../src/ui/client-api.ts'
+import { closedRun, createTerminalHost, TerminalRequestError, historyDisplayState, isResearchSendKey, researchRunIsSettled, researchRunIsLive, nextResearchPoll, researchPhaseIsRunning, researchSubmissionLabel, initialResearchRunId } from '../../src/ui/client-api.ts'
 
 const req={requestId:'req-one',symbol:'LOCAL',asOf:'2026-01-05',question:'Test question'}
 const first={runId:'run-one',rootSessionId:'root-one',requestId:'req-one',status:'accepted'}
@@ -375,4 +375,11 @@ test('resume only sends the failed turn id and checkpoint version',async()=>{
     return read({ok:true,turn:{requestId:'research-0001',runId:'ta-original',text:'研究',status:'running'}})
   })
   assert.equal((await api.resume!('research-0001',32)).runId,'ta-original')
+})
+
+test('a study its owner gave up on reads as over, and no other study is changed',()=>{
+  const run={runId:'ta-x',status:'reconciliation_needed'}
+  assert.deepEqual(closedRun(run,'failed'),{runId:'ta-x',status:'failed'})
+  for(const status of [undefined,'running','reconciliation_needed'])assert.equal(closedRun(run,status),run)
+  for(const other of [{...run,status:'completed'},{...run,status:'queued'},{...run,code:'RESEARCH_RECEIPT_UNREADABLE'}])assert.equal(closedRun(other,'failed'),other)
 })
