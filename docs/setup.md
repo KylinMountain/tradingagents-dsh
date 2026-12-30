@@ -662,20 +662,14 @@ The panel reads the owner-only data route: `GET /api/tradingagents/data?boards=1
 
 ### Screening
 
-**选股** holds the owner's own rules. The owner says the conditions in the box
-there, or in the conversation, and the assistant puts them into a rule: which
-stocks to look at (every Shanghai and Shenzhen A share, boards, industries, markets, the
+**选股** lists the owner's own rules. A new one is said in the conversation on
+**研究**, and the assistant puts the conditions into a rule: which stocks to
+look at (every Shanghai and Shenzhen A share, boards, industries, markets, the
 watchlist or symbols named), and conditions, each a figure with a lower or an
 upper bound. It adds no condition the owner did not state. Where the words
 give a direction and no number, it chooses one and the page marks it
 **未指定，按此计算**. Asked to pick good stocks with no condition, it runs
 nothing and asks for one.
-
-What is said in that box is answered on the same page: each thing the assistant
-reads or runs is a line with what came of it, under it what it is thinking, and
-then the answer with the rule and its stocks. The next message in the box goes
-on from there. It is the same conversation as on 研究, where 完整对话 leads. The
-lines are kept only while DSH runs; the answer stays in the conversation.
 
 The rule stands beside the answer with how many stocks each condition leaves.
 Its numbers can be changed there and the rule run again, a condition taken
@@ -684,6 +678,13 @@ codes unless the owner asks for another; nothing is scored, no rule comes
 with the plugin, and no past return of a rule is shown. Figures are those of
 the last session whose data is whole, not of a session under way. A stock
 without a figure does not meet a condition on it, and the page counts those.
+
+Pressing a rule on the 选股 page shows its stocks. One that has not been run on
+the newest session is run on it first.
+
+While the assistant works on a message, each thing it reads or runs is a line
+under that message with what came of it. Once it has answered they are folded
+into one line. They are kept only while DSH runs.
 
 Rules are kept in `screens.json` in the data directory, at most 30, each with
 its last result. Run again on a later session, a rule tells which stocks came

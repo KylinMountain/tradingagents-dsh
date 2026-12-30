@@ -192,7 +192,7 @@ function PlanFields({plan,save}:{plan?:Plan;save:(plan:Plan)=>void}){
     <textarea rows={1} maxLength={maxPlan} value={draft[key]??''} placeholder="未填" onChange={e=>setDraft({...draft,[key]:e.currentTarget.value})} onBlur={keep}/></label>)}</div>
 }
 
-function SavedRule({item,run:last,words,open,act}:{item:SavedScreen;/** Its last run by itself. */run?:ScreenRun;words?:readonly ScreenField[];open?:OpenQuote;act:(run:(client:ReturnType<typeof createScreenClient>)=>Promise<Saved>)=>Promise<string|undefined>}){
+function SavedRule({item,run:last,words,newest,open,act}:{item:SavedScreen;/** Its last run by itself. */run?:ScreenRun;words?:readonly ScreenField[];/** The newest session there are figures of. */newest?:string;open?:OpenQuote;act:(run:(client:ReturnType<typeof createScreenClient>)=>Promise<Saved>)=>Promise<string|undefined>}){
   const [shown,setShown]=useState(false), [opened,setOpened]=useState(false), [round,setRound]=useState(0), [busy,setBusy]=useState(false), [note,setNote]=useState('')
   const [now,setNow]=useState<Screened>(), [title,setTitle]=useState<string>(), [removing,setRemoving]=useState(false)
   const run=async(work:Parameters<typeof act>[0],then?:()=>void)=>{
@@ -208,18 +208,24 @@ function SavedRule({item,run:last,words,open,act}:{item:SavedScreen;/** Its last
   const mark=useMemo(()=>JSON.stringify(item.rule),[item.rule])
   useEffect(()=>setNow(undefined),[mark])
   const show=(next:boolean)=>{setShown(next);if(next)setOpened(true)}
+  const rerun=(then?:()=>void)=>void run(c=>c.act({action:'screen_rerun',id:item.id}),()=>{setNow(undefined);setRound(n=>n+1);then?.()})
+  // Pressed, it shows its stocks as of the newest session: one that has not been run on it is run first.
+  const press=()=>{
+    show(!shown)
+    if(!shown&&!busy&&!now&&(!item.result||newest!==undefined&&item.result.date<newest))rerun()
+  }
   const auto=item.auto, ran=auto&&runText(last), turn=(next:SavedScreen['auto']|null)=>void run(c=>c.act({action:'screen_auto',id:item.id,auto:next??null}))
   const rename=()=>{const name=title!.trim();if(name===item.name)setTitle(undefined);else if(name)void run(c=>c.act({action:'screen_rename',id:item.id,name}),()=>setTitle(undefined))}
   return <article className="screen-saved" data-screen={item.id} aria-busy={busy}>
     <header>
-      {title===undefined?<button type="button" className="screen-name" aria-expanded={shown} onClick={()=>show(!shown)}>{item.name}</button>
+      {title===undefined?<button type="button" className="screen-name" aria-expanded={shown} onClick={press}>{item.name}</button>
         :<label><span className="sr-only">策略名字</span><input autoFocus value={title} maxLength={30} onChange={e=>setTitle(e.currentTarget.value)}
           onKeyDown={e=>{if(e.nativeEvent.isComposing)return;if(e.key==='Enter'){e.preventDefault();if(enter(e)&&!busy)rename()}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setTitle(undefined)}}}/></label>}
       {item.result&&<span className="muted">{item.result.date.slice(5)} 收盘 · {item.result.total} 只</span>}
       <span className="screen-tools">
         {title!==undefined?<><button type="button" disabled={busy||!title.trim()} onClick={rename}>确定</button><button type="button" onClick={()=>setTitle(undefined)}>取消</button></>
           :removing?<><button type="button" disabled={busy} onClick={()=>void run(c=>c.act({action:'screen_remove',id:item.id}))}>确定删除</button><button type="button" onClick={()=>setRemoving(false)}>取消</button></>
-          :<><button type="button" data-primary disabled={busy} onClick={()=>void run(c=>c.act({action:'screen_rerun',id:item.id}),()=>{setNow(undefined);setRound(n=>n+1);show(true)})}>{busy?'正在筛选…':'重新筛选'}</button>
+          :<><button type="button" data-primary disabled={busy} onClick={()=>rerun(()=>show(true))}>{busy?'正在筛选…':'重新筛选'}</button>
             <button type="button" disabled={busy} onClick={()=>setTitle(item.name)}>改名</button><button type="button" disabled={busy} onClick={()=>setRemoving(true)}>删除</button></>}
       </span>
     </header>
@@ -239,14 +245,10 @@ function SavedRule({item,run:last,words,open,act}:{item:SavedScreen;/** Its last
   </article>
 }
 
-/** What a strategy said on the page is sent with, so the conversation knows where it was said. */
-export const screenAsk='选股：'
-export type Screening={/** false when it was not sent. */ask:(text:string)=>boolean;/** The last is still being answered. */busy:boolean;/** Changes as its answer comes on. */mark?:string;/** What the assistant does about it, and its answer. */answer?:React.ReactNode}
-
-/** The owner's saved rules, and where to say a new one, answered right under it. There is no rule here that the owner did not make. */
-export function Screens({screening,quote}:{screening?:Screening;quote?:OpenQuote}){
+/** The owner's strategies: one pressed shows its stocks as of the newest session. A new one is said in the conversation. There is no rule here that the owner did not make. */
+export function Screens({say,quote}:{say?:(text:string)=>void;quote?:OpenQuote}){
   const [client]=useState(createScreenClient)
-  const [saved,setSaved]=useState<Saved>(), [words,setWords]=useState<Vocabulary>(), [note,setNote]=useState(''), [text,setText]=useState(''), [off,setOff]=useState(false)
+  const [saved,setSaved]=useState<Saved>(), [words,setWords]=useState<Vocabulary>(), [note,setNote]=useState(''), [off,setOff]=useState(false)
   const stop=useRef<AbortController>()
   useEffect(()=>{
     const controller=new AbortController()
@@ -267,32 +269,16 @@ export function Screens({screening,quote}:{screening?:Screening;quote?:OpenQuote
     if(first.current){first.current=false;return}
     void client.read(stop.current?.signal).then(setSaved).catch(()=>{/* What is on screen stays. */})
   },[!auto,ranAt])
-  // The assistant may have kept a rule or changed one.
-  const mark=screening?.mark, told=useRef(mark)
-  useEffect(()=>{
-    if(told.current===mark)return
-    told.current=mark
-    void client.read(stop.current?.signal).then(setSaved).catch(()=>{/* What is on screen stays. */})
-  },[mark])
-  const send=()=>{
-    const said=text.trim()
-    if(!said||!screening||screening.busy)return
-    if(screening.ask(screenAsk+said)){setText('');setNote('')}else setNote('这句话已经发出，还没有回答。')
-  }
   const act=async(run:(c:typeof client)=>Promise<Saved>)=>{try{setSaved(await run(client));return undefined}catch(error){return stop.current?.signal.aborted?undefined:said(error)}}
   const groups=[...new Set(words?.fields.map(f=>f.group))]
   return <>
-    {off?<p className="muted">数据服务还不支持选股。</p>:screening&&<form className="screen-ask" onSubmit={event=>{event.preventDefault();send()}}>
-      <label><span className="sr-only">选股条件</span><textarea rows={2} maxLength={900} value={text} placeholder={screening.answer?'接着说，例如：市值放宽到 300 亿':'说出你的策略，例如：市值不超过 200 亿，换手率 3% 到 8%，每天帮我筛'}
-        onChange={e=>setText(e.currentTarget.value)} onKeyDown={e=>{if(enter(e)){e.preventDefault();e.currentTarget.form?.requestSubmit()}}}/></label>
-      <button data-primary disabled={!text.trim()||screening.busy}>{screening.busy?'筛选中…':screening.answer?'发送':'筛选'}</button>
-    </form>}
-    {!off&&screening?.answer}
+    {off?<p className="muted">数据服务还不支持选股。</p>:<div className="screen-top">
+      {!!saved?.items.length&&<h3 className="screen-head">我的策略 <small>{saved.items.length} / {saved.max}</small></h3>}
+      {saved&&say&&<button type="button" data-primary onClick={()=>say('选股：')}>新建策略</button>}</div>}
+    {note&&<p role="status" className="watch-note">{note}</p>}
+    {!saved?!note&&<Loading label="正在读取选股策略…"/>:!saved.items.length?<p className="muted">还没有保存的策略。</p>:
+      saved.items.map(item=><SavedRule key={item.id} item={item} run={auto?.runs.find(run=>run.id===item.id)} words={words?.fields} newest={words?.date} open={quote} act={act}/>)}
     {words&&<details className="screen-words"><summary>可用的条件 {words.fields.length} 项 · {words.date} 收盘</summary><dl>
       {groups.map(group=><div key={group}><dt>{group}</dt><dd>{words.fields.filter(f=>f.group===group).map(f=><span key={f.key} title={f.means}>{f.label}</span>)}</dd></div>)}</dl></details>}
-    {note&&<p role="status" className="watch-note">{note}</p>}
-    {!saved?!note&&<Loading label="正在读取选股策略…"/>:!saved.items.length?<p className="muted">还没有保存的策略。</p>:<>
-      <h3 className="screen-head">我的策略 <small>{saved.items.length} / {saved.max}</small></h3>
-      {saved.items.map(item=><SavedRule key={item.id} item={item} run={auto?.runs.find(run=>run.id===item.id)} words={words?.fields} open={quote} act={act}/>)}</>}
   </>
 }

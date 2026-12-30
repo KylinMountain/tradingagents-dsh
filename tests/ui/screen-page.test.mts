@@ -28,7 +28,7 @@ const elements=(node:unknown):Element[]=>Array.isArray(node)?node.flatMap(elemen
 async function load(t:TestContext){
   const dir=await mkdtemp(join(tmpdir(),'ta-screen-'))
   t.after(()=>rm(dir,{recursive:true,force:true}))
-  await build({stdin:{contents:"export * from './src/ui/Screen.tsx';export {AllowNotices} from './src/ui/ScreenAuto.tsx';export {fresh,rewind,settle} from 'react'",resolveDir:process.cwd(),loader:'ts'},
+  await build({stdin:{contents:"export * from './src/ui/Screen.tsx';export {AllowNotices} from './src/ui/ScreenAuto.tsx';export {AgentSteps,AssistantTicker} from './src/ui/SeatTicker.tsx';export {fresh,rewind,settle} from 'react'",resolveDir:process.cwd(),loader:'ts'},
     bundle:true,format:'esm',platform:'browser',jsx:'automatic',outfile:join(dir,'out.mjs'),logLevel:'silent',
     plugins:[{name:'react',setup(on){
       on.onResolve({filter:/^react(\/jsx-runtime)?$/},()=>({path:'react',namespace:'stub'}))
@@ -101,40 +101,46 @@ test('a daily run whose notifications were never allowed offers to, and says so 
   assert.equal(draw().props.children,'系统通知未允许')
 })
 
-test('a strategy is said, followed and answered on the page, and a rule the assistant kept is read at once',async t=>{
-  const page=await load(t), sent:string[]=[]
-  let reads=0
-  const real=globalThis.fetch
-  Object.assign(globalThis,{document:{hidden:false,addEventListener(){},removeEventListener(){}}})
-  t.after(()=>{globalThis.fetch=real;delete (globalThis as {document?:unknown}).document})
-  globalThis.fetch=(async(url:string)=>{if(url.endsWith('?screens=1'))reads++;return new Response(JSON.stringify({ok:true,screens:{max:30,items:[]}}))}) as typeof fetch
+test('a strategy pressed is run on the newest session, once, and one already run on it is only shown',async t=>{
+  const page=await load(t), sent:string[]=[], real=globalThis.fetch
+  t.after(()=>{globalThis.fetch=real})
   const tick=()=>new Promise(done=>setTimeout(done,5))
-  let screening:Record<string,unknown>={ask:(text:string)=>{sent.push(text);return true},busy:false}
+  Object.assign(globalThis,{document:{hidden:false,addEventListener(){},removeEventListener(){}}})
+  t.after(()=>{delete (globalThis as {document?:unknown}).document})
+  // The page itself has no box to say one in: it leads to the conversation.
+  const said:string[]=[], screens={ok:true,screens:{max:30,items:[{id:'a',name:'甲',rule,result:result('2026-12-29')}]}}
+  globalThis.fetch=(async(_:string,options?:RequestInit)=>{
+    if(options?.body)sent.push(JSON.parse(String(options.body)).action)
+    return new Response(JSON.stringify(screens))
+  }) as typeof fetch
   page.fresh()
-  const draw=()=>{page.rewind();const all=elements(page.Screens({screening}));page.settle();return all}
-  const submit=()=>draw().find(e=>e.props.className==='screen-ask')!.props.onSubmit({preventDefault(){}})
-  const box=()=>draw().find(e=>e.type==='textarea')!, button=()=>draw().find(e=>e.props['data-primary'])!.props
-  draw();await tick()
-  box().props.onChange({currentTarget:{value:' 市值不超过 200 亿 '}})
-  submit()
-  assert.deepEqual([sent,box().props.value],[['选股：市值不超过 200 亿'],''])
-  // While it is answered another may be typed, and is sent once the first is done.
-  screening={...screening,busy:true,mark:'a/thinking/0',answer:'WORK'}
-  box().props.onChange({currentTarget:{value:'放宽到 300 亿'}})
-  assert.deepEqual([button().disabled,button().children],[true,'筛选中…'])
-  submit()
-  assert.equal(sent.length,1)
-  await tick();const before=reads
-  draw();await tick()
-  assert.equal(reads,before)
-  screening={...screening,busy:false,mark:'a/answered/1'}
-  draw();await tick()
-  assert.deepEqual([reads,button().disabled],[before+1,false])
-  submit()
-  assert.equal(sent.at(-1),'选股：放宽到 300 亿')
-  // One that was not sent stays in the box.
-  screening={...screening,ask:()=>false}
-  box().props.onChange({currentTarget:{value:'再来'}})
-  submit()
-  assert.equal(box().props.value,'再来')
+  const list=()=>{page.rewind();const all=elements(page.Screens({say:(text:string)=>said.push(text)}));page.settle();return all}
+  list();await tick()
+  const saved=list().find(e=>e.props.item)!
+  assert.equal(list().some(e=>e.type==='textarea'),false)
+  list().find(e=>e.props['data-primary'])!.props.onClick()
+  assert.deepEqual(said,['选股：'])
+  const press=async(newest?:string,times=1)=>{
+    page.fresh()
+    const draw=()=>{page.rewind();const all=elements((saved.type as (props:object)=>unknown)({...saved.props,newest}));page.settle();return all}
+    for(let i=0;i<times;i++){draw().find(e=>e.props.className==='screen-name')!.props.onClick();await tick()}
+    return draw().find(e=>e.props.className==='screen-name')!.props['aria-expanded']
+  }
+  assert.deepEqual([await press('2026-12-29'),await press(),sent],[true,true,[]])
+  assert.deepEqual([await press('2026-12-30'),sent],[true,['screen_rerun']])
+  // Closing it runs nothing.
+  assert.deepEqual([await press('2026-12-30',2),sent.length],[false,2])
+})
+
+test('what the assistant did is a list while it works, folded away once it has answered, and said once',async t=>{
+  const page=await load(t)
+  const turn={requestId:'question-0001',text:'选股：小市值',status:'thinking',steps:[{text:'查看可用的条件',state:'done',found:'86 项'},{text:'按 2 个条件筛选',state:'doing'}]}
+  assert.equal(page.AgentSteps({turn:{...turn,steps:undefined}}),null)
+  assert.equal(page.AgentSteps({turn}).type,'ol')
+  const marks=(answering:boolean)=>elements(page.AgentSteps({turn,answering})).flatMap(e=>e.props['data-state']??[])
+  assert.deepEqual([marks(false),marks(true)],[['done','doing'],['done','done']])
+  const done=page.AgentSteps({turn:{...turn,status:'answered',reply:'答'}})
+  assert.deepEqual([done.type,elements(done).find(e=>e.type==='summary')!.props.children.join('')],['details','查了 2 步'])
+  const bar=(row:object)=>elements(page.AssistantTicker({rows:[row],preview:{requestId:turn.requestId,text:'',phase:'screen'},asked:{}})).some(e=>e.props.className==='ticker-phase')
+  assert.deepEqual([bar(turn),bar({...turn,steps:undefined})],[false,true])
 })

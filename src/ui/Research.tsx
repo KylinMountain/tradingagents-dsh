@@ -1,4 +1,4 @@
-import {Screens,type Screening} from './Screen'
+import {Screens} from './Screen'
 import React, {useEffect,useRef,useState} from 'react'
 import {RoleIcon,roleLabels,roleName} from './role-icons'
 import {historyDisplayState,researchPhaseIsRunning,researchRunIsSettled} from './client-api'
@@ -269,8 +269,8 @@ function ResearchDetail({host,status,panel,select}:{host:TerminalHost;status?:st
  * a study (a sheet over it on a narrow window); as a page it is one of the
  * terminal's views, with the whole width to itself.
  */
-export function DetailRail({host,statusOf,detail,close,narrow,ask,quote,signIn,screening,page=false,inert}:{host:TerminalHost;/** What the conversation says of a study. */statusOf?:(runId:string)=>string|undefined;detail:Detail;close:()=>void;narrow:boolean;ask?:(text:string)=>boolean|void
-  /** For a page: opens a stock's quote beside it. */quote?:OpenQuote;/** For a quote: goes to where one signs in. */signIn?:()=>void;/** For the page of the screening rules: what was asked there. */screening?:Screening;page?:boolean;inert?:boolean}){
+export function DetailRail({host,statusOf,detail,close,narrow,ask,say,quote,signIn,page=false,inert}:{host:TerminalHost;/** What the conversation says of a study. */statusOf?:(runId:string)=>string|undefined;detail:Detail;close:()=>void;narrow:boolean;ask?:(text:string)=>boolean|void;/** Puts words in the conversation's box, for the owner to finish. */say?:(text:string)=>void
+  /** For a page: opens a stock's quote beside it. */quote?:OpenQuote;/** For a quote: goes to where one signs in. */signIn?:()=>void;page?:boolean;inert?:boolean}){
   const [path,setPath]=useState<Detail[]>([detail])
   const root=useRef<HTMLElement>(null)
   const back=useRef<HTMLButtonElement>(null), exit=useRef<HTMLButtonElement>(null)
@@ -320,7 +320,7 @@ export function DetailRail({host,statusOf,detail,close,narrow,ask,quote,signIn,s
         panel.kind==='market'?<Market ask={ask} quote={quote}/>:
         panel.kind==='watchlist'?<Watchlist ask={ask} quote={quote} open={runId=>select({kind:'run',runId,fromHistory:true})}/>:
         panel.kind==='boards'?<Boards ask={ask} quote={quote}/>:
-        panel.kind==='screens'?<Screens screening={screening} quote={quote}/>:
+        panel.kind==='screens'?<Screens say={say} quote={quote}/>:
         panel.kind==='quote'?<StockQuote stock={panel} ask={ask} signIn={signIn}/>:
         <ResearchDetail host={host} status={statusOf?.(panel.runId)} panel={panel} select={select}/>}
     </div>

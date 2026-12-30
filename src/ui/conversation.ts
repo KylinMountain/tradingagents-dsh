@@ -54,8 +54,6 @@ function readStep(value:unknown):AgentStep[]{
   if(!string(text)||text.length>120||state!=='doing'&&state!=='done'&&state!=='failed')return []
   return [{text,state,...(string(found)&&found.length<=80&&{found})}]
 }
-/** The assistant is done with it: answered, handed on to a study, or ended. */
-export const settledTurn=(turn:Turn)=>turn.status!=='sending'&&turn.status!=='thinking'
 const string=(value:unknown):value is string=>typeof value==='string'&&value.trim().length>0
 export function parseTurn(value:unknown):ConversationTurn {
   if(!value||typeof value!=='object')throw Error('消息格式不正确')

@@ -16,7 +16,7 @@ export const screenCss=`
   .screen-bar{height:6px;border-radius:3px;background:linear-gradient(var(--accent),var(--accent)) 0/calc(var(--part)*100%) 100% no-repeat,var(--line)}
   .screen-drop{border:0;background:transparent;color:var(--muted);padding:2px 6px;font-size:15px;line-height:1}
   .screen-acts,.screen-tools{display:flex;flex-wrap:wrap;align-items:center;gap:7px;font-size:12.5px;button{font-size:12.5px;padding:4px 12px}input{font-size:13px;padding:4px 9px;width:200px}}
-  :is(.screen-acts,.screen-tools,.screen-ask) button[data-primary]{background:var(--accent);color:var(--on);border-color:transparent}
+  :is(.screen-acts,.screen-tools,.screen-top) button[data-primary]{background:var(--accent);color:var(--on);border-color:transparent}
   .screen-caption{font-size:12px;margin:2px 0 0}
   .screen-table{overflow-x:auto;
     table{border-collapse:collapse;width:100%;font-size:13px}
@@ -26,17 +26,14 @@ export const screenCss=`
     tbody th small{display:block;font-size:11px;font-weight:400;color:var(--muted)}
     td button{font-size:12px;padding:3px 9px}
     [data-tone=up]{color:var(--up)}[data-tone=down]{color:var(--down)}}
-  .screen-ask{display:flex;gap:8px;align-items:stretch;margin:6px 0 10px;label{flex:1;min-width:0}textarea{display:block;width:100%;min-height:52px;resize:vertical;font:inherit;font-size:14px;line-height:1.5;padding:9px 12px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px}textarea::placeholder{color:var(--muted)}button{min-width:76px}}
-  .screen-asked{position:relative;margin:0 0 18px;padding:12px 14px 14px;border:1px solid var(--line);border-radius:12px;>.screen-tools{position:absolute;right:12px;top:10px;margin:0}
-    .question-bubble{margin:0 0 12px;max-width:calc(100% - 170px);padding:6px 14px;font-size:14px;border-radius:14px;small{display:none}}
-    .ticker{margin:0 0 10px;header :is(.mark,strong){display:none}}
-    .agent-steps:has(>[data-state=doing])+.ticker header{display:none}}
+  .screen-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin:4px 0 8px;.screen-head{margin:0}button{font-size:13px;padding:5px 14px}}
   .agent-steps{margin:0 0 10px;padding:0;list-style:none;display:grid;gap:5px;font-size:13px;
     li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;&::before{content:"✓";width:14px;text-align:center;color:var(--accent)}
       &[data-state=failed]::before{content:"–";color:var(--muted)}
       &[data-state=doing]::before{content:"";width:6px;height:6px;margin:0 4px;align-self:center;border-radius:50%;background:var(--accent);animation:ta-pulse 1.2s ease-in-out infinite}}
     small{font-size:12.5px;color:var(--muted)}}
-  .screen-words{font-size:12.5px;margin-bottom:14px;summary{color:var(--muted);cursor:pointer}
+  .agent-done{margin:0 0 10px;font-size:12.5px;summary{color:var(--muted);cursor:pointer}.agent-steps{margin-top:6px}}
+  .screen-words{font-size:12.5px;margin:16px 0 14px;summary{color:var(--muted);cursor:pointer}
     dl{margin:8px 0 0;display:grid;gap:7px}dl>div{display:grid;grid-template-columns:84px minmax(0,1fr);gap:10px}dt{color:var(--muted)}dd{margin:0;display:flex;flex-wrap:wrap;gap:3px 12px}}
   .screen-head{font-size:16px;margin:16px 0 2px;small{font-size:12px;font-weight:400;color:var(--muted)}}
   .screen-saved{display:grid;gap:7px;padding:12px 2px;border-bottom:1px solid var(--line);&[aria-busy=true]{opacity:.7}
