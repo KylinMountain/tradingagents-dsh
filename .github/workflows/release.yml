@@ -7,14 +7,15 @@ name: Release
 # name without the version. Once tradingagents-dsh is on npm it also
 # publishes that version there, once, by trusted publishing: npm accepts this
 # workflow's OIDC identity, so the repository stores no npm token
-# (docs/releasing.md). Running twice for one tag is safe.
+# (docs/releasing.md).
+# Only the tag starts it. Publishing a release for a new tag pushes that tag
+# too, so listening for the release as well ran everything twice, and the
+# second run failed: npm did not list the version yet and refused it again.
 # "Run workflow" with a tag rebuilds an existing release with this
 # workflow, for a tag made before a fix here.
 on:
   push:
     tags: ['v*']
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       tag:
