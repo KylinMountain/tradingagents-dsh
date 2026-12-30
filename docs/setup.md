@@ -640,10 +640,14 @@ question needs; nothing is read unasked.
 
 `ta_read_stock` gathers what a study of that stock would be given today,
 through the same cache, so a study of it on the same day asks the service for
-no more. A message reads at most three stocks, and only the stock it names.
-It answers questions of fact; a request to analyse or judge a stock still
-starts a study. From all of these the conversation reports what happened and
-ranks or compares when asked. It recommends no board and no stock, and
+no more. A message reads at most three stocks, and only the stocks it names; up
+to ten after the assistant has said what they take and the owner has agreed.
+It answers questions of fact; a request to analyse a stock still starts a
+study, and asked whether one is worth buying, the assistant offers a study or a
+check against a strategy the owner has saved. One question may take several
+readers in a row. From all of these the conversation reports what happened and
+ranks or compares when asked. It may name possible reasons, marked **推测**
+with what they rest on. It recommends no board and no stock, and
 forecasts nothing. When a reader has nothing, it says so and does not answer
 from memory.
 
@@ -678,15 +682,44 @@ without a figure does not meet a condition on it, and the page counts those.
 Rules are kept in `screens.json` in the data directory, at most 30, each with
 its last result. Run again on a later session, a rule tells which stocks came
 and went, unless the list is longer than the 100 stocks one answer holds.
-Nothing runs by itself. The data service is sent the figures and numbers of the rule
+The data service is sent the figures and numbers of the rule
 and what it is held to: names of boards and industries, or codes, which for a
 watchlist rule are the codes on the watchlist. It is never sent the owner's
-words or the rule's name. A run spends no unit; a person may
+words, the rule's name or its plan. A run spends no unit; a person may
 make 20 a minute. A data service from before screening says so on the page.
 
 The panel reads `GET /api/tradingagents/data?screens=1` and `?screenFields=1`,
-and posts `screen_run`, `screen_save`, `screen_rename`, `screen_rerun` and
-`screen_remove` to the same owner-only route.
+and posts `screen_run`, `screen_save`, `screen_rename`, `screen_rerun`,
+`screen_remove`, `screen_plan` and `screen_auto` to the same owner-only route.
+
+A saved rule is the owner's strategy. Beside its conditions it may hold three
+texts of theirs, each at most 300 characters: why, how they buy and when they
+leave. They are shown and given to the assistant, and nothing acts on them.
+
+**每天自动筛选** runs a saved rule by itself once a trading day. It is off until
+the owner turns it on, for each rule, on the 选股 page or in the conversation,
+where the assistant asks first and turns it on only after a further message.
+
+- The owner chooses when: after the close, from 16:15 Beijing time as soon as
+  the service has the day's figures; at a later time that evening; or the next
+  morning before the open, over the session before. There is no time during the
+  session, for a rule looks at closed sessions.
+- It presses 重新筛选, so the result is the same. No model is called and no unit
+  spent.
+- The system's notification, and a line above the pages, state the session, how
+  many stocks the rule found, and how many came and went. By default only when a
+  stock came in; it can be every day. Rules due together make one notification.
+  Of a list longer than one answer holds only its length is told.
+- Figures that are late are waited for, for about four and a half hours. If they
+  do not come the page says so; an older session is never passed off as the
+  day's. On a holiday nothing runs.
+- DSH must be open. When it was closed at the time, the newest session is caught
+  up with after it opens, and is marked 补筛. Sessions before that are not.
+
+The switch is kept with the rule in `screens.json`; `screen-auto-run.json` holds
+how far the runs have got and `screen-auto-seen.json` what the owner has seen.
+The panel reads `GET ?screenAuto=1` and posts
+`{"action":"screen_auto_seen","at"}`.
 
 ### Research progress
 

@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import { columnText, conditionText, orderText, readRule, sameRule, scopeText, wireRule } from './screen-rule.mjs'
+import { columnText, conditionText, noticeText, noticeTime, orderText, readPlan, readRule, sameRule, scopeText, wireRule } from './screen-rule.mjs'
 
 // The owner's screening rules, kept on this computer with the last result of
 // each. The service runs a rule; it is sent the fields, the numbers and what the
 // rule is held to (for the watchlist, the codes on it), never what the owner
-// typed or called it. Nothing runs by itself, and no rule comes with the plugin.
+// typed or called it, nor the plan kept with a rule. A rule runs by itself only when
+// the owner has turned that on for it (screen-auto.mjs), and none comes with the plugin.
 export const maxScreens=30
-export const screenActions=['screen_run','screen_save','screen_rename','screen_rerun','screen_remove']
+export const screenActions=['screen_run','screen_save','screen_rename','screen_rerun','screen_remove','screen_plan','screen_auto']
 const maxName=30
 export const screenName=value=>{
   const name=typeof value==='string'?value.replace(/[\u0000-\u001f]/g,' ').trim():''
@@ -28,6 +29,15 @@ export function screenChange(before,after){
   const beyond=(rows,other)=>rows.filter(({symbol})=>!other.stocks.some(stock=>stock.symbol===symbol)&&(!other.looked||other.looked.includes(symbol)))
   return {since:before.date,entered:beyond(after.stocks,before),left:beyond(before.stocks,after)}
 }
+
+/** The plan as it is kept: only the parts that say something, and none at all when no part does. */
+const planned=plan=>{
+  const said=Object.entries(plan??{}).filter(([,text])=>text)
+  return said.length?{plan:Object.fromEntries(said)}:{}
+}
+/** The switch as it is kept. since: from when it holds; another time of the day begins anew. */
+const switched=(auto,{time,daily},now)=>({time,...(daily?{daily:true}:{}),since:auto?.time===time?auto.since:now})
+const isSwitch=value=>value!==null&&typeof value==='object'&&noticeTime(value.time)&&Object.keys(value).every(key=>['time','daily'].includes(key))&&(value.daily===undefined||typeof value.daily==='boolean')
 
 /**
  * @param directory  private data directory; the rules are screens.json in it
@@ -50,7 +60,10 @@ export function createScreens({directory,clock=Date.now,...deps}={}){
     unread=[]
     return raw.items.flatMap(item=>{
       const {rule}=readRule(item?.rule)
-      if(rule&&typeof item.id==='string'&&screenName(item.name))return [{...item,rule}]
+      if(rule&&typeof item.id==='string'&&screenName(item.name)){
+        const {plan,auto,...rest}=item
+        return [{...rest,rule,...planned(readPlan(plan)),...(noticeTime(auto?.time)&&Number.isFinite(Date.parse(auto.since))?{auto}:{})}]
+      }
       unread.push(item) // kept as it is, for a version that can read it
       return []
     })
@@ -91,12 +104,15 @@ export function createScreens({directory,clock=Date.now,...deps}={}){
     return {...rest,result,ranAt:now(),...(looked?{looked}:{}),...(before?{before}:{}),...(change?{change}:{})}
   }
   /** Keep a rule under a name. With id it takes the place of that one; a name in use is refused, unless replace says it is that rule that is meant.
-   * Also with id: no name leaves it the one it has, and was is the rule the page last knew it by, so that one changed since is not written over. */
-  async function keep({name:given,rule:value,id,was,replace,result,looked},signal){
+   * Also with id: no name leaves it the one it has, and was is the rule the page last knew it by, so that one changed since is not written over.
+   * plan: the parts of it that are given take the place of those kept. auto: {time,daily?} turns the daily run on, null off. */
+  async function keep({name:given,rule:value,id,was,replace,result,looked,plan,auto},signal){
     const named=screenName(given), seen=was===undefined?undefined:readRule(was).rule
     if(!named&&(id===undefined||given!==undefined))return {ok:false,code:'SCREEN_NAME_INVALID'}
     const {rule,problems}=readRule(value)
     if(!rule)return {ok:false,code:'SCREEN_BAD_RULE',problems}
+    const parts=plan===undefined?{}:readPlan(plan)
+    if(!parts||auto&&!isSwitch(auto))return {ok:false,code:'INVALID_INPUT'}
     // The rule is kept even when the service cannot run it now.
     let made=result?{result,looked}:recent.find(one=>sameRule(one.rule,rule))
     if(!made){
@@ -111,8 +127,9 @@ export function createScreens({directory,clock=Date.now,...deps}={}){
       if(was!==undefined&&!(seen&&sameRule(seen,old.rule))&&!sameRule(old.rule,rule))return {ok:false,code:'SCREEN_CHANGED'}
       if(namesake&&namesake!==old)return {ok:false,code:'SCREEN_NAME_TAKEN'}
       if(!old&&items.length>=maxScreens)return {ok:false,code:'SCREEN_FULL'}
-      const kept=old&&sameRule(old.rule,rule)?old:{id:old?.id??randomUUID(),savedAt:now()}
-      const item={...kept,name,rule}, next=made?withResult(item,made):item
+      const {plan:had,auto:on,...kept}=old&&sameRule(old.rule,rule)?old:{id:old?.id??randomUUID(),savedAt:now(),plan:old?.plan,auto:old?.auto}
+      const turned=auto===undefined?on:auto?switched(on,auto,now()):undefined
+      const item={...kept,name,rule,...planned({...had,...parts}),...(turned?{auto:turned}:{})}, next=made?withResult(item,made):item
       await save(old?items.map(one=>one===old?next:one):[...items,next])
       return {...view(await load()),saved:next.id}
     })
@@ -148,6 +165,19 @@ export function createScreens({directory,clock=Date.now,...deps}={}){
         if(kept.length!==items.length)await save(kept)
         return view(kept)
       }):invalid
+      const changed=make=>queued(async()=>{
+        const items=await load()
+        if(!items.some(item=>item.id===input.id))return {ok:false,code:'SCREEN_NOT_FOUND'}
+        const next=items.map(item=>item.id===input.id?make(item):item)
+        await save(next)
+        return view(next)
+      })
+      if(input.action==='screen_plan'){
+        const plan=exact(input,'id','plan')?readPlan(input.plan):undefined
+        return plan?changed(({plan:_,...item})=>({...item,...planned(plan)})):invalid
+      }
+      if(input.action==='screen_auto')return exact(input,'id','auto')&&(input.auto===null||isSwitch(input.auto))
+        ?changed(({auto,...item})=>({...item,...(input.auto?{auto:switched(auto,input.auto,now())}:{})})):invalid
       if(input.action==='screen_rename'){
         const name=screenName(input.name)
         if(!exact(input,'id','name'))return invalid
@@ -181,12 +211,12 @@ export function screenLines({rule,result},most=40,room=9000){
       result.fields[i].label+' '+(value===null?'无':columnText(value,result.fields[i]))).join('，'):'')).filter(line=>(used+=Buffer.byteLength(line))<=room),
     ...(result.boardsAsOf?{membersAsOf:result.boardsAsOf}:{})}
 }
-/** The saved rules, for the conversation to find by name and to run or change. One that is long, or past the room there is, is given by its name alone. */
+/** The saved rules, for the conversation to find by name and to run or change, each with its plan and when it runs by itself. One that is long, or past the room there is, is given by its name alone. */
 export function savedLines(items,room=8000){
   let left=room
-  return items.map(({name,rule,result})=>{
-    const size=Buffer.byteLength(JSON.stringify(rule)), fits=size<=2000&&size<=left
+  return items.map(({name,rule,result,plan,auto})=>{
+    const size=Buffer.byteLength(JSON.stringify({rule,plan})), fits=size<=(plan?4000:2000)&&size<=left
     if(fits)left-=size
-    return {name,...(fits?{rule}:{tooLong:true}),...(result?{lastRun:{session:result.date,total:result.total}}:{})}
+    return {name,...(fits?{rule,...plan}:{tooLong:true}),...(auto?{runsDaily:noticeText(auto.time)}:{}),...(result?{lastRun:{session:result.date,total:result.total}}:{})}
   })
 }

@@ -872,7 +872,7 @@ test('a question about the whole market is answered from the day\'s figures, rea
   await until(()=>f.prompts.length===1)
   const text=f.prompts[0].content[0].text
   assert.match(text,/Your only available tools are ta_read_research, ta_read_market, ta_read_boards, ta_read_news, ta_read_intraday, ta_read_stock, ta_read_watchlist, ta_screen_fields, ta_screen_stocks, ta_respond and ta_enqueue_research/)
-  assert.match(text,/call ta_read_market, then ta_respond\(\{\}\) in its own tool step/)
+  assert.match(text,/call ta_read_market, with the tools below when the question reaches further, then ta_respond\(\{\}\) in its own tool step/)
   assert.match(text,/forecast nothing: no view of where the market goes next/)
   // The owner is told what is being read while there is nothing to show yet.
   const live=f.subscribe()

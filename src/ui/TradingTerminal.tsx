@@ -2,6 +2,7 @@ import React, {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'reac
 import {DataManager} from './DataManager'
 import {Sponsor,SponsorButton} from './Sponsor'
 import {MarketBar} from './MarketBar'
+import {ScreenAlert,useScreensWanted} from './ScreenAuto'
 import {AutoAlert} from './WatchAuto'
 import {useWatchlistWanted} from './useWatchAuto'
 import {UpdateNotice} from './UpdateNotice'
@@ -104,6 +105,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
   const [narrow,setNarrow]=useState(false)
   const [sponsoring,setSponsoring]=useState(false)
   useWatchlistWanted(()=>setView('watchlist'))
+  useScreensWanted(()=>setView('screens'))
   const [theme,setTheme]=useState<string|undefined>()
   const [firstVisible,setFirstVisible]=useState<string>()
   const [completed,setCompleted]=useState<Turn>()
@@ -283,7 +285,8 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
         onClick={()=>setView('settings')}>设置</button>
     </header>
     {host&&!forbidden&&shown!=='settings'&&<MarketBar openMovers={toMovers}>
-      {shown!=='watchlist'&&<AutoAlert open={()=>setView('watchlist')}/>}</MarketBar>}
+      {shown!=='watchlist'&&<AutoAlert open={()=>setView('watchlist')}/>}
+      {shown!=='screens'&&<ScreenAlert open={()=>setView('screens')}/>}</MarketBar>}
     </div>
     {sponsoring&&<Sponsor close={()=>setSponsoring(false)}/>}
     {shown==='settings'&&<DataManager signIn={signingIn} signInShown={()=>setSigningIn(false)}/>}

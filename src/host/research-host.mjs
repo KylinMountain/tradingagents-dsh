@@ -4,6 +4,7 @@ import { link, mkdir, open, unlink, readFile, readdir, rename, writeFile } from 
 import { isAbsolute, join } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
 import { createWatchlist, watchActions } from './watchlist.mjs'
+import { createScreenAuto } from './screen-auto.mjs'
 import { createScreens, screenActions } from './screens.mjs'
 import { earningsCalendar } from './earnings.mjs'
 import { createWatchAuto } from './watch-auto.mjs'
@@ -791,9 +792,10 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
       return view
     },
     /** What a screening rule may be made of, read at most every five minutes; a service from before it refuses with CLOUD_NOT_OFFERED. */
-    async screenFields(signal){
+    /** fresh: asked for anew, by who waits for a session's figures to come in. */
+    async screenFields(signal,{fresh=false}={}){
       if(!cloud?.configured?.())throw Object.assign(Error('CLOUD_NOT_CONFIGURED'),{code:'CLOUD_NOT_CONFIGURED'})
-      if(screenCache&&clock()-screenCache.at<300_000)return screenCache.view
+      if(!fresh&&screenCache&&clock()-screenCache.at<300_000)return screenCache.view
       const view=await cloud.screenFields(signal)
       if(!view)throw Object.assign(Error('CLOUD_UNAVAILABLE'),{code:'CLOUD_UNAVAILABLE'})
       screenCache={at:clock(),view}
@@ -2146,10 +2148,13 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
   const watchlist=createWatchlist({directory:watchBase,resolve:query=>service.resolve(query),history:()=>service.historyForConversation(),
     read:runId=>service.read(runId),chart:(input,signal)=>data.recentChart(input,signal),
     evidence:(input,signal)=>data.autoEvidence(input,signal),cloudStatus:()=>data.cloudStatus?.(),lastClose:symbol=>data.lastClose(symbol)})
-  const watchAuto=createWatchAuto({directory:watchBase,watchlist,lastSession:async signal=>(await data.market(signal))?.date,
+  const sessions={lastSession:async signal=>(await data.market(signal))?.date,
     // The day's movers come from sweeps of a session under way and stay readable until midnight; a holiday has none.
-    traded:async signal=>(await data.movers(signal)).length>0})
+    traded:async signal=>(await data.movers(signal)).length>0}
+  const watchAuto=createWatchAuto({directory:watchBase,watchlist,...sessions})
   const stopWatchAuto=watchAuto.start()
+  const screenAuto=createScreenAuto({directory:watchBase,screens,...sessions,figures:async signal=>(await data.screenFields(signal,{fresh:true})).date})
+  const stopScreenAuto=screenAuto.start()
   const disposeData=ctx.webServer.register({kind:'exact',path:dataPath,auth:'required',async handler(req,res,peer){
     if(peer?.principal?.kind!=='owner')return respond(res,403,{ok:false,code:'OWNER_REQUIRED'})
     try{
@@ -2223,6 +2228,10 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
             return respond(res,code==='CLOUD_UNAVAILABLE'?503:200,{ok:false,code})
           }
         }
+        if(params.size===1&&params.get('screenAuto')==='1'){
+          const result=await screenAuto.view()
+          return respond(res,result.ok?200:422,result)
+        }
         if(params.size===1&&params.get('watchAuto')==='1'){
           const result=await watchAuto.view()
           return respond(res,result.ok?200:422,result)
@@ -2242,6 +2251,7 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
         // A check gathers one stock's evidence for today, as a new study would.
         const result=watchActions.includes(input?.action)?await earnings.onto(await watchlist.change(input,AbortSignal.timeout(90_000)))
           :screenActions.includes(input?.action)?await screens.change(input,AbortSignal.timeout(30_000))
+          :input?.action==='screen_auto_seen'?await screenAuto.change(input)
           :['watch_auto','watch_auto_seen'].includes(input?.action)?await watchAuto.change(input):await data.change(input)
         return respond(res,result.ok?200:422,result)
       }
@@ -2314,7 +2324,7 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
       return respond(res,503,{ok:false,code:'HOST_STATE_UNAVAILABLE',retrySafe:false})
     }
   }})
-  return ()=>{service.stop();stopWatchAuto()
+  return ()=>{service.stop();stopWatchAuto();stopScreenAuto()
     void fullFlowSeats.dispose()
     seats.close()
     for(const dispose of disposeSeats)dispose?.()

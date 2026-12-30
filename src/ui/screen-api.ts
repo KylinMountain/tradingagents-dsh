@@ -1,5 +1,5 @@
 // The owner's screening rules: what the Host keeps and runs, and how the page words it.
-import {conditionText,exact,maxConditions,orderText,readRule,scopeText} from '../host/screen-rule.mjs'
+import {conditionText,exact,maxConditions,maxPlan,noticeText,noticeTime,orderText,planParts,readPlan,readRule,scopeText} from '../host/screen-rule.mjs'
 import {DataRefusal} from './data-api.ts'
 
 export type Bound=Readonly<{field:string;min?:number;max?:number;/** The assistant chose the number: the owner's words gave none. */assumed?:true}>
@@ -14,10 +14,15 @@ export type ScreenResult=Readonly<{date:string;stocks:number;inScope:number;tota
 export type Screened=Readonly<{rule:ScreenRule;result:ScreenResult}>
 type Stock=Readonly<{symbol:string;name:string}>
 export type ScreenChange=Readonly<{since:string;entered:readonly Stock[];left:readonly Stock[]}>
-export type SavedScreen=Readonly<{id:string;name:string;rule:ScreenRule;result?:ScreenResult;change?:ScreenChange}>
+/** Why, how to buy and when to leave, in the owner's own words. */
+export type Plan=Readonly<{why?:string;buy?:string;exit?:string}>
+/** When a rule runs by itself; daily: told of every day, not only when a stock came in. */
+export type Daily=Readonly<{time:string;daily?:boolean}>
+export type SavedScreen=Readonly<{id:string;name:string;rule:ScreenRule;plan?:Plan;auto?:Daily;result?:ScreenResult;change?:ScreenChange}>
 export type Screens=Readonly<{items:readonly SavedScreen[];max:number;/** The rule just kept. */saved?:string}>
 export type Vocabulary=Readonly<{date:string;fields:readonly ScreenField[]}>
-export {conditionText,exact,maxConditions,orderText,scopeText}
+export {conditionText,exact,maxConditions,maxPlan,noticeText,orderText,scopeText}
+export const parts=planParts as readonly (readonly [keyof Plan,string])[]
 
 const obj=(v:unknown):Record<string,unknown>|undefined=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:undefined
 const list=(v:unknown):readonly unknown[]=>Array.isArray(v)?v:[]
@@ -43,8 +48,8 @@ export function parseScreens(raw:unknown):Screens|null{
   return {...(typeof kept==='string'?{saved:kept}:{}),max:count(v.max)?v.max:v.items.length,items:v.items.flatMap((item):SavedScreen[]=>{
     const row=obj(item), rule=parseRule(row?.rule)
     if(!row||!rule||typeof row.id!=='string'||typeof row.name!=='string')return []
-    const result=parseResult(row.result,rule), change=obj(row.change)
-    return [{id:row.id,name:row.name,rule,...(result?{result}:{}),...(result&&change&&day(change.since)?{change:{since:change.since,entered:stocks(change.entered),left:stocks(change.left)}}:{})}]
+    const result=parseResult(row.result,rule), change=obj(row.change), plan=readPlan(row.plan) as Plan|undefined, auto=obj(row.auto)
+    return [{id:row.id,name:row.name,rule,...(plan?{plan}:{}),...(auto&&noticeTime(auto.time)?{auto:{time:auto.time as string,...(auto.daily===true?{daily:true}:{})}}:{}),...(result?{result}:{}),...(result&&change&&day(change.since)?{change:{since:change.since,entered:stocks(change.entered),left:stocks(change.left)}}:{})}]
   })}
 }
 
@@ -67,6 +72,9 @@ export function withBounds(rule:ScreenRule,bounds:readonly (Bound|null)[]):Scree
 }
 export const sameBound=(a:Bound,b:Bound)=>a.min===b.min&&a.max===b.max
 
+/** The times a rule may be told of, beside the one it has. */
+export const noticeTimes=(own?:string)=>['close','18:00','19:00','20:00','21:00','22:00','07:30','08:00','08:30','09:00',...(own?[own]:[])].filter((time,i,all)=>all.indexOf(time)===i)
+
 /** What changed since the last session it was run on, in a line. */
 export function changeText(change:ScreenChange):string{
   const some=(label:string,rows:readonly Stock[])=>rows.length?label+' '+rows.length+' 只（'+rows.slice(0,6).map(s=>s.name).join('、')+(rows.length>6?' 等':'')+'）':''
@@ -74,14 +82,15 @@ export function changeText(change:ScreenChange):string{
   return '和 '+change.since.slice(5)+' 比：'+(said||'没有变化')
 }
 
-const messages:Record<string,string>={SCREEN_BAD_RULE:'这条规则现在不能运行，请改一下条件。',SCREEN_NO_WATCHLIST:'自选股里没有可以筛选的股票。',SCREEN_NAME_INVALID:'名字要在 1 到 30 个字之间。',
-  SCREEN_NAME_TAKEN:'已经有同名的规则了，换个名字。',SCREEN_FULL:'保存的规则已满，请先删除一些。',SCREEN_NOT_FOUND:'这条规则已经不在了。',SCREEN_CHANGED:'保存的规则后来改过，没有覆盖。可以换个名字另存。',CLOUD_NOT_OFFERED:'数据服务还不支持选股。',
+const messages:Record<string,string>={SCREEN_BAD_RULE:'这条策略现在不能运行，请改一下条件。',SCREEN_NO_WATCHLIST:'自选股里没有可以筛选的股票。',SCREEN_NAME_INVALID:'名字要在 1 到 30 个字之间。',
+  SCREEN_NAME_TAKEN:'已经有同名的策略了，换个名字。',SCREEN_FULL:'保存的策略已满，请先删除一些。',SCREEN_NOT_FOUND:'这条策略已经不在了。',SCREEN_CHANGED:'保存的策略后来改过，没有覆盖。可以换个名字另存。',CLOUD_NOT_OFFERED:'数据服务还不支持选股。',
   CLOUD_RATE_LIMITED:'筛选太频繁了，请一分钟后再试。',INVALID_INPUT:'提交内容无效。'}
 export class ScreenRefusal extends Error {readonly code:string
   constructor(code:string){super(Object.hasOwn(messages,code)?messages[code]:new DataRefusal(code).message);this.code=code}
 }
 export type ScreenAction={action:'screen_save';name:string;rule:ScreenRule}
   /** In the place of one kept: without a name it keeps its own; was is the rule it was last known by. */|{action:'screen_save';id:string;rule:ScreenRule;name?:string;was?:ScreenRule}|{action:'screen_rename';id:string;name:string}|{action:'screen_rerun'|'screen_remove';id:string}
+  /** The whole plan, or the switch: null is off. */|{action:'screen_plan';id:string;plan:Plan}|{action:'screen_auto';id:string;auto:Daily|null}
 // Told of the saved rules each time one is changed on the page: a card in the conversation may be of one of them.
 const listeners=new Set<(saved:Screens)=>void>()
 export const onScreens=(tell:(saved:Screens)=>void)=>{listeners.add(tell);return ()=>{listeners.delete(tell)}}

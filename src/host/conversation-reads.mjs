@@ -3,7 +3,7 @@ import { leftOutSentence, refusalSentence } from './allowance.mjs'
 import { boardMemberLines, boardRanking } from './auto-evidence.mjs'
 import { dueLines, earningsLines } from './earnings.mjs'
 import { dayOf, validBaoSymbol } from './market-days.mjs'
-import { assumes, readRule } from './screen-rule.mjs'
+import { assumes, noticeText, noticeTime, planParts, readPlan, readRule, sameRule } from './screen-rule.mjs'
 import { savedLines, screenLines, screenName } from './screens.mjs'
 
 // What the conversation may read besides a study and the market. Each tool is
@@ -31,6 +31,8 @@ const screenRefusals={
   CLOUD_RATE_LIMITED:'Too many rules were run within a minute. Say that it can be tried again in a minute.',
   SCREEN_NO_WATCHLIST:'The watchlist has no stock this rule could look at. Say so.',
 }
+const planKeys=planParts.map(([key])=>key)
+const planNote=' why, buy and exit are kept as the user\'s own words: nothing watches a price for them, so do not say that anything will.'
 const kept={SCREEN_NAME_TAKEN:'Not saved: a rule of that name is there already. Ask whether to replace it or for another name; replace only when the user says so.',
   SCREEN_FULL:'Not saved: the owner has as many rules as can be kept. One can be removed on the 选股 page.'}
 // The refusals of an account are the same as for a stock's data; here it is screening that is not to be had.
@@ -119,7 +121,7 @@ const ends=(rows,key,line,top,bottom)=>{
  * @param desk  the Host's readers: boards, boardMembers, briefs, spot, watch, stock, watchlist, screens, screenFields, resolve; any may be absent
  * @returns the tools, each {name,description,properties,phase,read(args,{signal,text,turn,check,show})}; check throws once the message is no longer being answered, show is handed what the page may draw of a read
  */
-export function conversationReads(desk={},{source,maxStocks=3}={}){
+export function conversationReads(desk={},{source,maxStocks=3,agreedStocks=10}={}){
   const within=ms=>AbortSignal.timeout(ms)
   // The stocks one message has read: each spends a unit of the owner's day, so a message is held to a few.
   const spent=new Map()
@@ -130,6 +132,10 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
     }
     return spent.get(turn)
   }
+  // What a message put to the user, for a later one to act on: more stocks than a message reads unasked, and a rule to be
+  // run every day. The yes is the user's own message, so neither can be asked and answered in one.
+  let offered, agreed
+  const daily=new Map()
   return [
     {name:'ta_read_boards',phase:'boards',properties:{board:{type:'string',description:'Omit for the ranking of every board. A board\'s name, as the ranking gives it, for that board\'s members and its recent sessions.'}},
       description:'Read the boards (概念 or 行业, whichever the service holds) at the last closed session: with no arguments, the boards that lead and trail today, over 5 sessions and over the window, with their 主力 net flow and turnover; with board, that one board\'s member stocks and its own daily moves over the last 20 sessions, as the equal-weight mean of its members. Does not enqueue work.',
@@ -210,18 +216,24 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
         const leftOut={count,...(absent.length===count?{symbols:absent}:{}),signingInRaises:left.signIn===true}, say=leftOutSentence(count,asked.length,left.signIn)
         return rows.length?{available:true,source,quotes,leftOut,say,note:liveNote+' '+leftOutNote}:{available:false,leftOut,say,note:leftOutNote}
       }},
-    {name:'ta_read_stock',phase:'stock',properties:{symbol:{type:'string',description:'The stock\'s symbol, such as 600519.SH.'}},required:['symbol'],
+    {name:'ta_read_stock',phase:'stock',properties:{symbol:{type:'string',description:'The stock\'s symbol, such as 600519.SH.'},
+      agreed:{type:'boolean',description:'true only when an earlier message of yours asked whether to read more stocks and the user has said yes.'}},required:['symbol'],
       description:'Read one stock\'s own data as of today, for a question of fact about it: its recent price and volume, valuation, 主力 money flow, its days on the 龙虎榜, block trades (大宗交易) and margin balances (融资融券), the estimated chip distribution (筹码), its latest results, who holds it (前十大流通股东 and 股东户数, as last disclosed), announcements and news, and the boards it is in. Spends one unit of the owner\'s data quota per stock per day. Not an analysis and not a study: does not enqueue work.',
-      async read({symbol},{text,turn,show}){
+      async read({symbol,agreed:yes},{text,turn,show}){
         if(!validBaoSymbol(symbol))throw Error('Invalid security')
         const matches=await Promise.resolve().then(()=>desk.resolve?.(text)).catch(()=>undefined)
         if(matches?.some(m=>!m.loose)&&!matches.some(m=>m.symbol===symbol))return {available:false,code:'UNRESOLVED_SECURITY',note:'That symbol is not the stock this message names. Use the symbol in matches, or ask which stock is meant.'}
         const read=stocksOf(turn)
-        if(!read.has(symbol)&&read.size>=maxStocks)return {available:false,code:'TOO_MANY_STOCKS',
-          note:'This message has already read '+maxStocks+' stocks, the most one message may: each spends a unit of the owner\'s quota. Answer from those, and say the others can be asked about next.'}
+        if(yes===true&&offered!==undefined&&offered!==turn){agreed=turn;offered=undefined}
+        const many=turn!==undefined&&agreed===turn
+        if(!read.has(symbol)&&read.size>=(many?agreedStocks:maxStocks)){
+          if(!many)offered=turn
+          return {available:false,code:'TOO_MANY_STOCKS',note:many?'This message has read '+agreedStocks+' stocks, the most one may. Answer from those, and say the others can be asked about next.'
+            :'This message has already read '+maxStocks+' stocks, the most one may without asking: each spends a unit of the owner\'s quota. Answer from those, say how many are left and that each takes one unit, and ask whether to read them. After a yes, read them with agreed true, at most '+agreedStocks+' in one message.'}
+        }
         read.add(symbol)
         const got=await Promise.resolve().then(()=>desk.stock?.(symbol,within(60_000))).catch(()=>undefined)
-        const lines=stockLines(got?.items)
+        const lines=many?stockLines(got?.items,8_000):stockLines(got?.items)
         if(!lines.length){
           const say=refusalSentence(got?.refusal,'暂时读不到个股数据')??refusals[got?.code]
           return say?{available:false,code:got.code,say,note:'Pass on say as it is, and answer nothing about the stock from memory.'}
@@ -272,13 +284,21 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
           any:{type:'array',description:'Instead of field: conditions of which one is enough.',items:{type:'object',additionalProperties:false,properties:{
             field:{type:'string'},min:{type:'number'},max:{type:'number'},assumed:{type:'boolean'}},required:['field']}}}}},
         order:{type:'object',additionalProperties:false,description:'Only when the user asks for an order.',properties:{field:{type:'string'},desc:{type:'boolean'}},required:['field']},
-        save:{type:'boolean',description:'true only when the user asks to keep the rule.'},replace:{type:'boolean',description:'With save: true only when the user asks to change the saved rule of this name.'}},
+        save:{type:'boolean',description:'true only when the user asks to keep the rule, or to have it run every day.'},replace:{type:'boolean',description:'With save: true only when the user asks to change the saved rule of this name.'},
+        why:{type:'string',description:'With save: why, in the user\'s own words, if they said. At most 300 characters, as buy and exit.'},buy:{type:'string',description:'With save: how they mean to buy, in their own words, if they said.'},exit:{type:'string',description:'With save: when they mean to leave, in their own words, if they said.'},
+        notify_at:{type:'string',description:'With save, only when the user asks to have it run every day: close for as soon as the day\'s closing figures are in, HH:MM from 16:15 to 23:59 for that evening, or from 06:00 to 09:15 for the next morning, Beijing time; off to stop.'},
+        notify_daily:{type:'boolean',description:'With notify_at: true to be told every day, not only when a stock newly meets the rule.'}},
       required:['name','scope','where'],
       description:'Run the user\'s own screening rule over every Shanghai and Shenzhen A share at the last closed session (stocks listed in Beijing, 北交所, are not covered): how many meet each condition, and the stocks that meet all of them. Only for conditions the user stated. Costs no quota and does not enqueue work.',
-      async read({name:given,scope,where,order,save,replace},{check,show}={}){
+      async read({name:given,scope,where,order,save,replace,why,buy,exit,notify_at:at,notify_daily:every},{check,show,turn}={}){
         const name=screenName(given), written=readRule({scope,where,order})
         const wrong=problems=>({available:false,problems,note:'Put these right and call the tool again. If the user\'s words cannot be put into what ta_screen_fields offers, say what is missing instead.'})
-        if(!name||written.problems)return wrong([...(name?[]:['name is 1 to 30 characters']),...(written.problems??[])])
+        const said=Object.fromEntries(planKeys.map((key,i)=>[key,[why,buy,exit][i]]).filter(([,part])=>part!==undefined&&part!==null)), plan=readPlan(said), timed=at!==undefined&&at!==null
+        const amiss=[...(name?[]:['name is 1 to 30 characters']),...(written.problems??[]),...(plan?[]:['why, buy and exit are text of at most 300 characters']),
+          ...(save!==true&&(timed||Object.keys(said).length)?['why, buy, exit and notify_at go with save']:[]),
+          ...(every===true&&!timed?['notify_daily goes with notify_at']:[]),
+          ...(timed&&at!=='off'&&!noticeTime(at)?['notify_at is close, HH:MM from 16:15 to 23:59 or from 06:00 to 09:15, or off. The rule looks at closed sessions, so no time while the market is open: tell the user, and ask which of the others they want']:[])]
+        if(amiss.length)return wrong(amiss)
         let rule=written.rule
         if(rule.scope.boards){
           const vocabulary=await Promise.resolve().then(()=>desk.screenFields?.(within(20_000))).catch(()=>undefined)
@@ -293,22 +313,42 @@ export function conversationReads(desk={},{source,maxStocks=3}={}){
         const lines=screenLines(ran), assumed=lines.conditions.filter((_,i)=>assumes(ran.rule.where[i])).map(line=>line.split('：')[0])
         // Nothing is written for a message that ended while the rule ran.
         if(save===true)check?.()
-        const stored=save===true?await Promise.resolve().then(()=>desk.screens.save({name,rule:ran.rule,replace,result:ran.result,looked:ran.looked})).catch(()=>undefined):undefined
+        const held=save===true&&timed?(await Promise.resolve().then(()=>desk.screens.view()).catch(()=>undefined))?.screens?.items.find(item=>item.name===name):undefined
+        const offer=daily.get(name), confirmed=!!offer&&offer.turn!==turn, on=timed&&at!=='off'&&(confirmed||!!held?.auto)
+        const stored=save===true?await Promise.resolve().then(()=>desk.screens.save({name,rule:ran.rule,replace:replace===true||timed&&!!held&&sameRule(held.rule,ran.rule),result:ran.result,looked:ran.looked,plan,
+          ...(at==='off'?{auto:null}:on?{auto:{time:at,...(every===true?{daily:true}:{})}}:{})})).catch(()=>undefined):undefined
+        const when=timed&&at!=='off'?noticeText(at)+(every===true?'，每天都通知':'，有新进的股票时通知'):undefined
+        if(stored?.ok&&when){
+          daily.delete(name)
+          if(!on){
+            if(daily.size>=32)daily.delete(daily.keys().next().value)
+            daily.set(name,{turn})
+          }
+        }
         show?.(screenCards(name,ran.rule,ran.result,stored?.ok?stored.saved:undefined))
         return {available:true,source,name,...lines,...(ran.result.total>lines.stocks.length?{stocksShown:lines.stocks.length}:{}),...(assumed.length?{assumed}:{}),
+          ...(stored?.ok&&timed?{runsDaily:at==='off'?'Turned off.':on?'On: '+when+'. It runs while DSH is open; missed while DSH was closed, the newest session is caught up with when it opens. Say both.'
+            :'Not on yet. Say it is saved, repeat this and ask the user to confirm it: '+when+'. After their yes, make this same call again.'}:{}),
           ...(save===true?stored?.ok?{saved:true}:{saved:false,saving:kept[stored?.code]??'Not saved: the rules could not be written on this computer.'}:{}),
-          note:screenNote+(assumed.length?assumedNote:'')}
+          note:screenNote+(assumed.length?assumedNote:'')+(plan.buy||plan.exit?planNote:'')}
       }},
   ]
 }
 
 /** The prompt's rules for the tools above, one paragraph. */
-export const readsPrompt='Besides those, seven tools read what the pages show; call the one the question needs, then ta_respond({}) in its own tool step, and answer from what it returned only, naming the session or the time the figures are of. '+
+export const readsPrompt='Besides those, seven tools read what the pages show. Call those the question needs, one step after another, choosing the next by what the last returned: a question of several parts may take several. Then call ta_respond({}) in its own tool step, and answer from what they returned only, naming the session or the time the figures are of. '+
   'ta_read_boards: any question about boards, sectors, concepts or industries (板块, 概念, 行业, 题材, 赛道), such as which did best lately or what is in one; with no arguments it ranks every board, with board it lists that board\'s members. The service holds either 概念 or 行业 boards, and its kind says which: when the user asks for the other kind, say which one the figures are. '+
   'ta_read_news: what is in the news for the market today (今日资讯, 新闻, 消息面), not one stock\'s own news. '+
   'ta_read_intraday: how the market, the boards or given stocks stand right now in a session under way (盘中, 现在, 实时); when it has none, read the closed session instead and say so, but when it gives leftOut the day\'s live prices are used up, which says nothing of whether the market is open: pass on its say; its scope movers is what moved sharply today (异动, 突然拉升, 放量, 涨停, 炸板), across the market or for given stocks. '+
-  'ta_read_stock: a question of fact about one stock (its price, valuation, 筹码, 主力资金, 龙虎榜, 大宗交易, 融资融券, latest results, 股东, announcements or news, the boards it is in). It spends the owner\'s daily quota, so read only the stock asked about, never one to compare with unasked. A request to analyse, study or judge a stock (分析, 研究, 怎么看, 值不值得, 能不能买) is a new study, never ta_read_stock. '+
+  'ta_read_stock: a question of fact about one stock (its price, valuation, 筹码, 主力资金, 龙虎榜, 大宗交易, 融资融券, latest results, 股东, announcements or news, the boards it is in). It spends the owner\'s daily quota, so read only the stocks asked about, never one to compare with unasked; more than three in one message take the user\'s yes, and the tool says how to ask. A request to analyse or study a stock (分析, 研究, 怎么看) is a new study, never ta_read_stock. '+
+  'Whether a stock is worth it or can be bought (值不值得, 能不能买, 可以下手吗): answer neither yes nor no, and start nothing yet. Offer the two ways there are and let the user choose: a full study (完整研究), or a check against a strategy of their own, naming those under saved in ta_screen_fields; with none saved, they can state one. For the check run ta_screen_stocks with the conditions of that strategy and scope.codes that one stock, not saved, named after both, and say which conditions it meets and which not. '+
   'ta_read_watchlist: what is on the owner\'s 自选股, which of them report soon (谁快出财报, 财报日期, 披露日) and which announced a 业绩预告 or 业绩快报. '+
   'ta_screen_fields and ta_screen_stocks: the user wants the stocks that meet conditions of their own (选股, 筛选, 找出…的股票, 哪些股票满足…). Read ta_screen_fields first, then put the user\'s words into a rule and run it. The rule is the user\'s: add no condition they did not state, not even leaving out ST stocks. Where they gave a direction and no number (小市值, 放量, 低估值), choose a plain number and mark that condition assumed. When they give no condition at all (帮我选几只好股票, 推荐几只), run nothing: say that the rule is theirs to set, name kinds of condition there are, and ask for theirs. There are: price moves, distance from moving averages, highs and lows, turnover, market value, 市盈率, 市净率 and 市销率, return on equity, main money flow, margin balance, limit-ups, 龙虎榜, earnings forecasts and report dates, days since listing, and boards or industries. Offer no other: there is no revenue or profit growth, debt or cash flow, and dividends only when ta_screen_fields lists them. '+
   'The other tools help to set the scope: ta_read_boards for boards that lead or trail, ta_read_intraday for what moved today, ta_read_news for the boards the news is about; then give those boards or symbols as scope. For their watchlist set scope.watchlist. To change a rule, run it again with every condition, the changed one included, under the same name. A rule they saved is under saved in ta_screen_fields; one that is tooLong runs on the 选股 page only. '+
+  'A rule the user keeps is their strategy (策略). It has what to pick and when, which are its conditions, and, in their own words, why, how they buy (buy) and when they leave (exit). Save the parts they said and invent none: no price, step, share or exit of yours. When one is missing that they seem to want, ask for that one alone; when they save without an exit, mention it once. A reason you cannot check, such as following somebody or a rumour, may be kept as why: say that it cannot be checked. '+
+  'To have it run every day (每天帮我选, 自动筛选, 选出来通知我), save it with notify_at, close when they named no time. The first call only saves it: repeat the time and ask them to confirm, and turn it on after their yes. '+
+  'When the user says only that it feels like time (感觉可以入了, 差不多了), do not say whether it is. Ask one question: is it that it has fallen enough, that turnover is picking up, some news, or a date. Once they say, read what bears on it and list the facts for it and against it. '+
+  'Why something moved (为什么涨, 怎么红了): read the indices, how many stocks rose and their median, the boards and the news, then say the facts first. After them you may give possible reasons, each marked 推测 and with the figure or report it rests on; where nothing read supports one, say the data does not show why. An index that is up while the median is down means that most stocks did not rise. '+
+  'Events to prepare for (事件, 埋伏, 潜伏): there is no calendar of events. List the dated ones the briefings and the planned reports name, the boards they touch and how those moved lately, and add none from memory. Pick no stock: ask which of them the user wants screened, and by what conditions. '+
+  'When the user says that something is not public yet (内幕, 还没公开), do not look into it and screen nothing by it: say so. '+
   'From all of these report what happened and rank or compare when asked; name no board or stock as one to buy, sell or watch, and forecast nothing, in any wording, even if asked. When a tool says it is not available, say so in a sentence; never fill in from memory.'

@@ -4,8 +4,11 @@ import {tone} from './board-api'
 import {isResearchSendKey} from './client-api'
 import {Loading} from './Loading'
 import {StockName,type OpenQuote} from './Quote'
-import {boundsOf,changeText,createScreenClient,exact,onScreens,orderText,sameBound,scopeText,typed,withBounds,ScreenRefusal,
-  type Bound,type SavedScreen,type ScreenField,type ScreenRule,type Screened,type Screens as Saved,type ScreenResult,type Vocabulary} from './screen-api'
+import {useSeenHere,askToNotify} from './auto-store'
+import {boundsOf,changeText,createScreenClient,exact,maxPlan,noticeText,noticeTimes,onScreens,orderText,parts,sameBound,scopeText,typed,withBounds,ScreenRefusal,
+  type Bound,type Plan,type SavedScreen,type ScreenField,type ScreenRule,type Screened,type Screens as Saved,type ScreenResult,type Vocabulary} from './screen-api'
+import {runText,type ScreenRun} from './screen-auto'
+import {markScreensSeen,useScreenAuto} from './ScreenAuto'
 import {watchlistChanged} from './useMovers'
 import {createWatchClient} from './watch-api'
 
@@ -14,7 +17,7 @@ const said=(error:unknown)=>error instanceof Error?error.message:'DSH 未确认�
 const enter=(event:React.KeyboardEvent)=>isResearchSendKey(event.key,event.shiftKey,event.nativeEvent.isComposing,event.nativeEvent.keyCode)
 const moves=(key:string)=>/^(?:pct_chg|ret_\d+|main_net_\d+)$/.test(key)
 
-function Rows({result,open}:{result:ScreenResult;open?:OpenQuote}){
+function Rows({result,open,fresh}:{result:ScreenResult;open?:OpenQuote;/** The stocks that came in since the session before: they stand first, each marked. */fresh?:readonly string[]}){
   const [watch]=useState(createWatchClient)
   const [all,setAll]=useState(false), [watched,setWatched]=useState<Record<string,string>>({}), [failed,setFailed]=useState<Record<string,string>>({})
   async function add(symbol:string){
@@ -23,11 +26,12 @@ function Rows({result,open}:{result:ScreenResult;open?:OpenQuote}){
     catch(error){setWatched(({[symbol]:_,...rest})=>rest);setFailed(f=>({...f,[symbol]:said(error)}))}
   }
   if(!result.rows.length)return <p className="muted">没有股票同时满足这些条件。</p>
+  const isNew=(symbol:string)=>!!fresh?.includes(symbol), rows=[...result.rows].sort((a,b)=>Number(isNew(b[0]))-Number(isNew(a[0])))
   return <>
     <div className="screen-table" tabIndex={0} role="region" aria-label="筛选结果"><table>
       <thead><tr><th scope="col">股票</th>{result.fields.map(f=><th scope="col" key={f.key} title={f.means}>{f.label}</th>)}<th><span className="sr-only">操作</span></th></tr></thead>
-      <tbody>{(all?result.rows:result.rows.slice(0,shownAtFirst)).map(([symbol,name,industry,,...values])=><tr key={symbol} data-symbol={symbol}>
-        <th scope="row"><StockName symbol={symbol} name={name} open={open}/><small>{symbol.slice(0,6)}{industry&&' · '+industry}</small></th>
+      <tbody>{(all?rows:rows.slice(0,shownAtFirst)).map(([symbol,name,industry,,...values])=><tr key={symbol} data-symbol={symbol}>
+        <th scope="row"><StockName symbol={symbol} name={name} open={open}/>{isNew(symbol)&&<em className="screen-new">新进</em>}<small>{symbol.slice(0,6)}{industry&&' · '+industry}</small></th>
         {values.map((value,i)=><td key={result.fields[i].key} data-tone={value!==null&&moves(result.fields[i].key)?tone(value):undefined}>{columnText(value,result.fields[i])}</td>)}
         <td>{watched[symbol]?<small role="status">{watched[symbol]}</small>:<>{failed[symbol]&&<small role="alert">{failed[symbol]} </small>}<button type="button" aria-label={'把'+name+'加入自选'} onClick={()=>void add(symbol)}>加自选</button></>}</td>
       </tr>)}</tbody>
@@ -42,10 +46,10 @@ function Rows({result,open}:{result:ScreenResult;open?:OpenQuote}){
  * rule is run again as it then stands. The stocks are in the order of their
  * codes unless the owner named another: the page ranks nothing.
  */
-export function ScreenRuleView({rule:given,result:first,words,open,changed,children}:{rule:ScreenRule;result?:ScreenResult;/** What the figures are called when there is no result to say it. */words?:readonly ScreenField[];open?:OpenQuote
+export function ScreenRuleView({rule:given,result:first,fresh,words,open,changed,children}:{rule:ScreenRule;result?:ScreenResult;/** The stocks new in that result. */fresh?:readonly string[];/** What the figures are called when there is no result to say it. */words?:readonly ScreenField[];open?:OpenQuote
   /** Told of the rule now on the page, once it has been run. */changed?:(now:Screened)=>void;/** What may be done with the rule as it stands: not there while it holds numbers that have not been run. */children?:React.ReactNode}){
   const [client]=useState(createScreenClient)
-  const [shown,setShown]=useState<{rule:ScreenRule;result?:ScreenResult}>({rule:given,result:first})
+  const [shown,setShown]=useState<{rule:ScreenRule;result?:ScreenResult;/** Run here, so no longer the result that was given. */ran?:true}>({rule:given,result:first})
   const [draft,setDraft]=useState<Record<number,{min:string;max:string}|null>>({})
   const [busy,setBusy]=useState(false), [note,setNote]=useState('')
   const stop=useRef<AbortController>()
@@ -58,7 +62,7 @@ export function ScreenRuleView({rule:given,result:first,words,open,changed,child
     setShown({rule:given,result:first});setDraft({});setNote('');setBusy(false)
     return ()=>controller.abort()
   },[mark])
-  const {rule,result}=shown
+  const {rule,result}=shown, came=shown.ran?undefined:fresh
   const fields=useMemo(()=>new Map<string,ScreenField>([...words??[],...result?.fields??[]].map(f=>[f.key,f])),[words,result])
   const bounds=boundsOf(rule), edited=Object.keys(draft).length>0
   const text=(bound:Bound)=>({min:bound.min===undefined?'':exact(bound.min),max:bound.max===undefined?'':exact(bound.max)})
@@ -81,7 +85,7 @@ export function ScreenRuleView({rule:given,result:first,words,open,changed,child
     try{
       const now=await client.run(withBounds(rule,next),signal)
       if(signal.aborted)return
-      setShown(now);setDraft({});changed?.(now)
+      setShown({...now,ran:true});setDraft({});changed?.(now)
     }catch(error){if(!signal.aborted)setNote(said(error))}
     finally{if(!signal.aborted)setBusy(false)}
   }
@@ -105,9 +109,9 @@ export function ScreenRuleView({rule:given,result:first,words,open,changed,child
       {!busy&&<button type="button" onClick={()=>{setDraft({});setNote('')}}>撤销</button>}</div>}
     {note&&<p role="alert" className="watch-note">{note}</p>}
     {result&&<>
-      <p className="muted screen-caption">{result.date} 收盘 · 共 {result.total} 只{result.total>result.rows.length&&'，列出前 '+result.rows.length+' 只'} · {orderText(rule.order,fields)}
+      <p className="muted screen-caption">{result.date} 收盘 · 共 {result.total} 只{result.total>result.rows.length&&'，列出前 '+result.rows.length+' 只'} · {!!came?.length&&'新进的在前，'}{orderText(rule.order,fields)}
         {result.boardsAsOf&&' · 板块成分截至 '+result.boardsAsOf}</p>
-      <Rows key={result.date+JSON.stringify(rule)} result={result} open={open}/>
+      <Rows key={result.date+JSON.stringify(rule)} result={result} open={open} fresh={came}/>
     </>}
     {!edited&&!busy&&children}
   </form>
@@ -162,15 +166,30 @@ export function ScreenCard({name,screened,saved,open}:{name:string;screened:Scre
     <div className="stream-body"><div className="stream-view">
       <ScreenRuleView rule={screened.rule} result={screened.result} open={open} changed={next=>show(next)}>
         <div className="screen-acts">{state==='saved'?<span role="status">已保存到「选股」</span>:<>
-          <label><span className="sr-only">规则名字</span><input value={title} maxLength={30} onChange={e=>setTitle(e.currentTarget.value)} onKeyDown={e=>{if(e.key!=='Enter')return;if(enter(e))void save();e.preventDefault()}}/></label>
-          <button type="button" disabled={state==='saving'||!title.trim()} onClick={()=>void save()}>{id?'保存修改':'保存规则'}</button></>}</div>
+          <label><span className="sr-only">策略名字</span><input value={title} maxLength={30} onChange={e=>setTitle(e.currentTarget.value)} onKeyDown={e=>{if(e.key!=='Enter')return;if(enter(e))void save();e.preventDefault()}}/></label>
+          <button type="button" disabled={state==='saving'||!title.trim()} onClick={()=>void save()}>{id?'保存修改':'保存策略'}</button></>}</div>
         {note&&<p role="alert" className="watch-note">{note}</p>}
       </ScreenRuleView>
     </div></div>
   </section>
 }
 
-function SavedRule({item,words,open,act}:{item:SavedScreen;words?:readonly ScreenField[];open?:OpenQuote;act:(run:(client:ReturnType<typeof createScreenClient>)=>Promise<Saved>)=>Promise<string|undefined>}){
+/** The owner's own words beside a rule. A part is kept when it is left. */
+function PlanFields({plan,save}:{plan?:Plan;save:(plan:Plan)=>void}){
+  const [draft,setDraft]=useState<Plan>(plan??{})
+  const mark=JSON.stringify(plan??{}), was=useRef(plan)
+  // Only the parts that changed: another may be being typed.
+  useEffect(()=>{
+    const before=was.current
+    was.current=plan
+    setDraft(old=>({...old,...Object.fromEntries(parts.flatMap(([key])=>plan?.[key]===before?.[key]?[]:[[key,plan?.[key]]]))}))
+  },[mark])
+  const keep=()=>{const said=Object.fromEntries(parts.flatMap(([key])=>draft[key]?.trim()?[[key,draft[key]!.trim()]]:[]));if(JSON.stringify(said)!==JSON.stringify(Object.fromEntries(parts.flatMap(([key])=>plan?.[key]?[[key,plan[key]]]:[]))))save(said)}
+  return <div className="screen-plan">{parts.map(([key,label])=><label key={key}><span>{label}</span>
+    <textarea rows={1} maxLength={maxPlan} value={draft[key]??''} placeholder="未填" onChange={e=>setDraft({...draft,[key]:e.currentTarget.value})} onBlur={keep}/></label>)}</div>
+}
+
+function SavedRule({item,run:last,words,open,act}:{item:SavedScreen;/** Its last run by itself. */run?:ScreenRun;words?:readonly ScreenField[];open?:OpenQuote;act:(run:(client:ReturnType<typeof createScreenClient>)=>Promise<Saved>)=>Promise<string|undefined>}){
   const [shown,setShown]=useState(false), [opened,setOpened]=useState(false), [round,setRound]=useState(0), [busy,setBusy]=useState(false), [note,setNote]=useState('')
   const [now,setNow]=useState<Screened>(), [title,setTitle]=useState<string>(), [removing,setRemoving]=useState(false)
   const run=async(work:Parameters<typeof act>[0],then?:()=>void)=>{
@@ -182,11 +201,12 @@ function SavedRule({item,words,open,act}:{item:SavedScreen;words?:readonly Scree
   const mark=useMemo(()=>JSON.stringify([item.rule,item.result]),[item.rule,item.result])
   useEffect(()=>setNow(undefined),[mark])
   const show=(next:boolean)=>{setShown(next);if(next)setOpened(true)}
+  const auto=item.auto, ran=auto&&runText(last), turn=(next:SavedScreen['auto']|null)=>void run(c=>c.act({action:'screen_auto',id:item.id,auto:next??null}))
   const rename=()=>{const name=title!.trim();if(name===item.name)setTitle(undefined);else if(name)void run(c=>c.act({action:'screen_rename',id:item.id,name}),()=>setTitle(undefined))}
   return <article className="screen-saved" data-screen={item.id} aria-busy={busy}>
     <header>
       {title===undefined?<button type="button" className="screen-name" aria-expanded={shown} onClick={()=>show(!shown)}>{item.name}</button>
-        :<label><span className="sr-only">规则名字</span><input autoFocus value={title} maxLength={30} onChange={e=>setTitle(e.currentTarget.value)}
+        :<label><span className="sr-only">策略名字</span><input autoFocus value={title} maxLength={30} onChange={e=>setTitle(e.currentTarget.value)}
           onKeyDown={e=>{if(e.nativeEvent.isComposing)return;if(e.key==='Enter'){e.preventDefault();if(enter(e)&&!busy)rename()}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setTitle(undefined)}}}/></label>}
       {item.result&&<span className="muted">{item.result.date.slice(5)} 收盘 · {item.result.total} 只</span>}
       <span className="screen-tools">
@@ -196,9 +216,16 @@ function SavedRule({item,words,open,act}:{item:SavedScreen;words?:readonly Scree
             <button type="button" disabled={busy} onClick={()=>setTitle(item.name)}>改名</button><button type="button" disabled={busy} onClick={()=>setRemoving(true)}>删除</button></>}
       </span>
     </header>
+    <div className="screen-daily" data-on={!!auto||undefined}>
+      <label><input type="checkbox" checked={!!auto} disabled={busy} onChange={e=>{const on=e.currentTarget.checked;if(on)askToNotify();turn(on?{time:'close'}:null)}}/>每天自动筛选</label>
+      {auto&&<><select aria-label="通知时间" value={auto.time} disabled={busy} onChange={e=>turn({...auto,time:e.currentTarget.value})}>{noticeTimes(auto.time).map(time=><option key={time} value={time}>{noticeText(time)}</option>)}</select>
+        <select aria-label="什么时候通知" value={auto.daily?'daily':'new'} disabled={busy} onChange={e=>turn({time:auto.time,...(e.currentTarget.value==='daily'?{daily:true}:{})})}><option value="new">有新进股票时通知</option><option value="daily">每天都通知</option></select></>}
+      {ran&&<small data-trouble={ran.trouble}>{ran.text}</small>}
+    </div>
     {item.change&&<p className="muted">{changeText(item.change)}</p>}
     {note&&<p role="alert" className="watch-note">{note}</p>}
-    {opened&&<div hidden={!shown}><ScreenRuleView key={round} rule={item.rule} result={item.result} words={words} open={open} changed={setNow}>
+    {opened&&<div hidden={!shown}><PlanFields plan={item.plan} save={plan=>void run(c=>c.act({action:'screen_plan',id:item.id,plan}))}/>
+      <ScreenRuleView key={round} rule={item.rule} result={item.result} fresh={item.change?.entered.map(stock=>stock.symbol)} words={words} open={open} changed={setNow}>
       {now&&<div className="screen-acts"><button type="button" disabled={busy} onClick={()=>void run(c=>c.act({action:'screen_save',id:item.id,name:item.name,rule:now.rule}))}>保存修改</button></div>}
     </ScreenRuleView></div>}
   </article>
@@ -220,19 +247,27 @@ export function Screens({ask,quote}:{/** false when it was not sent. */ask?:(tex
     })
     return ()=>controller.abort()
   },[client])
+  // The news is on screen here, and the list is read again when a rule has been run by itself.
+  const auto=useScreenAuto(), ranAt=auto?.runs.map(run=>run.at).sort().at(-1), first=useRef(true)
+  useSeenHere(auto?.news?.at,markScreensSeen)
+  useEffect(()=>{
+    if(!auto)return
+    if(first.current){first.current=false;return}
+    void client.read(stop.current?.signal).then(setSaved).catch(()=>{/* What is on screen stays. */})
+  },[!auto,ranAt])
   const act=async(run:(c:typeof client)=>Promise<Saved>)=>{try{setSaved(await run(client));return undefined}catch(error){return stop.current?.signal.aborted?undefined:said(error)}}
   const groups=[...new Set(words?.fields.map(f=>f.group))]
   return <>
     {off?<p className="muted">数据服务还不支持选股。</p>:ask&&<form className="screen-ask" onSubmit={event=>{event.preventDefault();const said=text.trim();if(said)setNote(ask('选股：'+said)===false?'这句话已经发出，还没有回答。':'')}}>
-      <label><span className="sr-only">选股条件</span><textarea rows={2} maxLength={900} value={text} placeholder="说出你的条件，例如：市值不超过 200 亿，换手率 3% 到 8%"
+      <label><span className="sr-only">选股条件</span><textarea rows={2} maxLength={900} value={text} placeholder="说出你的策略，例如：市值不超过 200 亿，换手率 3% 到 8%，每天帮我筛"
         onChange={e=>setText(e.currentTarget.value)} onKeyDown={e=>{if(enter(e)){e.preventDefault();e.currentTarget.form?.requestSubmit()}}}/></label>
       <button data-primary disabled={!text.trim()}>筛选</button>
     </form>}
     {words&&<details className="screen-words"><summary>可用的条件 {words.fields.length} 项 · {words.date} 收盘</summary><dl>
       {groups.map(group=><div key={group}><dt>{group}</dt><dd>{words.fields.filter(f=>f.group===group).map(f=><span key={f.key} title={f.means}>{f.label}</span>)}</dd></div>)}</dl></details>}
     {note&&<p role="status" className="watch-note">{note}</p>}
-    {!saved?!note&&<Loading label="正在读取选股规则…"/>:!saved.items.length?<p className="muted">还没有保存的规则。</p>:<>
-      <h3 className="screen-head">我的规则 <small>{saved.items.length} / {saved.max}</small></h3>
-      {saved.items.map(item=><SavedRule key={item.id} item={item} words={words?.fields} open={quote} act={act}/>)}</>}
+    {!saved?!note&&<Loading label="正在读取选股策略…"/>:!saved.items.length?<p className="muted">还没有保存的策略。</p>:<>
+      <h3 className="screen-head">我的策略 <small>{saved.items.length} / {saved.max}</small></h3>
+      {saved.items.map(item=><SavedRule key={item.id} item={item} run={auto?.runs.find(run=>run.id===item.id)} words={words?.fields} open={quote} act={act}/>)}</>}
   </>
 }

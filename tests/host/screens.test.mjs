@@ -314,3 +314,63 @@ test('nothing is saved for a message that ended while its rule ran',async t=>{
   assert.deepEqual((await f.screens.view()).screens.items,[])
   assert.equal((await read.ta_screen_stocks({...ask,save:true},{check(){}})).saved,true)
 })
+
+test('a plan and the daily switch stay with a rule through every change, and a rule from before them is as it was',async t=>{
+  const f=await store(t,{results:[answer([A])]}), path=join(f.directory,'screens.json')
+  const {saved:id}=await f.screens.save({name:'甲',rule:small,plan:{why:' 跌够了 ',exit:'涨 8%',buy:''}})
+  const item=async()=>(await f.screens.view()).screens.items[0]
+  assert.deepEqual([(await item()).plan,'auto' in await item()],[{why:'跌够了',exit:'涨 8%'},false])
+  const {since,...auto}=(await f.screens.change({action:'screen_auto',id,auto:{time:'21:00',daily:true}})).screens.items[0].auto
+  assert.deepEqual([auto,since],[{time:'21:00',daily:true},'2026-12-30T01:00:00.000Z'])
+  await f.screens.change({action:'screen_rename',id,name:'乙'})
+  await f.screens.change({action:'screen_rerun',id})
+  await f.screens.change({action:'screen_save',id,rule:{scope:{},where:[{field:'total_mv',max:9}]},was:small})
+  const later=await item()
+  assert.deepEqual([later.name,later.plan,later.auto],['乙',{why:'跌够了',exit:'涨 8%'},{time:'21:00',daily:true,since}])
+  // Only the parts that were said anew change, and an empty one is taken away.
+  await f.screens.save({name:'乙',rule:later.rule,replace:true,plan:{why:'',buy:'每跌 2% 一格'}})
+  assert.deepEqual((await item()).plan,{exit:'涨 8%',buy:'每跌 2% 一格'})
+  assert.equal('plan' in (await f.screens.change({action:'screen_plan',id,plan:{}})).screens.items[0],false)
+  // Told every day or not is no reason to begin anew; another time is.
+  const slow=createScreens({directory:f.directory,clock:()=>Date.parse('2026-12-31T01:00:00Z'),watched:async()=>[],screen:async()=>screenResult(answer([A]))})
+  assert.equal((await slow.change({action:'screen_auto',id,auto:{time:'21:00'}})).screens.items[0].auto.since,since)
+  assert.notEqual((await slow.change({action:'screen_auto',id,auto:{time:'close'}})).screens.items[0].auto.since,since)
+  assert.equal('auto' in (await slow.change({action:'screen_auto',id,auto:null})).screens.items[0],false)
+  for(const bad of [{auto:{time:'14:30'}},{auto:{time:'09:16'}},{auto:{time:'05:59'}},{auto:{time:'24:00'}},{auto:{time:'close',daily:1}},{auto:{time:'close',more:1}},{auto:7},{},{auto:null,x:1}])
+    assert.equal((await slow.change({action:'screen_auto',id,...bad})).code,'INVALID_INPUT',JSON.stringify(bad))
+  for(const plan of [{why:7},{when:'x'},{why:'长'.repeat(301)},null])assert.equal((await slow.change({action:'screen_plan',id,plan})).code,'INVALID_INPUT')
+  assert.equal((await slow.change({action:'screen_auto',id:'gone',auto:null})).code,'SCREEN_NOT_FOUND')
+  // A switch written by hand to a time there is none for is off; the rule stays.
+  const file=JSON.parse(await readFile(path,'utf8'))
+  file.items[0].auto={time:'14:30',since}
+  await writeFile(path,JSON.stringify(file))
+  assert.deepEqual([(await item()).name,(await item()).auto],['乙',undefined])
+})
+
+test('the assistant keeps the user\'s own words with a rule, and has it run daily only after another message of theirs',async t=>{
+  const f=await store(t,{results:[answer([A])]}), read=tools({screens:f.screens}).ta_screen_stocks
+  const ask={name:'甲',scope:{},where:small.where,save:true}, item=async()=>(await f.screens.view()).screens.items[0]
+  const first=await read({...ask,why:'跌够了',exit:'涨 8%',notify_at:'close'},{turn:'1'})
+  assert.match(first.runsDaily,/Not on yet.*ask the user to confirm it: 收盘后，有新进的股票时通知/)
+  assert.match(first.note,/nothing watches a price/)
+  assert.deepEqual([(await item()).plan,(await item()).auto],[{why:'跌够了',exit:'涨 8%'},undefined])
+  // Asked and answered in one message is no yes of the user's.
+  assert.match((await read({...ask,notify_at:'close'},{turn:'1'})).runsDaily,/Not on yet/)
+  // The user said yes, and to another time.
+  assert.match((await read({...ask,notify_at:'21:00',notify_daily:true},{turn:'2'})).runsDaily,/^On: 21:00，每天都通知.*caught up with/)
+  assert.deepEqual([(await item()).auto.time,(await item()).auto.daily,(await item()).plan],['21:00',true,{why:'跌够了',exit:'涨 8%'}])
+  // One that is on may be moved or stopped at once.
+  assert.match((await read({...ask,notify_at:'08:30'},{turn:'3'})).runsDaily,/^On: 次日 08:30/)
+  assert.equal((await read({...ask,notify_at:'off'},{turn:'4'})).runsDaily,'Turned off.')
+  assert.equal((await item()).auto,undefined)
+  assert.match((await read({...ask,notify_at:'close'},{turn:'5'})).runsDaily,/Not on yet/)
+  for(const [more,problem] of [[{notify_at:'14:30'},/no time while the market is open/],[{save:false,why:'x'},/go with save/],[{notify_daily:true},/goes with notify_at/],[{why:'长'.repeat(301)},/at most 300/]])
+    assert.match((await read({...ask,...more},{turn:'6'})).problems.join(),problem)
+  // Another rule under the name still takes the user's word to be written over.
+  const other={...ask,where:[{field:'total_mv',max:9}],notify_at:'close'}
+  assert.match((await read(other,{turn:'7'})).saving,/Ask whether to replace it/)
+  const words=await cloudClient({url:'https://cloud.test',fetch:async()=>new Response(JSON.stringify({code:0,data:vocabulary}))}).screenFields()
+  await read({...ask,notify_at:'close'},{turn:'8'})
+  const [saved]=(await tools({screenFields:async()=>words,screens:f.screens}).ta_screen_fields({})).saved
+  assert.deepEqual([saved.why,saved.exit,saved.runsDaily],['跌够了','涨 8%','收盘后'])
+})

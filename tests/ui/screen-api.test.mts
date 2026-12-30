@@ -37,7 +37,7 @@ test('the client says why a rule was not run',async()=>{
   const client=createScreenClient(async(url,options)=>{sent.push([url,options?.body]);const [status,body]=replies.shift()!;return new Response(JSON.stringify(body),{status})})
   assert.deepEqual((await client.run(rule)).result.rows,result.rows)
   assert.deepEqual(sent[0],['/api/tradingagents/data',JSON.stringify({action:'screen_run',rule})])
-  await assert.rejects(client.act({action:'screen_save',name:'x',rule}),/同名的规则/)
+  await assert.rejects(client.act({action:'screen_save',name:'x',rule}),/同名的策略/)
   await assert.rejects(client.vocabulary(),/还不支持选股/)
   await assert.rejects(client.run(rule),/未确认/)
 })

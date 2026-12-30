@@ -99,6 +99,25 @@ export function conditionText(condition,fields){
   const field=fields.get(condition.field), {min,max}=condition
   return (field?.label??condition.field)+' '+(min===undefined?'不高于 '+exact(max):max===undefined?'不低于 '+exact(min):min===max?'等于 '+exact(min):exact(min)+' 到 '+exact(max))+unit(field)
 }
+
+// Beside its conditions the owner may keep with a rule why, how they buy and when they leave, in their own words, and
+// have it run by itself. None of it is sent to the data service.
+export const planParts=[['why','为什么'],['buy','怎么买'],['exit','什么时候走']]
+export const maxPlan=300
+/** What was given of a plan, by part, each trimmed; '' takes a part away. Nothing when it is not one. */
+export function readPlan(value){
+  if(!record(value)||!only(value,planParts.map(([key])=>key)))return undefined
+  const parts=Object.entries(value).filter(([,said])=>given(said))
+  if(!parts.every(([,said])=>typeof said==='string'&&said.trim().length<=maxPlan))return undefined
+  return Object.fromEntries(parts.map(([key,said])=>[key,said.replace(/[\u0000-\u0009\u000b-\u001f]/g,' ').trim()]))
+}
+/** From when, Beijing time, the figures of a session are looked for on its day. */
+export const closeTime='16:15'
+/** When a rule may run by itself: 'close', as soon as the day's figures are in; a later time of that evening; or one of the next morning, before the open. */
+export const noticeTime=value=>value==='close'||typeof value==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)&&(value>=closeTime||value>='06:00'&&value<='09:15')
+export const nextMorning=time=>time!=='close'&&time<closeTime
+export const noticeText=time=>time==='close'?'收盘后':(nextMorning(time)?'次日 ':'')+time
+
 export const assumes=condition=>condition.any?condition.any.some(one=>one.assumed):condition.assumed===true
 /** Which stocks a rule looks at, in words. */
 export function scopeText(scope){
