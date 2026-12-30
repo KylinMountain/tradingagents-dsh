@@ -36,7 +36,7 @@ function elements(node:unknown):Element[]{
 const run:TerminalRun={runId:'ta-x',symbol:'600000.SH',name:'甲股份',asOf:'2026-12-28',status:'completed',stage:'complete',outcome:'approved_for_research',mode:'standard',
   report:{kind:'published',outcome:'approved_for_research',proposal:{stage:'research',role:'research_manager',title:'t',text:'小结。',evidenceIds:[],basis:['甲'],risks:['乙']}}}
 
-test('the picture is a press away on a finished report, and the button waits until the press is answered',async t=>{
+test('a press on a finished report opens the picture in a window, which closes again',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'ta-report-'))
   t.after(()=>rm(dir,{recursive:true,force:true}))
   await build({stdin:{contents:"export {Report} from './src/ui/Report.tsx';export {rewind} from 'react'",resolveDir:process.cwd(),loader:'ts'},
@@ -47,18 +47,18 @@ test('the picture is a press away on a finished report, and the button waits unt
     }}]})
   const {Report,rewind}=await import(pathToFileURL(join(dir,'report.mjs')).href)
   const shown=(study:TerminalRun)=>{rewind();return elements(Report({run:study,open(){}}))}
-  const button=()=>shown(run).find(e=>e.type==='button'&&e.props.children==='分享图片')!
-  const status=()=>shown(run).find(e=>e.props.role==='status')?.props.children
-  assert.deepEqual(shown(run).filter(e=>e.type==='button').map(e=>e.props.children).slice(0,3),['复制报告','下载 Markdown','分享图片'])
-  assert.equal(button().props.disabled,false)
-  // This page has no canvas, so the press ends in a plain word and not in a button that stays shut.
+  const button=()=>shown(run).find(e=>e.type==='button'&&e.props.children==='分享')!
+  const dialog=()=>shown(run).find(e=>e.type==='dialog')
+  assert.deepEqual(shown(run).filter(e=>e.type==='button').map(e=>e.props.children).slice(0,3),['复制报告','下载 Markdown','分享'])
+  assert.equal(dialog(),undefined)
+  // This page has no canvas: the window still opens, with nothing to copy or save.
   Object.assign(globalThis,{document:{createElement:()=>({getContext:()=>null})}})
   t.after(()=>{delete (globalThis as Record<string,unknown>).document})
   ;(button().props.onClick as()=>void)()
-  assert.equal(button().props.disabled,true)
-  for(let i=0;i<100&&button().props.disabled;i++)await new Promise(done=>setTimeout(done,5))
-  assert.equal(button().props.disabled,false)
-  assert.equal(status(),'图片没有生成')
+  const inside=elements(dialog()!.props.children).filter(e=>e.type==='button')
+  assert.deepEqual(inside.map(e=>[e.props.children,!!e.props.disabled]),[['×',false],['保存图片',true],['复制图片',true]])
+  ;(dialog()!.props.onClose as()=>void)()
+  assert.equal(dialog(),undefined)
   assert.deepEqual(shown({...run,status:'failed'}),[])
   assert.deepEqual(shown({...run,report:null}),[])
 })
