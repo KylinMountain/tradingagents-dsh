@@ -245,6 +245,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     return ()=>window.clearTimeout(timer)
   },[completed])
 
+  const statusOf=(runId:string)=>rows.find(row=>row.runId===runId)?.status
   const newest=deskStudy(rows), after=newest?rows.indexOf(newest):-1
   // Read here only for the answers that came after it; the study's own turn reads it for itself.
   const {run:study}=useResearch(!forbidden&&newest&&rows.length>after+1?host:undefined,newest?.runId,newest?.status)
@@ -290,10 +291,10 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
       <Desk host={host} asked={asked} rows={rows} preview={preview} seats={seats} ready={ready} question={question} setQuestion={setQuestion} send={send}
         open={open} toChat={backToChat} examples={examples} inert={narrow&&!!rail}
         notice={error&&<div role="alert" className="feedback">{error} <button type="button" onClick={refresh}>刷新</button></div>}/>
-      {rail&&<DetailRail key={JSON.stringify(rail)} host={host} detail={rail} close={closeRail} narrow={narrow}/>}
+      {rail&&<DetailRail key={JSON.stringify(rail)} host={host} statusOf={statusOf} detail={rail} close={closeRail} narrow={narrow}/>}
     </div>}
     {host&&shown!=='chat'&&shown!=='desk'&&shown!=='settings'&&<div className="workspace" data-quote={quote?.symbol}>
-      <DetailRail key={shown} page host={host} detail={{kind:shown}} close={quote?closeQuote:backToChat} narrow={false} inert={narrow&&!!quote}
+      <DetailRail key={shown} page host={host} statusOf={statusOf} detail={{kind:shown}} close={quote?closeQuote:backToChat} narrow={false} inert={narrow&&!!quote}
         ask={askFromPage} quote={openQuote}/>
       {quote&&<DetailRail key={quote.symbol} host={host} detail={{kind:'quote',symbol:quote.symbol,name:quote.name}} close={closeQuote} narrow={narrow}
         ask={askFromPage} signIn={()=>{setQuoted(undefined);setSigningIn(true);setView('settings')}}/>}
@@ -363,7 +364,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
           <p className="footer">仅为研究参考，不构成投资建议，也不会替你下单。</p>
         </div></div>
       </main>
-      {host&&rail&&!forbidden&&!away&&<DetailRail key={JSON.stringify(rail)} host={host} detail={rail} close={closeRail} narrow={narrow}
+      {host&&rail&&!forbidden&&!away&&<DetailRail key={JSON.stringify(rail)} host={host} statusOf={statusOf} detail={rail} close={closeRail} narrow={narrow}
         ask={text=>{setRail(null);askFromPage(text)}} signIn={()=>{setRail(null);setSigningIn(true);setView('settings')}}/>}
     </div>
   </div>

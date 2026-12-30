@@ -215,9 +215,9 @@ function History({host,select}:{host:TerminalHost;select:(id:string)=>void}){
   </>
 }
 
-function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Detail,{kind:'run'}>;select:(next:Detail)=>void}){
+function ResearchDetail({host,status,panel,select}:{host:TerminalHost;status?:string;panel:Extract<Detail,{kind:'run'}>;select:(next:Detail)=>void}){
   const {runId,stage,role,evidenceId}=panel
-  const {run,error,reload}=useResearch(host,runId)
+  const {run,error,reload}=useResearch(host,runId,status)
   if(error)return <p role="status">{error} <button type="button" onClick={reload}>重新读取</button></p>
   if(!run)return <Loading label="正在读取…" rows={5}/>
   if(unreadableStudy(run))return <p className="muted" role="status">{unreadableStudyMessage}</p>
@@ -248,11 +248,13 @@ function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Det
     return <>
       <p className="badge">已完成 {seats.filter(s=>s.status==='completed').length}/{seats.length} 席</p>
       <div className="role-list">{seats.map(seat=>{
+        // A study that is over leaves the task it stopped at open on its board.
+        const state=researchRunIsSettled(run.status)&&stateDot(seat.status)==='live'?'failed':seat.status
         const product=seat.status==='completed'&&seat.taskId?run.products?.filter(p=>p.stage===stage&&p.role===seat.role&&p.taskId===seat.taskId).at(-1):undefined
         return <button type="button" key={seat.role} data-role={seat.role} onClick={()=>select({...panel,role:seat.role})}>
           <RoleIcon role={seat.role}/><span className="role-copy"><strong>{roleLabels[seat.role]??seat.role}</strong>
             {product&&<small className="seat-excerpt">{product.text.slice(0,96)}</small>}</span>
-          <small className="phase-status"><i aria-hidden="true" className={stateDot(seat.status)}/>{statusLabel(seat.status)}</small><span aria-hidden="true">›</span>
+          <small className="phase-status"><i aria-hidden="true" className={stateDot(state)}/>{state==='failed'?'没能交稿':statusLabel(state)}</small><span aria-hidden="true">›</span>
         </button>
       })}</div>
     </>
@@ -267,7 +269,7 @@ function ResearchDetail({host,panel,select}:{host:TerminalHost;panel:Extract<Det
  * a study (a sheet over it on a narrow window); as a page it is one of the
  * terminal's views, with the whole width to itself.
  */
-export function DetailRail({host,detail,close,narrow,ask,quote,signIn,page=false,inert}:{host:TerminalHost;detail:Detail;close:()=>void;narrow:boolean;ask?:(text:string)=>boolean|void
+export function DetailRail({host,statusOf,detail,close,narrow,ask,quote,signIn,page=false,inert}:{host:TerminalHost;/** What the conversation says of a study. */statusOf?:(runId:string)=>string|undefined;detail:Detail;close:()=>void;narrow:boolean;ask?:(text:string)=>boolean|void
   /** For a page: opens a stock's quote beside it. */quote?:OpenQuote;/** For a quote: goes to where one signs in. */signIn?:()=>void;page?:boolean;inert?:boolean}){
   const [path,setPath]=useState<Detail[]>([detail])
   const root=useRef<HTMLElement>(null)
@@ -318,7 +320,7 @@ export function DetailRail({host,detail,close,narrow,ask,quote,signIn,page=false
         panel.kind==='boards'?<Boards ask={ask} quote={quote}/>:
         panel.kind==='screens'?<Screens ask={ask} quote={quote}/>:
         panel.kind==='quote'?<StockQuote stock={panel} ask={ask} signIn={signIn}/>:
-        <ResearchDetail host={host} panel={panel} select={select}/>}
+        <ResearchDetail host={host} status={statusOf?.(panel.runId)} panel={panel} select={select}/>}
     </div>
   </>
   if(page)return <section className="detail-page" ref={root} aria-label={title} data-view={detail.kind} inert={inert}><div className="page-body">{content}</div></section>

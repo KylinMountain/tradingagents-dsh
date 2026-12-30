@@ -139,6 +139,7 @@ test('only failed linked studies with a valid checkpoint offer continuation',()=
 test('a study that can go on says what stopped it when the host names the fault',()=>{
   const turn={requestId:'research-0001',runId:'ta-existing',text:'研究',status:'failed',resumeVersion:32,fault:'MODEL_RATE_LIMIT'}
   assert.equal(turnLabel(parseTurn(turn)),'模型限流或额度用完，研究停在这一步。已保留原始资料和已完成的研究。')
+  assert.equal(turnLabel(parseTurn({...turn,fault:'HOST_STOPPED'})),'DSH 中途退出或重启了，研究停在这一步。已保留原始资料和已完成的研究。')
   // Without a fault, or with one that is not a code, it reads as before; a fault means nothing without a checkpoint.
   for(const fault of [undefined,'the model said so',7])
     assert.equal(turnLabel(parseTurn({...turn,fault})),'这一步的结果未通过校验。已保留原始资料和已完成的研究。')

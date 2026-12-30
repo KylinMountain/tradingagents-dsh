@@ -327,6 +327,11 @@ export function researchRunIsSettled(status:string|undefined):boolean {
   return status!==undefined&&['completed','failed','cancelled','timed_out','interrupted'].includes(status)
 }
 
+/** A study its owner gave up on is over, though its own record was never closed. */
+export function closedRun<R extends {status:string;code?:string}>(run:R,status:string|undefined):R {
+  return status==='failed'&&run.status==='reconciliation_needed'&&run.code!=='RESEARCH_RECEIPT_UNREADABLE'?{...run,status}:run
+}
+
 /** Only these statuses can still change on their own; anything else waits for a new signal. */
 export function researchRunIsLive(status:string|undefined):boolean {
   return status!==undefined&&['queued','starting','running','in_progress'].includes(status)
