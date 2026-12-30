@@ -120,7 +120,8 @@ export function ResearchCard({host,runId,status,rail,open,fresh,arrived=false,re
   const [unfolded,setUnfolded]=useState(newest)
   const {run:pinned,error,reload}=useResearch(host,runId,status)
   // The cards that came in while the study was gathered stay where they are when the study itself is read.
-  const run=pinned??(gathered&&gatheredRun(gathered))
+  // A study its owner gave up on is over, though its own record was never closed.
+  const run=pinned?status==='failed'&&pinned.status==='reconciliation_needed'?{...pinned,status}:pinned:gathered&&gatheredRun(gathered)
   if(!run)return error?<p className="muted" role="status">{error} <button type="button" onClick={reload}>重新读取</button></p>
     :<div className="skeleton" role="status" aria-label="正在读取研究进度"><i/><i/><i/></div>
   if(unreadableStudy(run))return <p className="muted" role="status">{unreadableStudyMessage}</p>

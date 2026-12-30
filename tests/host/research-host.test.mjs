@@ -977,7 +977,7 @@ async function hostDriven(t,reply,{efforts,mode,rounds,stance,items,evidenceRead
   }
   if(chosen)root.model={current:()=>({provider:'local-fixed',model:'fixture',reasoningEffort:chosen})}
   const service=createResearchService(ctx,row,{domain,fullFlowSeats,busyWaits})
-  return {ctx,service,config,order,started,options,prompts,tasks,get maxInFlight(){return maxInFlight}}
+  return {ctx,root,service,config,order,started,options,prompts,tasks,get maxInFlight(){return maxInFlight}}
 }
 async function settle(service,runId,done){
   for(let i=0;i<400;i++){
@@ -1142,6 +1142,49 @@ test('a study cut short while it waits for its model can be gone on with after a
     busy=false
     assert.equal(await again.resume(runId,request.requestId,resumeVersion,()=>true),true)
     await settle(again,runId,v=>v.status==='completed')
+  }
+})
+
+test('a study whose Host stopped while a seat was at work can be gone on with, once nobody holds it any more',async t=>{
+  for(const roles of [['desk_analyst'],['bear_researcher'],['bull_researcher','bear_researcher']]){
+    const quit=Promise.withResolvers()
+    let at=0,quitting=true
+    const f=await hostDriven(t,async a=>{
+      if(!quitting||!roles.includes(a.role))return
+      at++
+      await quit.promise
+      return {stopReason:'aborted',output:[]}
+    },{mode:'standard'})
+    const {receipt:{runId}}=await f.service.start(request)
+    const published=(v,role)=>v.timeline.some(e=>e.kind==='role_published'&&e.role===role)
+    await settle(f.service,runId,v=>at===roles.length&&(roles[0]!=='bear_researcher'||published(v,'bull_researcher')))
+    f.service.stop()
+    const again=createResearchService(f.ctx,{...f.config,driver:'host'},{domain:await import('../../src/research/run-products.mts')})
+    const kept=async()=>(await again.historyForConversation())[0].status
+    // Its seats are still being put away here.
+    assert.equal((await again.settleStopped(runId)).status,'reconciliation_needed')
+    quit.resolve()
+    await new Promise(r=>setTimeout(r,60))
+    // Another DSH has the study open: it may be at work on it.
+    const {get}=f.ctx.agents,{resolveAgent}=f.ctx.sessionController
+    let cold=true
+    f.ctx.agents.get=id=>cold&&id===f.root.id?undefined:get(id)
+    f.ctx.sessionController.resolveAgent=async()=>({error:{code:'session/writer-held'}})
+    assert.equal((await again.settleStopped(runId)).status,'reconciliation_needed')
+    assert.equal(await kept(),'queued')
+    f.ctx.sessionController.resolveAgent=async()=>{cold=false;return {agent:f.root}}
+    assert.deepEqual(await again.settleStopped(runId),{status:'failed',code:'NATIVE_RESEARCH_ENDED_WITHOUT_REPORT'},roles.join())
+    f.ctx.sessionController.resolveAgent=resolveAgent
+    const [{fault,resumeVersion}]=await again.historyForConversation()
+    assert.equal(fault,'HOST_STOPPED')
+    quitting=false
+    const before=f.started.length
+    assert.equal(await again.resume(runId,request.requestId,resumeVersion,()=>true),true)
+    const view=await settle(again,runId,v=>v.status==='completed')
+    // Only what had not been handed in is asked for again.
+    assert.equal(f.started.slice(before).some(a=>a.role==='desk_analyst'),roles.includes('desk_analyst'))
+    assert.equal(f.started.slice(before).some(a=>a.role==='bull_researcher'),roles[0]!=='bear_researcher')
+    assert.equal(view.report.kind,'published')
   }
 })
 

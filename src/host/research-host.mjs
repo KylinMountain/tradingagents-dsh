@@ -1239,7 +1239,7 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
       return true
     }catch{return false}
   }
-  // Only an exhausted, settled output validation failure is resumable. A lost
+  // Only an exhausted, settled output validation failure, or a study that stopped with its Host, is resumable. A lost
   // activation, uncertain task mutation or interrupted commit must stay stopped.
   function checkpoint(row){
     if(!hostDriven||!domain||row?.status!=='failed'||row.terminal?.driver!=='host'||
@@ -1856,13 +1856,23 @@ export function createResearchService(ctx,config={}, {authorizeModel=permittedNa
           if(!await endStart(row))return uncertain
           return {status:'failed',code:startFailedCode}
         }
-        // A study that was only waiting for its model when the Host stopped had no seat at work: it is over,
-        // for its owner to go on with.
+        // A study its Host drove ends with that Host: when DSH quits, restarts or loads the plugin again,
+        // nothing takes up the seats that were waiting for their model or at work. It is over, for its
+        // owner to go on with; a seat that was at work is asked again.
         const held=row.pendingChild?.batch?Object.values(row.pendingChildren??{}):[row.pendingChild]
-        if(row.status==='queued'&&held.length&&held.every(entry=>entry?.waitsFor)){
+        if(hostDriven&&row.status==='queued'&&held.length&&held.every(entry=>entry?.childId&&entry.taskId&&!entry.validatedReceipt)){
+          const waiting=held.every(entry=>entry.waitsFor)
+          if(!waiting){
+            // DSH opens a session for one process at a time: having the root here says no other Host is
+            // driving the study. One this process is still putting away has its seats loaded for a moment.
+            const root=ctx.agents.get(row.rootSessionId)??(await inspect(ctx.sessionController.resolveAgent(row.rootSessionId)))?.agent
+            if(!root||held.some(entry=>ctx.agents.get(entry.childId))||(ctx.subagents.capacityOf?.(root).running??0)!==0||
+              hash(await inspect(store.read(runId))??null)!==hash(row))return uncertain
+          }
           row.status='failed'
           row.terminal={code:stoppedCode,driver:'host',exhausted:true}
-          record(row,'native_ended_without_report',{reason:'Stopped while waiting for the model',code:held[0].waitsFor})
+          record(row,'native_ended_without_report',waiting?{reason:'Stopped while waiting for the model',code:held[0].waitsFor}
+            :{reason:'Stopped with its Host while a seat was at work',code:'HOST_STOPPED'})
           if(checkpoint(row)===undefined)return uncertain
           signal.throwIfAborted()
           await store.write(runId,row)

@@ -779,6 +779,17 @@ test('resume belongs to the owner and atomically claims the failed study without
   const run=f.rows.get(C)
   Object.assign(run,{status:'failed',code:'NATIVE_RESEARCH_ENDED_WITHOUT_REPORT',resumeVersion:32})
   await until(async()=>(await f.turns()).at(-1).resumeVersion===32)
+  // The assistant is told whether the study can be gone on with, so that it never points to a button that is not there.
+  await f.send({requestId:'ask-to-go-on-01',text:'继续研究'})
+  await until(()=>f.prompts.length===2)
+  assert.match(f.prompts[1].content[0].text,/With canContinue false there is no such button/)
+  assert.equal((await f.exec('ta_read_research',{runId:C})).canContinue,true)
+  run.resumeVersion=undefined
+  assert.equal((await f.exec('ta_read_research',{runId:C})).canContinue,false)
+  assert.equal('canContinue' in await f.exec('ta_read_research',{runId:A}),false)
+  run.resumeVersion=32
+  f.finish()
+  const study=async()=>(await f.turns()).find(row=>row.requestId===future.requestId)
   let claims=0
   f.service.resume=async(id,job,version,claim)=>{
     if(id!==C||job!==run.requestId||version!==32||!claim())return false
@@ -792,10 +803,10 @@ test('resume belongs to the owner and atomically claims the failed study without
   const results=await Promise.all([f.send(action),f.send(action)])
   assert.equal(results.filter(r=>r.ok).length,1)
   assert.equal(claims,1)
-  assert.equal((await f.turns()).at(-1).status,'running')
+  assert.equal((await study()).status,'running')
   Object.assign(run,done)
-  await until(async()=>(await f.turns()).at(-1).status==='completed')
-  assert.equal(f.prompts.length,1)
+  await until(async()=>(await study()).status==='completed')
+  assert.equal(f.prompts.length,2)
   assert.equal(f.starts.length,1)
 })
 

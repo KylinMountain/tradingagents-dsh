@@ -64,6 +64,7 @@ export const cloudNote=(code:string|undefined)=>code&&Object.hasOwn(cloudNotes,c
 const faultNotes:Record<string,string>={
   MODEL_RATE_LIMIT:'模型限流或额度用完',MODEL_INVALID_REQUEST:'模型拒绝了这次请求',MODEL_TRANSPORT:'连不上模型服务',MODEL_PI_AI_ERROR:'模型服务报错',MODEL_FAILED:'模型调用失败',
   OUTPUT_LIMIT:'回答超出了模型的输出上限',OUTPUT_UNUSABLE:'回答不符合要求的格式',
+  HOST_STOPPED:'DSH 中途退出或重启了',
 }
 export const faultNote=(code:string|undefined)=>!code?undefined:Object.hasOwn(faultNotes,code)?faultNotes[code]
   :code.startsWith('MODEL_')?'模型调用失败（'+code.slice(6)+'）':undefined
