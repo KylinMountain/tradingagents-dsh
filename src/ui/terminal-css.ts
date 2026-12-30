@@ -52,6 +52,14 @@ export const terminalCss = `
   .wall span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .wall-more{margin-top:10px;border-color:transparent;background:transparent;color:var(--accent);font-size:13px;padding:2px 0}
   .sponsor figure{margin:0;text-align:center}.sponsor img{display:block;border-radius:12px;background:#fff}.sponsor figcaption{margin-top:8px;color:var(--muted);font-size:13px}
+  .share{width:min(460px,calc(100vw - 32px));border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin:auto;background:var(--surface);color:var(--ink);font:inherit}
+  .share::backdrop{background:color-mix(in srgb,#0b0d12 52%,transparent)}
+  .share[open]{display:flex;flex-direction:column;gap:14px;height:min(820px,calc(100vh - 32px));overflow:hidden}.share>*{flex:none}
+  .share header{display:flex;align-items:center;justify-content:space-between}.share h2{margin:0;font-size:17px}
+  .share header button{border-color:transparent;background:transparent;color:var(--muted);font-size:20px;line-height:1;padding:4px 8px;margin-right:-8px}
+  .share>.share-picture{flex:1 1 auto;min-height:0;overflow:auto;border-radius:12px;background:var(--bubble)}.share-picture img{display:block;width:100%}
+  .share footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}.share footer span{flex:1 1 220px;font-size:13px;color:var(--muted)}
+  .share footer .primary{border-color:var(--accent);background:var(--accent);color:var(--on)}
   .mark{display:grid;place-items:center;width:32px;height:32px;flex:0 0 32px;border-radius:10px;background:var(--picked);color:var(--accent)}
   .workspace[hidden]{display:none}
   .workspace{display:grid;grid-template-columns:minmax(0,1fr);min-height:0;position:relative;overflow:hidden}

@@ -3,6 +3,9 @@ import {createDataClient,DataRefusal,type Brief} from './data-api'
 import {coverDay,dayName,editionOf,headline,sectionLook,textBlocks,type TextBlock} from './digest'
 import {Loading} from './Loading'
 import {Figured,SheetSection} from './Sheet'
+import {ShareDialog} from './Share'
+import {drawBrief,sharePicture,type SharedPicture} from './share-image'
+import {briefFile} from './share-layout'
 import {shanghaiDay} from './useSpot'
 
 const itemsIn=(block:TextBlock)=>block.parts.flatMap(part=>part.kind==='items'?part.items:[part.text])
@@ -29,6 +32,7 @@ export function Briefs(){
   const [client]=useState(createDataClient)
   const [items,setItems]=useState<readonly Brief[]>()
   const [failed,setFailed]=useState(''),[epoch,setEpoch]=useState(0),[chosen,setChosen]=useState('')
+  const [shared,setShared]=useState<SharedPicture>()
   useEffect(()=>{
     const stop=new AbortController()
     void client.briefs(stop.signal).then(value=>{setItems(value);setFailed('')})
@@ -41,7 +45,8 @@ export function Briefs(){
     <header className="cover" data-sky={brief?editionOf(brief.slot):'noon'}>
       <div className="cover-line"><i aria-hidden="true"/><span>今日资讯</span>
         <time dateTime={brief?.slot.replace(' ','T')??today}>{coverDay(brief?.slot.slice(0,10)??today)}</time>
-        <button type="button" onClick={()=>setEpoch(x=>x+1)}>刷新</button></div>
+        <span className="cover-actions">{brief&&<button type="button" onClick={()=>setShared(sharePicture(briefFile(brief),drawBrief(brief)))}>分享</button>}
+          <button type="button" onClick={()=>setEpoch(x=>x+1)}>刷新</button></span></div>
       <h2>{brief?<>{brief.kind} <time dateTime={brief.slot.slice(11)}>{brief.slot.slice(11)}</time></>:'今日资讯'}</h2>
       {brief&&<p className="cover-sub">{blocks.filter(block=>block.title).map(block=><span key={block.title}>{block.title} {itemsIn(block).length} 条</span>)}</p>}
       {items&&items.length>1&&<div className="editions" role="group" aria-label="选一份资讯">{[...new Set(items.map(item=>item.slot.slice(0,10)))].map(day=><div key={day}>
@@ -50,6 +55,7 @@ export function Briefs(){
           onClick={()=>setChosen(item.slot)}><b>{item.slot.slice(11)}</b> {item.kind}</button>)}
       </div>)}</div>}
     </header>
+    {shared&&<ShareDialog picture={shared} close={()=>setShared(undefined)}/>}
     <div className="sheet-body">
       {failed?<p role="status">{failed}</p>:!items?<Loading label="正在读取资讯…" rows={8}/>:
         !brief?<p className="muted">还没有资讯。</p>:

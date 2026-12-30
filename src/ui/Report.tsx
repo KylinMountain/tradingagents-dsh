@@ -6,7 +6,8 @@ import {evidenceLabel,evidenceShelf,sentences} from './report-view'
 import type {OpenDetail} from './Research'
 import {auditLine,claimGroups,horizonFacts,horizonNames,horizonNote,pointGroups,quickNote,reportFile,reportMarkdown,stanceNames,statusLabel,uncitedIn,uncitedNote,unverifiedIn,unverifiedNote} from './research-activity'
 import {roleLabels,roleName} from './role-icons'
-import {saveFile,shareReport} from './share-image'
+import {ShareDialog} from './Share'
+import {drawReport,saveFile,sharePicture,type SharedPicture} from './share-image'
 import {Figured,Prose,SheetSection} from './Sheet'
 import type {ChartBar,Horizon,TerminalEvidence,TerminalProduct,TerminalRun} from './terminal-model'
 
@@ -117,8 +118,9 @@ function Sources({run,open}:{run:TerminalRun;open:OpenDetail}){
   </details>
 }
 
-function ReportActions({run}:{run:TerminalRun}){
-  const [note,setNote]=useState(''), [drawing,setDrawing]=useState(false)
+type Share=(picture:SharedPicture)=>void
+function ReportActions({run,share}:{run:TerminalRun;share:Share}){
+  const [note,setNote]=useState('')
   const markdown=()=>reportMarkdown(run,roleName,statusLabel)
   async function copy(){
     const text=markdown()
@@ -131,17 +133,12 @@ function ReportActions({run}:{run:TerminalRun}){
     saveFile(new Blob([text],{type:'text/markdown;charset=utf-8'}),reportFile(run))
     setNote('已下载')
   }
-  async function share(){
-    setDrawing(true)
-    setNote(await shareReport(run))
-    setDrawing(false)
-  }
   useEffect(()=>{if(!note)return;const t=setTimeout(()=>setNote(''),2500);return ()=>clearTimeout(t)},[note])
   return <span className="report-actions">
     {note&&<span role="status">{note}</span>}
     <button type="button" onClick={()=>void copy()}>复制报告</button>
     <button type="button" onClick={download}>下载 Markdown</button>
-    <button type="button" disabled={drawing} onClick={()=>void share()}>分享图片</button>
+    <button type="button" onClick={()=>share(sharePicture(reportFile(run).replace(/\.md$/,'.png'),drawReport(run)))}>分享</button>
   </span>
 }
 
@@ -154,13 +151,13 @@ function PriceLine({bars=[]}:{bars?:readonly ChartBar[]}){
     <i style={{top:line.end+'%'}}/><small>近 {Math.min(bars.length,lineDays)} 个交易日收盘价</small>
   </div>
 }
-function Cover({run}:{run:TerminalRun}){
+function Cover({run,share}:{run:TerminalRun;share:Share}){
   const facts=coverFacts(run), only=horizonNote(run)
   return <header className="cover">
     <PriceLine bars={run.chart?.bars}/>
     <div className="cover-line"><i aria-hidden="true"/><span>研究报告</span>
       {run.asOf&&<time dateTime={run.spot?.at??run.asOf}>截至 {coverDay(run.asOf)}{run.spot&&' 盘中 '+run.spot.at.slice(11,16)}</time>}
-      <ReportActions run={run}/></div>
+      <ReportActions run={run} share={share}/></div>
     <h2>{run.name??run.symbol}</h2>
     <p className="cover-sub">{run.name&&<span>{run.symbol}</span>}
       {only?<span data-horizons>{only}</span>:run.horizons?.map(horizon=><span key={horizon}>{horizonNames[horizon]}</span>)}
@@ -174,6 +171,7 @@ export function Report({run,open,arrived=false,reveal}:{run:TerminalRun;open:Ope
   const report=run.report
   const shown=!!report&&run.stage==='complete'&&run.status==='completed'
   const head=useRef<HTMLElement>(null), brought=useRef(false)
+  const [shared,setShared]=useState<SharedPicture>()
   // A study that ends while it is watched leaves the reader at the foot of a long report:
   // the conversation brings its head into view, once.
   useEffect(()=>{
@@ -183,7 +181,8 @@ export function Report({run,open,arrived=false,reveal}:{run:TerminalRun;open:Ope
   },[arrived,shown,reveal])
   if(!report||!shown)return null
   return <section className="sheet" ref={head} aria-label="研究报告" data-published-report data-arrived={arrived||undefined}>
-    <Cover run={run}/>
+    <Cover run={run} share={setShared}/>
+    {shared&&<ShareDialog picture={shared} close={()=>setShared(undefined)}/>}
     <div className="sheet-body">
       {report.proposal?.basis&&<View item={report.proposal} run={run} open={open}/>}
       {report.synthesis&&<Product item={report.synthesis} run={run} open={open}/>}

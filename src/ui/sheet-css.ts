@@ -22,7 +22,7 @@ export const sheetCss=`
     >i{width:11px;height:11px;border-radius:50%;background:#dca54a}>span:first-of-type{font-weight:700;color:#fff}}
   .cover button{border-color:#ffffff4d;background:#ffffff14;color:#fff;border-radius:999px;padding:4px 13px;font-size:12.5px}
   .cover button:hover:not(:disabled){border-color:#fff;background:#ffffff29}.cover button:focus-visible{outline-color:#fff}
-  .cover-line>button,.report-actions{margin-left:auto}.report-actions{display:flex;align-items:center;gap:7px;font-size:12.5px}
+  .cover-line>button,.cover-actions,.report-actions{margin-left:auto}.cover-actions{display:flex;gap:7px}.report-actions{display:flex;align-items:center;gap:7px;font-size:12.5px}
   .cover h2{margin:10px 0 8px;font-size:clamp(38px,8.4cqi,80px);line-height:1.12;font-weight:800;letter-spacing:-.01em;-webkit-text-stroke:.016em currentColor;paint-order:stroke fill;text-shadow:0 2px 18px #0000003d}
   .cover h2 time{font-size:.52em;font-weight:500;letter-spacing:0;-webkit-text-stroke:0;color:#dbe7fb;margin-left:.12em}
   .cover-sub{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:16px;font-weight:600;color:#c3daff}
