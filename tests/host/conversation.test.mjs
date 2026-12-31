@@ -871,8 +871,8 @@ test('a question about the whole market is answered from the day\'s figures, rea
   assert.equal((await f.send(question)).turn.status,'thinking')
   await until(()=>f.prompts.length===1)
   const text=f.prompts[0].content[0].text
-  assert.match(text,/Your only available tools are ta_read_research, ta_read_market, ta_read_boards, ta_read_news, ta_read_intraday, ta_read_stock, ta_read_watchlist, ta_respond and ta_enqueue_research/)
-  assert.match(text,/call ta_read_market, then ta_respond\(\{\}\) in its own tool step/)
+  assert.match(text,/Your only available tools are ta_read_research, ta_read_market, ta_read_boards, ta_read_news, ta_read_intraday, ta_read_stock, ta_read_watchlist, ta_screen_fields, ta_screen_stocks, ta_respond and ta_enqueue_research/)
+  assert.match(text,/call ta_read_market, with the tools below when the question reaches further, then ta_respond\(\{\}\) in its own tool step/)
   assert.match(text,/forecast nothing: no view of where the market goes next/)
   // The owner is told what is being read while there is nothing to show yet.
   const live=f.subscribe()
@@ -920,6 +920,8 @@ test('what was read for an answer is kept with it for the page to draw, and stay
   assert.equal((await turn()).cards,1)
   await f.exec('ta_read_boards',{})
   assert.equal((await turn()).cards,2)
+  // Beside them, what the assistant did, for the owner to follow.
+  assert.deepEqual((await turn()).steps,[{text:'读大盘数据',state:'done'},{text:'读板块排名',state:'done'}])
   const got=(await f.cards(question.requestId)).cards
   assert.deepEqual(got.evidence.map(item=>item.id),['mkt-2026-01-02','mkt-idx-2026-01-02'])
   assert.equal(got.lists[0].groups[0].name,'当日')
@@ -958,7 +960,7 @@ test('the conversation reads what the pages show: each tool says what is being r
   assert.deepEqual(read,[true])
   assert.deepEqual(live.values.at(-1),{requestId:question.requestId,phase:'boards'})
   for(const [name,args,phase] of [['ta_read_news',{},'news'],['ta_read_intraday',{scope:'market'},'intraday'],
-    ['ta_read_stock',{symbol:target.symbol},'stock'],['ta_read_watchlist',{},'watchlist']]){
+    ['ta_read_stock',{symbol:target.symbol},'stock'],['ta_read_watchlist',{},'watchlist'],['ta_screen_fields',{},'screen'],['ta_screen_stocks',{name:'小市值',scope:{},where:[{field:'total_mv',max:50}]},'screen']]){
     const got=await f.exec(name,args)
     assert.equal(typeof got.available,'boolean',name)
     assert.deepEqual(live.values.at(-1),{requestId:question.requestId,phase},name)

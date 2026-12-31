@@ -2,6 +2,7 @@ import React, {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'reac
 import {DataManager} from './DataManager'
 import {Sponsor,SponsorButton} from './Sponsor'
 import {MarketBar} from './MarketBar'
+import {ScreenAlert,useScreensWanted} from './ScreenAuto'
 import {AutoAlert} from './WatchAuto'
 import {useWatchlistWanted} from './useWatchAuto'
 import {UpdateNotice} from './UpdateNotice'
@@ -10,6 +11,7 @@ import {themeCss} from './theme-css'
 import {deskCss} from './desk-css'
 import {sheetCss} from './sheet-css'
 import {quoteCss} from './quote-css'
+import {screenCss} from './screen-css'
 import type {OpenQuote} from './Quote'
 import type {QuoteSubject} from './quote-api'
 import {Desk} from './Desk'
@@ -20,7 +22,7 @@ import {followAfterScroll,scrollPosition} from './conversation-scroll'
 import {liveReplyFor,type ReplyPreview} from './reply-stream'
 import {useConversation} from './useConversation'
 import {useSeatStream} from './useSeatStream'
-import {AssistantTicker,SeatTicker,useAsked} from './SeatTicker'
+import {AgentSteps,AssistantTicker,SeatTicker,useAsked} from './SeatTicker'
 import type {SeatLive} from './seat-stream'
 import {DetailRail, ResearchCard, type Detail, type OpenDetail} from './Research'
 import {Answer,useAnswerCards} from './Answer'
@@ -35,10 +37,10 @@ export type * from './terminal-model'
 // so a study goes on and the reader's place is kept; the desk is the same conversation as a board
 // of the newest study; the rest are pages with the whole width.
 // The desk (个股终端) is not offered for now: it repeats much of the conversation. Listing it here brings it back.
-type Page='market'|'watchlist'|'boards'|'briefs'|'history'
+type Page='market'|'watchlist'|'boards'|'screens'|'briefs'|'history'
 type View='chat'|'desk'|Page|'settings'
 const views:readonly {id:'chat'|'desk'|Page;name:string}[]=[
-  {id:'chat',name:'研究'},{id:'market',name:'大盘'},{id:'boards',name:'板块'},{id:'briefs',name:'今日资讯'},{id:'watchlist',name:'自选股'},{id:'history',name:'历史研究'}]
+  {id:'chat',name:'研究'},{id:'market',name:'大盘'},{id:'boards',name:'板块'},{id:'screens',name:'选股'},{id:'briefs',name:'今日资讯'},{id:'watchlist',name:'自选股'},{id:'history',name:'历史研究'}]
 
 const examples=['分析一下贵州茅台 600519','宁德时代 300750 的基本面怎么样','平安银行 000001 最近有什么风险']
 
@@ -55,6 +57,7 @@ function TurnView({host,turn,study,newest,rail,open,fresh,arrived,held,inBar,rev
   const gathered=useGathered(host,turn)
   const cards=useAnswerCards(host,turn.requestId,hasRun||localTurn(turn)?undefined:turn.cards)
   const partial=liveReplyFor(turn,preview)
+  const steps=!localTurn(turn)&&!hasRun&&!!turn.steps?.length
   const response=turn.reply??partial
   // Each thing is said once: the bar above the question box says what the assistant does about this message, and a study's card what the study does.
   const label=partial||inBar||gathered&&(status==='thinking'||status==='starting')?'':progressLabel(turn,preview,held)
@@ -64,9 +67,10 @@ function TurnView({host,turn,study,newest,rail,open,fresh,arrived,held,inBar,rev
   </section>
   return <section className="thread-turn" data-request-id={turn.requestId} data-conversation-run-id={turn.runId}>
     <div className="question-bubble"><small>你</small><p className="report">{turn.text}</p></div>
-    {(response||label||turn.runId||gathered||cards)&&<section className="overview" data-run-id={turn.runId}>
+    {(response||label||turn.runId||gathered||cards||steps)&&<section className="overview" data-run-id={turn.runId}>
       <div className="assistant"><b className="mark"><Bull size={22}/></b><div className="assistant-body">
         <div className="byline"><strong>TradingAgents-AShare</strong></div>
+        {steps&&<AgentSteps turn={turn} answering={!!response}/>}
         {(response||cards)&&<Answer text={response??''} study={hasRun?undefined:study} cards={cards} open={open} live={!turn.reply&&partial!==undefined}/>}
         {label&&(!hasRun||unreadable||status==='reconciliation_needed'||status==='failed')&&<p className="status-copy"
           role="status" data-submission-state={status} data-thinking={fresh&&status==='thinking'}>
@@ -103,6 +107,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
   const [narrow,setNarrow]=useState(false)
   const [sponsoring,setSponsoring]=useState(false)
   useWatchlistWanted(()=>setView('watchlist'))
+  useScreensWanted(()=>setView('screens'))
   const [theme,setTheme]=useState<string|undefined>()
   const [firstVisible,setFirstVisible]=useState<string>()
   const [completed,setCompleted]=useState<Turn>()
@@ -152,7 +157,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     window.requestAnimationFrame(()=>{const opener=railOpener.current;(opener?.isConnected?opener:composer.current)?.focus({preventScroll:true})})
   }
   const open:OpenDetail=(detail,trigger)=>{
-    if(rail?.kind==='run'&&detail.kind==='run'&&rail.runId===detail.runId&&rail.stage===detail.stage&&rail.role===detail.role&&rail.evidenceId===detail.evidenceId){
+    if(rail?.kind==='quote'&&detail.kind==='quote'&&rail.symbol===detail.symbol||rail?.kind==='run'&&detail.kind==='run'&&rail.runId===detail.runId&&rail.stage===detail.stage&&rail.role===detail.role&&rail.evidenceId===detail.evidenceId){
       closeRail();return
     }
     railOpener.current=trigger
@@ -185,10 +190,16 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
   }
   function askFromPage(text:string){
     // A study asked for from a page is a message like any other, and the conversation is where it is answered.
-    if(!send(text))return
+    if(!send(text))return false
     if(transcript.current)setFollowing(transcript.current,true)
     setQuoted(undefined)
     setView('chat')
+    return true
+  }
+  // A new strategy is said in the conversation. What is already being written there stays.
+  function sayInChat(text:string){
+    setQuestion(old=>old.trim()?old:text)
+    backToChat()
   }
   function backToChat(){
     setView('chat')
@@ -261,7 +272,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
       target.closest('dialog,[role="dialog"],[role="alertdialog"],[popover],select,input,textarea,[contenteditable="true"]'))return
     event.preventDefault();event.stopPropagation();backToChat()
   }}>
-    <style>{themeCss+terminalCss+deskCss+sheetCss+quoteCss}</style>
+    <style>{themeCss+terminalCss+deskCss+sheetCss+quoteCss+screenCss}</style>
     <div className="masthead">
     <header className="command-bar" inert={narrow&&((!away||shown==='desk')&&!!rail||!!quote)}>
       <b className="mark"><Bull size={22}/></b><strong>TradingAgents-AShare</strong>
@@ -281,7 +292,8 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
         onClick={()=>setView('settings')}>设置</button>
     </header>
     {host&&!forbidden&&shown!=='settings'&&<MarketBar openMovers={toMovers}>
-      {shown!=='watchlist'&&<AutoAlert open={()=>setView('watchlist')}/>}</MarketBar>}
+      {shown!=='watchlist'&&<AutoAlert open={()=>setView('watchlist')}/>}
+      {shown!=='screens'&&<ScreenAlert open={()=>setView('screens')}/>}</MarketBar>}
     </div>
     {sponsoring&&<Sponsor close={()=>setSponsoring(false)}/>}
     {shown==='settings'&&<DataManager signIn={signingIn} signInShown={()=>setSigningIn(false)}/>}
@@ -293,7 +305,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     </div>}
     {host&&shown!=='chat'&&shown!=='desk'&&shown!=='settings'&&<div className="workspace" data-quote={quote?.symbol}>
       <DetailRail key={shown} page host={host} statusOf={statusOf} detail={{kind:shown}} close={quote?closeQuote:backToChat} narrow={false} inert={narrow&&!!quote}
-        ask={askFromPage} quote={openQuote}/>
+        ask={askFromPage} say={sayInChat} quote={openQuote}/>
       {quote&&<DetailRail key={quote.symbol} host={host} detail={{kind:'quote',symbol:quote.symbol,name:quote.name}} close={closeQuote} narrow={narrow}
         ask={askFromPage} signIn={()=>{setQuoted(undefined);setSigningIn(true);setView('settings')}}/>}
     </div>}
@@ -362,7 +374,8 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
           <p className="footer">仅为研究参考，不构成投资建议，也不会替你下单。</p>
         </div></div>
       </main>
-      {host&&rail&&!forbidden&&!away&&<DetailRail key={JSON.stringify(rail)} host={host} statusOf={statusOf} detail={rail} close={closeRail} narrow={narrow}/>}
+      {host&&rail&&!forbidden&&!away&&<DetailRail key={JSON.stringify(rail)} host={host} statusOf={statusOf} detail={rail} close={closeRail} narrow={narrow}
+        ask={text=>{setRail(null);askFromPage(text)}} signIn={()=>{setRail(null);setSigningIn(true);setView('settings')}}/>}
     </div>
   </div>
 }

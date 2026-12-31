@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {Bull} from './Bull'
-import {askedOf,atWork,turnLabel,type Asked,type Turn} from './conversation'
+import {askedOf,atWork,localTurn,turnLabel,type Asked,type Turn} from './conversation'
 import {waitedSeconds,type ReplyPreview} from './reply-stream'
 import {RoleIcon,roleLabels} from './role-icons'
 import {phaseNames,steadySeat,type SeatLive} from './seat-stream'
@@ -45,14 +45,26 @@ export function AssistantTicker({rows,preview,asked}:{rows:readonly Turn[];previ
   const work=atWork(rows,preview), id=work?.turn.requestId
   if(!work)return null
   const {phase,thinking}=work
+  // Said in the list of what it did, right under the message.
+  const listed=!localTurn(work.turn)&&!!work.turn.steps?.some(step=>step.state==='doing')
   return <section className="ticker" aria-label="助手正在做什么" data-phase="thinking" data-thinking-for={id}>
     <header>
       <b className="mark"><Bull size={14}/></b>
       <strong>助手</strong>
-      <span className="ticker-phase" role="status">{phase?turnLabel({...work.turn,status:'thinking'} as Turn,phase).replace(/…$/,''):thinking?'思考中':<>等模型回应<Waited key={id} since={asked.id===id?asked.since:undefined}/></>}</span>
+      {!listed&&<span className="ticker-phase" role="status">{phase?turnLabel({...work.turn,status:'thinking'} as Turn,phase).replace(/…$/,''):thinking?'思考中':<>等模型回应<Waited key={id} since={asked.id===id?asked.since:undefined}/></>}</span>}
     </header>
     <div className="ticker-text" aria-hidden="true"><p key={id}>{thinking}<i/></p></div>
   </section>
+}
+
+/** What the assistant has read and run about a message, in its order, and what came of each. */
+export function AgentSteps({turn,answering=false}:{turn:Turn;/** Its answer is being written, so nothing is still being read: the list comes a moment later than the words. */answering?:boolean}){
+  const steps=localTurn(turn)?undefined:turn.steps?.map(step=>answering&&step.state==='doing'?{...step,state:'done'}:step)
+  if(!steps?.length)return null
+  const list=<ol className="agent-steps" aria-label="助手做了什么">{steps.map((step,i)=><li key={i} data-state={step.state}>
+    <span>{step.text}{step.state==='doing'&&'…'}</span>{step.found&&<small>{step.found}</small>}</li>)}</ol>
+  // Open to be followed while it works; once it has answered, the answer comes first.
+  return turn.status==='thinking'?list:<details className="agent-done"><summary>查了 {steps.length} 步</summary>{list}</details>
 }
 
 /** How long the model has said nothing, once that is worth saying. */

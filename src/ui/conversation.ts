@@ -22,7 +22,10 @@ export type ConversationTurn = Message & Readonly<{
   code?:string
   /** How many reads have brought something to draw beside the answer. */
   cards?:number
+  /** What the assistant did about it, one line for each tool it called; known only while the Host runs. */
+  steps?:readonly AgentStep[]
 }>
+export type AgentStep=Readonly<{text:string;state:'doing'|'done'|'failed';found?:string}>
 export type LocalTurn = Message & Readonly<{
   status:'sending'|'unknown'|'refused'
   error?:string
@@ -46,10 +49,15 @@ export interface ConversationPort {
 export function localTurn(turn:Turn):turn is LocalTurn {
   return turn.status==='sending'||turn.status==='unknown'||turn.status==='refused'
 }
+function readStep(value:unknown):AgentStep[]{
+  const {text,state,found}=(value??{}) as Record<string,unknown>
+  if(!string(text)||text.length>120||state!=='doing'&&state!=='done'&&state!=='failed')return []
+  return [{text,state,...(string(found)&&found.length<=80&&{found})}]
+}
 const string=(value:unknown):value is string=>typeof value==='string'&&value.trim().length>0
 export function parseTurn(value:unknown):ConversationTurn {
   if(!value||typeof value!=='object')throw Error('消息格式不正确')
-  const {requestId,text,status,reply,runId,resumeVersion,fault,position,symbol,asOf,code,createdAt,cards}=value as Record<string,unknown>
+  const {requestId,text,status,reply,runId,resumeVersion,fault,position,symbol,asOf,code,createdAt,cards,steps}=value as Record<string,unknown>
   if(!string(requestId)||requestId.length>250||!string(text)||!statuses.some(s=>s===status)||
      (runId!=null&&(!string(runId)||runId.length>250))||
      (status==='answered'&&!string(reply)))throw Error('消息或回复不完整')
@@ -63,6 +71,7 @@ export function parseTurn(value:unknown):ConversationTurn {
     asOf:string(asOf)&&/^\d{4}-\d\d-\d\d$/.test(asOf)?asOf:undefined,
     createdAt:string(createdAt)&&Number.isFinite(Date.parse(createdAt))?createdAt:undefined,
     ...(typeof cards==='number'&&Number.isSafeInteger(cards)&&cards>0&&{cards}),
+    ...(Array.isArray(steps)&&steps.length>0&&{steps:steps.slice(0,40).flatMap(readStep)}),
   }
 }
 
@@ -110,7 +119,7 @@ export function abandonable(turn:Turn):boolean {
     !turn.requestId.startsWith('legacy:')&&!unreadableStudy(turn)
 }
 const phaseLabels:Readonly<Record<ReplyPhase,string>>={reading:'正在读研究报告…',market:'正在读大盘数据…',boards:'正在读板块数据…',news:'正在读今日资讯…',
-  intraday:'正在读盘中行情…',stock:'正在读个股数据…',watchlist:'正在读自选股…',gathering:'正在发起研究…',writing:'正在写回答…'}
+  intraday:'正在读盘中行情…',stock:'正在读个股数据…',watchlist:'正在读自选股…',screen:'正在按条件筛选…',gathering:'正在发起研究…',writing:'正在写回答…'}
 /** Whether an earlier message is still being answered: the model takes them one at a time. */
 export const heldBack=(rows:readonly Turn[],turn:Turn)=>turn.status==='thinking'&&rows.slice(0,Math.max(0,rows.indexOf(turn))).some(row=>row.status==='thinking')
 /**

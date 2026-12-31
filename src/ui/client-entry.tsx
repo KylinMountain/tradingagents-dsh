@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import TradingTerminal from './TradingTerminal'
 import { Bull } from './Bull'
 import { createTerminalHost } from './client-api'
+import { screenAutoNews, wantScreens } from './ScreenAuto'
 import { wantWatchlist, watchAutoNews } from './useWatchAuto'
 
 export const inject = ['slots']
@@ -20,11 +21,13 @@ function NativePanel() {
 }
 const SidebarIcon=()=><Bull size={16}/>
 export function apply(ctx: ClientContext) {
-  // The news of the check after the close may come while another page of DSH is in front; pressing it leads to the watchlist.
-  ctx.effect?.(() => watchAutoNews(() => {
+  // The news of what runs after the close may come while another page of DSH is in front; pressing it leads to the page it is of.
+  const lead = (want: () => void) => () => {
     try { (ctx.get?.('layout') as {selectPanel?(id: string): void}|undefined)?.selectPanel?.(panelId) } catch { /* the panel stays where it is */ }
-    wantWatchlist()
-  }))
+    want()
+  }
+  ctx.effect?.(() => watchAutoNews(lead(wantWatchlist)))
+  ctx.effect?.(() => screenAutoNews(lead(wantScreens)))
   ctx.slots.inject('main', () => ctx.slots.register({name:'main',key:panelId},NativePanel))
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
     name:'sidebar.panellist',id:panelId,label:()=> 'TradingAgents-AShare',order:25,

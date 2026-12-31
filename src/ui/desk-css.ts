@@ -68,6 +68,7 @@ export const deskCss = `
   .team-col[data-column=evidence]{flex:0 0 100px}
   .kind,.team-col button{display:flex;align-items:center;flex-wrap:wrap;gap:0 6px;min-height:36px;padding:5px 9px;border:1px solid var(--line);border-radius:4px;background:var(--head);text-align:left;font-size:13px;line-height:1.35;transition:opacity .3s,border-color .3s}
   .kind{border-right:5px solid var(--c);font-weight:600}.kind[data-off]{opacity:.35}
+  .kind[data-uncited]{color:var(--muted);border-style:dashed;border-right-style:solid;border-right-color:var(--line)}.kind small{font-size:11px;font-weight:400}
   .team-col button strong{font-weight:600;flex:1;min-width:0}
   .team-col .role-icon{width:24px;height:24px;border-radius:6px}.team-col .role-icon svg{width:15px;height:15px}
   .kind-icon{display:grid;color:var(--c)}.kind-icon svg{width:15px;height:15px}

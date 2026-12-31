@@ -251,6 +251,15 @@ test('ta_read_stock reads the stock the message names, a few a message, and pass
   assert.equal(fourth.code,'TOO_MANY_STOCKS')
   assert.equal(asked.length,4)
   assert.equal((await open.read({symbol:'000001.SZ'},{text:'那这只呢',turn:'rpc-3'})).available,true)
+  // More take the user's yes in a later message, and then there is an end too.
+  const many=tool({resolve:async()=>[],stock:desk.stock},'ta_read_stock'), ask=(n,turn,agreed)=>many.read({symbol:String(600000+n)+'.SH',...(agreed?{agreed}:{})},{text:'它们呢',turn})
+  for(let n=0;n<3;n++)assert.equal((await ask(n,'a',true)).available,true)
+  assert.match((await ask(3,'a',true)).note,/each takes one unit, and ask whether to read them/)
+  assert.equal((await ask(3,'a',true)).code,'TOO_MANY_STOCKS')
+  for(let n=0;n<10;n++)assert.equal((await ask(n,'b',true)).available,true)
+  assert.match((await ask(10,'b',true)).note,/10 stocks, the most one may\./)
+  for(let n=0;n<3;n++)await ask(n,'c')
+  assert.equal((await ask(3,'c',true)).code,'TOO_MANY_STOCKS')
   // A loose match is no claim that the message is about that stock.
   const loose=tool({resolve:async()=>[{symbol:'000858.SZ',loose:true}],stock:desk.stock},'ta_read_stock')
   assert.equal((await loose.read({symbol:'600519.SH'},turn)).available,true)
@@ -307,16 +316,18 @@ test('ta_read_watchlist answers which watched stock reports next, from the plans
   assert.match(without.note,/could not be read just now/)
 })
 
-test('the tools are the five, each with a waiting state, and the prompt forbids advice from them',()=>{
+test('the tools are the seven, each with a waiting state, and the prompt forbids advice from them',()=>{
   const tools=conversationReads()
   assert.deepEqual(tools.map(t=>[t.name,t.phase]),[['ta_read_boards','boards'],['ta_read_news','news'],['ta_read_intraday','intraday'],
-    ['ta_read_stock','stock'],['ta_read_watchlist','watchlist']])
+    ['ta_read_stock','stock'],['ta_read_watchlist','watchlist'],['ta_screen_fields','screen'],['ta_screen_stocks','screen']])
   for(const t of tools){
     assert.match(readsPrompt,new RegExp(t.name))
     assert.match(t.description,/[Dd]oes not enqueue work/)
   }
   assert.match(readsPrompt,/name no board or stock as one to buy, sell or watch, and forecast nothing/)
   assert.match(readsPrompt,/is a new study, never ta_read_stock/)
+  assert.match(readsPrompt,/能不能买, 可以下手吗\): answer neither yes nor no, and start nothing yet/)
+  assert.match(readsPrompt,/each marked 推测 and with the figure/)
   // What the model is told cites the service by the one name the Host gives it.
-  assert.equal(conversationReads({boards:async()=>null},{source:'TradingAgents-AShare Cloud'}).length,5)
+  assert.equal(conversationReads({boards:async()=>null},{source:'TradingAgents-AShare Cloud'}).length,7)
 })

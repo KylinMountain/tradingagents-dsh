@@ -1,4 +1,5 @@
 import React,{useEffect,useState} from 'react'
+import {useSeenHere} from './auto-store'
 import {PageAlert} from './PageAlert'
 import {autoAlert,autoCost,autoTrouble,checkedAt} from './watch-auto'
 import {markAutoSeen,turnAuto,useWatchAuto} from './useWatchAuto'
@@ -31,13 +32,6 @@ export function AutoAlert({open}:{open:()=>void}){
 /** On the watchlist itself the news is on screen: it counts as seen, and the list is read again as the check goes on. */
 export function useAutoOnList(reload:()=>void){
   const auto=useWatchAuto(), news=auto?.news?.at, at=auto?.run?.at
-  useEffect(()=>{
-    if(!news)return
-    // A list left open in a window nobody looks at has not been seen.
-    const look=()=>{if(!document.hidden)void markAutoSeen(news)}
-    look()
-    document.addEventListener('visibilitychange',look)
-    return ()=>document.removeEventListener('visibilitychange',look)
-  },[news])
+  useSeenHere(news,markAutoSeen)
   useEffect(()=>{if(at)reload()},[at])
 }

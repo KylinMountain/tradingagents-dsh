@@ -3,7 +3,7 @@ import {moverClock,moverText,moverTone,type Mover} from './mover-events'
 
 /**
  * One thing the owner has not seen, in one line above every page until it is opened or put away. The lines stand together
- * under the market's figures and are cut, never wrapped: there may be two, and the page is below them.
+ * under the market's figures and are cut, never wrapped: there may be three, and the page is below them.
  * more: how many like it there are. Where the line is narrow that count stands for what happened to the newest.
  */
 export function PageAlert({label,at,time,name,text,tone,more,open,seen}:{label:string;at:string;time:string;name?:string;text:string;tone?:'up'|'down';more?:string;open?:()=>void;seen:()=>void}){

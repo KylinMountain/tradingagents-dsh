@@ -1,3 +1,4 @@
+import {Screens} from './Screen'
 import React, {useEffect,useRef,useState} from 'react'
 import {RoleIcon,roleLabels,roleName} from './role-icons'
 import {historyDisplayState,researchPhaseIsRunning,researchRunIsSettled} from './client-api'
@@ -33,7 +34,7 @@ const runningPhrases:Record<string,string>={analyst:'分析师在看资料',rese
 const nativeTitles:Record<string,string>={analyst:'Analysis',research:'Research',trader:'Proposal',risk:'Risk review'}
 const stateDot=(status:string)=>status==='completed'?'done':status==='running'||status==='in_progress'?'live':'idle'
 
-export type Detail = {kind:'history'} | {kind:'briefs'} | {kind:'market'} | {kind:'watchlist'} | {kind:'boards'} | {kind:'quote';symbol:string;name:string} | {
+export type Detail = {kind:'history'} | {kind:'briefs'} | {kind:'market'} | {kind:'watchlist'} | {kind:'boards'} | {kind:'screens'} | {kind:'quote';symbol:string;name:string} | {
   kind:'run'; runId:string; stage?:string; role?:string; evidenceId?:string; fromHistory?:boolean
 }
 export type OpenDetail=(next:Detail,trigger:HTMLButtonElement)=>void
@@ -268,7 +269,7 @@ function ResearchDetail({host,status,panel,select}:{host:TerminalHost;status?:st
  * a study (a sheet over it on a narrow window); as a page it is one of the
  * terminal's views, with the whole width to itself.
  */
-export function DetailRail({host,statusOf,detail,close,narrow,ask,quote,signIn,page=false,inert}:{host:TerminalHost;/** What the conversation says of a study. */statusOf?:(runId:string)=>string|undefined;detail:Detail;close:()=>void;narrow:boolean;ask?:(text:string)=>void
+export function DetailRail({host,statusOf,detail,close,narrow,ask,say,quote,signIn,page=false,inert}:{host:TerminalHost;/** What the conversation says of a study. */statusOf?:(runId:string)=>string|undefined;detail:Detail;close:()=>void;narrow:boolean;ask?:(text:string)=>boolean|void;/** Puts words in the conversation's box, for the owner to finish. */say?:(text:string)=>void
   /** For a page: opens a stock's quote beside it. */quote?:OpenQuote;/** For a quote: goes to where one signs in. */signIn?:()=>void;page?:boolean;inert?:boolean}){
   const [path,setPath]=useState<Detail[]>([detail])
   const root=useRef<HTMLElement>(null)
@@ -303,7 +304,7 @@ export function DetailRail({host,statusOf,detail,close,narrow,ask,quote,signIn,p
     return ()=>document.removeEventListener('keydown',keyboard)
   },[narrow,close,page,deep])
   const select=(next:Detail)=>setPath(old=>[...old,next])
-  const title=panel.kind==='history'?'历史研究':panel.kind==='briefs'?'今日资讯':panel.kind==='market'?'大盘':panel.kind==='watchlist'?'自选股':panel.kind==='boards'?'板块':panel.kind==='quote'?panel.name:panel.evidenceId?'资料':panel.role?roleLabels[panel.role]??panel.role:
+  const title=panel.kind==='history'?'历史研究':panel.kind==='briefs'?'今日资讯':panel.kind==='market'?'大盘':panel.kind==='watchlist'?'自选股':panel.kind==='boards'?'板块':panel.kind==='screens'?'选股':panel.kind==='quote'?panel.name:panel.evidenceId?'资料':panel.role?roleLabels[panel.role]??panel.role:
     panel.stage?stageNames[panel.stage]:'研究详情'
   const content=<>
     <div className="rail-top">
@@ -319,6 +320,7 @@ export function DetailRail({host,statusOf,detail,close,narrow,ask,quote,signIn,p
         panel.kind==='market'?<Market ask={ask} quote={quote}/>:
         panel.kind==='watchlist'?<Watchlist ask={ask} quote={quote} open={runId=>select({kind:'run',runId,fromHistory:true})}/>:
         panel.kind==='boards'?<Boards ask={ask} quote={quote}/>:
+        panel.kind==='screens'?<Screens say={say} quote={quote}/>:
         panel.kind==='quote'?<StockQuote stock={panel} ask={ask} signIn={signIn}/>:
         <ResearchDetail host={host} status={statusOf?.(panel.runId)} panel={panel} select={select}/>}
     </div>
