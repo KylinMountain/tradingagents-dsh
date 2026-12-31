@@ -245,8 +245,9 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
       try{return tableRows(result.body)}catch{throw quiet?Object.assign(Error('CLOUD_UNAVAILABLE'),{code:'CLOUD_UNAVAILABLE'}):failed('CLOUD_UNAVAILABLE')}
     },
     /**
-     * Present a licence (protocol 7.6): {granted:true,expiresAt?} or
-     * {granted:false,code}. It says nothing about the data service, so it
+     * Present a licence (protocol 7.6): {granted:true,expiresAt?,stance?,book?} or
+     * {granted:false,code}. stance is there, and false, only for a licence
+     * that does not carry it; book only for one that does. It says nothing about the data service, so it
      * neither reads nor changes its status; it throws only when the service
      * could not be asked.
      */
@@ -269,8 +270,9 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
       if(response.ok&&body?.code===0){
         // Only an answer that says so grants, and only null or nothing is "no end": an end that cannot be read is not one to trust.
         const end=body.data?.expires_at, dated=typeof end==='string'&&Number.isFinite(Date.parse(end))
-        if(body.data?.stance!==true||!(end==null||dated))return {granted:false,code:'LICENSE_NOT_GRANTED'}
-        return {granted:true,...(dated?{expiresAt:end}:{})}
+        const stance=body.data?.stance===true, book=body.data?.book===true
+        if(!(stance||book)||!(end==null||dated))return {granted:false,code:'LICENSE_NOT_GRANTED'}
+        return {granted:true,...(dated?{expiresAt:end}:{}),...(stance?{}:{stance:false}),...(book?{book:true}:{})}
       }
       // Any refusal the service names is one, a code from after this version included.
       if(typeof body?.code==='string'&&/^LICENSE_[A-Z_]{1,32}$/.test(body.code))return {granted:false,code:body.code}

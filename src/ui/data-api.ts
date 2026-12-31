@@ -17,7 +17,7 @@ export type CloudOffer={free:{daily:number;monthly?:number;computers:number};sig
 export type CloudState=AllowanceDetail&{enabled:boolean;keyed:boolean;ownKey?:boolean;email?:string;state:'unused'|'ok'|'error'|'off';code?:string;at?:string;resetAt?:string;limit?:number;remaining?:number;
   account?:CloudAccount;offer?:CloudOffer;purchasable?:boolean;upgradeUrl?:string}
 /** Where a licence found in the environment stands with the service; absent when the installation has none. */
-export type LicenseState={state:'granted'|'refused'|'unverified'|'unchecked';code?:string;expiresAt?:string}
+export type LicenseState={state:'granted'|'refused'|'unverified'|'unchecked';code?:string;expiresAt?:string;stance?:false}
 /** The version of the plugin that runs, and a newer one that can be installed when the Host has learned of one. off: the Host was told not to look. */
 export type UpdateState={current:string;latest?:string;off?:true}
 export type ModelRoute={provider:string;model:string}
@@ -200,7 +200,7 @@ function parseLicense(raw:unknown):LicenseState|undefined{
   const l=obj(raw), state=l?.state
   if(state!=='granted'&&state!=='refused'&&state!=='unverified'&&state!=='unchecked')return undefined
   const end=typeof l?.expiresAt==='string'&&Number.isFinite(Date.parse(l.expiresAt))?l.expiresAt:undefined
-  return {state,...(typeof l?.code==='string'&&/^[A-Z_]{1,40}$/.test(l.code)?{code:l.code}:{}),...(end?{expiresAt:end}:{})}
+  return {state,...(typeof l?.code==='string'&&/^[A-Z_]{1,40}$/.test(l.code)?{code:l.code}:{}),...(end?{expiresAt:end}:{}),...(l?.stance===false?{stance:false as const}:{})}
 }
 const licenseRefusals:Record<string,string>={
   LICENSE_IN_USE:'这个 license 已经在另一台设备上使用。请签发方释放后，再在这台设备上使用。',
@@ -212,6 +212,8 @@ const licenseRefusals:Record<string,string>={
 export function licenseText(license:LicenseState):{ok:boolean;text:string}{
   // The end is the day in Beijing; one too far off to write as a date is as good as none.
   const end=license.expiresAt?Date.parse(license.expiresAt)+28800000:NaN, day=end<Date.UTC(9999,11,31)?new Date(end).toISOString().slice(0,10):''
+  // One that does not carry the stance turns no direction on, and is not said to.
+  if(license.state==='granted'&&license.stance===false)return {ok:true,text:'已生效'+(day?'，有效期至 '+day:'')+'。'}
   if(license.state==='granted')return {ok:true,text:'已生效：研究会给出偏多、中性或偏空的方向性结论'+(day?'，有效期至 '+day:'')+'。'}
   if(license.state==='refused')return {ok:false,text:Object.hasOwn(licenseRefusals,license.code??'')?licenseRefusals[license.code as string]:'数据服务没有接受这个 license。'}
   return {ok:false,text:'暂时无法向数据服务核实 license，稍后会再试；核实前研究不给出方向性结论。'}

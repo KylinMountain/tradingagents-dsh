@@ -164,6 +164,10 @@ test('the settings page reads where a licence stands, and says it in plain words
   assert.deepEqual(parseDataView({...base,license:{state:'refused',code:'<b>',expiresAt:'soon'}}).license,{state:'refused'})
 
   assert.deepEqual(licenseText({state:'granted'}),{ok:true,text:'已生效：研究会给出偏多、中性或偏空的方向性结论。'})
+  // One that does not carry the stance says nothing of a direction.
+  assert.deepEqual(parseDataView({...base,license:{state:'granted',stance:false,book:true}}).license,{state:'granted',stance:false})
+  assert.deepEqual(licenseText({state:'granted',stance:false}),{ok:true,text:'已生效。'})
+  assert.equal(licenseText({state:'granted',stance:false,expiresAt:'2027-01-25T23:30:00+08:00'}).text,'已生效，有效期至 2027-01-25。')
   // The end is the day in Beijing.
   assert.match(licenseText({state:'granted',expiresAt:'2027-01-25T23:30:00+08:00'}).text,/有效期至 2027-01-25。$/)
   assert.match(licenseText({state:'granted',expiresAt:'2027-01-25T17:00:00Z'}).text,/有效期至 2027-01-26。$/)
