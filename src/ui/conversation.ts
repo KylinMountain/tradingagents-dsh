@@ -119,7 +119,7 @@ export function abandonable(turn:Turn):boolean {
     !turn.requestId.startsWith('legacy:')&&!unreadableStudy(turn)
 }
 const phaseLabels:Readonly<Record<ReplyPhase,string>>={reading:'正在读研究报告…',market:'正在读大盘数据…',boards:'正在读板块数据…',news:'正在读今日资讯…',
-  intraday:'正在读盘中行情…',stock:'正在读个股数据…',watchlist:'正在读自选股…',screen:'正在按条件筛选…',gathering:'正在发起研究…',writing:'正在写回答…'}
+  intraday:'正在读盘中行情…',stock:'正在读个股数据…',watchlist:'正在读自选股…',screen:'正在按条件筛选…',book:'正在读模拟持仓…',gathering:'正在发起研究…',writing:'正在写回答…'}
 /** Whether an earlier message is still being answered: the model takes them one at a time. */
 export const heldBack=(rows:readonly Turn[],turn:Turn)=>turn.status==='thinking'&&rows.slice(0,Math.max(0,rows.indexOf(turn))).some(row=>row.status==='thinking')
 /**

@@ -1,6 +1,7 @@
 import { boardsCards, membersCards, screenCards, spotCards, stockCards } from './answer-cards.mjs'
 import { leftOutSentence, refusalSentence } from './allowance.mjs'
 import { boardMemberLines, boardRanking } from './auto-evidence.mjs'
+import { bookFigures, closedTrades, fewTrades } from './book-figures.mjs'
 import { dueLines, earningsLines } from './earnings.mjs'
 import { dayOf, validBaoSymbol } from './market-days.mjs'
 import { assumes, noticeText, noticeTime, planParts, readPlan, readRule, sameRule } from './screen-rule.mjs'
@@ -353,3 +354,51 @@ export const readsPrompt='Besides those, seven tools read what the pages show. C
   'Events to prepare for (事件, 埋伏, 潜伏): there is no calendar of events. List the dated ones the briefings and the planned reports name, the boards they touch and how those moved lately, and add none from memory. Pick no stock: ask which of them the user wants screened, and by what conditions. '+
   'When the user says that something is not public yet (内幕, 还没公开), do not look into it and screen nothing by it: say so. '+
   'From all of these report what happened and rank or compare when asked; name no board or stock as one to buy, sell or watch, and forecast nothing, in any wording, even if asked. When a tool says it is not available, say so in a sentence; never fill in from memory.'
+
+const twoPlaces=value=>Number(value.toFixed(2))
+const bookFrozen={TRADE_BEFORE_ORDER:'a trade is dated before its order was decided',CASH_NOT_REBUILT:'the cash does not add up from the trades',CASH_NEGATIVE:'the cash is below zero',
+  SHARES_NOT_REBUILT:'the shares held do not add up from the trades',EQUITY_NOT_REBUILT:'the equity does not add up from the cash and the holdings'}
+const bookReasons={list:'on the list of the day it was decided',stop:'closed under its cost by the stop percentage',trail:'closed under its highest close since buying by the trail percentage',hold:'held the set number of sessions',leave:'no longer met the strategy'}
+const bookWhy={limit:'opened at its price limit',no_trade:'did not trade',lot:'the budget bought less than one lot',cash:'not enough cash',held:'held already',not_held:'no longer held'}
+const bookNote='A paper account kept on this computer: fixed rules trade a strategy\'s daily list, decided on a session\'s close and done at the next open, every cost counted; nothing was bought or sold for real. Report what the rules did and what the figures are, with the session they are of. Money is in yuan; changePct and equalWeightPct are counted from the account\'s first session, excessPoints is the first less the second. With tooFewToJudge the closed trades are under '+fewTrades+': give the figures with their count and call them no result, no proof and no sign of how the strategy does. Recommend nothing, forecast nothing, and name no stock as one to buy, sell or hold.'
+function bookAccount(a,whole){
+  const f=bookFigures(a), day=text=>typeof text==='string'?text.slice(0,10):undefined
+  const order=o=>({side:o.side,code:o.code,name:o.name,decided:o.decided,reason:bookReasons[o.reason]??o.reason,state:o.state,...(o.why?{why:bookWhy[o.why]??o.why}:{})})
+  return {id:a.id,strategy:a.name,opened:day(a.opened),
+    ...(a.closed?{state:'closed',closed:day(a.closed),why:a.closedWhy==='strategy_removed'?'the strategy was deleted':'closed by the owner'}
+      :a.frozen?{state:'frozen',why:bookFrozen[a.frozen]??a.frozen}:a.waiting?{state:'waiting for the figures of a session',session:a.waiting.session,since:a.waiting.since}:{state:'running'}),
+    settings:{capital:a.settings.capital,mostStocks:a.settings.names,sellAfterSessions:a.settings.hold||'no limit',sellWhenItLeavesTheStrategy:a.settings.leave,stopPct:a.settings.stop||'off',trailPct:a.settings.trail||'off'},
+    ...(a.session?{markedAt:a.session}:{}),equity:a.equity,cash:a.cash,
+    figures:{sessions:f.sessions,changePct:twoPlaces(f.pct),equalWeightPct:twoPlaces(f.ew),excessPoints:twoPlaces(f.excess),largestDrawdownPct:twoPlaces(f.drawdown),trades:f.trades,closedTrades:f.closed,
+      ...(f.gained===undefined?{}:{closedTradesThatGainedPct:twoPlaces(f.gained),averageSessionsHeld:twoPlaces(f.held)}),...(f.few?{tooFewToJudge:true}:{})},
+    holdings:a.holdings.map(h=>({code:h.code,name:h.name,shares:h.shares,costPerShare:twoPlaces(h.cost),lastClose:h.last,changePct:twoPlaces((h.last/h.cost-1)*100),bought:h.bought,sessionsHeld:h.held,...(h.traded?{}:{didNotTradeLastSession:true})})),
+    ordersWaiting:a.orders.filter(o=>!['done','cancelled'].includes(o.state)).map(order),
+    ...(whole?{trades:a.trades.slice(-60).map(t=>({session:t.session,side:t.side,code:t.code,name:t.name,price:t.price,shares:t.shares,amount:t.amount,costs:twoPlaces(t.commission+t.stamp+t.transfer+t.slippage),reason:bookReasons[t.reason]??t.reason,decided:t.decided})),
+      closed:closedTrades(a.trades,a.marks.map(m=>m.session)).slice(-60).map(c=>({code:c.code,name:c.name,bought:c.bought,sold:c.sold,sessionsHeld:c.sessions,changePct:twoPlaces(c.pct),soldBecause:bookReasons[c.reason]??c.reason})),
+      lists:a.lists.slice(0,10).map(l=>({session:l.session,...(l.late?{recordedTooLateToOrder:true}:{}),...(l.ruleChanged?{strategyChangedThisDay:true}:{}),
+        stocks:l.stocks.map(s=>s.name+'（'+s.code+'）'+(s.state==='done'?' bought':s.state==='cancelled'?' not bought: '+(bookWhy[s.why]??s.why??'cancelled'):s.state?' ordered':' not ordered'))}))}:{})}
+}
+/**
+ * The owner's books. It is made, mounted and named in the prompt only for an installation whose licence carries the book.
+ * @param book  the Host's book: view() and read(id)
+ */
+export function bookRead(book){
+  return {name:'ta_read_book',phase:'book',properties:{account:{type:'string',description:'Omit for every account. An account\'s id, as the list gives it, for that account with its trades and the lists of its last sessions.'}},
+    description:'Read the owner\'s strategy books (模拟持仓), the paper accounts that trade their screening strategies by fixed rules: each account\'s state, equity, change against the equal-weight market since it began, largest drawdown, trades, holdings and orders waiting; with account, also its trades one by one, with why, and each day\'s list with what became of every stock. Does not enqueue work.',
+    async read({account}={}){
+      if(account!==undefined&&(typeof account!=='string'||!account||account.length>80))throw Error('Invalid conversation arguments')
+      if(account!==undefined){
+        const got=await Promise.resolve().then(()=>book.read(account)).catch(()=>undefined)
+        if(got?.code==='BOOK_NOT_FOUND')return missing('No account of that id. Take an id from the list the tool gives without arguments.')
+        return got?.ok?{available:true,account:bookAccount(got.account,true),note:bookNote}:missing('The book could not be read just now. Say so.')
+      }
+      const view=await Promise.resolve().then(()=>book.view()).catch(()=>undefined)
+      if(!view?.ok)return missing('The books could not be read just now. Say so.')
+      // The figures of the trades need each account's own record.
+      const whole=await Promise.all(view.book.accounts.map(a=>Promise.resolve().then(()=>book.read(a.id)).then(got=>got?.ok?got.account:a,()=>a)))
+      return {available:true,count:whole.length,accounts:whole.map(a=>bookAccount({trades:[],...a})),
+        note:whole.length?bookNote:'No book has been opened. One is opened on the 选股 page, on a saved strategy that runs every day.'}
+    }}
+}
+/** The prompt's rule for it, there only when the tool is. */
+export const bookPrompt='ta_read_book: the owner\'s strategy books (模拟持仓, 模拟账户, 策略跑得怎么样): what each paper account holds, did and came to. Say what the rules did and the figures with their session, and that it is a paper account; while the closed trades are few, give the figures with their count and call them no result. Draw no conclusion about the strategy or any stock from it, and forecast nothing.'

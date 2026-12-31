@@ -6,6 +6,7 @@ import { setTimeout as pause } from 'node:timers/promises'
 import { createWatchlist, watchActions } from './watchlist.mjs'
 import { createScreenAuto } from './screen-auto.mjs'
 import { createScreens, screenActions } from './screens.mjs'
+import { bookActions, createBook } from './book.mjs'
 import { earningsCalendar } from './earnings.mjs'
 import { createWatchAuto } from './watch-auto.mjs'
 import { mountConversationRoute } from './conversation.mjs'
@@ -13,7 +14,7 @@ import { seatStream, seatStreamPath } from './seat-stream.mjs'
 import { dayOf, shiftDay, standardClose, validBaoSymbol } from './market-days.mjs'
 import { articlesPerCall, articlesPerSeat, linkOf, openArticle } from './article.mjs'
 import { evidenceFor as routeEvidence, indexItem, marketFacts, marketStateHistoryWords, marketStateLine, marketStateWords, shelfKindIds, shelfKindOf, shelve } from './auto-evidence.mjs'
-import { licenseOf, statesStance } from './license.mjs'
+import { keepsBook, licenseOf, statesStance } from './license.mjs'
 import { createFullFlowSeats } from './full-flow-seats.mjs'
 import { boardMemberRows, boardRows, boardSeriesRows, briefRows, sponsorRows, cloudSource, indexRows, indexSeriesRows, marketDayRow, marketSeriesRows, marketStateHistoryRows, marketStateRow } from './cloud.mjs'
 import { refusalDetail, refusalOf } from './allowance.mjs'
@@ -570,6 +571,7 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
       cloud:cloud?{enabled:true,keyed:cloud.keyed,...(cloud.ownKey?{ownKey:true}:{}),...(cloud.email?{email:cloud.email}:{}),...cloud.status(),account:cloud.account?.()??null,
         ...(cloud.offer?.()?{offer:cloud.offer()}:{}),...(cloud.purchasable?.()!==undefined?{purchasable:cloud.purchasable()}:{}),...(upgradeUrl?{upgradeUrl}:{})}:{enabled:false},
       ...(licenseOf(config)?.present?{license:licenseOf(config).status()}:{}),
+      ...(keepsBook(config)?{book:true}:{}),
       ...(update?.status()?{update:update.status()}:{}),
       latest:snapshots[0]??null,snapshots,lastAttempt:db.lastAttempt,
       lastSuccess:snapshots[0]?.importedAt??null,lastFailure:db.lastFailure??null}
@@ -804,6 +806,10 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
     async screen(rule,signal){
       if(!cloud?.configured?.())throw Object.assign(Error('CLOUD_NOT_CONFIGURED'),{code:'CLOUD_NOT_CONFIGURED'})
       return cloud.screen(rule,signal)
+    },
+    async bookBars(input,signal){
+      if(!cloud?.configured?.()||typeof cloud.bookBars!=='function')throw Object.assign(Error('CLOUD_NOT_CONFIGURED'),{code:'CLOUD_NOT_CONFIGURED'})
+      return cloud.bookBars(input,signal)
     },
     async boardMembers(name,signal){
       if(!cloud?.configured?.())return null
@@ -2141,7 +2147,9 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
   const screens=createScreens({directory:config?.dataDirectory??(typeof config?.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)?join(config.receiptDirectory,'data'):undefined),
     screen:(rule,signal)=>data.screen(rule,signal),watched:async()=>((await watchlist.view())?.watchlist?.items??[]).map(item=>item.symbol)})
   const deskForConversation=conversationDesk(data,async()=>earnings.onto(await watchlist.view()),screens)
-  const disposeConversation=mountConversationRoute(ctx,config,service,{authorizeModel:permittedNativeModel,body,respond,market:marketForConversation,desk:deskForConversation})
+  const disposeConversation=mountConversationRoute(ctx,config,service,{authorizeModel:permittedNativeModel,body,respond,market:marketForConversation,desk:deskForConversation,
+    // The books are made further down; they are read only when a message asks for them.
+    book:{view:()=>book.view(),read:id=>book.read(id)}})
   // The watched stocks live beside the data catalog and read studies through the service.
   const watchBase=config?.dataDirectory??(typeof config?.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)
     ?join(config.receiptDirectory,'data'):undefined)
@@ -2153,7 +2161,12 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
     traded:async signal=>(await data.movers(signal)).length>0}
   const watchAuto=createWatchAuto({directory:watchBase,watchlist,...sessions})
   const stopWatchAuto=watchAuto.start()
-  const screenAuto=createScreenAuto({directory:watchBase,screens,...sessions,figures:async signal=>(await data.screenFields(signal,{fresh:true})).date})
+  // A strategy's paper book, kept only by an installation whose licence carries it; without it nothing is asked, kept or answered.
+  const booked=async()=>{await licenseOf(config)?.check(AbortSignal.timeout(8_000));return keepsBook(config)}
+  const book=createBook({directory:watchBase,screens,entitled:booked,bars:(codes,from,to,signal)=>data.bookBars({codes,from,to},signal),
+    screen:(rule,signal)=>data.screen(rule,signal),watched:async()=>((await watchlist.view())?.watchlist?.items??[]).map(item=>item.symbol)})
+  const stopBook=book.start()
+  const screenAuto=createScreenAuto({directory:watchBase,screens,...sessions,settled:()=>void book.tick(),figures:async signal=>(await data.screenFields(signal,{fresh:true})).date})
   const stopScreenAuto=screenAuto.start()
   const disposeData=ctx.webServer.register({kind:'exact',path:dataPath,auth:'required',async handler(req,res,peer){
     if(peer?.principal?.kind!=='owner')return respond(res,403,{ok:false,code:'OWNER_REQUIRED'})
@@ -2232,6 +2245,11 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
           const result=await screenAuto.view()
           return respond(res,result.ok?200:422,result)
         }
+        // The books, or one with all of its record. Without the licence for it there is no such question.
+        if(params.size===1&&params.has('book')&&await booked()){
+          const id=params.get('book'), result=id==='1'?await book.view():await book.read(id)
+          return respond(res,result.ok?200:422,result)
+        }
         if(params.size===1&&params.get('watchAuto')==='1'){
           const result=await watchAuto.view()
           return respond(res,result.ok?200:422,result)
@@ -2252,6 +2270,7 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
         const result=watchActions.includes(input?.action)?await earnings.onto(await watchlist.change(input,AbortSignal.timeout(90_000)))
           :screenActions.includes(input?.action)?await screens.change(input,AbortSignal.timeout(30_000))
           :input?.action==='screen_auto_seen'?await screenAuto.change(input)
+          :bookActions.includes(input?.action)&&await booked()?await book.change(input)
           :['watch_auto','watch_auto_seen'].includes(input?.action)?await watchAuto.change(input):await data.change(input)
         return respond(res,result.ok?200:422,result)
       }
@@ -2324,7 +2343,7 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
       return respond(res,503,{ok:false,code:'HOST_STATE_UNAVAILABLE',retrySafe:false})
     }
   }})
-  return ()=>{service.stop();stopWatchAuto();stopScreenAuto()
+  return ()=>{service.stop();stopWatchAuto();stopScreenAuto();stopBook()
     void fullFlowSeats.dispose()
     seats.close()
     for(const dispose of disposeSeats)dispose?.()

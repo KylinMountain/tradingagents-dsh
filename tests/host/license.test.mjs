@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createLicense,holdLicense,licenseOf,licenseSecret,statesStance} from '../../src/host/license.mjs'
+import {createLicense,holdLicense,keepsBook,licenseOf,licenseSecret,statesStance} from '../../src/host/license.mjs'
 import {cloudClient} from '../../src/host/cloud.mjs'
 
 const secret='ta_lic_'+'a1B2'.repeat(10)
@@ -66,6 +66,37 @@ test('an outage keeps a grant for a while and grants nothing new; a licence stop
   assert.deepEqual([await never.check(),never.status()],[false,{state:'unverified'}])
 })
 
+test('a licence turns on only what it carries: one for the book states no direction',async()=>{
+  let now=Date.parse('2026-12-21T02:00:00Z'), answer={granted:true,stance:false,book:true}
+  const cloud={configured:()=>true,async license(){if(answer instanceof Error)throw answer;return answer}}
+  const config={}, license=createLicense({cloud,secret,clock:()=>now})
+  holdLicense(config,license)
+  assert.deepEqual([keepsBook(config),keepsBook({book:true}),keepsBook(undefined)],[false,false,false])
+  // Accepted, and the stance stays off: the check answers for the stance, as it always did.
+  assert.equal(await license.check(),false)
+  assert.deepEqual([statesStance(config),keepsBook(config),license.granted(),license.has('book'),license.status()],[false,true,false,true,{state:'granted',stance:false,book:true}])
+  // The operator's switch is the stance's alone, and no row turns the book on.
+  const row={stance:true,book:true}
+  holdLicense(row,createLicense({cloud,secret:'',clock:()=>now}))
+  assert.deepEqual([statesStance(row),keepsBook(row)],[true,false])
+  // One that carries both, one from before there was a book, and an outage that keeps what was granted.
+  now+=10*60_000;answer={granted:true,book:true}
+  await license.check()
+  assert.deepEqual([statesStance(config),keepsBook(config),license.status()],[true,true,{state:'granted',book:true}])
+  now+=10*60_000;answer=Error('down')
+  await license.check()
+  assert.deepEqual([statesStance(config),keepsBook(config)],[true,true])
+  now+=10*60_000;answer={granted:true}
+  await license.check()
+  assert.deepEqual([statesStance(config),keepsBook(config),license.status()],[true,false,{state:'granted'}])
+  // Past its end it carries nothing.
+  now+=10*60_000;answer={granted:true,book:true,expiresAt:new Date(now+60_000).toISOString()}
+  await license.check()
+  assert.equal(keepsBook(config),true)
+  now+=60_000
+  assert.deepEqual([keepsBook(config),statesStance(config)],[false,false])
+})
+
 test('what is not a licence is never sent, and no licence asks nothing',async()=>{
   let asked=0
   const cloud={configured:()=>true,async license(){asked++;return {granted:true}}}
@@ -92,6 +123,11 @@ test('the client presents a licence with its device and reads the service\'s ans
     ['https://cloud.example/v1/license','POST',{license:secret},false,true,'error'])
   reply=json(200,{code:0,data:{stance:true,expires_at:null}})
   assert.deepEqual(await client.license(secret),{granted:true})
+  // What a licence carries is read from the answer: the book without the stance is a licence, and turns no stance on.
+  reply=json(200,{code:0,data:{stance:false,book:true,expires_at:null}})
+  assert.deepEqual(await client.license(secret),{granted:true,stance:false,book:true})
+  reply=json(200,{code:0,data:{stance:true,book:true,expires_at:'2027-01-25T10:00:00+08:00'}})
+  assert.deepEqual(await client.license(secret),{granted:true,expiresAt:'2027-01-25T10:00:00+08:00',book:true})
   for(const code of ['LICENSE_INVALID','LICENSE_EXPIRED','LICENSE_IN_USE']){
     reply=json(code==='LICENSE_IN_USE'?409:403,{code,msg:'x'})
     assert.deepEqual(await client.license(secret),{granted:false,code})
@@ -101,7 +137,7 @@ test('the client presents a licence with its device and reads the service\'s ans
   assert.deepEqual(await client.license(secret),{granted:false,code:'LICENSE_NOT_OFFERED'})
   // Only an answer that says so grants. One that does not, one whose end cannot be read (an end that is not known is not
   // "no end"), and a refusal named by a later service are all refusals, at once: none is taken for an outage.
-  for(const data of [{},{stance:false},{stance:'true'},{stance:true,expires_at:1700000000},{stance:true,expires_at:'soon'},null]){
+  for(const data of [{},{stance:false},{stance:false,book:false},{book:'true'},{book:true,expires_at:'soon'},{stance:'true'},{stance:true,expires_at:1700000000},{stance:true,expires_at:'soon'},null]){
     reply=json(200,{code:0,data})
     assert.deepEqual(await client.license(secret),{granted:false,code:'LICENSE_NOT_GRANTED'})
   }

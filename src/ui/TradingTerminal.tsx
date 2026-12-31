@@ -12,10 +12,12 @@ import {deskCss} from './desk-css'
 import {sheetCss} from './sheet-css'
 import {quoteCss} from './quote-css'
 import {screenCss} from './screen-css'
+import {bookCss} from './book-css'
 import type {OpenQuote} from './Quote'
 import type {QuoteSubject} from './quote-api'
 import {Desk} from './Desk'
 import {Bull} from './Bull'
+import {useBookOffered} from './Book'
 import {isResearchSendKey} from './client-api'
 import {abandonable,atWork,heldBack,localTurn,pendingConfirmation,progressLabel,unreadableHistory,unreadableStudy,unreadableStudyMessage,type Turn} from './conversation'
 import {followAfterScroll,scrollPosition} from './conversation-scroll'
@@ -37,10 +39,13 @@ export type * from './terminal-model'
 // so a study goes on and the reader's place is kept; the desk is the same conversation as a board
 // of the newest study; the rest are pages with the whole width.
 // The desk (个股终端) is not offered for now: it repeats much of the conversation. Listing it here brings it back.
-type Page='market'|'watchlist'|'boards'|'screens'|'briefs'|'history'
+type Page='market'|'watchlist'|'boards'|'screens'|'book'|'briefs'|'history'
 type View='chat'|'desk'|Page|'settings'
 const views:readonly {id:'chat'|'desk'|Page;name:string}[]=[
   {id:'chat',name:'研究'},{id:'market',name:'大盘'},{id:'boards',name:'板块'},{id:'screens',name:'选股'},{id:'briefs',name:'今日资讯'},{id:'watchlist',name:'自选股'},{id:'history',name:'历史研究'}]
+// The books are a page only of an installation that keeps them: its tab stands after the strategies', and nowhere without them.
+const bookView={id:'book',name:'模拟持仓'} as const
+export const viewsWith=(book:boolean)=>book?[...views.slice(0,4),bookView,...views.slice(4)]:views
 
 const examples=['分析一下贵州茅台 600519','宁德时代 300750 的基本面怎么样','平安银行 000001 最近有什么风险']
 
@@ -173,7 +178,8 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     lastScroll.current=scrollPosition(node)
   },[])
   // Without access only the conversation and the settings are there to show.
-  const shown:View=forbidden&&view!=='settings'?'chat':view
+  const book=useBookOffered(!!host&&!forbidden)
+  const shown:View=forbidden&&view!=='settings'||view==='book'&&!book?'chat':view
   const away=shown!=='chat'
   const quote=quoted?.on===shown?quoted:undefined
   useEffect(()=>setQuoted(old=>old?.on===shown?old:undefined),[shown])
@@ -272,12 +278,12 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
       target.closest('dialog,[role="dialog"],[role="alertdialog"],[popover],select,input,textarea,[contenteditable="true"]'))return
     event.preventDefault();event.stopPropagation();backToChat()
   }}>
-    <style>{themeCss+terminalCss+deskCss+sheetCss+quoteCss+screenCss}</style>
+    <style>{themeCss+terminalCss+deskCss+sheetCss+quoteCss+screenCss+bookCss}</style>
     <div className="masthead">
     <header className="command-bar" inert={narrow&&((!away||shown==='desk')&&!!rail||!!quote)}>
       <b className="mark"><Bull size={22}/></b><strong>TradingAgents-AShare</strong>
       <nav className="views" aria-label="功能">
-        {views.map(item=><button type="button" key={item.id} data-view={item.id} aria-current={shown===item.id?'page':undefined}
+        {viewsWith(book).map(item=><button type="button" key={item.id} data-view={item.id} aria-current={shown===item.id?'page':undefined}
           disabled={item.id!=='chat'&&(!host||forbidden)} onClick={()=>setView(item.id)}>{item.name}</button>)}
       </nav>
       {host&&!forbidden&&<UpdateNotice open={()=>setView('settings')}/>}
@@ -305,7 +311,7 @@ export function TradingTerminal({host}: {host?:TerminalHost}) {
     </div>}
     {host&&shown!=='chat'&&shown!=='desk'&&shown!=='settings'&&<div className="workspace" data-quote={quote?.symbol}>
       <DetailRail key={shown} page host={host} statusOf={statusOf} detail={{kind:shown}} close={quote?closeQuote:backToChat} narrow={false} inert={narrow&&!!quote}
-        ask={askFromPage} say={sayInChat} quote={openQuote}/>
+        ask={askFromPage} say={sayInChat} quote={openQuote} book={book?()=>setView('book'):undefined}/>
       {quote&&<DetailRail key={quote.symbol} host={host} detail={{kind:'quote',symbol:quote.symbol,name:quote.name}} close={closeQuote} narrow={narrow}
         ask={askFromPage} signIn={()=>{setQuoted(undefined);setSigningIn(true);setView('settings')}}/>}
     </div>}

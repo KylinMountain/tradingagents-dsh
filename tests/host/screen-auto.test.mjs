@@ -17,7 +17,7 @@ const rule={scope:{},where:[{field:'total_mv',max:200}]}
 async function fixture(t,{on='2026-03-02 09:00',holidays=[],late={},lists={},total}={}){
   const dir=await mkdtemp(join(tmpdir(),'screen-auto-'))
   t.after(()=>rm(dir,{recursive:true,force:true}))
-  const f={dir,now:at(on),asked:[],waits:[],fail:undefined}
+  const f={dir,now:at(on),asked:[],waits:[],settled:[],fail:undefined}
   const newest=ready=>{for(let ms=f.now;;ms-=86_400_000){const day=isoDay(ms);if(!weekend(day)&&!holidays.includes(day)&&f.now>=at(ready(day)))return day}}
   const figures=()=>newest(day=>late[day]??day+' 16:05')
   const make=()=>{
@@ -30,7 +30,7 @@ async function fixture(t,{on='2026-03-02 09:00',holidays=[],late={},lists={},tot
       return screenResult({trade_date:day.replaceAll('-',''),stocks:5000,in_scope:5000,total:total??rows.length,columns:[{key:'total_mv',label:'总市值',unit:'亿元',...(f.asOf?{as_of:f.asOf}:{})}],
         steps:[{met:9,left:rows.length,unknown:0}],items:rows.map(code=>[code,names[code],'机械','主板',60])})
     }})
-    const auto=createScreenAuto({directory:dir,screens,clock:()=>f.now,wait:async ms=>{f.waits.push(ms)},
+    const auto=createScreenAuto({directory:dir,screens,clock:()=>f.now,wait:async ms=>{f.waits.push(ms)},settled:()=>{f.settled.push(isoDay(f.now));if(f.broken)throw Error('broken')},
       figures:async()=>{if(f.down)throw Object.assign(Error(f.down),{code:f.down});return figures()},
       lastSession:async()=>newest(day=>f.nowhere?.[day]??day+' 16:01'),traded:async()=>{const day=isoDay(f.now);return !weekend(day)&&!holidays.includes(day)}})
     return {screens,auto}
@@ -284,4 +284,21 @@ test('two broken files cost no rule, and a state that cannot be kept runs nothin
   }
   for(const bad of [{action:'screen_auto_seen'},{action:'screen_auto_seen',at:'x'},{action:'other',at:'2026-03-03'},null])assert.equal((await f.auto.change(bad)).code,'INVALID_INPUT')
   assert.equal((await createScreenAuto({screens:f.screens}).view()).code,'DATA_NOT_CONFIGURED')
+})
+
+test('what hangs on a rule\'s list is told when the rule has run for a session, and only then',async t=>{
+  const f=await fixture(t,{on:'2026-03-02 09:00'})
+  await f.rule('小市值')
+  // Not due, then due with no figures yet: nothing has run.
+  await f.at('2026-03-02 12:00')
+  f.fail=['CLOUD_UNAVAILABLE']
+  await f.at('2026-03-02 16:15')
+  assert.deepEqual(f.settled,[])
+  await f.at('2026-03-02 16:25')
+  assert.deepEqual(f.settled,['2026-03-02'])
+  // Once a session, and a listener that throws costs the run nothing.
+  await f.at('2026-03-02 18:00')
+  f.broken=true
+  await f.at('2026-03-03 16:15')
+  assert.deepEqual([f.settled,(await f.view()).runs[0].session],[['2026-03-02','2026-03-03'],'2026-03-03'])
 })

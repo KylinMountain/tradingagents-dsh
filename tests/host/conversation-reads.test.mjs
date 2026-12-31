@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { boardMemberLines, boardRanking } from '../../src/host/auto-evidence.mjs'
-import { boardNamed, conversationReads, readsPrompt, stockLines } from '../../src/host/conversation-reads.mjs'
+import { boardNamed, bookPrompt, bookRead, conversationReads, readsPrompt, stockLines } from '../../src/host/conversation-reads.mjs'
 
 const board=(name,i)=>({name,count:30+i,upPct:50+i,medianPct:i-3,median5:i*1.5-4,median20:i*2-5,mainNet5:(i-4)*12000,amount:5+i*20})
 const names=['机器人','算力','白酒','光伏','创新药','稀土','军工','券商','煤炭','银行','半导体','机器人减速器','锂电','储能']
@@ -330,4 +330,28 @@ test('the tools are the seven, each with a waiting state, and the prompt forbids
   assert.match(readsPrompt,/each marked 推测 and with the figure/)
   // What the model is told cites the service by the one name the Host gives it.
   assert.equal(conversationReads({boards:async()=>null},{source:'TradingAgents-AShare Cloud'}).length,7)
+  // The book's tool is none of them and their prompt does not name it: it is made apart, for a licence that carries the book.
+  assert.doesNotMatch(readsPrompt,/book/i)
+  assert.doesNotMatch(JSON.stringify(conversationReads({book:{view:async()=>({ok:true,book:{accounts:[]}})}})),/book/i)
+})
+
+test('with the book, one more tool: the accounts, or one with its record, and no result called from few trades',async()=>{
+  const tool=bookRead({view:async()=>({ok:true,book:{accounts:[]}}),read:async()=>({ok:false,code:'BOOK_NOT_FOUND'})})
+  assert.deepEqual([tool.name,tool.phase,Object.keys(tool.properties)],['ta_read_book','book',['account']])
+  assert.match(tool.description,/Does not enqueue work/)
+  assert.match(bookPrompt,new RegExp(tool.name))
+  assert.match(bookPrompt,/forecast nothing/)
+  const none=await tool.read({})
+  assert.deepEqual([none.available,none.count,none.accounts],[true,0,[]])
+  assert.match(none.note,/No book has been opened/)
+  // What could not be read is said so, never an empty book.
+  for(const view of [async()=>{throw Error('down')},async()=>({ok:false,code:'DATA_NOT_CONFIGURED'})])
+    assert.equal((await bookRead({view,read:view}).read({})).available,false)
+  const base={id:'b',name:'策略',opened:'2026-03-02T12:00:00.000Z',settings:{capital:1000,names:2,hold:0,leave:false,stop:8,trail:0},cash:1000,equity:1000,marks:[],holdings:[],orders:[]}
+  const states=await bookRead({view:async()=>({ok:true,book:{accounts:[{...base,id:'w',waiting:{session:'2026-03-03',since:'2026-03-03T08:05:00.000Z'}},{...base,id:'f',frozen:'CASH_NOT_REBUILT'},
+    {...base,id:'c',closed:'2026-03-09T01:00:00.000Z',closedWhy:'strategy_removed'}]}}),read:async()=>{throw Error('down')}}).read({})
+  // An account whose record could not be read is still listed, from the list.
+  assert.deepEqual(states.accounts.map(a=>[a.id,a.state,a.why??a.session]),[['w','waiting for the figures of a session','2026-03-03'],['f','frozen','the cash does not add up from the trades'],['c','closed','the strategy was deleted']])
+  assert.deepEqual(states.accounts[0].settings,{capital:1000,mostStocks:2,sellAfterSessions:'no limit',sellWhenItLeavesTheStrategy:false,stopPct:8,trailPct:'off'})
+  assert.equal(states.accounts[0].figures.tooFewToJudge,true)
 })

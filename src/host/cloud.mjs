@@ -5,6 +5,7 @@ import { refusalDetail } from './allowance.mjs'
 import { chipDistribution } from './chips.mjs'
 import { dayOf, validBaoSymbol, validDay } from './market-days.mjs'
 import { screenResult, screenVocabulary } from './screen-rule.mjs'
+import { readBars } from './book-rules.mjs'
 import { tradingFactsRow } from './trading-facts.mjs'
 
 // TradingAgents-AShare Cloud data service. Its contract is kept with the service.
@@ -33,6 +34,7 @@ export function cloudUrl(config) {
 }
 
 const compact=day=>day.replaceAll('-','')
+const bookPath='/v1/book/bars'
 const dashed=value=>typeof value==='string'&&/^\d{8}$/.test(value)?value.slice(0,4)+'-'+value.slice(4,6)+'-'+value.slice(6):undefined
 const num=value=>typeof value==='number'&&Number.isFinite(value)?value:undefined
 const plain=value=>typeof value==='string'?value.replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim():''
@@ -191,7 +193,9 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
     // What is wrong with a rule is for whoever wrote it, and too many in a minute is no outage.
     if(path==='/v1/screen'&&response.status===400&&body?.code==='BAD_RULE')
       throw Object.assign(Error('Bad rule'),{code:'SCREEN_BAD_RULE',problems:(Array.isArray(body.problems)?body.problems:[]).filter(line=>typeof line==='string').map(line=>line.slice(0,200)).slice(0,20)})
-    if(path==='/v1/screen'&&response.status===429&&body?.code==='RATE_LIMITED'&&!networkEnded(response,body))throw fail('CLOUD_RATE_LIMITED')
+    if((path==='/v1/screen'||path===bookPath)&&response.status===429&&body?.code==='RATE_LIMITED'&&!networkEnded(response,body))throw fail('CLOUD_RATE_LIMITED')
+    // Refused for the licence, whatever of it is wrong: the book is off, and the data service is as it was.
+    if(path===bookPath&&response.status===403&&body?.code==='LICENSE_NOT_GRANTED')throw fail('BOOK_NOT_GRANTED')
     if(response.status===403&&body?.code==='PLAN_REQUIRED')throw fail('CLOUD_PLAN_REQUIRED',quota)
     if(response.status===403&&body?.code==='DEVICE_LIMIT')throw fail('CLOUD_DEVICE_LIMIT')
     if(response.status===403&&body?.code==='BLOCKED')throw fail('CLOUD_BLOCKED',refusalDetail(body))
@@ -199,7 +203,7 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
     if(response.status===429&&body?.code==='QUOTA_EXHAUSTED')throw fail('CLOUD_QUOTA_EXHAUSTED',{...quota,...refusalDetail(body)})
     if(networkEnded(response,body))throw fail('CLOUD_QUOTA_EXHAUSTED',{...refusalDetail(body),period:'day'})
     // What costs nothing says nothing of the allowance that ended.
-    const ok=()=>{if(spent()&&!unitPaths.has(path)&&path!=='/v1/account')return;if(quiet&&(path==='/v1/spot'||path==='/v1/movers'||path==='/v1/sponsors'||path==='/v1/earnings_calendar'||path.startsWith('/v1/screen')))return;status={state:'ok',at:new Date(clock()).toISOString(),...quota}}
+    const ok=()=>{if(spent()&&!unitPaths.has(path)&&path!=='/v1/account')return;if(quiet&&(path==='/v1/spot'||path==='/v1/movers'||path==='/v1/sponsors'||path==='/v1/earnings_calendar'||path.startsWith('/v1/screen')||path===bookPath))return;status={state:'ok',at:new Date(clock()).toISOString(),...quota}}
     // No data for this symbol or window is an answer, not a failure.
     if(response.status===404&&body?.code==='NO_DATA'){ok();return {noData:true}}
     if(!response.ok||typeof body?.code==='number'&&body.code!==0)throw fail('CLOUD_UNAVAILABLE')
@@ -245,8 +249,9 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
       try{return tableRows(result.body)}catch{throw quiet?Object.assign(Error('CLOUD_UNAVAILABLE'),{code:'CLOUD_UNAVAILABLE'}):failed('CLOUD_UNAVAILABLE')}
     },
     /**
-     * Present a licence (protocol 7.6): {granted:true,expiresAt?} or
-     * {granted:false,code}. It says nothing about the data service, so it
+     * Present a licence (protocol 7.6): {granted:true,expiresAt?,stance?,book?} or
+     * {granted:false,code}. stance is there, and false, only for a licence
+     * that does not carry it; book only for one that does. It says nothing about the data service, so it
      * neither reads nor changes its status; it throws only when the service
      * could not be asked.
      */
@@ -269,8 +274,9 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
       if(response.ok&&body?.code===0){
         // Only an answer that says so grants, and only null or nothing is "no end": an end that cannot be read is not one to trust.
         const end=body.data?.expires_at, dated=typeof end==='string'&&Number.isFinite(Date.parse(end))
-        if(body.data?.stance!==true||!(end==null||dated))return {granted:false,code:'LICENSE_NOT_GRANTED'}
-        return {granted:true,...(dated?{expiresAt:end}:{})}
+        const stance=body.data?.stance===true, book=body.data?.book===true
+        if(!(stance||book)||!(end==null||dated))return {granted:false,code:'LICENSE_NOT_GRANTED'}
+        return {granted:true,...(dated?{expiresAt:end}:{}),...(stance?{}:{stance:false}),...(book?{book:true}:{})}
       }
       // Any refusal the service names is one, a code from after this version included.
       if(typeof body?.code==='string'&&/^LICENSE_[A-Z_]{1,32}$/.test(body.code))return {granted:false,code:body.code}
@@ -307,6 +313,17 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
     async screen(rule,signal) {
       const result=await call('POST','/v1/screen',{json:rule,signal,optional:true,quiet:true}), value=screenResult(result.body?.data)
       if(!value||value.steps.length!==rule.where.length)throw Object.assign(Error('CLOUD_UNAVAILABLE'),{code:'CLOUD_UNAVAILABLE'})
+      return value
+    },
+    /**
+     * What a book needs of some stocks over some sessions, as they traded:
+     * {sessions,bars,completeTo?} (book-rules readBars). Taken only from an
+     * installation whose licence carries the book, which the service knows
+     * by the device; refused, it throws BOOK_NOT_GRANTED. It spends no unit.
+     */
+    async bookBars({codes,from,to},signal) {
+      const result=await call('POST',bookPath,{json:{codes,from:compact(from),...(to?{to:compact(to)}:{})},signal,optional:true,quiet:true}), value=readBars(result.body?.data)
+      if(!value)throw Object.assign(Error('CLOUD_UNAVAILABLE'),{code:'CLOUD_UNAVAILABLE'})
       return value
     },
     /**

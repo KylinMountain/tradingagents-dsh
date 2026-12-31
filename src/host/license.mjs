@@ -1,5 +1,5 @@
 // A licence turns on what the plugin leaves off: a study that states a
-// direction. It is a secret the service's operator issues and one installation
+// direction, and whatever else the service says it carries. It is a secret the service's operator issues and one installation
 // holds; the plugin reads it from the environment, presents it to the service
 // (protocol 7.6), and takes the service's word for it. A granted answer is kept
 // for a while, so an outage in the middle of a day does not change what a
@@ -21,12 +21,15 @@ export function createLicense({cloud,secret,clock=Date.now,recheckMs=10*60_000,r
   let state=!key?{state:'none'}:wellFormed?{state:'unchecked'}:{state:'refused',code:'LICENSE_INVALID'}
   let nextCheck=0, grantedAt=0, pending
   const ended=()=>state.expiresAt!==undefined&&clock()>=Date.parse(state.expiresAt)
-  const granted=()=>state.state==='granted'&&!ended()
+  const alive=()=>state.state==='granted'&&!ended()
+  // What a licence carries is the service's to say: the stance unless it says not, anything else only when it says so.
+  const has=feature=>alive()&&(feature==='stance'?state.stance!==false:state[feature]===true)
+  const granted=()=>has('stance')
   async function ask(signal){
     try{
       const answer=await cloud.license(key,signal)
       nextCheck=clock()+recheckMs
-      if(answer.granted){grantedAt=clock();state={state:'granted',...(answer.expiresAt?{expiresAt:answer.expiresAt}:{})}}
+      if(answer.granted){grantedAt=clock();state={state:'granted',...(answer.expiresAt?{expiresAt:answer.expiresAt}:{}),...(answer.stance===false?{stance:false}:{}),...(answer.book===true?{book:true}:{})}}
       else state={state:'refused',code:answer.code}
     }catch{
       nextCheck=clock()+retryMs
@@ -36,7 +39,9 @@ export function createLicense({cloud,secret,clock=Date.now,recheckMs=10*60_000,r
   }
   return {
     present:!!key,
+    /** Whether the licence turns the stance on: one that carries something else alone does not. */
     granted,
+    has,
     /** Resolves to whether the licence is granted, asking the service when the last answer is stale. Never rejects. */
     check(signal){
       if(!wellFormed||!cloud?.configured?.()||typeof cloud.license!=='function'||clock()<nextCheck)return Promise.resolve(granted())
@@ -59,3 +64,5 @@ export const licenseOf=config=>config&&typeof config==='object'?held.get(config)
  * against and leaves the conclusion to the reader.
  */
 export const statesStance=config=>config?.stance===true||licenseOf(config)?.granted()===true
+/** Whether the installation keeps books: only by a licence that carries it, never by the row. */
+export const keepsBook=config=>licenseOf(config)?.has('book')===true
