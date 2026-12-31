@@ -70,11 +70,11 @@ test('the cloud runs a rule: its answer strictly read, a wrong rule with what is
   assert.deepEqual((await cloud.screenFields()).fields.map(f=>f.key),['total_mv','amount_ratio','limit_ups_20'])
 })
 
-async function store(t,{results,watched=[]}){
+async function store(t,{results,watched=[],clock=()=>Date.parse('2026-12-30T01:00:00Z')}){
   const directory=await mkdtemp(join(tmpdir(),'ta-screens-'))
   t.after(()=>rm(directory,{recursive:true,force:true}))
   const asked=[]
-  const make=()=>createScreens({directory,clock:()=>Date.parse('2026-12-30T01:00:00Z'),watched:async()=>watched,
+  const make=()=>createScreens({directory,clock,watched:async()=>watched,
     screen:async rule=>{asked.push(rule);const next=results.length>1?results.shift():results[0];if(next instanceof Error)throw next;return screenResult(next)}})
   return {directory,asked,make,screens:make()}
 }
@@ -305,6 +305,23 @@ test('a rule saved after it ran keeps what it found, though the service would no
   assert.equal((await f.screens.change({action:'screen_run',rule:other})).result.total,2)
   assert.equal((await f.screens.change({action:'screen_save',id,rule:other,was:small})).screens.items[0].result.total,2)
   assert.equal(f.asked.length,2)
+})
+
+test('a rule saved long after it ran, or after a newer session was seen, is run anew and keeps no old result as today\'s',async t=>{
+  let now=Date.parse('2026-12-28T08:30:00Z')
+  const other={scope:{},where:[{field:'total_mv',max:100}]}, old=answer([A],{day:'20261228'})
+  const f=await store(t,{results:[old,failure('CLOUD_UNAVAILABLE'),answer([A,B]),old,answer([B]),answer([C])],clock:()=>now})
+  await f.screens.change({action:'screen_run',rule:small})
+  now=Date.parse('2026-12-30T08:30:00Z')
+  // The service out of reach: kept without a result, not with one of two days ago.
+  const [kept]=(await f.screens.change({action:'screen_save',name:'甲',rule:small})).screens.items
+  assert.deepEqual([kept.result,kept.ranAt,f.asked.length],[undefined,undefined,2])
+  assert.equal((await f.screens.change({action:'screen_save',name:'乙',rule:small})).screens.items[1].result.date,'2026-12-29')
+  // Run a moment ago, but a run since was of a newer session.
+  await f.screens.change({action:'screen_run',rule:other})
+  await f.screens.change({action:'screen_run',rule:small})
+  const last=(await f.screens.change({action:'screen_save',name:'丙',rule:other})).screens.items[2]
+  assert.deepEqual([last.result.date,last.result.rows[0][0],f.asked.length],['2026-12-29',C[0],6])
 })
 
 test('nothing is saved for a message that ended while its rule ran',async t=>{

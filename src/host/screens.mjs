@@ -48,7 +48,9 @@ export function createScreens({directory,clock=Date.now,...deps}={}){
   const usable=typeof directory==='string'&&isAbsolute(directory), path=usable?join(directory,'screens.json'):undefined
   let tail=Promise.resolve(), unread=[]
   // The last runs, the newest first: a rule kept right after it ran keeps what the page shows of it, and is not run a second time.
-  const recent=[], most=20
+  // Only for a while, and only while no run since was of a newer session: an older one is not kept as if it were of now.
+  const recent=[], most=20, keptFor=10*60_000
+  const fresh=one=>clock()-one.at<keptFor&&!recent.some(other=>other.result.date>one.result.date)
   const queued=work=>{const next=tail.then(work,work);tail=next.catch(()=>{});return next}
   async function load(){
     if(!path)return []
@@ -91,7 +93,7 @@ export function createScreens({directory,clock=Date.now,...deps}={}){
     if(rule.scope.watchlist&&!sent.scope.codes.length)return {ok:false,code:'SCREEN_NO_WATCHLIST'}
     try{
       const made={ok:true,rule,result:await deps.screen(sent,signal),...(rule.scope.watchlist?{looked:sent.scope.codes}:{})}
-      recent.splice(0,recent.length,made,...recent.filter(one=>!sameRule(one.rule,rule)).slice(0,most-1))
+      recent.splice(0,recent.length,{...made,at:clock()},...recent.filter(one=>!sameRule(one.rule,rule)).slice(0,most-1))
       return made
     }
     catch(error){return {ok:false,code:/^(?:CLOUD|SCREEN)_[A-Z_]{1,40}$/.test(error?.code??'')?error.code:'CLOUD_UNAVAILABLE',...(error?.problems?{problems:error.problems}:{})}}
@@ -114,7 +116,7 @@ export function createScreens({directory,clock=Date.now,...deps}={}){
     const parts=plan===undefined?{}:readPlan(plan)
     if(!parts||auto&&!isSwitch(auto))return {ok:false,code:'INVALID_INPUT'}
     // The rule is kept even when the service cannot run it now.
-    let made=result?{result,looked}:recent.find(one=>sameRule(one.rule,rule))
+    let made=result?{result,looked}:recent.find(one=>sameRule(one.rule,rule)&&fresh(one))
     if(!made){
       const ran=await run(rule,signal)
       if(ran.ok)made=ran
