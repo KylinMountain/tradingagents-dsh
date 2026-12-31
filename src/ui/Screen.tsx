@@ -1,6 +1,8 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react'
 import {columnText} from '../host/screen-rule.mjs'
 import {tone} from './board-api'
+import {BookStart} from './Book'
+import {createBookClient,onBooks,type Books} from './book-api'
 import {isResearchSendKey} from './client-api'
 import {Loading} from './Loading'
 import {StockName,type OpenQuote} from './Quote'
@@ -192,7 +194,7 @@ function PlanFields({plan,save}:{plan?:Plan;save:(plan:Plan)=>void}){
     <textarea rows={1} maxLength={maxPlan} value={draft[key]??''} placeholder="未填" onChange={e=>setDraft({...draft,[key]:e.currentTarget.value})} onBlur={keep}/></label>)}</div>
 }
 
-function SavedRule({item,run:last,words,newest,open,act}:{item:SavedScreen;/** Its last run by itself. */run?:ScreenRun;words?:readonly ScreenField[];/** Asks for the newest session there are figures of. */newest:()=>Promise<string|undefined>;open?:OpenQuote;act:(run:(client:ReturnType<typeof createScreenClient>)=>Promise<Saved>)=>Promise<string|undefined>}){
+function SavedRule({item,run:last,words,newest,open,act,book}:{item:SavedScreen;/** The books and the way to their page, for an installation that keeps them. */book?:{books:Books;go:()=>void;changed:(books:Books)=>void};/** Its last run by itself. */run?:ScreenRun;words?:readonly ScreenField[];/** Asks for the newest session there are figures of. */newest:()=>Promise<string|undefined>;open?:OpenQuote;act:(run:(client:ReturnType<typeof createScreenClient>)=>Promise<Saved>)=>Promise<string|undefined>}){
   const [shown,setShown]=useState(false), [opened,setOpened]=useState(false), [round,setRound]=useState(0), [busy,setBusy]=useState(false), [note,setNote]=useState('')
   const [now,setNow]=useState<Screened>(), [title,setTitle]=useState<string>(), [removing,setRemoving]=useState(false)
   const run=async(work:Parameters<typeof act>[0],then?:()=>void)=>{
@@ -244,6 +246,7 @@ function SavedRule({item,run:last,words,newest,open,act}:{item:SavedScreen;/** I
       {auto&&<AllowNotices/>}
       {ran&&<small data-trouble={ran.trouble}>{ran.text}</small>}
     </div>
+    {auto&&book&&<BookStart item={item} books={book.books} go={book.go} changed={book.changed}/>}
     {item.change&&<p className="muted">{changeText(item.change)}</p>}
     {note&&<p role="alert" className="watch-note">{note}</p>}
     {opened&&<div hidden={!shown}><PlanFields plan={item.plan} save={write}/>
@@ -254,7 +257,7 @@ function SavedRule({item,run:last,words,newest,open,act}:{item:SavedScreen;/** I
 }
 
 /** The owner's strategies: one pressed shows its stocks as of the newest session. A new one is said in the conversation. There is no rule here that the owner did not make. */
-export function Screens({say,quote}:{say?:(text:string)=>void;quote?:OpenQuote}){
+export function Screens({say,quote,book}:{say?:(text:string)=>void;quote?:OpenQuote;/** There only for an installation that keeps books: leads to their page. */book?:()=>void}){
   const [client]=useState(createScreenClient)
   const [saved,setSaved]=useState<Saved>(), [words,setWords]=useState<Vocabulary>(), [note,setNote]=useState(''), [off,setOff]=useState(false)
   const stop=useRef<AbortController>()
@@ -269,6 +272,15 @@ export function Screens({say,quote}:{say?:(text:string)=>void;quote?:OpenQuote})
     })
     return ()=>controller.abort()
   },[client])
+  // The books, where they are kept: a strategy that runs every day may have one opened on it.
+  const [bookClient]=useState(createBookClient), [books,setBooks]=useState<Books>(), kept=!!book
+  useEffect(()=>{
+    if(!kept){setBooks(undefined);return}
+    const controller=new AbortController()
+    void bookClient.read(controller.signal).then(setBooks).catch(()=>{/* Without them the strategies are as they are. */})
+    const off=onBooks(setBooks)
+    return ()=>{controller.abort();off()}
+  },[bookClient,kept])
   // The news is on screen here, and the list is read again when a rule has been run by itself.
   const auto=useScreenAuto(), ranAt=auto?.runs.map(run=>run.at).sort().at(-1), first=useRef(true)
   useSeenHere(auto?.news?.at,markScreensSeen)
@@ -288,7 +300,7 @@ export function Screens({say,quote}:{say?:(text:string)=>void;quote?:OpenQuote})
     {note&&<p role="status" className="watch-note">{note}</p>}
     {saved?.setAside&&<p role="status" className="watch-note">策略文件读不出来，原文件已另存为 {saved.setAside}。</p>}
     {!saved?!note&&<Loading label="正在读取选股策略…"/>:!saved.items.length?<p className="muted">还没有保存的策略。</p>:
-      saved.items.map(item=><SavedRule key={item.id} item={item} run={auto?.runs.find(run=>run.id===item.id)} words={words?.fields} newest={newest} open={quote} act={act}/>)}
+      saved.items.map(item=><SavedRule key={item.id} item={item} run={auto?.runs.find(run=>run.id===item.id)} words={words?.fields} newest={newest} open={quote} act={act} book={book&&books&&{books,go:book,changed:setBooks}}/>)}
     {words&&<details className="screen-words"><summary>可用的条件 {words.fields.length} 项 · {words.date} 收盘</summary><dl>
       {groups.map(group=><div key={group}><dt>{group}</dt><dd>{words.fields.filter(f=>f.group===group).map(f=><span key={f.key} title={f.means}>{f.label}</span>)}</dd></div>)}</dl></details>}
   </>
