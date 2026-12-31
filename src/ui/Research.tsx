@@ -8,6 +8,7 @@ import {unreadableStudy,unreadableStudyMessage} from './conversation'
 import {Watchlist} from './Watchlist'
 import {Boards} from './Boards'
 import {Book} from './Book'
+import {Trades} from './Trades'
 import {Briefs} from './Briefs'
 import {Market} from './Market'
 import {StockQuote,type OpenQuote} from './Quote'
@@ -35,7 +36,7 @@ const runningPhrases:Record<string,string>={analyst:'分析师在看资料',rese
 const nativeTitles:Record<string,string>={analyst:'Analysis',research:'Research',trader:'Proposal',risk:'Risk review'}
 const stateDot=(status:string)=>status==='completed'?'done':status==='running'||status==='in_progress'?'live':'idle'
 
-export type Detail = {kind:'history'} | {kind:'briefs'} | {kind:'market'} | {kind:'watchlist'} | {kind:'boards'} | {kind:'screens'} | {kind:'book'} | {kind:'quote';symbol:string;name:string} | {
+export type Detail = {kind:'history'} | {kind:'briefs'} | {kind:'market'} | {kind:'watchlist'} | {kind:'boards'} | {kind:'screens'} | {kind:'book'} | {kind:'trades'} | {kind:'quote';symbol:string;name:string} | {
   kind:'run'; runId:string; stage?:string; role?:string; evidenceId?:string; fromHistory?:boolean
 }
 export type OpenDetail=(next:Detail,trigger:HTMLButtonElement)=>void
@@ -305,7 +306,7 @@ export function DetailRail({host,statusOf,detail,close,narrow,ask,say,quote,book
     return ()=>document.removeEventListener('keydown',keyboard)
   },[narrow,close,page,deep])
   const select=(next:Detail)=>setPath(old=>[...old,next])
-  const title=panel.kind==='history'?'历史研究':panel.kind==='briefs'?'今日资讯':panel.kind==='market'?'大盘':panel.kind==='watchlist'?'自选股':panel.kind==='boards'?'板块':panel.kind==='screens'?'选股':panel.kind==='book'?'模拟持仓':panel.kind==='quote'?panel.name:panel.evidenceId?'资料':panel.role?roleLabels[panel.role]??panel.role:
+  const title=panel.kind==='history'?'历史研究':panel.kind==='briefs'?'今日资讯':panel.kind==='market'?'大盘':panel.kind==='watchlist'?'自选股':panel.kind==='boards'?'板块':panel.kind==='screens'?'选股':panel.kind==='book'?'模拟持仓':panel.kind==='trades'?'持仓分析':panel.kind==='quote'?panel.name:panel.evidenceId?'资料':panel.role?roleLabels[panel.role]??panel.role:
     panel.stage?stageNames[panel.stage]:'研究详情'
   const content=<>
     <div className="rail-top">
@@ -315,7 +316,7 @@ export function DetailRail({host,statusOf,detail,close,narrow,ask,say,quote,book
     </div>
     <div className="detail-content" key={title}>
       {/* An item of evidence is headed by its own name, and the digests and the market by their cover. */}
-      {!(panel.kind==='run'&&panel.evidenceId)&&panel.kind!=='briefs'&&panel.kind!=='market'&&<h2>{panel.kind==='run'&&panel.role&&<RoleIcon role={panel.role}/>}{title}</h2>}
+      {!(panel.kind==='run'&&panel.evidenceId)&&panel.kind!=='briefs'&&panel.kind!=='market'&&<h2>{panel.kind==='run'&&panel.role&&<RoleIcon role={panel.role}/>}{title}{panel.kind==='trades'&&<em className="view-mark">实验</em>}</h2>}
       {panel.kind==='history'?<History host={host} select={runId=>select({kind:'run',runId,fromHistory:true})}/>:
         panel.kind==='briefs'?<Briefs/>:
         panel.kind==='market'?<Market ask={ask} quote={quote}/>:
@@ -323,6 +324,7 @@ export function DetailRail({host,statusOf,detail,close,narrow,ask,say,quote,book
         panel.kind==='boards'?<Boards ask={ask} quote={quote}/>:
         panel.kind==='screens'?<Screens say={say} quote={quote} book={book}/>:
         panel.kind==='book'?<Book quote={quote}/>:
+        panel.kind==='trades'?<Trades/>:
         panel.kind==='quote'?<StockQuote stock={panel} ask={ask} signIn={signIn}/>:
         <ResearchDetail host={host} status={statusOf?.(panel.runId)} panel={panel} select={select}/>}
     </div>
