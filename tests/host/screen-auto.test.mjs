@@ -233,6 +233,23 @@ test('a refusal that waiting does not mend stops at once under its own name, and
   assert.deepEqual(await codes(),['CLOUD_RATE_LIMITED'])
 })
 
+test('a rule whose conditions were changed loses its news, and one renamed or given a plan keeps it',async t=>{
+  const f=await fixture(t,{on:'2026-03-02 17:00',lists:{'2026-03-03':[C]}})
+  const id=await f.rule('甲')
+  await f.at('2026-03-03 16:15')
+  f.now=at('2026-03-03 16:30')
+  await f.screens.change({action:'screen_rename',id,name:'新名'})
+  await f.screens.change({action:'screen_plan',id,plan:{why:'小的'}})
+  await f.screens.change({action:'screen_auto',id,auto:{time:'close',daily:true}})
+  assert.deepEqual(await f.news(),['新名 03-03 1 1 2'])
+  await f.screens.change({action:'screen_save',id,rule:{scope:{},where:[{field:'total_mv',max:100}]}})
+  assert.deepEqual([await f.news(),(await f.view()).news],[[],undefined])
+  // Put away or not, what comes next is told.
+  await f.auto.change({action:'screen_auto_seen',at:new Date(f.now).toISOString()})
+  await f.at('2026-03-04 16:15')
+  assert.deepEqual(await f.news(),['新名 03-04 2 2 1'])
+})
+
 test('two broken files cost no rule, and a state that cannot be kept runs nothing',async t=>{
   const f=await fixture(t,{on:'2026-03-02 17:00',lists:{'2026-03-03':[C]}})
   await f.rule('甲')

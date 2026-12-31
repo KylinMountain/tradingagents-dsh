@@ -43,7 +43,7 @@ const instant=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))
 const list=value=>Array.isArray(value)?value:[]
 const runOf=run=>instant(run?.at)?{run:{at:run.at,...(validDay(run.session)?{session:run.session,total:count(run.total)}:{}),...(run.late===true?{late:true}:{}),...(typeof run.code==='string'?{code:run.code}:{})}}:{}
 const newsOf=row=>typeof row?.id==='string'&&instant(row.at)&&validDay(row.session)
-  ?[{id:row.id,at:row.at,session:row.session,total:count(row.total),...(Number.isSafeInteger(row.entered)?{entered:count(row.entered),left:count(row.left)}:{}),...(row.cut===true?{cut:true}:{}),...(row.late===true?{late:true}:{}),...(typeof row.older==='string'&&row.older?{older:row.older}:{})}]:[]
+  ?[{id:row.id,at:row.at,session:row.session,total:count(row.total),...(Number.isSafeInteger(row.entered)?{entered:count(row.entered),left:count(row.left)}:{}),...(row.cut===true?{cut:true}:{}),...(row.late===true?{late:true}:{}),...(typeof row.older==='string'&&row.older?{older:row.older}:{}),...(instant(row.rule)?{rule:row.rule}:{})}]:[]
 /** How far each rule has got, as far as the file is well formed. */
 function stateOf(raw){
   const rules=raw?.rules!==null&&typeof raw?.rules==='object'?raw.rules:{}
@@ -156,7 +156,7 @@ export function createScreenAuto({directory,screens,figures,lastSession,traded,c
         if(stops(got?.code)||ofRule(got?.code))settle(row,got.code);else later(row,failed(got?.code))
         continue
       }
-      const {auto,result,change}=got.screens.items.find(item=>item.id===id)??{}
+      const {auto,result,change,savedAt}=got.screens.items.find(item=>item.id===id)??{}
       // Turned off meanwhile, or on again for another time.
       if(Date.parse(auto?.since)!==since)continue
       // Changed while it ran, or the service went on to another session.
@@ -167,7 +167,7 @@ export function createScreenAuto({directory,screens,figures,lastSession,traded,c
       row.run={at:now(),session:day,total:result.total,...(late?{late:true}:{})}
       // Nothing to compare with, or a list too long to compare: the number it found is all there is to tell.
       if(auto.daily||(change?change.entered.length:result.total))
-        told.push({id,session:day,total:result.total,...(change?{entered:change.entered.length,left:change.left.length}:{}),...(cut?{cut:true}:{}),...(late?{late:true}:{}),...(older?{older}:{})})
+        told.push({id,session:day,total:result.total,...(change?{entered:change.entered.length,left:change.left.length}:{}),...(cut?{cut:true}:{}),...(late?{late:true}:{}),...(older?{older}:{}),...(instant(savedAt)?{rule:savedAt}:{})})
     }
     if(told.length){
       // One time for all that were due together, later than all before it and than what the owner has put away, whatever the computer's clock did.
@@ -180,10 +180,11 @@ export function createScreenAuto({directory,screens,figures,lastSession,traded,c
   async function view(){
     if(!usable)return {ok:false,code:'DATA_NOT_CONFIGURED'}
     const [raw,seen,items]=await Promise.all([load('screen-auto-run'),seenUntil(),kept().then(items=>items??[],()=>[])])
-    const {rules,news}=stateOf(raw), named=new Map(items.map(item=>[item.id,item.name]))
-    const unseen=news.filter(row=>row.at>seen&&named.has(row.id))
+    const {rules,news}=stateOf(raw), named=new Map(items.map(item=>[item.id,item]))
+    // rule: when the rule that found it was written. One whose conditions were changed since has news of another rule.
+    const unseen=news.filter(row=>row.at>seen&&named.has(row.id)&&(!row.rule||row.rule===named.get(row.id).savedAt))
     return {ok:true,auto:{runs:items.filter(item=>item.auto&&rules[item.id]?.since===item.auto.since&&rules[item.id].run).map(({id})=>({id,...rules[id].run})),
-      ...(unseen.length?{news:{at:unseen.at(-1).at,rules:unseen.map(row=>({...row,name:named.get(row.id)}))}}:{})}}
+      ...(unseen.length?{news:{at:unseen.at(-1).at,rules:unseen.map(({rule:_,...row})=>({...row,name:named.get(row.id).name}))}}:{})}}
   }
   return {
     view,
