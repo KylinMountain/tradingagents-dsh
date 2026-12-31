@@ -57,9 +57,9 @@ const books=(accounts:object[])=>({ok:true,book:{defaults:{settings:defaultSetti
 test('the tab of the books stands among the others only for an installation that keeps them',async t=>{
   const page=await load(t)
   const without=page.viewsWith(false), withIt=page.viewsWith(true)
-  assert.deepEqual(without.map((v:{id:string})=>v.id),['chat','market','boards','screens','briefs','watchlist','history'])
+  assert.deepEqual(without.map((v:{id:string})=>v.id),['chat','market','boards','screens','trades','briefs','watchlist','history'])
   assert.doesNotMatch(JSON.stringify(without),/book|模拟持仓/)
-  assert.deepEqual(withIt.map((v:{id:string;name:string})=>v.id+v.name),['chat研究','market大盘','boards板块','screens选股','book模拟持仓','briefs今日资讯','watchlist自选股','history历史研究'])
+  assert.deepEqual(withIt.map((v:{id:string;name:string})=>v.id+v.name),['chat研究','market大盘','boards板块','screens选股','book模拟持仓','trades持仓分析','briefs今日资讯','watchlist自选股','history历史研究'])
 })
 
 test('the page of the strategies offers a book only where books are kept, and only on a strategy that runs daily',async t=>{

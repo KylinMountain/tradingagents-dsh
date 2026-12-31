@@ -6,6 +6,7 @@ import { chipDistribution } from './chips.mjs'
 import { dayOf, validBaoSymbol, validDay } from './market-days.mjs'
 import { screenResult, screenVocabulary } from './screen-rule.mjs'
 import { readBars } from './book-rules.mjs'
+import { reviewPath } from './trade-review.mjs'
 import { tradingFactsRow } from './trading-facts.mjs'
 
 // TradingAgents-AShare Cloud data service. Its contract is kept with the service.
@@ -190,6 +191,8 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
     // evidence, not a problem with the service.
     if(optional&&(response.status===404&&body?.code!=='NO_DATA'||response.status===403&&body?.code==='PLAN_REQUIRED'))
       throw Object.assign(Error('Not offered'),{code:response.status===404?'CLOUD_NOT_OFFERED':'CLOUD_PLAN_REQUIRED'})
+    // The review is not open yet: whatever the service refuses it with says that, and nothing of the data service.
+    if(path===reviewPath&&response.status>=400&&response.status<500)throw Object.assign(Error('Not offered'),{code:'CLOUD_NOT_OFFERED'})
     // What is wrong with a rule is for whoever wrote it, and too many in a minute is no outage.
     if(path==='/v1/screen'&&response.status===400&&body?.code==='BAD_RULE')
       throw Object.assign(Error('Bad rule'),{code:'SCREEN_BAD_RULE',problems:(Array.isArray(body.problems)?body.problems:[]).filter(line=>typeof line==='string').map(line=>line.slice(0,200)).slice(0,20)})
@@ -325,6 +328,14 @@ export function cloudClient({url,key,directory,statsAllowed=true,fetch=globalThi
       const result=await call('POST',bookPath,{json:{codes,from:compact(from),...(to?{to:compact(to)}:{})},signal,optional:true,quiet:true}), value=readBars(result.body?.data)
       if(!value)throw Object.assign(Error('CLOUD_UNAVAILABLE'),{code:'CLOUD_UNAVAILABLE'})
       return value
+    },
+    /**
+     * The review of a person's trades, asked for with the body trade-review.mjs makes and no more. Whatever the
+     * service answers is handed on; a refusal is thrown with its code and says nothing of the data service.
+     */
+    async review(body,signal) {
+      const result=await call('POST',reviewPath,{json:body,signal,optional:true,quiet:true})
+      return result.body?.data
     },
     /**
      * One stock's recent sessions and its price today: {data, allowance?},

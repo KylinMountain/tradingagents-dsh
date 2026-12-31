@@ -7,6 +7,8 @@ import { createWatchlist, watchActions } from './watchlist.mjs'
 import { createScreenAuto } from './screen-auto.mjs'
 import { createScreens, screenActions } from './screens.mjs'
 import { bookActions, createBook } from './book.mjs'
+import { createTrades, tradeActions } from './trades.mjs'
+import { reviewClient } from './trade-review.mjs'
 import { earningsCalendar } from './earnings.mjs'
 import { createWatchAuto } from './watch-auto.mjs'
 import { mountConversationRoute } from './conversation.mjs'
@@ -810,6 +812,11 @@ export function createDataStore(config,bars,{clock=Date.now,evidence,cloud,updat
     async bookBars(input,signal){
       if(!cloud?.configured?.()||typeof cloud.bookBars!=='function')throw Object.assign(Error('CLOUD_NOT_CONFIGURED'),{code:'CLOUD_NOT_CONFIGURED'})
       return cloud.bookBars(input,signal)
+    },
+    /** The review of the owner's trades, as the service answers it. Without a service it is not to be had. */
+    async review(body,signal){
+      if(!cloud?.configured?.()||typeof cloud.review!=='function')throw Object.assign(Error('CLOUD_NOT_CONFIGURED'),{code:'CLOUD_NOT_CONFIGURED'})
+      return cloud.review(body,signal)
     },
     async boardMembers(name,signal){
       if(!cloud?.configured?.())return null
@@ -2149,7 +2156,8 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
   const deskForConversation=conversationDesk(data,async()=>earnings.onto(await watchlist.view()),screens)
   const disposeConversation=mountConversationRoute(ctx,config,service,{authorizeModel:permittedNativeModel,body,respond,market:marketForConversation,desk:deskForConversation,
     // The books are made further down; they are read only when a message asks for them.
-    book:{view:()=>book.view(),read:id=>book.read(id)}})
+    book:{view:()=>book.view(),read:id=>book.read(id)},
+    trades:{view:()=>trades.view(),weigh:given=>trades.weigh(given),change:(input,signal,source)=>trades.change(input,signal,source)}})
   // The watched stocks live beside the data catalog and read studies through the service.
   const watchBase=config?.dataDirectory??(typeof config?.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)
     ?join(config.receiptDirectory,'data'):undefined)
@@ -2166,6 +2174,8 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
   const book=createBook({directory:watchBase,screens,entitled:booked,bars:(codes,from,to,signal)=>data.bookBars({codes,from,to},signal),
     screen:(rule,signal)=>data.screen(rule,signal),watched:async()=>((await watchlist.view())?.watchlist?.items??[]).map(item=>item.symbol)})
   const stopBook=book.start()
+  // The trades the owner really made: kept here for everyone, and sent nowhere but for the review they ask for.
+  const trades=createTrades({directory:watchBase,resolve:query=>service.resolve(query),review:reviewClient((sent,signal)=>data.review(sent,signal))})
   const screenAuto=createScreenAuto({directory:watchBase,screens,...sessions,settled:()=>void book.tick(),figures:async signal=>(await data.screenFields(signal,{fresh:true})).date})
   const stopScreenAuto=screenAuto.start()
   const disposeData=ctx.webServer.register({kind:'exact',path:dataPath,auth:'required',async handler(req,res,peer){
@@ -2250,6 +2260,10 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
           const id=params.get('book'), result=id==='1'?await book.view():await book.read(id)
           return respond(res,result.ok?200:422,result)
         }
+        if(params.size===1&&params.get('trades')==='1'){
+          const result=await trades.view()
+          return respond(res,result.ok?200:422,result)
+        }
         if(params.size===1&&params.get('watchAuto')==='1'){
           const result=await watchAuto.view()
           return respond(res,result.ok?200:422,result)
@@ -2271,6 +2285,7 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
           :screenActions.includes(input?.action)?await screens.change(input,AbortSignal.timeout(30_000))
           :input?.action==='screen_auto_seen'?await screenAuto.change(input)
           :bookActions.includes(input?.action)&&await booked()?await book.change(input)
+          :tradeActions.includes(input?.action)?await trades.change(input,AbortSignal.timeout(30_000))
           :['watch_auto','watch_auto_seen'].includes(input?.action)?await watchAuto.change(input):await data.change(input)
         return respond(res,result.ok?200:422,result)
       }
@@ -2343,7 +2358,7 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
       return respond(res,503,{ok:false,code:'HOST_STATE_UNAVAILABLE',retrySafe:false})
     }
   }})
-  return ()=>{service.stop();stopWatchAuto();stopScreenAuto();stopBook()
+  return ()=>{service.stop();stopWatchAuto();stopScreenAuto();stopBook();trades.close()
     void fullFlowSeats.dispose()
     seats.close()
     for(const dispose of disposeSeats)dispose?.()

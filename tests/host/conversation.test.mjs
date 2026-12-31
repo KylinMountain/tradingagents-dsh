@@ -109,11 +109,11 @@ async function fixture(t,extra={}) {
   }
   function mount(){
     dispose?.()
-    const {market:_,desk:__,book:___,license,...config}=extra
+    const {market:_,desk:__,book:___,trades:____,license,...config}=extra
     const row={receiptDirectory:dir,...config}
     if(license)holdLicense(row,license)
     dispose=mountConversationRoute(ctx,row,service,{
-      interval:8,authorizeModel:async()=>true,body:async req=>req.value,respond:(_,status,data)=>({status,...data}),market:extra.market,desk:extra.desk,book:extra.book,
+      interval:8,authorizeModel:async()=>true,body:async req=>req.value,respond:(_,status,data)=>({status,...data}),market:extra.market,desk:extra.desk,book:extra.book,trades:extra.trades,
     })
     assert.equal(routes.get(conversationPath).auth,'required')
     assert.equal(routes.get(replyStreamPath).auth,'required')
@@ -247,6 +247,41 @@ test('a granted licence lets the conversation describe a direction, and a refuse
   }
 })
 
+test('the tools for the owner\'s own trades are there for everyone, and a trade said is kept only at a later message\'s same call',async t=>{
+  const kept=[], weighed=[]
+  const row=given=>({date:given.date,code:'300750.SZ',name:'宁德时代',side:given.side,price:given.price,shares:given.shares,source:'said'})
+  const trades={view:async()=>({ok:true,trades:{rows:kept.map((r,i)=>({id:i+1,...r})),held:[],closed:[],figures:{rows:kept.length,held:0,cost:0,closed:0,gained:0,gain:0}}}),
+    weigh:async given=>{weighed.push(given);return {ok:true,row:row(given)}},
+    change:async(input,signal,source)=>{assert.ok(signal instanceof AbortSignal);kept.push({...row(input.trade),source});return {ok:true,added:kept.length}}}
+  const f=await fixture(t,{trades})
+  assert.ok(f.tools.has('ta_read_trades')&&f.tools.has('ta_add_trade'))
+  const said={date:'20261203',stock:'宁德时代',side:'buy',price:380,shares:200}
+  await f.send({requestId:'trade-turn-0001',text:'12月3日买入宁德时代200股，380元'})
+  await until(()=>f.prompts.length===1)
+  const text=f.prompts[0].content[0].text
+  assert.match(text,/ta_read_trades and ta_add_trade: the trades the user really made/)
+  assert.match(text,/Its first call keeps nothing/)
+  const live=f.subscribe()
+  const asked=await f.exec('ta_add_trade',said)
+  assert.deepEqual(live.values.at(-1),{requestId:'trade-turn-0001',phase:'trades'})
+  assert.deepEqual([asked.state,asked.understood],['asked','2026-12-03 买入 宁德时代（300750.SZ）200 股，每股 380 元，金额 76,000.00 元'])
+  // Within the message that showed it, calling again keeps nothing.
+  assert.equal((await f.exec('ta_add_trade',said)).state,'asked')
+  assert.deepEqual(kept,[])
+  await assert.rejects(f.exec('ta_add_trade',{...said,account:'x'}),/Invalid conversation arguments/)
+  await assert.rejects(f.exec('ta_add_trade',{date:'20261203',stock:'宁德时代'}),/Invalid conversation arguments/)
+  live.res.end()
+  f.finish()
+  // The owner's yes is a message of its own.
+  await f.send({requestId:'trade-turn-0002',text:'对，记下吧'})
+  await until(()=>f.prompts.length===2)
+  assert.equal((await f.exec('ta_add_trade',said)).state,'saved')
+  assert.deepEqual(kept.map(r=>[r.date,r.shares,r.source]),[['20261203',200,'said']])
+  const read=await f.exec('ta_read_trades',{})
+  assert.deepEqual([read.available,read.count,read.rows[0].date],[true,1,'2026-12-03'])
+  await assert.rejects(f.exec('ta_read_trades',{all:true}),/Invalid conversation arguments/)
+})
+
 test('the book\'s tool is mounted and named only while the licence carries the book',async t=>{
   const secret='ta_lic_'+'a1B2'.repeat(10)
   const account={id:'book-1',strategy:'s1',name:'小市值',rule:{},settings:{capital:1_000_000,names:10,hold:20,leave:true,stop:0,trail:0},costs:{},opened:'2026-03-02T12:00:00.000Z',
@@ -263,7 +298,7 @@ test('the book\'s tool is mounted and named only while the licence carries the b
     await f.send({requestId:'book-turn-without-'+n,text:'我的模拟持仓怎么样了？'})
     await until(()=>f.prompts.length===1)
     assert.doesNotMatch(f.prompts[0].content[0].text,/book|模拟持仓.*ta_|paper account/i)
-    assert.match(f.prompts[0].content[0].text,/ta_screen_stocks, ta_respond and ta_enqueue_research/)
+    assert.match(f.prompts[0].content[0].text,/ta_screen_stocks, ta_read_trades, ta_add_trade, ta_respond and ta_enqueue_research/)
     assert.equal(f.tools.has('ta_read_book'),false)
   }
   let answer={granted:true,book:true}, now=Date.parse('2026-03-04T00:00:00Z')
@@ -274,7 +309,7 @@ test('the book\'s tool is mounted and named only while the licence carries the b
   await f.send(question)
   await until(()=>f.prompts.length===1)
   const text=f.prompts[0].content[0].text
-  assert.match(text,/ta_screen_stocks, ta_read_book, ta_respond and ta_enqueue_research/)
+  assert.match(text,/ta_screen_stocks, ta_read_trades, ta_add_trade, ta_read_book, ta_respond and ta_enqueue_research/)
   assert.match(text,/ta_read_book: the owner's strategy books/)
   assert.match(text,/call them no result\. Draw no conclusion about the strategy or any stock from it, and forecast nothing/)
   const live=f.subscribe()
@@ -924,7 +959,7 @@ test('a question about the whole market is answered from the day\'s figures, rea
   assert.equal((await f.send(question)).turn.status,'thinking')
   await until(()=>f.prompts.length===1)
   const text=f.prompts[0].content[0].text
-  assert.match(text,/Your only available tools are ta_read_research, ta_read_market, ta_read_boards, ta_read_news, ta_read_intraday, ta_read_stock, ta_read_watchlist, ta_screen_fields, ta_screen_stocks, ta_respond and ta_enqueue_research/)
+  assert.match(text,/Your only available tools are ta_read_research, ta_read_market, ta_read_boards, ta_read_news, ta_read_intraday, ta_read_stock, ta_read_watchlist, ta_screen_fields, ta_screen_stocks, ta_read_trades, ta_add_trade, ta_respond and ta_enqueue_research/)
   assert.match(text,/call ta_read_market, with the tools below when the question reaches further, then ta_respond\(\{\}\) in its own tool step/)
   assert.match(text,/forecast nothing: no view of where the market goes next/)
   // The owner is told what is being read while there is nothing to show yet.

@@ -1,7 +1,7 @@
 import type {Turn} from './conversation.ts'
 
 /** What the assistant is reading (a study, the market, the boards, …), or `writing` the reply itself. */
-export const replyPhases=['reading','market','boards','news','intraday','stock','watchlist','screen','book','gathering','writing'] as const
+export const replyPhases=['reading','market','boards','news','intraday','stock','watchlist','screen','book','trades','gathering','writing'] as const
 export type ReplyPhase=typeof replyPhases[number]
 /**
  * The text so far. While there is none, `phase` is what the assistant is
