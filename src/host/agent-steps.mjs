@@ -14,8 +14,10 @@ const doing={
   ta_screen_fields:()=>'查看可用的条件',
   ta_screen_stocks:({name,where})=>(Array.isArray(where)&&where.length?'按 '+where.length+' 个条件筛选':'按范围筛选')+of(short(name)),
   ta_enqueue_research:()=>'发起研究',
+  ta_read_book:()=>'读账本',
 }
 const found={
+  ta_read_book:({count})=>count===undefined?undefined:count+' 个',
   ta_read_watchlist:({count})=>count+' 只',
   ta_screen_fields:({fields})=>fields.length+' 项',
   ta_screen_stocks:({total,saved,runsDaily})=>'选出 '+total+' 只'+(saved?'，已保存':'')+(runsDaily?.startsWith('On:')?'，每天自动筛选':''),

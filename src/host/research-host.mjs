@@ -2147,7 +2147,9 @@ export function mountResearchRoute(ctx,config,domain,bars,evidence,cloud,update)
   const screens=createScreens({directory:config?.dataDirectory??(typeof config?.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)?join(config.receiptDirectory,'data'):undefined),
     screen:(rule,signal)=>data.screen(rule,signal),watched:async()=>((await watchlist.view())?.watchlist?.items??[]).map(item=>item.symbol)})
   const deskForConversation=conversationDesk(data,async()=>earnings.onto(await watchlist.view()),screens)
-  const disposeConversation=mountConversationRoute(ctx,config,service,{authorizeModel:permittedNativeModel,body,respond,market:marketForConversation,desk:deskForConversation})
+  const disposeConversation=mountConversationRoute(ctx,config,service,{authorizeModel:permittedNativeModel,body,respond,market:marketForConversation,desk:deskForConversation,
+    // The books are made further down; they are read only when a message asks for them.
+    book:{view:()=>book.view(),read:id=>book.read(id)}})
   // The watched stocks live beside the data catalog and read studies through the service.
   const watchBase=config?.dataDirectory??(typeof config?.receiptDirectory==='string'&&isAbsolute(config.receiptDirectory)
     ?join(config.receiptDirectory,'data'):undefined)

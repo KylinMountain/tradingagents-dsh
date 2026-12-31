@@ -32,6 +32,7 @@
     "src/host/auto-evidence.mjs",
     "src/host/bar-cache.mjs",
     "src/host/book.mjs",
+    "src/host/book-figures.mjs",
     "src/host/book-rules.mjs",
     "src/host/book-store.mjs",
     "src/host/chips.mjs",

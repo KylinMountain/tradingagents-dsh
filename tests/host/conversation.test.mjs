@@ -64,7 +64,7 @@ async function fixture(t,extra={}) {
   }
   const ctx={
     webServer:{register(row){routes.set(row.path,row)}},
-    tools:{register(tool){tools.set(tool.name,tool)}},
+    tools:{register(tool){tools.set(tool.name,tool);return ()=>tools.delete(tool.name)}},
     on(name,cb){listeners.set(name,cb);return ()=>listeners.delete(name)},
     get(name){assert.equal(name,'agentPresets');return {presetForSession:session=>session.preset}},
     agentDefaultModel:{currentSelection:model},
@@ -109,11 +109,11 @@ async function fixture(t,extra={}) {
   }
   function mount(){
     dispose?.()
-    const {market:_,desk:__,license,...config}=extra
+    const {market:_,desk:__,book:___,license,...config}=extra
     const row={receiptDirectory:dir,...config}
     if(license)holdLicense(row,license)
     dispose=mountConversationRoute(ctx,row,service,{
-      interval:8,authorizeModel:async()=>true,body:async req=>req.value,respond:(_,status,data)=>({status,...data}),market:extra.market,desk:extra.desk,
+      interval:8,authorizeModel:async()=>true,body:async req=>req.value,respond:(_,status,data)=>({status,...data}),market:extra.market,desk:extra.desk,book:extra.book,
     })
     assert.equal(routes.get(conversationPath).auth,'required')
     assert.equal(routes.get(replyStreamPath).auth,'required')
@@ -154,7 +154,7 @@ async function fixture(t,extra={}) {
     const result=routes.get(replyStreamPath).handler({method:'GET'},res,{principal:{kind},signal})
     return {values,res,result}
   }
-  return {dir,ctx,rows,starts,prompts,creates,events,service,send,cards,turns,exec,finish,mount,ptc,inspections,
+  return {dir,ctx,rows,starts,prompts,tools,creates,events,service,send,cards,turns,exec,finish,mount,ptc,inspections,
     arm,frame,subscribe,committed,event,request,
     set modelNotice(on){modelNotice=on},
     get agent(){return currentAgent},get position(){return {turn,step}},get masked(){return masked}}
@@ -245,6 +245,59 @@ test('a granted licence lets the conversation describe a direction, and a refuse
     assert.match(f.prompts[0].content[0].text,expected)
     assert.doesNotMatch(f.prompts[0].content[0].text,refusedWording)
   }
+})
+
+test('the book\'s tool is mounted and named only while the licence carries the book',async t=>{
+  const secret='ta_lic_'+'a1B2'.repeat(10)
+  const account={id:'book-1',strategy:'s1',name:'小市值',rule:{},settings:{capital:1_000_000,names:10,hold:20,leave:true,stop:0,trail:0},costs:{},opened:'2026-03-02T12:00:00.000Z',
+    cash:500_000,value:510_000,equity:1_010_000,session:'2026-03-03',marks:[{session:'2026-03-02',equity:1_000_000,ewPct:1},{session:'2026-03-03',equity:1_010_000,ewPct:0.5}],
+    holdings:[{code:'600001.SH',name:'甲',shares:49_200,cost:10.16,bought:'2026-03-03',held:1,high:10.2,last:10.2,traded:true}],orders:[]}
+  const book={view:async()=>({ok:true,book:{accounts:[account]}}),
+    read:async id=>id===account.id?{ok:true,account:{...account,trades:[{order:1,session:'2026-03-03',side:'buy',code:'600001.SH',name:'甲',price:10.15,shares:49_200,amount:499_380,commission:149.81,stamp:0,transfer:4.99,slippage:249.69,cash:500_215.51,reason:'list',decided:'2026-03-02'}],
+      lists:[{session:'2026-03-02',recordedAt:'2026-03-02T12:00:00.000Z',late:false,stocks:[{code:'600001.SH',name:'甲',state:'done'},{code:'600002.SH',name:'乙',state:'cancelled',why:'limit'},{code:'600003.SH',name:'丙'}]}]}}:{ok:false,code:'BOOK_NOT_FOUND'}}
+  const named=/ta_read_book/
+  // Without a licence, with one for the stance alone, and with no book to read: the seven, and not a word of it.
+  for(const [n,extra] of [{book},{book,license:createLicense({cloud:{configured:()=>true,license:async()=>({granted:true})},secret})},
+    {license:createLicense({cloud:{configured:()=>true,license:async()=>({granted:true,book:true})},secret})}].entries()){
+    const f=await fixture(t,extra)
+    await f.send({requestId:'book-turn-without-'+n,text:'我的账本怎么样了？'})
+    await until(()=>f.prompts.length===1)
+    assert.doesNotMatch(f.prompts[0].content[0].text,/book|账本.*ta_|paper account/i)
+    assert.match(f.prompts[0].content[0].text,/ta_screen_stocks, ta_respond and ta_enqueue_research/)
+    assert.equal(f.tools.has('ta_read_book'),false)
+  }
+  let answer={granted:true,book:true}, now=Date.parse('2026-03-04T00:00:00Z')
+  const f=await fixture(t,{book,license:createLicense({cloud:{configured:()=>true,license:async()=>answer},secret,clock:()=>now})})
+  // Nothing is mounted before a message has found the licence to carry it.
+  assert.equal(f.tools.has('ta_read_book'),false)
+  const question={requestId:'book-turn-with-0001',text:'我的账本怎么样了？'}
+  await f.send(question)
+  await until(()=>f.prompts.length===1)
+  const text=f.prompts[0].content[0].text
+  assert.match(text,/ta_screen_stocks, ta_read_book, ta_respond and ta_enqueue_research/)
+  assert.match(text,/ta_read_book: the owner's strategy books/)
+  assert.match(text,/call them no result\. Draw no conclusion about the strategy or any stock from it, and forecast nothing/)
+  const live=f.subscribe()
+  const all=await f.exec('ta_read_book',{})
+  assert.deepEqual(live.values.at(-1),{requestId:question.requestId,phase:'book'})
+  assert.deepEqual([all.available,all.count,all.accounts[0].id,all.accounts[0].state,all.accounts[0].markedAt,all.accounts[0].equity],[true,1,'book-1','running','2026-03-03',1_010_000])
+  assert.deepEqual(all.accounts[0].figures,{sessions:2,changePct:1,equalWeightPct:0.5,excessPoints:0.5,largestDrawdownPct:0,trades:1,closedTrades:0,tooFewToJudge:true})
+  assert.equal(all.accounts[0].trades,undefined)
+  assert.match(all.note,/nothing was bought or sold for real.*call them no result.*Recommend nothing, forecast nothing/)
+  const one=await f.exec('ta_read_book',{account:'book-1'})
+  assert.deepEqual(one.account.trades.map(t=>[t.session,t.side,t.name,t.reason,t.costs]),[['2026-03-03','buy','甲','on the list of the day it was decided',404.49]])
+  assert.deepEqual(one.account.lists[0].stocks,['甲（600001.SH） bought','乙（600002.SH） not bought: opened at its price limit','丙（600003.SH） not ordered'])
+  assert.equal((await f.exec('ta_read_book',{account:'nope'})).available,false)
+  await assert.rejects(f.exec('ta_read_book',{account:7}),/Invalid conversation arguments/)
+  await assert.rejects(f.exec('ta_read_book',{id:'book-1'}),/Invalid conversation arguments/)
+  live.res.end()
+  // The licence stops carrying it: the tool refuses at once, and the next message neither has it nor hears of it.
+  answer={granted:true};now+=11*60_000
+  f.finish()
+  await f.send({requestId:'book-turn-after-0001',text:'我的账本怎么样了？'})
+  await until(()=>f.prompts.length===2)
+  assert.doesNotMatch(f.prompts[1].content[0].text,named)
+  assert.equal(f.tools.has('ta_read_book'),false)
 })
 
 test('a new turn binds an explicit user date without relying on the model argument',async t=>{
