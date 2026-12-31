@@ -20,7 +20,10 @@ const rateWait=61_000
 const noClose='SCREEN_NO_CLOSE'
 // No figures of that day, and nothing to tell a holiday from figures that never came.
 const noFigures='SCREEN_NO_FIGURES'
-const stops=code=>refusalCodes.has(code)||code==='CLOUD_NOT_CONFIGURED'||code==='CLOUD_NOT_OFFERED'
+// What the service says no to until its owner signs in, buys or waits for another day: trying again today does not mend it.
+const stops=code=>refusalCodes.has(code)||['CLOUD_NOT_CONFIGURED','CLOUD_NOT_OFFERED','CLOUD_PLAN_REQUIRED'].includes(code)
+// What a try that may be made again failed with, told by its own name when the tries run out.
+const failed=code=>/^(?:CLOUD|SCREEN)_[A-Z_]{1,40}$/.test(code??'')?code:'CLOUD_UNAVAILABLE'
 // Trouble of the one rule, which trying again does not mend.
 const ofRule=code=>code==='SCREEN_BAD_RULE'||code==='SCREEN_NO_WATCHLIST'
 
@@ -106,7 +109,7 @@ export function createScreenAuto({directory,screens,figures,lastSession,traded,c
     const {value:day,code}=await asked(()=>figures(signal))
     if(signal.aborted)return
     if(!validDay(day)){
-      for(const {row} of due)if(stops(code))settle(row,code);else later(row,'CLOUD_UNAVAILABLE')
+      for(const {row} of due)if(stops(code))settle(row,code);else later(row,failed(code))
       return save()
     }
     // Asked only when the figures are of an earlier session than the one due, and then once for all.
@@ -150,7 +153,7 @@ export function createScreenAuto({directory,screens,figures,lastSession,traded,c
       if(signal.aborted)return
       if(got?.code==='SCREEN_NOT_FOUND')continue
       if(!got?.ok){
-        if(stops(got?.code)||ofRule(got?.code))settle(row,got.code);else later(row,'CLOUD_UNAVAILABLE')
+        if(stops(got?.code)||ofRule(got?.code))settle(row,got.code);else later(row,failed(got?.code))
         continue
       }
       const {auto,result,change}=got.screens.items.find(item=>item.id===id)??{}

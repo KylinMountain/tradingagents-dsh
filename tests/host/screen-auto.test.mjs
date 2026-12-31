@@ -214,6 +214,25 @@ test('a rule turned off, removed or changed while it ran tells nothing, and one 
   assert.deepEqual(await f.news(),[])
 })
 
+test('a refusal that waiting does not mend stops at once under its own name, and a limit met to the last try is told as the limit',async t=>{
+  const f=await fixture(t,{on:'2026-03-02 17:00'})
+  await f.rule('甲')
+  const before=f.asked.length, codes=async()=>(await f.view()).runs.map(run=>run.code)
+  f.fail=['CLOUD_PLAN_REQUIRED']
+  await f.evening('2026-03-03')
+  assert.deepEqual([await codes(),f.asked.length,await f.news()],[['CLOUD_PLAN_REQUIRED'],before+1,[]])
+  f.down='CLOUD_PLAN_REQUIRED'
+  await f.evening('2026-03-04','16:00','16:20')
+  assert.deepEqual([await codes(),(await f.view()).runs[0].at,f.asked.length],[['CLOUD_PLAN_REQUIRED'],new Date(at('2026-03-04 16:15')).toISOString(),before+1])
+  f.down=undefined
+  f.fail=Array(40).fill('CLOUD_RATE_LIMITED')
+  await f.evening('2026-03-05')
+  assert.deepEqual([await codes(),f.asked.length],[['CLOUD_RATE_LIMITED'],before+1+2*(retryMinutes.length+1)])
+  f.fail=undefined;f.down='CLOUD_RATE_LIMITED'
+  await f.evening('2026-03-06')
+  assert.deepEqual(await codes(),['CLOUD_RATE_LIMITED'])
+})
+
 test('two broken files cost no rule, and a state that cannot be kept runs nothing',async t=>{
   const f=await fixture(t,{on:'2026-03-02 17:00',lists:{'2026-03-03':[C]}})
   await f.rule('甲')
