@@ -72,7 +72,7 @@ export const sheetCss=`
 .ta-terminal .sheet[data-plain]{--side:0px;.sheet-body{padding-block:8px}h3{font-size:20px}}
 .ta-terminal .sheet:is([data-digest],[data-market]){--side:max(18px,calc((100cqi - 1000px)/2));min-height:100%;background:var(--sheet)}
 .ta-terminal .detail-page:is([data-view=briefs],[data-view=market]){padding:0;.page-body{max-width:none;min-height:100%}}
-.ta-terminal :is(.sheet[data-market],.board-trend){
+.ta-terminal :is(.sheet[data-market],.board-trend,.book-figures){
   .stats{margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px;
     >.slab{padding:13px 16px 14px;background:var(--surface)}
     dt{font-size:13px;color:var(--muted);line-height:1.5}dd{margin:0;font-size:22px;font-weight:700;line-height:1.4;white-space:nowrap}
@@ -123,7 +123,7 @@ export const sheetCss=`
   .chart-table{>summary{cursor:pointer;font-size:13.5px;color:var(--muted);padding:2px 0}&[open]>summary{margin-bottom:10px}}
   .digest>.chart-table{margin-top:4px}
 }
-.ta-terminal .board-trend[data-board]{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin:10px 0 18px;font-variant-numeric:tabular-nums;
+.ta-terminal :is(.board-trend[data-board],.book-figures){display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin:10px 0 18px;font-variant-numeric:tabular-nums;
   [data-tone=up]{color:var(--up)}[data-tone=down]{color:var(--down)}
   .slab{min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
   .stats{grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px;>.slab{padding:9px 13px 10px}dd{font-size:19px}.stat-note{font-size:12px}}
