@@ -96,9 +96,10 @@ export function createScreenAuto({directory,screens,figures,lastSession,traded,c
     if(!on?.length)return
     const state=stateOf(await load('screen-auto-run')), due=[]
     for(const {id,auto:{time,since}} of on){
-      if(state.rules[id]?.since!==since)state.rules[id]={since,settled:0,slot:0,tries:0,nextTry:0,ran:''}
+      // Another time of the day begins anew, but for the session it has told of already.
+      if(state.rules[id]?.since!==since)state.rules[id]={since,settled:0,slot:0,tries:0,nextTry:0,ran:state.rules[id]?.ran??''}
       const row=state.rules[id], {slot,session}=dueAt(time,clock())
-      if(slot<Date.parse(since)||row.settled>=slot)continue
+      if(slot<Date.parse(since)||row.settled>=slot||row.ran>=session)continue
       if(row.slot!==slot)Object.assign(row,{slot,tries:0,nextTry:0,late:false})
       if(clock()<row.nextTry)continue
       row.late||=clock()-(row.nextTry||slot)>lateAfter

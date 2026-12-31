@@ -250,6 +250,22 @@ test('a rule whose conditions were changed loses its news, and one renamed or gi
   assert.deepEqual(await f.news(),['新名 03-04 2 2 1'])
 })
 
+test('another time of the day does not tell again of a session already told',async t=>{
+  const f=await fixture(t,{on:'2026-03-02 17:00',lists:{'2026-03-03':[C],'2026-03-04':[A,C]}})
+  const id=await f.rule('甲')
+  await f.at('2026-03-03 16:15')
+  await f.auto.change({action:'screen_auto_seen',at:(await f.view()).news.at})
+  const before=f.asked.length
+  f.now=at('2026-03-03 17:00')
+  await f.screens.change({action:'screen_auto',id,auto:{time:'18:00'}})
+  await f.evening('2026-03-03','17:00')
+  assert.deepEqual([await f.news(),f.asked.length],[[],before])
+  await f.evening('2026-03-04','16:00','17:59')
+  assert.deepEqual([await f.news(),f.asked.length],[[],before])
+  await f.at('2026-03-04 18:00')
+  assert.deepEqual(await f.news(),['甲 03-04 2 1 0'])
+})
+
 test('two broken files cost no rule, and a state that cannot be kept runs nothing',async t=>{
   const f=await fixture(t,{on:'2026-03-02 17:00',lists:{'2026-03-03':[C]}})
   await f.rule('甲')
