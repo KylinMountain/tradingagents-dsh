@@ -15,8 +15,12 @@ const doing={
   ta_screen_stocks:({name,where})=>(Array.isArray(where)&&where.length?'按 '+where.length+' 个条件筛选':'按范围筛选')+of(short(name)),
   ta_enqueue_research:()=>'发起研究',
   ta_read_book:()=>'读模拟持仓',
+  ta_read_trades:()=>'读交易记录',
+  ta_add_trade:()=>'记一笔交易',
 }
 const found={
+  ta_read_trades:({count})=>count+' 笔',
+  ta_add_trade:({state})=>state==='saved'?'已保存':state==='asked'?'等你确认':undefined,
   ta_read_book:({count})=>count===undefined?undefined:count+' 个',
   ta_read_watchlist:({count})=>count+' 只',
   ta_screen_fields:({fields})=>fields.length+' 项',
@@ -25,6 +29,7 @@ const found={
 /** What came of a call: `undefined` where there is nothing to add. */
 function outcome(name,value){
   if(value?.problems)return {state:'failed',found:'条件没写对，重新整理'}
+  if(value?.state==='refused')return {state:'failed',found:'没有记下'}
   if(value?.available===false||value?.queued===false)return {state:'failed',found:value.code==='TOO_MANY_STOCKS'?'一次最多读这么多只':'没有取到'}
   try{return {state:'done',found:found[name]?.(value)}}catch{return {state:'done'}}
 }

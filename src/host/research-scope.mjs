@@ -2,7 +2,7 @@ export const name='ta-research-scope'
 export const inject=['tools']
 const read=['team_task_list','team_task_get']
 const control=[...read,'ta_research_step']
-const conversation=['ta_read_research','ta_read_market','ta_read_boards','ta_read_news','ta_read_intraday','ta_read_stock','ta_read_watchlist','ta_screen_fields','ta_screen_stocks','ta_enqueue_research','ta_respond',
+const conversation=['ta_read_research','ta_read_market','ta_read_boards','ta_read_news','ta_read_intraday','ta_read_stock','ta_read_watchlist','ta_screen_fields','ta_screen_stocks','ta_read_trades','ta_add_trade','ta_enqueue_research','ta_respond',
   // Mounted only for an installation whose licence carries the book; named here so that nothing but the conversation may call it.
   'ta_read_book']
 // Reads a study's own evidence for the seat that is at work on it. Only a seat whose preset says so may call it.
