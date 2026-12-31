@@ -384,7 +384,7 @@ function bookAccount(a,whole){
  */
 export function bookRead(book){
   return {name:'ta_read_book',phase:'book',properties:{account:{type:'string',description:'Omit for every account. An account\'s id, as the list gives it, for that account with its trades and the lists of its last sessions.'}},
-    description:'Read the owner\'s strategy books (账本), the paper accounts that trade their screening strategies by fixed rules: each account\'s state, equity, change against the equal-weight market since it began, largest drawdown, trades, holdings and orders waiting; with account, also its trades one by one, with why, and each day\'s list with what became of every stock. Does not enqueue work.',
+    description:'Read the owner\'s strategy books (模拟持仓), the paper accounts that trade their screening strategies by fixed rules: each account\'s state, equity, change against the equal-weight market since it began, largest drawdown, trades, holdings and orders waiting; with account, also its trades one by one, with why, and each day\'s list with what became of every stock. Does not enqueue work.',
     async read({account}={}){
       if(account!==undefined&&(typeof account!=='string'||!account||account.length>80))throw Error('Invalid conversation arguments')
       if(account!==undefined){
@@ -401,4 +401,4 @@ export function bookRead(book){
     }}
 }
 /** The prompt's rule for it, there only when the tool is. */
-export const bookPrompt='ta_read_book: the owner\'s strategy books (账本, 模拟账户, 策略跑得怎么样): what each paper account holds, did and came to. Say what the rules did and the figures with their session, and that it is a paper account; while the closed trades are few, give the figures with their count and call them no result. Draw no conclusion about the strategy or any stock from it, and forecast nothing.'
+export const bookPrompt='ta_read_book: the owner\'s strategy books (模拟持仓, 模拟账户, 策略跑得怎么样): what each paper account holds, did and came to. Say what the rules did and the figures with their session, and that it is a paper account; while the closed trades are few, give the figures with their count and call them no result. Draw no conclusion about the strategy or any stock from it, and forecast nothing.'

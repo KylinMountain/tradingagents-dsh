@@ -121,7 +121,7 @@ export function typedSettings(draft:SettingsDraft):BookSettings|string{
   return (readSettings({capital,names,hold,leave:draft.leave,stop,trail}) as BookSettings|undefined)??'设置填得不对。'
 }
 
-const messages:Record<string,string>={BOOK_NEEDS_DAILY:'先打开这条策略的每天自动筛选。',BOOK_OPEN_ALREADY:'这条策略已经有账本了。',BOOK_NOT_FOUND:'这个账本已经不在了。',SCREEN_NOT_FOUND:'这条策略已经不在了。',INVALID_INPUT:'设置填得不对。'}
+const messages:Record<string,string>={BOOK_NEEDS_DAILY:'先打开这条策略的每天自动筛选。',BOOK_OPEN_ALREADY:'这条策略已经有模拟持仓了。',BOOK_NOT_FOUND:'这个模拟持仓已经不在了。',SCREEN_NOT_FOUND:'这条策略已经不在了。',INVALID_INPUT:'设置填得不对。'}
 export class BookRefusal extends Error {readonly code:string
   constructor(code:string){super(Object.hasOwn(messages,code)?messages[code]:new DataRefusal(code).message);this.code=code}
 }

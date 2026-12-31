@@ -305,7 +305,7 @@ export function DetailRail({host,statusOf,detail,close,narrow,ask,say,quote,book
     return ()=>document.removeEventListener('keydown',keyboard)
   },[narrow,close,page,deep])
   const select=(next:Detail)=>setPath(old=>[...old,next])
-  const title=panel.kind==='history'?'历史研究':panel.kind==='briefs'?'今日资讯':panel.kind==='market'?'大盘':panel.kind==='watchlist'?'自选股':panel.kind==='boards'?'板块':panel.kind==='screens'?'选股':panel.kind==='book'?'账本':panel.kind==='quote'?panel.name:panel.evidenceId?'资料':panel.role?roleLabels[panel.role]??panel.role:
+  const title=panel.kind==='history'?'历史研究':panel.kind==='briefs'?'今日资讯':panel.kind==='market'?'大盘':panel.kind==='watchlist'?'自选股':panel.kind==='boards'?'板块':panel.kind==='screens'?'选股':panel.kind==='book'?'模拟持仓':panel.kind==='quote'?panel.name:panel.evidenceId?'资料':panel.role?roleLabels[panel.role]??panel.role:
     panel.stage?stageNames[panel.stage]:'研究详情'
   const content=<>
     <div className="rail-top">

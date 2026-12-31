@@ -121,11 +121,11 @@ test('the client asks the one route, tells of a change, and says why it was refu
   assert.deepEqual((await client.read()).accounts,[])
   assert.equal((await client.open('s1',defaultSettings)).opened,'new-id')
   await assert.rejects(client.open('s1',defaultSettings),/先打开这条策略的每天自动筛选/)
-  await assert.rejects(client.open('s1',defaultSettings),/已经有账本/)
+  await assert.rejects(client.open('s1',defaultSettings),/已经有模拟持仓/)
   await client.close('new-id')
   await assert.rejects(client.one('a b&c'),/已经不在了/)
   // An installation without the book is answered as for any unknown question: nothing of a book is said.
-  await assert.rejects(client.read(),error=>!/账本/.test((error as Error).message))
+  await assert.rejects(client.read(),error=>!/模拟持仓/.test((error as Error).message))
   await assert.rejects(client.read(),error=>(error as {code:string}).code==='FORBIDDEN')
   await assert.rejects(client.read(),/未确认/)
   off()

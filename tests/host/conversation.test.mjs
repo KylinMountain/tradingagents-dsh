@@ -260,9 +260,9 @@ test('the book\'s tool is mounted and named only while the licence carries the b
   for(const [n,extra] of [{book},{book,license:createLicense({cloud:{configured:()=>true,license:async()=>({granted:true})},secret})},
     {license:createLicense({cloud:{configured:()=>true,license:async()=>({granted:true,book:true})},secret})}].entries()){
     const f=await fixture(t,extra)
-    await f.send({requestId:'book-turn-without-'+n,text:'我的账本怎么样了？'})
+    await f.send({requestId:'book-turn-without-'+n,text:'我的模拟持仓怎么样了？'})
     await until(()=>f.prompts.length===1)
-    assert.doesNotMatch(f.prompts[0].content[0].text,/book|账本.*ta_|paper account/i)
+    assert.doesNotMatch(f.prompts[0].content[0].text,/book|模拟持仓.*ta_|paper account/i)
     assert.match(f.prompts[0].content[0].text,/ta_screen_stocks, ta_respond and ta_enqueue_research/)
     assert.equal(f.tools.has('ta_read_book'),false)
   }
@@ -270,7 +270,7 @@ test('the book\'s tool is mounted and named only while the licence carries the b
   const f=await fixture(t,{book,license:createLicense({cloud:{configured:()=>true,license:async()=>answer},secret,clock:()=>now})})
   // Nothing is mounted before a message has found the licence to carry it.
   assert.equal(f.tools.has('ta_read_book'),false)
-  const question={requestId:'book-turn-with-0001',text:'我的账本怎么样了？'}
+  const question={requestId:'book-turn-with-0001',text:'我的模拟持仓怎么样了？'}
   await f.send(question)
   await until(()=>f.prompts.length===1)
   const text=f.prompts[0].content[0].text
@@ -294,7 +294,7 @@ test('the book\'s tool is mounted and named only while the licence carries the b
   // The licence stops carrying it: the tool refuses at once, and the next message neither has it nor hears of it.
   answer={granted:true};now+=11*60_000
   f.finish()
-  await f.send({requestId:'book-turn-after-0001',text:'我的账本怎么样了？'})
+  await f.send({requestId:'book-turn-after-0001',text:'我的模拟持仓怎么样了？'})
   await until(()=>f.prompts.length===2)
   assert.doesNotMatch(f.prompts[1].content[0].text,named)
   assert.equal(f.tools.has('ta_read_book'),false)

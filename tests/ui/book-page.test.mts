@@ -58,8 +58,8 @@ test('the tab of the books stands among the others only for an installation that
   const page=await load(t)
   const without=page.viewsWith(false), withIt=page.viewsWith(true)
   assert.deepEqual(without.map((v:{id:string})=>v.id),['chat','market','boards','screens','briefs','watchlist','history'])
-  assert.doesNotMatch(JSON.stringify(without),/book|账本/)
-  assert.deepEqual(withIt.map((v:{id:string;name:string})=>v.id+v.name),['chat研究','market大盘','boards板块','screens选股','book账本','briefs今日资讯','watchlist自选股','history历史研究'])
+  assert.doesNotMatch(JSON.stringify(without),/book|模拟持仓/)
+  assert.deepEqual(withIt.map((v:{id:string;name:string})=>v.id+v.name),['chat研究','market大盘','boards板块','screens选股','book模拟持仓','briefs今日资讯','watchlist自选股','history历史研究'])
 })
 
 test('the page of the strategies offers a book only where books are kept, and only on a strategy that runs daily',async t=>{
@@ -83,14 +83,14 @@ test('the page of the strategies offers a book only where books are kept, and on
     return text(draw())
   }
   const plain=await words({})
-  assert.doesNotMatch(plain,/账本/)
+  assert.doesNotMatch(plain,/模拟持仓/)
   assert.ok(asked.every(url=>!url.includes('book')),asked.join())
   const kept=await words({book(){}})
   assert.ok(asked.some(url=>url.endsWith('?book=1')))
   // One has its book, one may open one, and one that does not run daily is offered none.
-  assert.equal(kept.match(/账本运行中/g)?.length,1)
-  assert.equal(kept.match(/开账本/g)?.length,1)
-  assert.match(kept,/甲策略.*账本运行中 · 03-02 开看账本.*乙策略.*开账本.*丙策略(?!.*账本)/s)
+  assert.equal(kept.match(/模拟持仓运行中/g)?.length,1)
+  assert.equal(kept.match(/开模拟持仓/g)?.length,1)
+  assert.match(kept,/甲策略.*模拟持仓运行中 · 03-02 开看模拟持仓.*乙策略.*开模拟持仓.*丙策略(?!.*模拟持仓)/s)
 })
 
 test('an account shows what the rules did: its figures with their count, what it holds, what waits, each trade with why, and each day\'s list',async t=>{
@@ -99,10 +99,10 @@ test('an account shows what the rules did: its figures with their count, what it
     :url.endsWith('?book=1')?books([account]):{ok:true,account})))
   page.fresh()
   const draw=()=>{page.rewind();const all=page.Book({});page.settle();return all}
-  assert.match(text(draw()),/正在读取账本/)
+  assert.match(text(draw()),/正在读取模拟持仓/)
   await tick();draw();await tick()
   const said=text(draw())
-  for(const part of [/我的账本 1 个在运行/,/小市值03-03 收盘 · 净值 1,010,000 · \+1\.00%/,/本金 100 万 · 最多 10 只/,/收益\+1\.00%同期等权\+0\.50%超额\+0\.50百分点最大回撤0\.00%成交1 笔已平仓 0 笔盈利占比—已平仓 0 笔平均持有—已平仓 0 笔运行交易日2自 03-02/,
+  for(const part of [/我的模拟持仓 1 个在运行/,/小市值03-03 收盘 · 净值 1,010,000 · \+1\.00%/,/本金 100 万 · 最多 10 只/,/收益\+1\.00%同期等权\+0\.50%超额\+0\.50百分点最大回撤0\.00%成交1 笔已平仓 0 笔盈利占比—已平仓 0 笔平均持有—已平仓 0 笔运行交易日2自 03-02/,
     /持仓 1 \/ 10 只 · 现金 500,000/,/甲当日无成交600001/,/待成交 1 笔/,/卖出止损03-03 收盘—开盘跌停，顺延/,/03-03 开盘买入10\.1549200499,380404\.49进入名单03-02 收盘决定/,
     /03-03记录晚于次日 09:15，未下单乙未下单/,/03-02甲已买入丙未买入 · 开盘涨停/])assert.match(said,part)
   // Nothing on the page advises, forecasts or disclaims.
@@ -112,14 +112,14 @@ test('an account shows what the rules did: its figures with their count, what it
   // Closing is asked once, then done.
   const button=(label:string)=>drawn(draw()).find(e=>e.type==='button'&&text(e)===label)
   assert.equal(button('确定关闭'),undefined)
-  button('关闭账本')!.props.onClick()
+  button('关闭模拟持仓')!.props.onClick()
   assert.ok(button('取消'))
   button('确定关闭')!.props.onClick()
   await tick();draw();await tick()
   const after=text(draw())
   assert.match(after,/小市值已关闭/)
   assert.match(after,/03-05 · 手动关闭/)
-  assert.equal(button('关闭账本'),undefined)
+  assert.equal(button('关闭模拟持仓'),undefined)
 })
 
 test('no book yet is said in a line, and a refusal is said in place of the page',async t=>{
@@ -127,7 +127,7 @@ test('no book yet is said in a line, and a refusal is said in place of the page'
   let reply:[number,object]=[200,books([])]
   t.mock.method(globalThis,'fetch',async()=>new Response(JSON.stringify(reply[1]),{status:reply[0]}))
   const shown=async()=>{page.fresh();const draw=()=>{page.rewind();const all=page.Book({});page.settle();return all};draw();await tick();return text(draw())}
-  assert.equal(await shown(),'还没有账本。')
+  assert.equal(await shown(),'还没有模拟持仓。')
   reply=[503,{ok:false,code:'DATA_UNAVAILABLE'}]
   assert.match(await shown(),/暂时无法读取/)
 })

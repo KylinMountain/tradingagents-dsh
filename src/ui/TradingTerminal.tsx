@@ -44,7 +44,7 @@ type View='chat'|'desk'|Page|'settings'
 const views:readonly {id:'chat'|'desk'|Page;name:string}[]=[
   {id:'chat',name:'研究'},{id:'market',name:'大盘'},{id:'boards',name:'板块'},{id:'screens',name:'选股'},{id:'briefs',name:'今日资讯'},{id:'watchlist',name:'自选股'},{id:'history',name:'历史研究'}]
 // The books are a page only of an installation that keeps them: its tab stands after the strategies', and nowhere without them.
-const bookView={id:'book',name:'账本'} as const
+const bookView={id:'book',name:'模拟持仓'} as const
 export const viewsWith=(book:boolean)=>book?[...views.slice(0,4),bookView,...views.slice(4)]:views
 
 const examples=['分析一下贵州茅台 600519','宁德时代 300750 的基本面怎么样','平安银行 000001 最近有什么风险']

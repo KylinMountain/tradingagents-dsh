@@ -35,15 +35,15 @@ function BookChart({account}:{account:BookAccount}){
   const {points,y,base,own,ew,marks}=bookChart(account), n=points.length
   if(n<2)return null
   const at=pointed!==undefined&&pointed<n?pointed:n-1, shown=points[at] as BookPoint
-  const reading=[{label:'账本',value:signed(shown.pct),tone:toneOf(shown.pct)},{label:'等权',value:signed(shown.ew),tone:toneOf(shown.ew)},{label:'净值',value:money(shown.equity,0),tone:undefined}]
+  const reading=[{label:'模拟持仓',value:signed(shown.pct),tone:toneOf(shown.pct)},{label:'等权',value:signed(shown.ew),tone:toneOf(shown.ew)},{label:'净值',value:money(shown.equity,0),tone:undefined}]
   const step:Record<string,number>={ArrowLeft:at-1,ArrowRight:at+1,PageUp:at-20,PageDown:at+20,Home:0,End:n-1}
   // Each session is a column of one; the lines run from the middle of the first to the middle of the last.
   return <figure className="slab chart">
-    <figcaption><strong>账本与等权市场</strong>
+    <figcaption><strong>模拟持仓与等权市场</strong>
       <p className="chart-read"><time dateTime={shown.session}>{short(shown.session)}</time>
-        {reading.map(item=><span key={item.label} data-tone={item.tone} data-line={item.label==='等权'?'ew':item.label==='账本'?'own':undefined}>{item.label} <b>{item.value}</b></span>)}</p>
+        {reading.map(item=><span key={item.label} data-tone={item.tone} data-line={item.label==='等权'?'ew':item.label==='模拟持仓'?'own':undefined}>{item.label} <b>{item.value}</b></span>)}</p>
     </figcaption>
-    <div className="chart-plot" role="slider" tabIndex={0} aria-label={account.name+' 账本走势，左右键逐日查看'} aria-valuemin={1} aria-valuemax={n} aria-valuenow={at+1}
+    <div className="chart-plot" role="slider" tabIndex={0} aria-label={account.name+' 模拟持仓走势，左右键逐日查看'} aria-valuemin={1} aria-valuemax={n} aria-valuenow={at+1}
       aria-valuetext={short(shown.session)+'，'+reading.map(item=>item.label+' '+item.value).join('，')}
       onMouseLeave={()=>point(undefined)} onBlur={()=>point(undefined)}
       onKeyDown={event=>{
@@ -90,7 +90,7 @@ function Account({account,first,quote,close}:{account:BookAccount;/** Shown open
       {state&&<em className="book-state" data-kind={state.kind}>{state.label}</em>}
       <span className="muted">{last?short(last.session)+' 收盘 · ':''}净值 {money(account.equity,0)} · <b data-tone={toneOf(pct)}>{signed(pct)}</b></span>
       {!account.closed&&<span className="screen-tools">{closing?<><button type="button" disabled={busy} onClick={()=>void done()}>确定关闭</button><button type="button" onClick={()=>setClosing(false)}>取消</button></>
-        :<button type="button" disabled={busy} onClick={()=>setClosing(true)}>关闭账本</button>}</span>}
+        :<button type="button" disabled={busy} onClick={()=>setClosing(true)}>关闭模拟持仓</button>}</span>}
     </header>
     {state&&<p className="book-status" data-kind={state.kind}>{state.text}</p>}
     {note&&<p role="alert" className="watch-note">{note}</p>}
@@ -154,9 +154,9 @@ export function Book({quote}:{quote?:OpenQuote}){
   const close=async(id:string)=>{try{await client.close(id,stop.current?.signal);return undefined}catch(error){return stop.current?.signal.aborted?undefined:said(error)}}
   const accounts=books?inOrder(books.accounts):[]
   return <>
-    {!!accounts.length&&<div className="screen-top"><h3 className="screen-head">我的账本 <small>{accounts.filter(a=>!a.closed).length} 个在运行</small></h3></div>}
+    {!!accounts.length&&<div className="screen-top"><h3 className="screen-head">我的模拟持仓 <small>{accounts.filter(a=>!a.closed).length} 个在运行</small></h3></div>}
     {note&&<p role="status" className="watch-note">{note}</p>}
-    {!books?!note&&<Loading label="正在读取账本…"/>:!accounts.length?<p className="muted">还没有账本。</p>:
+    {!books?!note&&<Loading label="正在读取模拟持仓…"/>:!accounts.length?<p className="muted">还没有模拟持仓。</p>:
       // The whole record takes the summary's place once it is read, unless the summary has moved on since.
       accounts.map((account,i)=>{const full=whole[account.id];return <Account key={account.id} first={i===0&&!account.closed} quote={quote} close={close}
         account={full&&full.marks.length>=account.marks.length?{...full,closed:account.closed,closedWhy:account.closedWhy,frozen:account.frozen,waiting:account.waiting}:account}/>})}
@@ -168,8 +168,8 @@ export function BookStart({item,books,go,changed}:{item:SavedScreen;books:Books;
   const [client]=useState(createBookClient)
   const [draft,setDraft]=useState<SettingsDraft>(), [busy,setBusy]=useState(false), [note,setNote]=useState('')
   const has=bookOf(books,item.id)
-  if(has)return <div className="book-start"><span className="muted">账本运行中 · {stamp(has.opened).slice(0,5)} 开</span><button type="button" className="subtle" onClick={go}>看账本</button></div>
-  if(!draft)return <div className="book-start"><button type="button" onClick={()=>{setDraft(draftOf(books.defaults));setNote('')}}>开账本</button></div>
+  if(has)return <div className="book-start"><span className="muted">模拟持仓运行中 · {stamp(has.opened).slice(0,5)} 开</span><button type="button" className="subtle" onClick={go}>看模拟持仓</button></div>
+  if(!draft)return <div className="book-start"><button type="button" onClick={()=>{setDraft(draftOf(books.defaults));setNote('')}}>开模拟持仓</button></div>
   const set=(key:keyof SettingsDraft)=>(event:React.ChangeEvent<HTMLInputElement>)=>setDraft({...draft,[key]:event.currentTarget.value})
   async function open(){
     const settings=typedSettings(draft as SettingsDraft)
@@ -179,7 +179,7 @@ export function BookStart({item,books,go,changed}:{item:SavedScreen;books:Books;
     catch(error){setNote(said(error))}
     finally{setBusy(false)}
   }
-  return <form className="book-start" aria-label={item.name+' 的账本设置'} aria-busy={busy} onSubmit={event=>{event.preventDefault();void open()}}>
+  return <form className="book-start" aria-label={item.name+' 的模拟持仓设置'} aria-busy={busy} onSubmit={event=>{event.preventDefault();void open()}}>
     <div className="book-settings">
       <label><span>本金（元）</span><input inputMode="decimal" value={draft.capital} maxLength={13} disabled={busy} onChange={set('capital')}/></label>
       <label><span>最多持有（只）</span><input inputMode="numeric" value={draft.names} maxLength={2} disabled={busy} onChange={set('names')}/></label>
@@ -188,7 +188,7 @@ export function BookStart({item,books,go,changed}:{item:SavedScreen;books:Books;
       <label><span>高点回撤（低于持有期最高收盘 %）</span><input inputMode="decimal" placeholder="不用" value={draft.trail} maxLength={5} disabled={busy} onChange={set('trail')}/></label>
       <label className="book-check"><input type="checkbox" checked={draft.leave} disabled={busy} onChange={event=>setDraft({...draft,leave:event.currentTarget.checked})}/>不再符合策略时卖出</label>
     </div>
-    <div className="screen-acts"><button type="submit" data-primary disabled={busy}>{busy?'正在开账本…':'开账本'}</button>
+    <div className="screen-acts"><button type="submit" data-primary disabled={busy}>{busy?'正在开模拟持仓…':'开模拟持仓'}</button>
       {!busy&&<button type="button" onClick={()=>{setDraft(undefined);setNote('')}}>取消</button>}</div>
     {note&&<p role="alert" className="watch-note">{note}</p>}
   </form>
