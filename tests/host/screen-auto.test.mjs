@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -270,9 +270,18 @@ test('two broken files cost no rule, and a state that cannot be kept runs nothin
   const f=await fixture(t,{on:'2026-03-02 17:00',lists:{'2026-03-03':[C]}})
   await f.rule('甲')
   await writeFile(join(f.dir,'screen-auto-run.json'),'{"rules":{"x":7},"news":[{"id":1}]')
+  await writeFile(join(f.dir,'screen-auto-seen.json'),'')
   await f.at('2026-03-03 16:15')
   assert.deepEqual(await f.news(),['甲 03-03 1 1 2'])
   assert.equal(JSON.parse(await readFile(join(f.dir,'screens.json'),'utf8')).items.length,1)
+  // A directory that takes no file: not so for root, nor on Windows.
+  if(process.platform!=='win32'&&process.getuid?.()!==0){
+    const before=f.asked.length
+    await chmod(f.dir,0o500)
+    await f.evening('2026-03-04','16:15','16:20')
+    await chmod(f.dir,0o700)
+    assert.deepEqual([f.asked.length,await f.news()],[before,['甲 03-03 1 1 2']])
+  }
   for(const bad of [{action:'screen_auto_seen'},{action:'screen_auto_seen',at:'x'},{action:'other',at:'2026-03-03'},null])assert.equal((await f.auto.change(bad)).code,'INVALID_INPUT')
   assert.equal((await createScreenAuto({screens:f.screens}).view()).code,'DATA_NOT_CONFIGURED')
 })
