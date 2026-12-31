@@ -58,8 +58,9 @@ function stateOf(raw){
  * @param figures(signal)     -> the session the service screens now, 'YYYY-MM-DD', asked for anew; throws with a code
  * @param lastSession(signal) -> the newest session whose close the service has
  * @param traded(signal)      -> whether the service has a live reading of today, so that today is a session
+ * @param settled()           called, and not waited for, when a rule has run for a session: what hangs on its list looks then
  */
-export function createScreenAuto({directory,screens,figures,lastSession,traded,clock=Date.now,wait=pause}={}){
+export function createScreenAuto({directory,screens,figures,lastSession,traded,settled,clock=Date.now,wait=pause}={}){
   const usable=typeof directory==='string'&&isAbsolute(directory)
   let tail=Promise.resolve(), looking=false
   const queued=work=>{const next=tail.then(work,work);tail=next.catch(()=>{});return next}
@@ -144,6 +145,7 @@ export function createScreenAuto({directory,screens,figures,lastSession,traded,c
     // Written before any is run: a state that cannot be kept would have the same rules run again every minute.
     await save()
     const told=[]
+    let ran=false
     for(const {id,row,since,missed,over} of run){
       const press=()=>screens.change({action:'screen_rerun',id},AbortSignal.any([signal,AbortSignal.timeout(35_000)])).catch(()=>undefined)
       let got=await press()
@@ -165,6 +167,7 @@ export function createScreenAuto({directory,screens,figures,lastSession,traded,c
       const late=missed||row.late, cut=result.total>result.rows.length, older=olderFigures(result)
       if(missed&&!over)later(row);else settle(row)
       row.ran=day
+      ran=true
       row.run={at:now(),session:day,total:result.total,...(late?{late:true}:{})}
       // Nothing to compare with, or a list too long to compare: the number it found is all there is to tell.
       if(auto.daily||(change?change.entered.length:result.total))
@@ -176,6 +179,7 @@ export function createScreenAuto({directory,screens,figures,lastSession,traded,c
       state.news=[...state.news.filter(row=>!told.some(one=>one.id===row.id)),...told.map(one=>({...one,at:stamp}))].slice(-60)
     }
     await save()
+    if(ran)try{settled?.()}catch{/* its own to mend */}
   }
 
   async function view(){
