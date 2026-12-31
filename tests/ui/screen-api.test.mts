@@ -30,6 +30,7 @@ test('saved rules are read, and what came and went is said in a line',()=>{
   assert.equal(changeText(saved.items[0].change!),'和 12-28 比：新进 1 只（甲）')
   assert.equal(changeText({since:'2026-12-28',entered:[],left:[]}),'和 12-28 比：没有变化')
   assert.equal(parseScreens({}),null)
+  assert.deepEqual([parseScreens({screens:{items:[],setAside:'screens.unreadable-20261230-1a2b3c4d.json'}})!.setAside,parseScreens({screens:{items:[],setAside:'../x y'}})!.setAside],['screens.unreadable-20261230-1a2b3c4d.json',undefined])
 })
 
 test('the client says why a rule was not run',async()=>{

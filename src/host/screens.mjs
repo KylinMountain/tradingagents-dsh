@@ -46,7 +46,8 @@ const isSwitch=value=>value!==null&&typeof value==='object'&&noticeTime(value.ti
  */
 export function createScreens({directory,clock=Date.now,...deps}={}){
   const usable=typeof directory==='string'&&isAbsolute(directory), path=usable?join(directory,'screens.json'):undefined
-  let tail=Promise.resolve(), unread=[]
+  // aside: the name a file that could not be read was put under, told with the rules from then on.
+  let tail=Promise.resolve(), unread=[], aside
   // The last runs, the newest first: a rule kept right after it ran keeps what the page shows of it, and is not run a second time.
   // Only for a while, and only while no run since was of a newer session: an older one is not kept as if it were of now.
   const recent=[], most=20, keptFor=10*60_000
@@ -56,7 +57,17 @@ export function createScreens({directory,clock=Date.now,...deps}={}){
     if(!path)return []
     let raw
     try{raw=JSON.parse(await readFile(path,'utf8'))}
-    catch(error){if(error?.code==='ENOENT'){unread=[];return []}throw error}
+    catch(error){
+      if(error?.code!=='ENOENT'&&!(error instanceof SyntaxError))throw error
+      // Empty or cut short: kept as it is under a name of its own, and the rules begin anew.
+      if(error instanceof SyntaxError){
+        const name='screens.unreadable-'+new Date(clock()).toISOString().replace(/\D/g,'').slice(0,14)+'-'+randomUUID().slice(0,8)+'.json'
+        await rename(path,join(directory,name))
+        aside=name
+      }
+      unread=[]
+      return []
+    }
     // Not a file of ours, or of a later version: written over, what is in it would be lost.
     if(raw?.version!==1||!Array.isArray(raw.items))throw Error('SCREENS_UNREADABLE')
     unread=[]
@@ -74,11 +85,11 @@ export function createScreens({directory,clock=Date.now,...deps}={}){
     await mkdir(directory,{recursive:true,mode:0o700})
     const temp=path+'.'+randomUUID()+'.tmp'
     try{
-      await writeFile(temp,JSON.stringify({version:1,items:[...items,...unread]}),{flag:'wx',mode:0o600})
+      await writeFile(temp,JSON.stringify({version:1,items:[...items,...unread]}),{flag:'wx',mode:0o600,flush:true})
       await rename(temp,path)
     }finally{await unlink(temp).catch(()=>{})}
   }
-  const view=items=>({ok:true,screens:{items:items.map(({looked:_,before:__,...item})=>item),max:maxScreens}})
+  const view=items=>({ok:true,screens:{items:items.map(({looked:_,before:__,...item})=>item),max:maxScreens,...(aside?{setAside:aside}:{})}})
   /** One rule run now: {ok:true,rule,result,looked?} or {ok:false,code,problems?}. looked: the watched stocks it was held to. */
   async function run(value,signal){
     const {rule,problems}=readRule(value)

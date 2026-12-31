@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -116,10 +116,10 @@ test('a list cut short is not compared, and the service failing neither loses no
   assert.equal((await f.screens.view()).screens.items.length,1)
   const wrong=await store(t,{results:[failure('SCREEN_BAD_RULE',{problems:['no field']})]})
   assert.deepEqual(await wrong.screens.save({name:'甲',rule:small}),{ok:false,code:'SCREEN_BAD_RULE',problems:['no field']})
-  // A file that cannot be read is not taken for an empty one and written over.
+  // A file that cannot be read is not taken for an empty one and written over: it is set aside as it is.
   await writeFile(join(f.directory,'screens.json'),'{broken')
-  await assert.rejects(f.screens.save({name:'乙',rule:small}))
-  assert.equal(await readFile(join(f.directory,'screens.json'),'utf8'),'{broken')
+  const {setAside}=(await f.screens.save({name:'乙',rule:small})).screens
+  assert.equal(await readFile(join(f.directory,setAside),'utf8'),'{broken')
 })
 
 test('there are only so many, and the watchlist is looked up each time a rule runs',async t=>{
@@ -322,6 +322,26 @@ test('a rule saved long after it ran, or after a newer session was seen, is run 
   await f.screens.change({action:'screen_run',rule:small})
   const last=(await f.screens.change({action:'screen_save',name:'丙',rule:other})).screens.items[2]
   assert.deepEqual([last.result.date,last.result.rows[0][0],f.asked.length],['2026-12-29',C[0],6])
+})
+
+test('a file of rules that is empty or cut short is set aside as it is, said so, and the rules begin anew',async t=>{
+  const f=await store(t,{results:[answer([A])]}), path=join(f.directory,'screens.json')
+  for(const broken of ['','{"version":1,"items":[{"id":"a","na']){
+    await writeFile(path,broken)
+    const {ok,screens}=await f.make().view()
+    assert.deepEqual([ok,screens.items],[true,[]])
+    assert.match(screens.setAside,/^screens\.unreadable-[\w-]+\.json$/)
+    assert.equal(await readFile(join(f.directory,screens.setAside),'utf8'),broken)
+    await assert.rejects(readFile(path),{code:'ENOENT'})
+  }
+  assert.equal((await readdir(f.directory)).length,2)
+  // Said to whoever reads, the page among them, and still when a rule has been kept since.
+  await writeFile(path,'')
+  const screens=f.make(), {setAside}=(await screens.view()).screens
+  const kept=await screens.save({name:'甲',rule:small})
+  assert.deepEqual([kept.screens.items.length,kept.screens.setAside,(await screens.view()).screens.setAside],[1,setAside,setAside])
+  assert.equal((await readdir(f.directory)).length,4)
+  assert.equal((await f.make().view()).screens.setAside,undefined)
 })
 
 test('nothing is saved for a message that ended while its rule ran',async t=>{

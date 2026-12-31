@@ -286,6 +286,7 @@ export function Screens({say,quote}:{say?:(text:string)=>void;quote?:OpenQuote})
       {!!saved?.items.length&&<h3 className="screen-head">我的策略 <small>{saved.items.length} / {saved.max}</small></h3>}
       {saved&&say&&<button type="button" data-primary onClick={()=>say('选股：')}>新建策略</button>}</div>}
     {note&&<p role="status" className="watch-note">{note}</p>}
+    {saved?.setAside&&<p role="status" className="watch-note">策略文件读不出来，原文件已另存为 {saved.setAside}。</p>}
     {!saved?!note&&<Loading label="正在读取选股策略…"/>:!saved.items.length?<p className="muted">还没有保存的策略。</p>:
       saved.items.map(item=><SavedRule key={item.id} item={item} run={auto?.runs.find(run=>run.id===item.id)} words={words?.fields} newest={newest} open={quote} act={act}/>)}
     {words&&<details className="screen-words"><summary>可用的条件 {words.fields.length} 项 · {words.date} 收盘</summary><dl>

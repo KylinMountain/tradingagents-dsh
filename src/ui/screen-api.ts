@@ -19,7 +19,7 @@ export type Plan=Readonly<{why?:string;buy?:string;exit?:string}>
 /** When a rule runs by itself; daily: told of every day, not only when a stock came in. */
 export type Daily=Readonly<{time:string;daily?:boolean}>
 export type SavedScreen=Readonly<{id:string;name:string;rule:ScreenRule;plan?:Plan;auto?:Daily;result?:ScreenResult;change?:ScreenChange}>
-export type Screens=Readonly<{items:readonly SavedScreen[];max:number;/** The rule just kept. */saved?:string}>
+export type Screens=Readonly<{items:readonly SavedScreen[];max:number;/** The rule just kept. */saved?:string;/** The file of rules could not be read and was put under this name. */setAside?:string}>
 export type Vocabulary=Readonly<{date:string;fields:readonly ScreenField[]}>
 export {conditionText,exact,maxConditions,maxPlan,noticeText,olderFigures,orderText,scopeText}
 export const parts=planParts as readonly (readonly [keyof Plan,string])[]
@@ -45,7 +45,7 @@ export function parseScreens(raw:unknown):Screens|null{
   const v=obj(obj(raw)?.screens)
   if(!v||!Array.isArray(v.items))return null
   const kept=obj(raw)?.saved
-  return {...(typeof kept==='string'?{saved:kept}:{}),max:count(v.max)?v.max:v.items.length,items:v.items.flatMap((item):SavedScreen[]=>{
+  return {...(typeof kept==='string'?{saved:kept}:{}),...(typeof v.setAside==='string'&&/^[\w.-]{1,80}$/.test(v.setAside)?{setAside:v.setAside}:{}),max:count(v.max)?v.max:v.items.length,items:v.items.flatMap((item):SavedScreen[]=>{
     const row=obj(item), rule=parseRule(row?.rule)
     if(!row||!rule||typeof row.id!=='string'||typeof row.name!=='string')return []
     const result=parseResult(row.result,rule), change=obj(row.change), plan=readPlan(row.plan) as Plan|undefined, auto=obj(row.auto)
